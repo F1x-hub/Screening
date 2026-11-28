@@ -116,6 +116,9 @@ in this folder at once; the rules below keep them out of each other's way.
     episode, released on `ON_STOP`. No video on Home or Details. Buffer budget: target about
     32-40 MB, 15-30 s ahead, back buffer at most 10 s, constants in one place in `:player`.
     SurfaceView output.
+  - Media3's Compose `ContentFrame` and a WebView never keep the screen on: `VideoSurface` and
+    `LiveYoutubePlayer` set `keepScreenOn` while playing. Without it the TV sleeps after its
+    10-minute screen-off timeout mid-film (no screensaver: `dreamx` is disabled on this TV).
   - Images decoded at display size (posters about 240x360 px, heroes at most 1280x720, stills
     about 320x180); one Coil `ImageLoader` in `:app`, memory cache about 15% of the memory class.
   - Flows collected with `collectAsStateWithLifecycle`, exposed with `stateIn(WhileSubscribed(5_000))`.

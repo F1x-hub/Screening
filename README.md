@@ -472,6 +472,19 @@ Release entries are intentionally collapsed to keep this page readable.
 The extension manifest is the source of truth for the Chrome build version; `package.json`
 keeps npm-compatible three-component semver metadata.
 
+<details open>
+<summary><strong>Unreleased</strong></summary>
+
+### Fixes
+
+- Android TV app: the TV no longer goes to sleep in the middle of a film. Media3's Compose video
+  frame does not keep the screen on, so the TV's 10-minute screen-off timeout put it to sleep
+  while a video played. The player now keeps the screen on while a video plays or buffers, in
+  the player and in «Эфир» (YouTube items included); paused, the TV's own timeout applies again.
+  Checked on the owner's TCL: the app holds the screen while playing and releases it on pause.
+
+</details>
+
 <details>
 <summary><strong>1.5.13</strong> — the extension becomes «Сеанс», three sources by Kinopoisk ID, ambient light, a map of countries, studio pages, soft cursors and TV sign-in</summary>
 

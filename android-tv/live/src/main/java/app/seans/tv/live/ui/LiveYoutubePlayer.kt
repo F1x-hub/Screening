@@ -131,6 +131,8 @@ internal fun LiveYoutubePlayer(
         var lastSeekAt = 0L
         while (true) {
             delay(1_000)
+            // A WebView never holds the screen by itself: keep the TV awake while YouTube plays.
+            view.keepScreenOn = tracker.state == "PLAYING" || tracker.state == "BUFFERING"
             val item = currentChannel
             val media = item.youtube ?: continue
             if (!tracker.everReported) {
