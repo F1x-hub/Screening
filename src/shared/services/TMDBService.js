@@ -262,9 +262,10 @@ class TMDBService {
      * @param {string} title - Title supplied by the caller
      * @param {number|string} year - Release year supplied by the caller
      * @param {'movie'|'tv'} [mediaType='movie'] - TMDB media namespace
+     * @param {{language?: string}} [options] - language of the returned titles (default ru-RU)
      * @returns {Promise<Array<Object>>} Raw TMDB search candidates
      */
-    async searchByTitleYearCandidates(title, year, mediaType = 'movie') {
+    async searchByTitleYearCandidates(title, year, mediaType = 'movie', { language } = {}) {
         const normalizedTitle = title?.trim();
         if (!normalizedTitle) {
             throw new Error('A movie title is required for TMDB title search');
@@ -273,7 +274,7 @@ class TMDBService {
         const normalizedMediaType = mediaType === 'tv' ? 'tv' : 'movie';
         const params = new URLSearchParams({
             query: normalizedTitle,
-            language: this.defaultLanguage,
+            language: language || this.defaultLanguage,
             include_adult: 'false'
         });
         if (year) {

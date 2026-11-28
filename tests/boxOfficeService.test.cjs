@@ -75,6 +75,41 @@ const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures', 'the-nu
     assert.equal(BoxOfficeService.pickMatch(film, [{ id: 3, title: 'Superman & Lois', original_title: 'Superman & Lois', release_date: '2025-01-01' }]), null);
     assert.equal(BoxOfficeService.pickMatch({ title: 'The Cat in the Hat', year: 2026 }, [{ id: 4, original_title: 'Cat in the Hat', release_date: '2026-11-06' }]).id, 4, 'articles do not decide');
 
+    // Titles as both sites write them read the same.
+    const same = (a, b) => assert.equal(BoxOfficeService.normalizeTitle(a), BoxOfficeService.normalizeTitle(b), `${a} / ${b}`);
+    same('Pirates of the Caribbean Dead Mans Chest', "Pirates of the Caribbean: Dead Man's Chest");
+    same('Harry Potter and the Deathly Hallows Part II', 'Harry Potter and the Deathly Hallows: Part 2');
+    same('Fantastic Four The First Steps', 'The Fantastic 4: First Steps');
+    same('The Accountant 2', 'The Accountant²');
+    same('Star Wars The Phantom Menace', 'Star Wars: Episode I - The Phantom Menace');
+    assert.equal(BoxOfficeService.film('<a href="/movie/Ne-Zha-2-(2025-China)">Ne Zha 2 (哪吒之魔童闹海)</a>').searchTitle, 'Ne Zha 2');
+
+    // Looser matches only in the same year, and only when The Numbers' title holds the extra words.
+    const pick = (title, year, candidate) => BoxOfficeService.pickMatch({ title, year }, [candidate])?.id ?? null;
+    assert.equal(pick('Disney’s Snow White', 2025, { id: 5, original_title: 'Snow White', release_date: '2025-03-19' }), 5);
+    assert.equal(pick('F1: The Movie', 2025, { id: 6, original_title: 'F1', release_date: '2025-06-25' }), 6);
+    assert.equal(pick('Harry Potter and the Sorcerers Stone', 2001, { id: 7, original_title: "Harry Potter and the Philosopher's Stone", release_date: '2001-11-16' }), 7);
+    assert.equal(pick('F1: The Movie', 2024, { id: 6, original_title: 'F1', release_date: '2025-06-25' }), null, 'a looser match needs the same year');
+    assert.equal(pick('Wicked', 2025, { id: 8, original_title: 'Wicked: For Good', release_date: '2025-11-19' }), null, 'a longer TMDB title is another film');
+    assert.equal(pick('Snow White', null, { id: 5, original_title: 'Snow White and the Huntsman', release_date: '2012-05-30' }), null);
+
+    // A non-English film: ru-RU has no English title, so en-US names it and the Russian result is kept.
+    const searched = [];
+    const foreign = new BoxOfficeService({
+        storage: null,
+        tmdbService: {
+            searchByTitleYearCandidates: async (title, year, _type, { language } = {}) => {
+                searched.push(`${language}:${year}`);
+                const ru = { id: 9, title: 'Годзилла: Минус ноль', original_title: 'ゴジラ-0.0', release_date: '2026-11-03', poster_path: '/g.jpg' };
+                const en = { ...ru, title: 'Godzilla Minus Zero' };
+                return [language === 'en-US' ? en : ru];
+            }
+        }
+    });
+    const godzilla = await foreign.findTmdbFilm({ title: 'Godzilla Minus Zero', year: 2026 });
+    assert.equal(godzilla.title, 'Годзилла: Минус ноль', 'the Russian title is shown');
+    assert.deepEqual(searched, ['ru-RU:2026', 'en-US:2026']);
+
     // Cache: a fresh copy is used, a stale one is refreshed, and a failed refresh falls back.
     const store = {};
     const storage = { get: async key => ({ [key]: store[key] }), set: async values => Object.assign(store, values) };

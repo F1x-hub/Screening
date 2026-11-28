@@ -22,7 +22,9 @@ class BoxOfficeService {
         year: year => `/market/${year}/top-grossing-movies`
     };
     static CACHE_PREFIX = 'box_office_v1_';
-    static MATCH_KEY = 'box_office_tmdb_matches_v1';
+    // v2: the matching rules changed, so v1's misses are searched again.
+    static MATCH_KEY = 'box_office_tmdb_matches_v2';
+    static OLD_MATCH_KEYS = ['box_office_tmdb_matches_v1'];
     static HOUR = 60 * 60 * 1000;
     static TTL = {
         weekend: 6 * BoxOfficeService.HOUR,
@@ -115,8 +117,9 @@ class BoxOfficeService {
             slug,
             url: `${this.HOST}${link[1]}`,
             title,
-            // The Numbers numbers Star Wars episodes in the title; TMDB does not.
-            searchTitle: title.replace(/\bEp\.?\s+[IVXLC]+:?\s*/, '').trim(),
+            // The Numbers numbers Star Wars episodes in the title and adds the original
+            // title in brackets ("Ne Zha 2 (哪吒之魔童闹海)"); TMDB's search wants neither.
+            searchTitle: title.replace(/\bEp\.?\s+[IVXLC]+:?\s*/, '').replace(/\s*\([^)]*\)\s*$/, '').trim() || title,
             year: yearMatch ? Number(yearMatch[1]) : null
         };
     }
@@ -397,37 +400,93 @@ class BoxOfficeService {
 
     // ----- TMDB matching -----
 
+    static NUMBER_WORDS = {
+        one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10',
+        i: '1', ii: '2', iii: '3', iv: '4', v: '5', vi: '6', vii: '7', viii: '8', ix: '9', x: '10'
+    };
+
+    /**
+     * A title reduced to what both sites agree on: no case, accents, apostrophes (slugs drop
+     * them: "Dead Mans Chest"), articles or "Episode I"; numbers as digits ("Part II",
+     * "Fantastic Four", "Accountant\u00B2" read as "part 2", "fantastic 4", "accountant 2").
+     */
     static normalizeTitle(value) {
-        return String(value || '')
+        const tokens = String(value || '')
             .toLowerCase()
             .normalize('NFKD')
             .replace(/[\u0300-\u036F]/g, '')
+            .replace(/['\u2019\u02BC`]/g, '')
             .replace(/&/g, ' and ')
             .replace(/[^\p{L}\p{N}]+/gu, ' ')
-            .replace(/\b(the|a|an)\b/g, ' ')
-            .replace(/\s+/g, ' ')
-            .trim();
+            .replace(/(\p{L})(\p{N})/gu, '$1 $2')
+            .replace(/(\p{N})(\p{L})/gu, '$1 $2')
+            .split(' ')
+            .filter(token => token && !['the', 'a', 'an'].includes(token))
+            .map(token => this.NUMBER_WORDS[token] || token);
+        const episode = tokens.indexOf('episode');
+        if (episode >= 0 && /^\d+$/.test(tokens[episode + 1] || '')) tokens.splice(episode, 2);
+        return tokens.join(' ');
     }
 
     /**
-     * The TMDB result that is this film: its year within one of The Numbers' year (or no
-     * year to check) and its original or English title the same. Nothing else counts, so a
-     * film never gets a stranger's poster.
+     * The TMDB result that is this film. The same title within a year of The Numbers' year
+     * (or with no year to check) comes first. Without one, and only in the same year: a
+     * TMDB title whose every word is in The Numbers' one ("Disney's Snow White" / "Snow
+     * White", "F1: The Movie" / "F1"), or one sharing most words ("Sorcerer's" /
+     * "Philosopher's Stone"). Nothing looser, so a film never gets a stranger's poster.
      */
     static pickMatch(film, candidates) {
         const wanted = this.normalizeTitle(film.searchTitle || film.title);
         if (!wanted) return null;
+        const wantedWords = new Set(wanted.split(' '));
+        const covers = (big, small) => [...small].every(word => big.has(word));
         const scored = (candidates || []).map(candidate => {
             const year = Number(String(candidate.release_date || '').slice(0, 4)) || null;
             const titles = [candidate.original_title, candidate.title, candidate.original_name, candidate.name]
                 .map(title => this.normalizeTitle(title)).filter(Boolean);
-            const sameTitle = titles.includes(wanted);
-            const yearOk = !film.year || !year || Math.abs(year - film.year) <= 1;
-            return { candidate, sameTitle, yearOk, exactYear: film.year && year === film.year };
-        }).filter(entry => entry.sameTitle && entry.yearOk);
-        scored.sort((a, b) => Number(b.exactYear) - Number(a.exactYear)
+            const exactYear = Boolean(film.year && year === film.year);
+            const nearYear = Boolean(film.year && year && Math.abs(year - film.year) <= 1);
+            if (titles.includes(wanted)) {
+                return (!film.year || !year || nearYear) ? { candidate, rank: 2, exactYear } : null;
+            }
+            // Only The Numbers' title may hold extra words: "Superman & Lois" is not "Superman".
+            const close = exactYear && titles.some(title => {
+                const words = new Set(title.split(' '));
+                if (covers(wantedWords, words)) return true;
+                const shared = [...words].filter(word => wantedWords.has(word)).length;
+                return shared / new Set([...words, ...wantedWords]).size >= 0.6;
+            });
+            return close ? { candidate, rank: 1, exactYear } : null;
+        }).filter(Boolean);
+        scored.sort((a, b) => b.rank - a.rank
+            || Number(b.exactYear) - Number(a.exactYear)
             || (b.candidate.popularity || 0) - (a.candidate.popularity || 0));
         return scored[0]?.candidate || null;
+    }
+
+    /**
+     * Find the film on TMDB. The Russian search gives Russian titles and posters, but for a
+     * film made outside the English-speaking world it has only Russian and native-script
+     * titles, none like The Numbers' English one, so the English search names it and the
+     * Russian result with the same id is kept.
+     */
+    async findTmdbFilm(film) {
+        const query = film.searchTitle || film.title;
+        const search = (title, year, language) => this.tmdbService.searchByTitleYearCandidates(title, year, 'movie', { language });
+        // A year The Numbers files under the North American release can be TMDB's year
+        // before, so each search is tried with the year and then without it.
+        for (const year of film.year ? [film.year, ''] : ['']) {
+            const russian = await search(query, year, 'ru-RU');
+            const picked = BoxOfficeService.pickMatch(film, russian);
+            if (picked) return picked;
+            const english = BoxOfficeService.pickMatch(film, await search(query, year, 'en-US'));
+            if (english) {
+                const sameFilm = russian.find(candidate => candidate.id === english.id)
+                    || (await search(english.title || query, year, 'ru-RU').catch(() => [])).find(candidate => candidate.id === english.id);
+                return sameFilm || english;
+            }
+        }
+        return null;
     }
 
     async readMatches() {
@@ -446,6 +505,7 @@ class BoxOfficeService {
         // Keep the store small: the newest 600 films are far more than the page shows.
         const entries = Object.entries(matches).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, 600);
         await this.storage.set({ [BoxOfficeService.MATCH_KEY]: Object.fromEntries(entries) });
+        await this.storage.remove?.(BoxOfficeService.OLD_MATCH_KEYS)?.catch?.(() => {});
     }
 
     /**
@@ -478,13 +538,7 @@ class BoxOfficeService {
             while (queue.length) {
                 const film = queue.shift();
                 try {
-                    const candidates = await this.tmdbService.searchByTitleYearCandidates(film.searchTitle || film.title, film.year || '', 'movie');
-                    let picked = BoxOfficeService.pickMatch(film, candidates);
-                    // A year The Numbers files under the North American release can be TMDB's
-                    // year before; search again without it before giving up.
-                    if (!picked && film.year) {
-                        picked = BoxOfficeService.pickMatch(film, await this.tmdbService.searchByTitleYearCandidates(film.searchTitle || film.title, '', 'movie'));
-                    }
+                    const picked = await this.findTmdbFilm(film);
                     const match = picked ? {
                         tmdbId: picked.id,
                         title: picked.title || picked.original_title || film.title,

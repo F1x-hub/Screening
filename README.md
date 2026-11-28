@@ -497,8 +497,11 @@ keeps npm-compatible three-component semver metadata.
   against the weekend before. «Рекорды» lists the all-time top 100 worldwide (with the US and
   rest-of-world split) or in the US and Canada. «По жанрам» shows each genre's share of a year's
   100 top-grossing films with that genre's leaders, and «По годам» compares those totals over
-  the last twelve years. Films get their Russian title and poster from TMDB and open their page;
-  a film with no sure match keeps its English title and no link. Charts are cached (the weekend
+  the last twelve years. Films get their Russian title and poster from TMDB and open their page.
+  Matching reads titles the way both sites write them (apostrophes, «Part II», «Four», added
+  «Disney's» or «The Movie») and finds films made outside the English-speaking world by their
+  English title; on the saved charts 2 of 321 films stay unmatched, against 23 before. A film
+  with no sure match keeps its English title and no link. Charts are cached (the weekend
   for 6 hours, records for a day, past years for 30 days) and read one page at a time; when
   The Numbers does not answer, the last copy shows with a note. The Numbers no longer publishes
   market-by-year or genre pages, so those two tabs are sums of the yearly top 100 and say so.

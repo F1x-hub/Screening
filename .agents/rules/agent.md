@@ -290,8 +290,11 @@ checklist; `npm run test:visual-design` enforces much of it.
   shares and year totals are sums of the yearly top 100 and the page says so. Cached in
   `box_office_v1_*` (weekend 6 h, records and the last two years a day, older years 30 days),
   fetched one at a time; a failed refresh returns the last copy marked stale. Films match TMDB
-  only on the same normalized title within a year (`box_office_tmdb_matches_v1`, misses kept 3
-  days); no match means no poster and no link, never a guess. A match opens the film page by
+  by `pickMatch`: the same normalized title within a year, else (only with a year) a title
+  holding the other's every word or sharing most words in the same year. Non-English films have
+  no English title in ru-RU results, so `findTmdbFilm` also searches en-US and keeps the ru-RU
+  result with the same id. Cached in `box_office_tmdb_matches_v2` (misses kept 3 days; bump the
+  key when the rules change). No match means no poster and no link, never a guess. A match opens the film page by
   `resolveTmdbId`, like Home's TMDB-only cards (`BoxOfficeService.filmPageUrl`).
   Home's «Сейчас в кино» (`HomeBoxOffice.js`) starts when the page is idle and sits below Films,
   hidden until a chart is there, because nothing above Films may move. The film page asks
