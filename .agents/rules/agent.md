@@ -309,6 +309,13 @@ checklist; `npm run test:visual-design` enforces much of it.
   without an episode is saved under the canonical one, never with a null season or episode. A
   new episode starts at its selection's `initialTimestamp` (0 when it has none) once the old
   position is flushed.
+- Progress is shared with the Android TV app through `watchProgress/{uid}_{kpId}`: one document
+  per title with only the current season, episode and seconds (no per-episode history),
+  overwritten on an episode change. `ProgressService.saveProgress` sends it after the local
+  write (an unchanged position is skipped); `getProgress` takes a newer cloud copy (at most
+  2.5 s of waiting), `getAllProgress` and Home's «Продолжить» take all of them through
+  `syncAllFromCloud()`. The newer server `updatedAt` wins over the local `updatedAt`, and a 0
+  never replaces a real position of the same episode. Test: `tests/progressCloudSync.test.cjs`.
 - Adapters declare `progressConfidence`: Seasonvar, HDRezka, AnimeGo and torrents are `RELIABLE`,
   KinoGo and Ex-FS `PARTIAL`, Rutube `OPAQUE`. Completion needs `RELIABLE`: 90% for
   content over 120 s, a real `ended` below that. Auto-next also needs direct season/episode

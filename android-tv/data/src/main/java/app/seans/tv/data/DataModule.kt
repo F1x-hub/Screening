@@ -11,12 +11,14 @@ import app.seans.tv.data.catalog.SeansCatalogRepository
 import app.seans.tv.data.catalog.TmdbApi
 import app.seans.tv.data.library.SeansLibraryRepository
 import app.seans.tv.data.progress.SeansProgressRepository
+import app.seans.tv.data.progress.SyncedProgressRepository
 import app.seans.tv.data.store.Clock
 import app.seans.tv.data.store.FirebaseAuthBackend
 import app.seans.tv.data.store.FirebaseDocumentStore
 import app.seans.tv.data.store.FirestoreRestQueries
 import app.seans.tv.data.store.SharedPrefsKeyValueStore
 import app.seans.tv.model.AuthRepository
+import app.seans.tv.model.AuthState
 import app.seans.tv.model.CatalogRepository
 import app.seans.tv.model.LibraryRepository
 import app.seans.tv.model.ProgressRepository
@@ -28,6 +30,7 @@ import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /** Endpoints; the defaults are production. A debug build may point the functions at the emulator. */
 data class DataConfig(
@@ -92,7 +95,20 @@ class DataModule(
         )
     }
 
-    private val progressRepository by lazy { SeansProgressRepository(File(appContext.filesDir, "seans-data")) }
+    private val progressRepository by lazy {
+        SyncedProgressRepository(
+            local = SeansProgressRepository(File(appContext.filesDir, "seans-data")),
+            store = documents,
+            uid = { authRepository.currentUid() },
+            scope = scope,
+            clock = clock,
+        ).also { synced ->
+            // After a sign-in, take the positions the extension saved.
+            scope.launch {
+                authRepository.state.collect { if (it is AuthState.SignedIn) synced.pullAll(force = true) }
+            }
+        }
+    }
 
     private val libraryRepository by lazy {
         SeansLibraryRepository(

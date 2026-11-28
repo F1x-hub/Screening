@@ -293,6 +293,11 @@ class HomeDataController {
             .map(String);
         if (ids.length === 0) return {};
         try {
+            // Positions saved by the TV app or another browser arrive through the cloud copy.
+            if (typeof ProgressService !== 'undefined') {
+                this.progressService = this.progressService || new ProgressService();
+                await this.progressService.syncAllFromCloud().catch(() => {});
+            }
             const keys = ids.map(id => `${HOME_PROGRESS_STORAGE_PREFIX}${id}`);
             const stored = await chrome.storage.local.get(keys);
             const progress = {};

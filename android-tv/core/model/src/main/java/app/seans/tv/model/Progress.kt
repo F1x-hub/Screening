@@ -49,9 +49,9 @@ object ProgressRules {
 /**
  * Stores positions, keyed by `kinopoiskId` (+ [EpisodeKey]) only, never by the whole [TitleRef].
  *
- * v1 keeps them on the TV, in the shape the later Firestore sync will use
- * (`watchProgress/{uid}_{kpId}`: `latest` + an `episodes` map keyed `"S:E"`, times in seconds;
- * see `android-tv/docs/risks.md`, P1), so adding the sync changes the transport, not the data.
+ * The TV keeps a local store with per-episode marks; the current position of each title is
+ * shared with the extension through `watchProgress/{uid}_{kpId}` (one document per title, only
+ * the current season, episode and seconds; see `android-tv/docs/risks.md`, P1).
  */
 interface ProgressRepository {
     suspend fun get(ref: TitleRef, episode: EpisodeKey?): PlaybackPosition?

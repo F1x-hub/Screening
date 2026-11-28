@@ -124,6 +124,33 @@ service cloud.firestore {
       && request.resource.data.rating == resource.data.rating;
     }
 
+    function hasOwnWatchProgressId(progressId) {
+      return isAuthenticated()
+        && progressId.matches('^' + request.auth.uid + '_[0-9]+$');
+    }
+
+    function isValidWatchProgress(progressId, data) {
+      return data.keys().hasOnly([
+          'userId', 'movieId', 'mediaType', 'season', 'episode', 'timestamp',
+          'duration', 'completed', 'providerId', 'movieTitle', 'updatedAt', 'schemaVersion'
+        ])
+        && data.keys().hasAll(['userId', 'movieId', 'mediaType', 'timestamp', 'completed', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && data.movieId is int && data.movieId > 0
+        && progressId == request.auth.uid + '_' + string(data.movieId)
+        && data.mediaType in ['movie', 'tv-series']
+        && (!('season' in data) || data.season == null || data.season is int && data.season >= 0)
+        && (!('episode' in data) || data.episode == null || data.episode is int && data.episode > 0)
+        && data.timestamp is int && data.timestamp >= 0
+        && (!('duration' in data) || data.duration == null || data.duration is int && data.duration > 0)
+        && data.completed is bool
+        && (!('providerId' in data) || data.providerId == null
+          || data.providerId is string && data.providerId.size() <= 40)
+        && (!('movieTitle' in data) || data.movieTitle is string && data.movieTitle.size() <= 300)
+        && data.updatedAt == request.time
+        && (!('schemaVersion' in data) || data.schemaVersion == 1);
+    }
+
     function seriesEpisodeRatingPath(seriesRatingId) {
       return /databases/$(database)/documents/seriesEpisodeRatings/$(seriesRatingId);
     }
@@ -387,6 +414,19 @@ service cloud.firestore {
       allow delete: if isApprovedUser()
         && hasOwnSeriesEpisodeRatingId(seriesRatingId)
         && resource.data.userId == request.auth.uid;
+    }
+
+    // Where the viewer stopped, shared by the extension and the TV app: one small
+    // document per user and title holding only the current position. Changing the
+    // episode overwrites it; there is no per-episode history here.
+    match /watchProgress/{progressId} {
+      // The ID carries the owner's UID, so a missing document can be read too.
+      allow get: if hasOwnWatchProgressId(progressId);
+      allow list: if isAuthenticated() && resource.data.userId == request.auth.uid;
+      allow create, update: if isApprovedUser()
+        && hasOwnWatchProgressId(progressId)
+        && isValidWatchProgress(progressId, request.resource.data);
+      allow delete: if hasOwnWatchProgressId(progressId);
     }
 
     // One deterministic document per user and comment may contain up to three

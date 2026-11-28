@@ -280,7 +280,8 @@ is an admin, so the TV must also never run admin-only paths: no writes to
 `settings/cinemaChannel`, no `setMovieDuration`, no schedule edits. Owner: `:data`,
 `:live`.
 
-**R4. Progress has nowhere to sync** (H/M). No collection or rule exists for progress;
+**R4. Progress has nowhere to sync** (H/M). Resolved on 2026-11-28: `watchProgress` exists (see
+P1). Original note: no collection or rule existed for progress;
 `users/{uid}/settings/*` is owner-writable without validation or approval and would hit
 the 1 MB document limit, so it is not a sync target. See P1 for the decision and shape.
 Owner: coordinator; rules and deploy: `:data` with owner approval.
@@ -467,7 +468,16 @@ and `KinopoiskService` (`isSeries` boolean first, then type); add a
 
 ## 9. Player, progress and Live invariants
 
-**P1. Progress: local now, sync-ready shape** (H/M). Today progress lives only in the
+**P1. Progress: local now, sync-ready shape** (H/M). **Done on 2026-11-28, simpler than planned
+below:** at the owner's request the cloud keeps only the current position, no `episodes` map:
+`watchProgress/{uid}_{kpId}` = `{ userId, movieId, mediaType, season, episode, timestamp (s),
+duration (s), completed, providerId, movieTitle?, updatedAt: serverTimestamp, schemaVersion: 1 }`,
+overwritten on an episode change. Rules: owner-only `get`/`list`, approved owner writes with the
+shape validated and `updatedAt == request.time`. Both sides write on every throttled save or
+flush (an unchanged position is skipped) and pull on open (one title, at most 2.5 s) and on
+lists (all of the user's documents). The newer server `updatedAt` wins; a 0 never replaces a
+real position of the same episode. TV: `SyncedProgressRepository`; extension:
+`ProgressService`. The original plan follows. Today progress lives only in the
 extension's `chrome.storage.local` (`watching_progress_{kpId}`: one record per title
 with `season`, `episode`, `timestamp` and `duration` in seconds, `completed`,
 `providerId` such as `seasonvar`, `updatedAt` in ms) plus a separate local episode

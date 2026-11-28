@@ -62,6 +62,68 @@ function normalizeProgressRecord(record) {
     };
 }
 
+const PROGRESS_CLOUD_COLLECTION = 'watchProgress';
+const PROGRESS_CLOUD_TIMEOUT_MS = 2500;
+
+/**
+ * Resolves after `ms` with `fallback`, or with the promise's value if it settles first.
+ * A cloud read must never hold up the player or a page for long.
+ */
+function withProgressTimeout(promise, ms, fallback) {
+    let timer = null;
+    return Promise.race([
+        Promise.resolve(promise).catch(() => fallback),
+        new Promise(resolve => { timer = setTimeout(() => resolve(fallback), ms); })
+    ]).finally(() => clearTimeout(timer));
+}
+
+function cloudUpdatedAtMs(value) {
+    if (!value) return 0;
+    if (typeof value.toMillis === 'function') return value.toMillis();
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    return 0;
+}
+
+/**
+ * A `watchProgress/{uid}_{kpId}` document as a local progress record. The document holds
+ * only the current position of a title (no per-episode history), with a server `updatedAt`.
+ * @param {Object|null} data
+ * @returns {Object|null}
+ */
+function cloudDocToProgressRecord(data) {
+    if (!data || typeof data !== 'object') return null;
+    const movieId = Number(data.movieId);
+    if (!Number.isInteger(movieId) || movieId <= 0) return null;
+    return {
+        movieId,
+        movieTitle: typeof data.movieTitle === 'string' ? data.movieTitle : '',
+        season: Number.isInteger(data.season) ? data.season : null,
+        episode: Number.isInteger(data.episode) ? data.episode : null,
+        timestamp: Number.isFinite(data.timestamp) ? Math.max(0, Math.floor(data.timestamp)) : 0,
+        duration: Number.isFinite(data.duration) && data.duration > 0 ? Math.floor(data.duration) : null,
+        completed: data.completed === true,
+        providerId: typeof data.providerId === 'string' ? data.providerId : null,
+        updatedAt: cloudUpdatedAtMs(data.updatedAt)
+    };
+}
+
+/**
+ * Whether a cloud record should replace the local one: it is newer and differs, and a 0
+ * never replaces a real position of the same episode.
+ * @param {Object|null} cloud
+ * @param {Object|null} local
+ * @returns {boolean}
+ */
+function isCloudProgressNewer(cloud, local) {
+    if (!cloud || !cloud.updatedAt) return false;
+    if (!local) return true;
+    if (cloud.updatedAt <= (Number(local.updatedAt) || 0)) return false;
+    const sameEpisode = cloud.season === local.season && cloud.episode === local.episode;
+    if (sameEpisode && cloud.timestamp === local.timestamp && cloud.completed === local.completed) return false;
+    if (sameEpisode && cloud.timestamp <= 0 && (local.timestamp || 0) > 0 && !cloud.completed) return false;
+    return true;
+}
+
 /**
  * Service for managing viewing progress of TV shows.
  * Handles storage and retrieval of season/episode data.
@@ -71,6 +133,124 @@ class ProgressService {
         this.STORAGE_PREFIX = 'watching_progress_';
         this._writeQueues = new Map();
         this._writeGenerations = new Map();
+        this._lastCloudPush = new Map();
+    }
+
+    /**
+     * The signed-in user and Firestore, or null (signed out, or a page without Firebase).
+     * @param {boolean} [waitForAuth] wait briefly for Firebase Auth to restore the session
+     * @returns {Promise<{db: Object, uid: string}|null>}
+     */
+    async _cloudContext(waitForAuth = false) {
+        const manager = typeof window !== 'undefined' ? window.firebaseManager : null;
+        if (!manager || !manager.db) return null;
+        let user = typeof manager.getCurrentUser === 'function' ? manager.getCurrentUser() : null;
+        if (!user && waitForAuth && typeof manager.waitForAuthReady === 'function') {
+            user = await withProgressTimeout(manager.waitForAuthReady(1500), 2000, null);
+        }
+        if (!user || !user.uid) return null;
+        return { db: manager.db, uid: user.uid };
+    }
+
+    _localKey(movieId) {
+        return `${this.STORAGE_PREFIX}${movieId}`;
+    }
+
+    async _writeLocalRaw(movieId, record) {
+        if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) return;
+        await chrome.storage.local.set({ [this._localKey(movieId)]: record });
+    }
+
+    /**
+     * Sends the current position to `watchProgress/{uid}_{kpId}`, overwriting the previous
+     * one (a new episode replaces the old), so the TV app and other browsers continue from
+     * it. Writes follow the player's 15 s throttle and flushes; an unchanged position is not
+     * sent again.
+     */
+    async _pushCloud(movieId, record) {
+        const kp = Number(movieId);
+        if (!Number.isInteger(kp) || kp <= 0 || !record) return;
+        const context = await this._cloudContext();
+        if (!context || typeof firebase === 'undefined' || !firebase.firestore) return;
+        const fingerprint = [record.season, record.episode, record.timestamp, record.duration, record.completed, record.providerId].join('|');
+        const pushKey = `${context.uid}_${kp}`;
+        if (this._lastCloudPush.get(pushKey) === fingerprint) return;
+        this._lastCloudPush.set(pushKey, fingerprint);
+        const isSeries = record.season != null || record.episode != null;
+        const payload = {
+            userId: context.uid,
+            movieId: kp,
+            mediaType: isSeries ? 'tv-series' : 'movie',
+            season: isSeries ? record.season : null,
+            episode: isSeries ? record.episode : null,
+            timestamp: Math.max(0, Math.floor(Number(record.timestamp) || 0)),
+            duration: Number.isFinite(record.duration) && record.duration > 0 ? Math.floor(record.duration) : null,
+            completed: record.completed === true,
+            providerId: typeof record.providerId === 'string' && record.providerId ? record.providerId.slice(0, 40) : null,
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+            schemaVersion: 1
+        };
+        if (typeof record.movieTitle === 'string' && record.movieTitle) payload.movieTitle = record.movieTitle.slice(0, 300);
+        try {
+            await context.db.collection(PROGRESS_CLOUD_COLLECTION).doc(pushKey).set(payload);
+        } catch (error) {
+            this._lastCloudPush.delete(pushKey);
+            console.warn('[ProgressService] cloud progress write failed:', error?.code || error?.message || error);
+        }
+    }
+
+    /**
+     * Reads the cloud position of one title and stores it locally when it is newer.
+     * @returns {Promise<Object|null>} the cloud record when it replaced the local one
+     */
+    async _pullCloud(movieId, local) {
+        const kp = Number(movieId);
+        if (!Number.isInteger(kp) || kp <= 0) return null;
+        const context = await this._cloudContext(true);
+        if (!context) return null;
+        const snapshot = await withProgressTimeout(
+            context.db.collection(PROGRESS_CLOUD_COLLECTION).doc(`${context.uid}_${kp}`).get(),
+            PROGRESS_CLOUD_TIMEOUT_MS,
+            null
+        );
+        if (!snapshot || !snapshot.exists) return null;
+        const cloud = cloudDocToProgressRecord(snapshot.data());
+        if (!isCloudProgressNewer(cloud, local)) return null;
+        const record = { ...cloud, movieId, movieTitle: cloud.movieTitle || local?.movieTitle || '' };
+        await this._writeLocalRaw(movieId, record).catch(() => {});
+        return record;
+    }
+
+    /**
+     * Copies every newer cloud position of the signed-in user into local storage, so pages
+     * that read `watching_progress_*` directly (Home) see where the TV app stopped.
+     * @returns {Promise<Object>} map of movieId -> record that replaced the local one
+     */
+    async syncAllFromCloud() {
+        const context = await this._cloudContext(true);
+        if (!context || typeof chrome === 'undefined' || !chrome.storage?.local) return {};
+        const snapshot = await withProgressTimeout(
+            context.db.collection(PROGRESS_CLOUD_COLLECTION).where('userId', '==', context.uid).get(),
+            PROGRESS_CLOUD_TIMEOUT_MS,
+            null
+        );
+        if (!snapshot || !Array.isArray(snapshot.docs) || snapshot.docs.length === 0) return {};
+        const clouds = snapshot.docs.map(doc => cloudDocToProgressRecord(doc.data())).filter(Boolean);
+        if (clouds.length === 0) return {};
+        const keys = clouds.map(record => this._localKey(record.movieId));
+        const stored = await chrome.storage.local.get(keys).catch(() => ({}));
+        const updates = {};
+        const replaced = {};
+        clouds.forEach(cloud => {
+            const key = this._localKey(cloud.movieId);
+            const local = normalizeProgressRecord(stored?.[key] ?? null);
+            if (!isCloudProgressNewer(cloud, local)) return;
+            const record = { ...cloud, movieTitle: cloud.movieTitle || local?.movieTitle || '' };
+            updates[key] = record;
+            replaced[String(cloud.movieId)] = normalizeProgressRecord(record);
+        });
+        if (Object.keys(updates).length > 0) await chrome.storage.local.set(updates).catch(() => {});
+        return replaced;
     }
 
     /**
@@ -98,7 +278,7 @@ class ProgressService {
                 return;
             }
 
-            const existing = await this.getProgress(movieId);
+            const existing = await this._getLocalProgress(movieId);
 
             let completed = normalizedNew.completed;
             // Enforce monotonic completion preservation for the exact same S/E
@@ -121,7 +301,7 @@ class ProgressService {
             };
 
             const key = `${this.STORAGE_PREFIX}${movieId}`;
-            return new Promise((resolve, reject) => {
+            const saved = await new Promise((resolve, reject) => {
                 if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
                     chrome.storage.local.set({ [key]: storageData }, () => {
                         if (chrome.runtime && chrome.runtime.lastError) {
@@ -135,6 +315,9 @@ class ProgressService {
                     resolve(storageData);
                 }
             });
+            // The cloud copy never delays the local write or the next one.
+            this._pushCloud(movieId, storageData).catch(() => {});
+            return saved;
         }).catch(e => {
             console.warn('[ProgressService] saveProgress error:', e);
         });
@@ -149,6 +332,20 @@ class ProgressService {
      * @returns {Promise<Object|null>}
      */
     async getProgress(movieId) {
+        if (!movieId) {
+            return null;
+        }
+        const local = await this._getLocalProgress(movieId);
+        const cloud = await this._pullCloud(movieId, local).catch(() => null);
+        return cloud ? normalizeProgressRecord(cloud) : local;
+    }
+
+    /**
+     * Local progress only, without asking the cloud.
+     * @param {string|number} movieId
+     * @returns {Promise<Object|null>}
+     */
+    async _getLocalProgress(movieId) {
         if (!movieId) {
             return null;
         }
@@ -197,7 +394,8 @@ class ProgressService {
                     allProgress[movieId] = normalizeProgressRecord(items[key]);
                 }
             });
-            return allProgress;
+            const fromCloud = await this.syncAllFromCloud().catch(() => ({}));
+            return { ...allProgress, ...fromCloud };
         } catch (error) {
             console.error('[ProgressService] getAllProgress FAILED:', error);
             throw error;
@@ -212,6 +410,12 @@ class ProgressService {
     async removeProgress(movieId) {
         if (!movieId) return;
         const key = `${this.STORAGE_PREFIX}${movieId}`;
+        const kp = Number(movieId);
+        const context = await this._cloudContext().catch(() => null);
+        if (context && Number.isInteger(kp) && kp > 0) {
+            this._lastCloudPush.delete(`${context.uid}_${kp}`);
+            context.db.collection(PROGRESS_CLOUD_COLLECTION).doc(`${context.uid}_${kp}`).delete().catch(() => {});
+        }
         
         return new Promise((resolve, reject) => {
             if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
@@ -238,6 +442,8 @@ if (typeof window !== 'undefined') {
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
         ProgressService,
-        normalizeProgressRecord
+        normalizeProgressRecord,
+        cloudDocToProgressRecord,
+        isCloudProgressNewer
     };
 }

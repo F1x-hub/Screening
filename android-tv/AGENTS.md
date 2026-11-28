@@ -73,8 +73,11 @@ in this folder at once; the rules below keep them out of each other's way.
   (Settings → «Телевизор», or the page `https://movielistdb-13208.web.app/tv?c=<code>` that
   the QR opens). No email/password. «Продолжить без входа» is a local guest mode: Live and public
   data only.
-- **Progress:** stored on the TV in the shape of the later `watchProgress` sync (P1 in
-  `docs/risks.md`). Nothing in the UI promises that progress is shared with the extension yet.
+- **Progress:** stored on the TV (with per-episode marks for Details) and shared with the
+  extension through `watchProgress/{uid}_{kpId}` by `SyncedProgressRepository` (`:data`): one
+  document per title with only the current season, episode and seconds, overwritten on an episode
+  change. The newer server `updatedAt` wins; a 0 never replaces a real position. P1 in
+  `docs/risks.md`.
 - **Bookmarks:** the extension's `favorites` collection with its status (`BookmarkStatus`).
   «Буду смотреть» is `plan_to_watch`.
 - **Ratings:** KP, IMDb, the user's own score and the community average (`movies.avgRating`).
@@ -85,7 +88,7 @@ in this folder at once; the rules below keep them out of each other's way.
 ## Data and quotas
 
 - The TV writes only `favorites` (full field set of `FavoriteService.addToFavorites`) and the
-  collections it owns (`tvLogins` through Cloud Functions, later `watchProgress`). It never
+  collections it owns (`tvLogins` through Cloud Functions, `watchProgress`). It never
   writes `movies`, `ratings`, `settings/*`, schedules or any admin path, although the owner is an
   admin.
 - Kinopoisk quota is shared with the extension: no calls on focus; Details reads `movies/{kp}`

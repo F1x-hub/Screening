@@ -475,6 +475,19 @@ keeps npm-compatible three-component semver metadata.
 <details open>
 <summary><strong>Unreleased</strong></summary>
 
+### Features
+
+- Where you stopped is shared between the extension and the Android TV app. Each title has one
+  small `watchProgress/{uid}_{kpId}` document in Firestore with only the current season,
+  episode and position; changing the episode overwrites it, so no per-episode history is kept
+  in the cloud. Both sides send it with their regular progress saves (an unchanged position is
+  not sent again) and take a newer one when a title opens, and the extension's Bookmarks,
+  Profile and Home «Продолжить» take all of them. The newer save wins, and a 0 never replaces
+  a real position of the same episode. Signed-out viewers and the TV's guest mode keep progress
+  local. The Firestore rules (owner-only, shape checked) are deployed. Checked live: the TV sent
+  «Менталист» S2E5, the extension's Bookmarks page took it in place of its older S2E3, and a
+  write from the extension was accepted by the rules.
+
 ### Fixes
 
 - Android TV app: the TV no longer goes to sleep in the middle of a film. Media3's Compose video
