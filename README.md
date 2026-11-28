@@ -504,8 +504,9 @@ keeps npm-compatible three-component semver metadata.
   market-by-year or genre pages, so those two tabs are sums of the yearly top 100 and say so.
 - Two more ways into «Прокат». Home has a «Сейчас в кино» row with the weekend's top six
   (rank, poster, weekend gross, «Весь прокат»); it sits below Films and stays hidden until the
-  chart is there, so nothing above Films moves. A film page whose The Numbers data is loaded
-  shows its place in the The Numbers group of the finance block: «№2 в прокате США и Канады ·
+  chart is there, so nothing above Films moves. A film page shows its place in the finance
+  block, matched by its The Numbers page or, when that page is not found, by title and year
+  (a new film's page often is not): «№2 в прокате США и Канады ·
   уикенд 20 ноября» with «Весь прокат» for a film in this weekend's chart, or «№12 среди самых
   кассовых фильмов мира» with «Все рекорды». Both links open «Прокат» with that film's row
   marked and scrolled into view, and the full chart opens if the film is below the top 20.

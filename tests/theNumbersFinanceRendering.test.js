@@ -124,7 +124,10 @@ assert.match(weekendPlace, />Весь прокат</);
 const recordsPlace = manager.renderBoxOfficePlace({ kind: 'records', rank: 12, slug: 'Avatar-(2009)' });
 assert.match(recordsPlace, /№12 среди самых кассовых фильмов мира/);
 assert.match(recordsPlace, /#records"/);
-const placedHtml = manager.renderFinanceMetaItem({ ...financeMovie, boxOffice: { ...financeMovie.boxOffice, chartPlace: { kind: 'records', rank: 12, slug: 'Avatar-(2009)' } } });
+const placedHtml = manager.renderFinanceMetaItem({ ...financeMovie, boxOfficePlace: { kind: 'records', rank: 12, slug: 'Avatar-(2009)' } });
 assert.match(placedHtml, /meta-finance-subgroup--the-numbers[\s\S]*meta-finance-place/, 'the place sits in the The Numbers group');
+const placeOnly = manager.renderFinanceMetaItem({ budget: 100, boxOfficePlace: { kind: 'weekend', rank: 1, date: '2026-11-20', slug: 'X-(2026)' } });
+assert.match(placeOnly, /Прокат · The Numbers[\s\S]*№1 в прокате/, 'without The Numbers figures the place gets its own group');
+assert.match(manager.renderFinanceMetaItem({ boxOfficePlace: { kind: 'weekend', rank: 1, slug: 'X-(2026)' } }), /meta-finance-place/, 'a place alone shows the block');
 
 console.log('TheNumbers finance rendering tests passed');

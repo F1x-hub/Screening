@@ -2792,8 +2792,12 @@ class MovieDetailsManager {
             this.updateProviderRatingsUI(current);
         }
 
-        if (snapshot.boxOffice) {
-            this.selectedMovie = { ...this.selectedMovie, boxOffice: snapshot.boxOffice };
+        if (snapshot.boxOffice || snapshot.boxOfficePlace) {
+            this.selectedMovie = {
+                ...this.selectedMovie,
+                ...(snapshot.boxOffice ? { boxOffice: snapshot.boxOffice } : {}),
+                ...(snapshot.boxOfficePlace ? { boxOfficePlace: snapshot.boxOfficePlace } : {})
+            };
             this.updateFinanceSection(this.selectedMovie, pageContext);
         }
 
@@ -2836,19 +2840,23 @@ class MovieDetailsManager {
 
     async loadTheNumbersInBackground(movie, pageContext = this.capturePageContext(movie)) {
         if (!movie || !this.isPageContextCurrent(pageContext) || typeof TheNumbersService !== 'function') return;
+        let sourceUrl = null;
         try {
             const service = new TheNumbersService();
             const boxOffice = await service.refreshMovie(movie);
             if (!boxOffice || !this.isPageContextCurrent(pageContext)) return;
+            sourceUrl = boxOffice.sourceUrl || null;
 
             const updatedMovie = { ...this.selectedMovie, boxOffice };
             this.selectedMovie = updatedMovie;
             const snapshot = this.getRenderEnrichmentSnapshot(movie.kinopoiskId);
             if (snapshot) snapshot.boxOffice = boxOffice;
             this.updateFinanceSection(updatedMovie, pageContext);
-            this.loadBoxOfficePlace(movie, boxOffice, pageContext);
         } catch (error) {
             console.info('[MovieDetails] The Numbers data unavailable:', error.message);
+        } finally {
+            // Without The Numbers' page for the film, its place is found by title and year.
+            if (this.isPageContextCurrent(pageContext)) this.loadBoxOfficePlace(movie, sourceUrl, pageContext);
         }
     }
 
@@ -2857,15 +2865,15 @@ class MovieDetailsManager {
      * its place among the all-time worldwide records. Both charts are cached, so this costs
      * at most one request per chart per cache period. No place, no line.
      */
-    async loadBoxOfficePlace(movie, boxOffice, pageContext) {
-        if (typeof BoxOfficeService !== 'function' || !boxOffice?.sourceUrl || boxOffice.chartPlace !== undefined) return;
+    async loadBoxOfficePlace(movie, sourceUrl, pageContext) {
+        if (typeof BoxOfficeService !== 'function' || !movie || this.selectedMovie?.boxOfficePlace) return;
         try {
-            const place = await new BoxOfficeService().findChartPlace(boxOffice.sourceUrl, { year: movie?.year });
-            if (!place || !this.isPageContextCurrent(pageContext) || this.selectedMovie?.boxOffice?.sourceUrl !== boxOffice.sourceUrl) return;
-            const placed = { ...this.selectedMovie.boxOffice, chartPlace: place };
-            this.selectedMovie = { ...this.selectedMovie, boxOffice: placed };
+            const titles = [movie.enName, movie.alternativeName, movie.originalName, movie.name].filter(Boolean);
+            const place = await new BoxOfficeService().findChartPlace(sourceUrl, { year: movie.year, titles });
+            if (!place || !this.isPageContextCurrent(pageContext)) return;
+            this.selectedMovie = { ...this.selectedMovie, boxOfficePlace: place };
             const snapshot = this.getRenderEnrichmentSnapshot(movie.kinopoiskId);
-            if (snapshot) snapshot.boxOffice = placed;
+            if (snapshot) snapshot.boxOfficePlace = place;
             this.updateFinanceSection(this.selectedMovie, pageContext);
         } catch (error) {
             console.info('[MovieDetails] Box office place unavailable:', error.message);

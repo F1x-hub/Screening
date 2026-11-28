@@ -141,6 +141,11 @@ const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures', 'the-nu
     assert.deepEqual(await placeService.findChartPlace('https://www.the-numbers.com/movie/Avatar-(2009)', { year: 2009 }),
         { kind: 'records', rank: 2, slug: 'Avatar-(2009)' });
     assert.equal(await placeService.findChartPlace('https://www.the-numbers.com/movie/Nobody-(2001)', { year: 2001 }), null);
+    assert.deepEqual(await placeService.findChartPlace(null, { year: 2026, titles: ['Голодные игры', 'The Hunger Games: Sunrise on the Reaping'] }),
+        { kind: 'weekend', rank: 1, days: 3, date: '2026-11-20', slug: 'Hunger-Games-The-Sunrise-on-the-Reaping-(2026)' },
+        'without The Numbers page the title and year find the film');
+    assert.equal(await placeService.findChartPlace(null, { year: 2010, titles: ['The Hunger Games: Sunrise on the Reaping'] }), null, 'a far year is another film');
+    assert.equal(await placeService.findChartPlace(null, { titles: ['Ebenezer'] }), null, 'no year, no title guess');
 
     console.log('Box office service tests passed');
 })().catch(error => {

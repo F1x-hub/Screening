@@ -369,21 +369,28 @@ class BoxOfficeService {
      * (asked only for films of this or last year), otherwise its place in the all-time
      * worldwide records, otherwise null. Both charts come from the cache when fresh.
      */
-    async findChartPlace(sourceUrl, { year = null } = {}) {
+    async findChartPlace(sourceUrl, { year = null, titles = [] } = {}) {
         const slug = BoxOfficeService.slugFromUrl(sourceUrl);
-        if (!slug) return null;
+        const wanted = new Set((titles || []).map(title => BoxOfficeService.normalizeTitle(title)).filter(Boolean));
+        if (!slug && (!wanted.size || !year)) return null;
+        // The Numbers' own page when known; otherwise the same title within a year, since a
+        // film without a found page (a new one, a moved article) can still be in the chart.
+        const isFilm = entry => (slug
+            ? entry.slug === slug
+            : Boolean(entry.year) && Math.abs(entry.year - Number(year)) <= 1
+                && (wanted.has(BoxOfficeService.normalizeTitle(entry.title)) || wanted.has(BoxOfficeService.normalizeTitle(entry.searchTitle))));
         const currentYear = new Date(this.now()).getFullYear();
         if (!year || Number(year) >= currentYear - 1) {
             try {
                 const { data } = await this.getWeekend();
-                const film = data.films.find(entry => entry.slug === slug && entry.rank);
-                if (film) return { kind: 'weekend', rank: film.rank, days: film.days, date: data.date, slug };
+                const film = data.films.find(entry => entry.rank && isFilm(entry));
+                if (film) return { kind: 'weekend', rank: film.rank, days: film.days, date: data.date, slug: film.slug };
             } catch { /* fall through to the records */ }
         }
         try {
             const { data } = await this.getRecords('world');
-            const film = data.find(entry => entry.slug === slug);
-            if (film) return { kind: 'records', rank: film.rank, slug };
+            const film = data.find(isFilm);
+            if (film) return { kind: 'records', rank: film.rank, slug: film.slug };
         } catch { /* no place */ }
         return null;
     }

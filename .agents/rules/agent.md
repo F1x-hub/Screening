@@ -295,9 +295,12 @@ checklist; `npm run test:visual-design` enforces much of it.
   `resolveTmdbId`, like Home's TMDB-only cards (`BoxOfficeService.filmPageUrl`).
   Home's «Сейчас в кино» (`HomeBoxOffice.js`) starts when the page is idle and sits below Films,
   hidden until a chart is there, because nothing above Films may move. The film page asks
-  `findChartPlace(boxOffice.sourceUrl)` after The Numbers data loads: the weekend chart only for
-  this or last year's films, then the worldwide records, matched by The Numbers slug; the place
-  rides on `boxOffice.chartPlace`. «Прокат» marks `?film=<slug>` and scrolls to it once.
+  `findChartPlace(sourceUrl, { year, titles })` once The Numbers lookup ends, found or not: the
+  weekend chart only for this or last year's films, then the worldwide records, matched by The
+  Numbers slug, or without one by the same normalized title within a year (The Numbers' own
+  slugs move the article, so a new film's page is often not found). The place rides on
+  `movie.boxOfficePlace` and shows in its own «Прокат · The Numbers» group when there are no
+  The Numbers figures. «Прокат» marks `?film=<slug>` and scrolls to it once.
 - **Usage**: `QuotaTrackerService` (Home, PersonDetails) only records and never changes fetch or
   fallback behaviour. Firestore usage comes only from the admin-only `firestoreUsage` function
   (Cloud Monitoring; it can lag by minutes and needs `monitoring.timeSeries.list`); usage

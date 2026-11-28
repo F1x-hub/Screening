@@ -202,7 +202,8 @@ class MovieDetailsMetaRendererMethods {
             || (!hasAmount(theatrical.worldwide) && feesWorldStr)
         );
         const hasTheNumbers = hasTheNumbersBoxOffice || physicalRows.length > 0 || Boolean(chartHtml);
-        if (!hasKinopoiskFinance && !hasTheNumbers) return '';
+        const placeHtml = this.renderBoxOfficePlace(movie?.boxOfficePlace);
+        if (!hasKinopoiskFinance && !hasTheNumbers && !placeHtml) return '';
 
         const sourceUrl = this.escapeHtml(boxOffice?.sourceUrl || '');
         const updatedAt = this.formatTheNumbersUpdatedAt(boxOffice?.fetchedAt);
@@ -228,8 +229,13 @@ class MovieDetailsMetaRendererMethods {
                     ${boxOfficeRows.length > 0 ? `
                     <div class="meta-finance-subgroup meta-finance-subgroup--the-numbers">
                         <span class="meta-finance-heading">Кассовые сборы · The Numbers</span>
-                        ${this.renderBoxOfficePlace(boxOffice?.chartPlace)}
+                        ${placeHtml}
                         ${renderRows(boxOfficeRows)}
+                    </div>` : ''}
+                    ${placeHtml && boxOfficeRows.length === 0 ? `
+                    <div class="meta-finance-subgroup meta-finance-subgroup--the-numbers">
+                        <span class="meta-finance-heading">Прокат · The Numbers</span>
+                        ${placeHtml}
                     </div>` : ''}
                     ${physicalRows.length > 0 ? `
                     <div class="meta-finance-subgroup meta-finance-subgroup--physical">
