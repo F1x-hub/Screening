@@ -495,9 +495,21 @@ keeps npm-compatible three-component semver metadata.
   Canada weekend chart from The Numbers: rank and movement, new releases, weekend gross and the
   change, theaters, per-theater average, total and days in release, with the weekend total
   against the weekend before. «Рекорды» lists the all-time top 100 worldwide (with the US and
-  rest-of-world split) or in the US and Canada. «По жанрам» shows each genre's share of a year's
-  100 top-grossing films with that genre's leaders, and «По годам» compares those totals over
-  the last twelve years. Films get their Russian title and poster from TMDB and open their page.
+  rest-of-world split) or in the US and Canada. «По жанрам» and «По годам» switch between
+  «Мир» (the default: the 100 films released in a year that took the most worldwide, over their
+  whole run, with their US and Canada share) and «США и Канада» (the 100 top-grossing films within
+  the calendar year). The worldwide table has no genres, so a film takes The Numbers' US genre and,
+  without a US release, its first TMDB genre in The Numbers' terms; a year's share by genre shows
+  once every film has one. «По жанрам» shows each genre's share of a year's
+  100 top-grossing films, its gross and number of films; picking a genre shows its gross, film
+  count, average per film and tickets, its share in each of the last twelve years (a year opens
+  on click) and every film of that genre with its place, distributor, gross and tickets.
+  «По годам» compares the yearly totals with their values on the bars; picking a year shows its
+  change against the year before, tickets sold, the No. 1 film and films over $100M, its genres
+  (a click opens that genre for that year) and distributors (a click keeps only their films),
+  and the full top 100, where a film carried over from the year before says so. A note explains
+  that the figures are real US and Canada grosses for that calendar year, not the whole market.
+  Distributor names The Numbers cuts short («20th Century Stud…») are shown in full. Films get their Russian title and poster from TMDB and open their page.
   Matching reads titles the way both sites write them (apostrophes, «Part II», «Four», added
   «Disney's» or «The Movie») and finds films made outside the English-speaking world by their
   English title; on the saved charts 2 of 321 films stay unmatched, against 23 before. A film
@@ -531,6 +543,9 @@ keeps npm-compatible three-component semver metadata.
   while a video played. The player now keeps the screen on while a video plays or buffers, in
   the player and in «Эфир» (YouTube items included); paused, the TV's own timeout applies again.
   Checked on the owner's TCL: the app holds the screen while playing and releases it on pause.
+- «Прокат»: two cards side by side now start at the same height. The right one («Где собрали»,
+  the open genre) used to sit 20px lower because the spacing meant for stacked cards also
+  applied inside the two-column grid.
 
 ### Docs
 

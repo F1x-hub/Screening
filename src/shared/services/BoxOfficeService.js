@@ -19,12 +19,15 @@ class BoxOfficeService {
         weekend: '/weekend-box-office-chart',
         worldRecords: '/box-office-records/worldwide/all-movies/cumulative/all-time',
         domesticRecords: '/box-office-records/domestic/all-movies/cumulative/all-time',
-        year: year => `/market/${year}/top-grossing-movies`
+        year: year => `/market/${year}/top-grossing-movies`,
+        worldYear: year => `/box-office-records/worldwide/all-movies/cumulative/released-in-${year}`
     };
     static CACHE_PREFIX = 'box_office_v1_';
-    // v2: the matching rules changed, so v1's misses are searched again.
-    static MATCH_KEY = 'box_office_tmdb_matches_v2';
-    static OLD_MATCH_KEYS = ['box_office_tmdb_matches_v1'];
+    // v3: matches carry TMDB genres (v2 changed the matching rules); older keys are dropped.
+    static MATCH_KEY = 'box_office_tmdb_matches_v3';
+    static OLD_MATCH_KEYS = ['box_office_tmdb_matches_v1', 'box_office_tmdb_matches_v2'];
+    /** Matches kept: a world year needs up to 100 films, and twelve years are compared. */
+    static MATCH_LIMIT = 2000;
     static HOUR = 60 * 60 * 1000;
     static TTL = {
         weekend: 6 * BoxOfficeService.HOUR,
@@ -113,6 +116,7 @@ class BoxOfficeService {
         const shown = this.text(link[2]);
         const truncated = !shown || /[\uFFFD\u2026]|\.\.\.$/.test(shown);
         const title = truncated ? fromSlug : shown;
+        const bracketed = /\(([^)]+)\)\s*$/.exec(title);
         return {
             slug,
             url: `${this.HOST}${link[1]}`,
@@ -120,6 +124,9 @@ class BoxOfficeService {
             // The Numbers numbers Star Wars episodes in the title and adds the original
             // title in brackets ("Ne Zha 2 (哪吒之魔童闹海)"); TMDB's search wants neither.
             searchTitle: title.replace(/\bEp\.?\s+[IVXLC]+:?\s*/, '').replace(/\s*\([^)]*\)\s*$/, '').trim() || title,
+            // The original title The Numbers adds in brackets ("Buratino (Буратино)"), a
+            // second way to find a film TMDB knows under another English name.
+            nativeTitle: bracketed && /[^\u0020-\u024F]/.test(bracketed[1]) ? bracketed[1].trim() : null,
             year: yearMatch ? Number(yearMatch[1]) : null
         };
     }
@@ -138,6 +145,33 @@ class BoxOfficeService {
             .filter(cells => cells.length > 0);
         const footStart = table.indexOf('<tfoot>');
         return { rows, foot: footStart >= 0 ? table.slice(footStart) : '' };
+    }
+
+    // The Numbers cuts long distributor names in its tables ("20th Century Stud\u2026").
+    static DISTRIBUTOR_NAMES = {
+        '20th Century Stud': '20th Century Studios',
+        'Searchlight Pictu': 'Searchlight Pictures',
+        'Entertainment Stu': 'Entertainment Studios',
+        'Broad Green Pictu': 'Broad Green Pictures',
+        'Roadside Attracti': 'Roadside Attractions',
+        'Cloudburst Entert': 'Cloudburst Entertainment',
+        'Freestyle Releasi': 'Freestyle Releasing',
+        'Faith Media Distr': 'Faith Media Distribution',
+        'Sony Pictures Cla': 'Sony Pictures Classics',
+        'Trafalgar Releasi': 'Trafalgar Releasing',
+        'Briarcliff Entert': 'Briarcliff Entertainment',
+        'AMC Theatres Dist': 'AMC Theatres Distribution',
+        'Fathom Entertainm': 'Fathom Entertainment',
+        'Ketchup Entertain': 'Ketchup Entertainment',
+        'Moviegoers Entert': 'Moviegoers Entertainment',
+        'Black Bear Pictur': 'Black Bear Pictures',
+        'Vertical Entertai': 'Vertical Entertainment'
+    };
+
+    static distributorName(cellHtml) {
+        const name = this.text(cellHtml);
+        const cut = /^(.*?)\s*(?:\u2026|\.\.\.)$/.exec(name);
+        return cut ? (this.DISTRIBUTOR_NAMES[cut[1]] || name) : name;
     }
 
     static heading(html) {
@@ -214,7 +248,7 @@ class BoxOfficeService {
                 ...film,
                 rank: this.integer(cells[0].html),
                 releaseDate: this.isoDate(cells[2].html),
-                distributor: this.text(cells[3].html),
+                distributor: this.distributorName(cells[3].html),
                 genre: this.text(cells[4].html),
                 domestic: this.money(cells[5].html),
                 tickets: this.integer(cells[6]?.html)
@@ -232,7 +266,7 @@ class BoxOfficeService {
             return {
                 ...film,
                 rank: this.integer(cells[0].html),
-                distributor: this.text(cells[2].html),
+                distributor: this.distributorName(cells[2].html),
                 genre: this.text(cells[3].html),
                 releaseDate: this.isoDate(cells[4].html),
                 gross: this.money(cells[5].html),
@@ -332,6 +366,41 @@ class BoxOfficeService {
         }
         const ttl = value >= current - 1 ? BoxOfficeService.TTL.currentYear : BoxOfficeService.TTL.pastYear;
         return this.load(`year_${value}`, BoxOfficeService.PATHS.year(value), html => BoxOfficeService.parseYear(html), ttl, options);
+    }
+
+    /**
+     * The 100 films released in a year that took the most worldwide: their whole run's
+     * worldwide, US and Canada and international grosses. No genres; see worldGenre.
+     */
+    getWorldYear(year, options) {
+        const current = new Date(this.now()).getFullYear();
+        const value = Number(year);
+        if (!Number.isInteger(value) || value < BoxOfficeService.FIRST_YEAR || value > current) {
+            return Promise.reject(new Error('BOX_OFFICE_BAD_YEAR'));
+        }
+        // Films keep earning for a year or two after release.
+        const ttl = value >= current - 2 ? BoxOfficeService.TTL.currentYear : BoxOfficeService.TTL.pastYear;
+        return this.load(`world_year_${value}`, BoxOfficeService.PATHS.worldYear(value), html => BoxOfficeService.parseWorldRecords(html), ttl, options);
+    }
+
+    // TMDB genres in The Numbers' broader ones (animation and family films are Adventure there).
+    static TMDB_GENRES = {
+        28: 'Action', 12: 'Adventure', 16: 'Adventure', 10751: 'Adventure', 14: 'Adventure',
+        878: 'Action', 35: 'Comedy', 80: 'Thriller/Suspense', 53: 'Thriller/Suspense',
+        9648: 'Thriller/Suspense', 27: 'Horror', 18: 'Drama', 36: 'Drama', 10752: 'Drama',
+        10749: 'Drama', 10402: 'Musical', 99: 'Documentary', 37: 'Western'
+    };
+
+    /**
+     * A world film's genre: The Numbers' own from a US year table (the release year or the
+     * next, by slug), else its first TMDB genre in The Numbers' terms. undefined means not
+     * known yet (no TMDB answer); 'Other' means TMDB has nothing to go on.
+     */
+    static worldGenre(film, usGenres, match) {
+        if (usGenres?.has(film.slug)) return usGenres.get(film.slug);
+        if (match === undefined) return undefined;
+        const first = (match?.genreIds || []).map(id => this.TMDB_GENRES[id]).find(Boolean);
+        return first || 'Other';
     }
 
     // ----- a film's place -----
@@ -486,6 +555,14 @@ class BoxOfficeService {
                 return sameFilm || english;
             }
         }
+        // Last, the original title The Numbers gave in brackets, against TMDB's original title.
+        if (film.nativeTitle) {
+            const native = { ...film, title: film.nativeTitle, searchTitle: film.nativeTitle };
+            for (const year of film.year ? [film.year, ''] : ['']) {
+                const picked = BoxOfficeService.pickMatch(native, await search(film.nativeTitle, year, 'ru-RU'));
+                if (picked) return picked;
+            }
+        }
         return null;
     }
 
@@ -502,15 +579,15 @@ class BoxOfficeService {
 
     async writeMatches(matches) {
         if (!this.storage?.set) return;
-        // Keep the store small: the newest 600 films are far more than the page shows.
-        const entries = Object.entries(matches).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, 600);
+        // Keep the store bounded: the newest films only.
+        const entries = Object.entries(matches).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, BoxOfficeService.MATCH_LIMIT);
         await this.storage.set({ [BoxOfficeService.MATCH_KEY]: Object.fromEntries(entries) });
         await this.storage.remove?.(BoxOfficeService.OLD_MATCH_KEYS)?.catch?.(() => {});
     }
 
     /**
      * TMDB details for each film, keyed by The Numbers slug: { tmdbId, title, originalTitle,
-     * posterPath, year } or null when no confident match. Known answers come from the cache;
+     * posterPath, genreIds, year } or null when no confident match. Known answers come from the cache;
      * the rest are searched a few at a time. onMatch is called as each answer arrives.
      */
     async matchFilms(films, { onMatch = null } = {}) {
@@ -544,6 +621,7 @@ class BoxOfficeService {
                         title: picked.title || picked.original_title || film.title,
                         originalTitle: picked.original_title || film.title,
                         posterPath: picked.poster_path || null,
+                        genreIds: Array.isArray(picked.genre_ids) ? picked.genre_ids : [],
                         year: Number(String(picked.release_date || '').slice(0, 4)) || film.year || null
                     } : null;
                     matches[film.slug] = { match, at: this.now() };

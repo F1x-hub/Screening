@@ -83,9 +83,10 @@
 .bo-tab:focus-visible,
 .bo-seg button:focus-visible,
 .bo-more:focus-visible,
-.bo-hbar__name:focus-visible,
-.bo-year-nav button:focus-visible,
-.bo-chart .bo-bar:focus-visible {
+.bo-hbar:focus-visible,
+.bo-link:focus-visible,
+.bo-chip:focus-visible,
+.bo-year-nav button:focus-visible {
     outline: 2px solid var(--ui-color-content);
     outline-offset: 2px;
 }
@@ -223,6 +224,11 @@
     grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
     gap: 20px;
     align-items: start;
+}
+
+/* Cards side by side are spaced by the grid gap; a sibling margin would drop the second one. */
+.bo-grid > .bo-card {
+    margin-top: 0;
 }
 
 @media (width < 900px) {
@@ -441,37 +447,51 @@ a.bo-film:hover .bo-film__title {
     background: var(--ui-color-surface-muted);
 }
 
-/* Genres: shares as bars, shaded by step like the profile's charts */
+/* Shares as bars: each row is one button (genre, distributor) */
 .bo-hbars {
     display: grid;
-    gap: 10px;
+    gap: 2px;
 }
 
 .bo-hbar {
     display: grid;
-    grid-template-columns: minmax(110px, 150px) 1fr 92px;
+    grid-template-columns: minmax(110px, 160px) minmax(60px, 1fr) 9.5rem;
     align-items: center;
     gap: 12px;
-    font-size: var(--font-size-sm);
-}
-
-.bo-hbar__name {
-    padding: 2px 0;
+    width: 100%;
+    padding: 7px 10px;
     border: 0;
-    background: none;
+    border-radius: var(--radius-md);
+    background: transparent;
     color: var(--ui-color-content-muted);
     font: inherit;
+    font-size: var(--font-size-sm);
     text-align: left;
     cursor: var(--cursor-pointer, pointer);
 }
 
-.bo-hbar__name:hover,
-.bo-hbar.is-active .bo-hbar__name {
+.bo-hbar:hover {
+    background: var(--ui-color-surface-muted);
     color: var(--ui-color-content);
+}
+
+.bo-hbar.is-active {
+    background: var(--ui-color-surface-muted);
+    color: var(--ui-color-content);
+}
+
+.bo-hbar__name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.bo-hbar.is-active .bo-hbar__name {
     font-weight: 600;
 }
 
 .bo-hbar__track {
+    display: block;
     height: 14px;
     border-radius: var(--radius-sm);
     background: color-mix(in srgb, var(--ui-color-content) 8%, var(--theme-bg-primary));
@@ -479,46 +499,118 @@ a.bo-film:hover .bo-film__title {
 }
 
 .bo-hbar__fill {
+    display: block;
     height: 100%;
     border-radius: var(--radius-sm);
     background: color-mix(in srgb, var(--ui-color-content) 45%, var(--theme-bg-primary));
 }
 
+.bo-hbar:hover .bo-hbar__fill,
 .bo-hbar.is-active .bo-hbar__fill {
     background: var(--ui-color-content);
 }
 
 .bo-hbar__value {
-    text-align: right;
+    display: grid;
+    justify-items: end;
     font-variant-numeric: tabular-nums;
 }
 
-.bo-leaders {
-    display: grid;
-    gap: 12px;
-}
-
-.bo-leader {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 12px;
-}
-
-/* In a leader row the film shrinks to its column and the names end in an ellipsis. */
-.bo-leader .bo-film {
-    min-width: 0;
-}
-
-.bo-leader .bo-film__title,
-.bo-leader .bo-film__sub {
-    max-width: 100%;
-}
-
-.bo-leader__gross {
+.bo-hbar__share {
+    color: var(--ui-color-content);
     font-weight: 600;
-    font-variant-numeric: tabular-nums;
+}
+
+.bo-hbar__note {
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-2xs);
     white-space: nowrap;
+}
+
+/* Key numbers inside a card */
+.bo-kpis--compact {
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 10px;
+    margin-bottom: 18px;
+}
+
+.bo-kpis--compact .bo-kpi {
+    padding: 12px 14px;
+}
+
+.bo-kpis--compact .bo-kpi__value {
+    font-size: var(--font-size-xl);
+}
+
+.bo-card__sub {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+    margin-bottom: 8px;
+}
+
+.bo-card__sub h3 {
+    margin: 0;
+    font-size: var(--font-size-md);
+    font-weight: 600;
+}
+
+.bo-grid--even {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (width < 900px) {
+    .bo-grid--even {
+        grid-template-columns: 1fr;
+    }
+}
+
+.bo-kpis + .bo-grid,
+.bo-card + .bo-kpis {
+    margin-top: 20px;
+}
+
+/* A genre in a table row opens its tab */
+.bo-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    text-decoration-color: var(--ui-color-border-hover);
+    text-underline-offset: 3px;
+    cursor: var(--cursor-pointer, pointer);
+}
+
+.bo-link:hover {
+    text-decoration-color: currentColor;
+}
+
+/* The distributor filter, removed by a click */
+.bo-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 8px 5px 10px;
+    border: 1px solid var(--ui-color-border-hover);
+    border-radius: var(--radius-md);
+    background: var(--ui-color-surface-muted);
+    color: var(--ui-color-content);
+    font: inherit;
+    font-size: var(--font-size-xs);
+    font-weight: 500;
+    cursor: var(--cursor-pointer, pointer);
+}
+
+.bo-chip svg {
+    width: 14px;
+    height: 14px;
+}
+
+.bo-chip:hover {
+    border-color: var(--ui-color-content);
 }
 
 /* Year switch */
@@ -576,36 +668,62 @@ a.bo-film:hover .bo-film__title {
     stroke: var(--ui-color-border);
 }
 
-.bo-chart .bo-bar {
-    fill: color-mix(in srgb, var(--ui-color-content) 40%, var(--theme-bg-primary));
-    cursor: var(--cursor-pointer, pointer);
+.bo-chart--small svg {
+    max-height: 230px;
 }
 
-.bo-chart .bo-bar:hover,
-.bo-chart .bo-bar.is-active {
+.bo-chart .bo-bar-group {
+    cursor: var(--cursor-pointer, pointer);
+    outline: none;
+}
+
+.bo-chart .bo-bar-hit {
+    fill: transparent;
+}
+
+.bo-chart .bo-bar-group:hover .bo-bar-hit,
+.bo-chart .bo-bar-group:focus-visible .bo-bar-hit {
+    fill: color-mix(in srgb, var(--ui-color-content) 5%, transparent);
+}
+
+.bo-chart .bo-bar-group:focus-visible .bo-bar {
+    stroke: var(--ui-color-content);
+    stroke-width: 2;
+}
+
+.bo-chart .bo-bar {
+    fill: color-mix(in srgb, var(--ui-color-content) 40%, var(--theme-bg-primary));
+}
+
+.bo-chart .bo-bar-group:hover .bo-bar,
+.bo-chart .bo-bar-group.is-active .bo-bar {
     fill: var(--ui-color-content);
+}
+
+.bo-chart .bo-bar-value {
+    fill: var(--ui-color-content-muted);
+    font-family: var(--font-family);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.bo-chart .bo-bar-group:hover .bo-bar-value,
+.bo-chart .bo-bar-group.is-active .bo-bar-value,
+.bo-chart .bo-bar-group.is-active .bo-axis {
+    fill: var(--ui-color-content);
+    font-weight: 600;
 }
 
 .bo-chart .bo-bar--pending {
     fill: color-mix(in srgb, var(--ui-color-content) 10%, var(--theme-bg-primary));
-    cursor: var(--cursor-default, default);
 }
 
-.bo-year-cards {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-    gap: 12px;
-}
-
-.bo-year-card {
-    padding: 12px;
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-lg);
-    background: var(--ui-color-surface-card);
-}
-
-.bo-year-card .bo-film__sub {
-    max-width: none;
+.bo-data-note {
+    margin: 0;
+    padding: 0 20px 16px;
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-xs);
+    line-height: 1.5;
 }
 
 /* States */
@@ -653,7 +771,24 @@ a.bo-film:hover .bo-film__title {
         padding: 24px 16px 48px;
     }
 
+    /* Name and figures on one line, the bar under them at full width. */
     .bo-hbar {
-        grid-template-columns: 100px 1fr 76px;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas: "name value" "track track";
+        gap: 6px 12px;
+        padding: 8px 6px;
+    }
+
+    .bo-hbar__name {
+        grid-area: name;
+    }
+
+    .bo-hbar__value {
+        grid-area: value;
+    }
+
+    .bo-hbar__track {
+        grid-area: track;
+        height: 10px;
     }
 }

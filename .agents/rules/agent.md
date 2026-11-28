@@ -287,13 +287,22 @@ checklist; `npm run test:visual-design` enforces much of it.
 - **Box office charts** (`BoxOfficeService`, the «Прокат» page): The Numbers' weekend chart,
   all-time worldwide and domestic records and `/market/{year}/top-grossing-movies`, parsed as text
   (fixtures in `tests/fixtures/the-numbers/`). Its market and genre pages are gone (404), so genre
-  shares and year totals are sums of the yearly top 100 and the page says so. Cached in
+  shares and year totals are sums of the yearly top 100 and the page says so. A year table's
+  gross is what a film took in that calendar year (December releases appear in two years).
+  Its distributor names are cut short ("20th Century Stud…"); `DISTRIBUTOR_NAMES` restores the
+  known ones. «Мир» on the genre and year tabs reads `/box-office-records/worldwide/all-movies/
+  cumulative/released-in-{year}` (films released that year, whole run, no genres); genres come
+  from the US tables of that year and the next by slug, else `worldGenre` maps the TMDB match's
+  `genreIds`. Background answers repaint through requestAnimationFrame (a hidden tab repaints
+  once visible); `render()` must never cause another repaint by itself, skips identical markup,
+  and repaints wait while a pointer is down, because a button replaced between mousedown and
+  mouseup loses its click. Cached in
   `box_office_v1_*` (weekend 6 h, records and the last two years a day, older years 30 days),
   fetched one at a time; a failed refresh returns the last copy marked stale. Films match TMDB
   by `pickMatch`: the same normalized title within a year, else (only with a year) a title
   holding the other's every word or sharing most words in the same year. Non-English films have
   no English title in ru-RU results, so `findTmdbFilm` also searches en-US and keeps the ru-RU
-  result with the same id. Cached in `box_office_tmdb_matches_v2` (misses kept 3 days; bump the
+  result with the same id. Cached in `box_office_tmdb_matches_v3` (misses kept 3 days; bump the
   key when the rules change). No match means no poster and no link, never a guess. A match opens the film page by
   `resolveTmdbId`, like Home's TMDB-only cards (`BoxOfficeService.filmPageUrl`).
   Home's «Сейчас в кино» (`HomeBoxOffice.js`) starts when the page is idle and sits below Films,

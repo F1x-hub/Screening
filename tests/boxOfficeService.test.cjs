@@ -83,6 +83,8 @@ const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures', 'the-nu
     same('The Accountant 2', 'The Accountant²');
     same('Star Wars The Phantom Menace', 'Star Wars: Episode I - The Phantom Menace');
     assert.equal(BoxOfficeService.film('<a href="/movie/Ne-Zha-2-(2025-China)">Ne Zha 2 (哪吒之魔童闹海)</a>').searchTitle, 'Ne Zha 2');
+    assert.equal(BoxOfficeService.film('<a href="/movie/Buratino-(2026-Russia)">Buratino (Буратино)</a>').nativeTitle, 'Буратино', 'the bracketed original title is kept');
+    assert.equal(BoxOfficeService.film('<a href="/movie/Evil-Unbound-(2025-China)">Evil Unbound (731)</a>').nativeTitle, null, 'a bracketed number is no title');
 
     // Looser matches only in the same year, and only when The Numbers' title holds the extra words.
     const pick = (title, year, candidate) => BoxOfficeService.pickMatch({ title, year }, [candidate])?.id ?? null;
@@ -146,14 +148,23 @@ const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures', 'the-nu
         tmdbService: {
             searchByTitleYearCandidates: async (title) => {
                 searches += 1;
-                return title === 'Ebenezer' ? [{ id: 77, title: 'Эбенезер', original_title: 'Ebenezer', release_date: '2026-11-11', poster_path: '/p.jpg' }] : [];
+                return title === 'Ebenezer' ? [{ id: 77, title: 'Эбенезер', original_title: 'Ebenezer', release_date: '2026-11-11', poster_path: '/p.jpg', genre_ids: [27, 53] }] : [];
             }
         }
     });
     const films = [{ slug: 'Ebenezer-(2026)', title: 'Ebenezer', year: 2026 }, { slug: 'Nope-(2026)', title: 'Nope Nope', year: 2026 }];
     const seen = [];
     const matched = await matcher.matchFilms(films, { onMatch: slug => seen.push(slug) });
-    assert.deepEqual(matched['Ebenezer-(2026)'], { tmdbId: 77, title: 'Эбенезер', originalTitle: 'Ebenezer', posterPath: '/p.jpg', year: 2026 });
+    assert.deepEqual(matched['Ebenezer-(2026)'], { tmdbId: 77, title: 'Эбенезер', originalTitle: 'Ebenezer', posterPath: '/p.jpg', genreIds: [27, 53], year: 2026 });
+
+    // A world film's genre: The Numbers' US one first, else TMDB's in The Numbers' terms.
+    const usGenres = new Map([['Ne-Zha-2-(2025-China)', 'Adventure']]);
+    assert.equal(BoxOfficeService.worldGenre({ slug: 'Ne-Zha-2-(2025-China)' }, usGenres, undefined), 'Adventure');
+    assert.equal(BoxOfficeService.worldGenre({ slug: 'Dead-To-Rights' }, usGenres, undefined), undefined, 'not known before TMDB answers');
+    assert.equal(BoxOfficeService.worldGenre({ slug: 'Dead-To-Rights' }, usGenres, { genreIds: [10770, 36] }), 'Drama', 'the first genre The Numbers has a name for');
+    assert.equal(BoxOfficeService.worldGenre({ slug: 'Boonie' }, usGenres, { genreIds: [16, 10751] }), 'Adventure', 'animation is Adventure there');
+    assert.equal(BoxOfficeService.worldGenre({ slug: 'X' }, usGenres, null), 'Other', 'no TMDB match');
+    assert.equal(BoxOfficeService.PATHS.worldYear(2025), '/box-office-records/worldwide/all-movies/cumulative/released-in-2025');
     assert.equal(matched['Nope-(2026)'], null);
     assert.deepEqual(seen, ['Ebenezer-(2026)']);
     const searchesAfterFirst = searches;
