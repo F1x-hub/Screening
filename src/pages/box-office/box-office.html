@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title data-i18n="box_office.page_title">Прокат — Сеанс</title>
+
+    <link rel="stylesheet" href="../../shared/styles/common.css">
+    <link rel="stylesheet" href="../../shared/styles/theme.css">
+    <link rel="stylesheet" href="../../shared/styles/components.css">
+    <link rel="stylesheet" href="../../shared/styles/navigation.css">
+    <link rel="stylesheet" href="../../shared/styles/report-widget.css">
+    <link rel="stylesheet" href="box-office.css">
+
+    <link rel="preconnect" href="https://www.the-numbers.com">
+    <link rel="dns-prefetch" href="https://image.tmdb.org">
+    <script src="../../shared/services/ThemeService.js"></script>
+    <script src="../../shared/services/CursorService.js"></script>
+    <script src="../../shared/services/SeasonalThemeService.js"></script>
+    <link rel="icon" type="image/png" sizes="16x16" href="../../shared/assets/icons/app/favicon16.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="../../shared/assets/icons/app/favicon32.png">
+</head>
+<body>
+    <!-- Navigation will be inserted here by Navigation.js -->
+
+    <main class="bo">
+        <header class="bo-head">
+            <div class="bo-head__text">
+                <h1 class="bo-title" data-i18n="box_office.title">Прокат</h1>
+                <p class="bo-subtitle" data-i18n="box_office.subtitle">Сколько собирают фильмы в кино сейчас и за всё время.</p>
+            </div>
+            <p class="bo-source">
+                <a href="https://www.the-numbers.com/" target="_blank" rel="noopener noreferrer" data-i18n="box_office.source">Данные: The Numbers</a>
+                <span id="boUpdated"></span>
+            </p>
+        </header>
+
+        <div class="bo-tabs" role="tablist" data-i18n="[aria-label]box_office.title" aria-label="Прокат">
+            <button type="button" class="bo-tab" role="tab" id="boTabNow" aria-controls="boPanelNow" aria-selected="true" data-tab="now" data-i18n="box_office.tab_now">Сейчас в прокате</button>
+            <button type="button" class="bo-tab" role="tab" id="boTabRecords" aria-controls="boPanelRecords" aria-selected="false" tabindex="-1" data-tab="records" data-i18n="box_office.tab_records">Рекорды</button>
+            <button type="button" class="bo-tab" role="tab" id="boTabGenres" aria-controls="boPanelGenres" aria-selected="false" tabindex="-1" data-tab="genres" data-i18n="box_office.tab_genres">По жанрам</button>
+            <button type="button" class="bo-tab" role="tab" id="boTabYears" aria-controls="boPanelYears" aria-selected="false" tabindex="-1" data-tab="years" data-i18n="box_office.tab_years">По годам</button>
+        </div>
+
+        <p class="bo-stale" id="boStale" role="status" hidden data-i18n="box_office.stale">The Numbers не ответил, показаны последние сохранённые данные.</p>
+
+        <section class="bo-panel" role="tabpanel" id="boPanelNow" aria-labelledby="boTabNow" data-panel="now" aria-busy="true"></section>
+        <section class="bo-panel" role="tabpanel" id="boPanelRecords" aria-labelledby="boTabRecords" data-panel="records" hidden></section>
+        <section class="bo-panel" role="tabpanel" id="boPanelGenres" aria-labelledby="boTabGenres" data-panel="genres" hidden></section>
+        <section class="bo-panel" role="tabpanel" id="boPanelYears" aria-labelledby="boTabYears" data-panel="years" hidden></section>
+    </main>
+
+    <script defer src="../../../libs/firebase-app-compat.js"></script>
+    <script defer src="../../../libs/firebase-auth-compat.js"></script>
+    <script defer src="../../../libs/firebase-firestore-compat.js"></script>
+
+    <script defer src="../../shared/firestore.js"></script>
+    <script defer src="../../shared/config/kinopoisk.config.js"></script>
+    <script defer src="../../shared/services/TMDBService.js"></script>
+    <script defer src="../../shared/services/BoxOfficeService.js"></script>
+    <script defer src="../../shared/services/UserService.js"></script>
+    <script defer src="../../shared/services/WatchlistService.js"></script>
+    <script defer src="../../shared/services/WatchingService.js"></script>
+    <script defer src="../../shared/services/FavoriteService.js"></script>
+    <script defer src="../../shared/services/CollectionService.js"></script>
+    <script defer src="../../shared/utils/Utils.js"></script>
+    <script defer src="../../shared/utils/IconUtils.js"></script>
+    <script defer src="../../shared/utils/Icons.js"></script>
+    <script defer src="../../shared/components/BackToTop.js"></script>
+    <script defer src="../../shared/components/ConfirmDialog.js"></script>
+    <script defer src="../../shared/components/Navigation.js"></script>
+    <script defer src="../../shared/components/ReportWidget.js"></script>
+
+    <script type="module" src="box-office.js"></script>
+</body>
+</html>

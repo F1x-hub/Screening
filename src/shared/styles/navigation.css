@@ -72,6 +72,8 @@
     margin: 0;
     padding: 0;
     flex: 1;
+    /* May be narrower than its sections: the ones that do not fit go into «Ещё». */
+    min-width: 0;
 }
 
 .nav-item {
@@ -712,16 +714,125 @@ button.nav-dropdown-item {
     }
 }
 
-/* ===== Radio Player ===== */
+/* ===== Radio: one button in the bar, its player in a panel under it ===== */
 .nav-radio {
+    position: relative;
+    align-items: center;
+}
+
+.nav-radio-eq {
+    display: none;
+    align-items: flex-end;
+    gap: 2px;
+    height: 14px;
+    color: var(--theme-text-primary);
+}
+
+.nav-radio-eq i {
+    display: block;
+    width: 3px;
+    border-radius: 1px;
+    background: currentColor;
+    transform-origin: bottom;
+    animation: nav-radio-eq 0.9s ease-in-out infinite alternate;
+}
+
+.nav-radio-eq i:nth-child(1) { height: 6px; }
+.nav-radio-eq i:nth-child(2) { height: 14px; animation-delay: -0.3s; }
+.nav-radio-eq i:nth-child(3) { height: 9px; animation-delay: -0.6s; }
+
+@keyframes nav-radio-eq {
+    from { transform: scaleY(0.35); }
+    to { transform: scaleY(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .nav-radio-eq i { animation: none; }
+}
+
+.nav-radio.is-playing .nav-radio-idle { display: none; }
+.nav-radio.is-playing .nav-radio-eq { display: inline-flex; }
+
+.nav-radio-panel {
     position: absolute;
-    left: 12px;
-    top: 50%;
-    transform: translateY(-50%);
+    top: 100%;
+    right: 0;
+    width: 280px;
+    margin-top: 10px;
+    padding: 12px;
+    box-sizing: border-box;
+    /* Opaque, like the account menu: a second blur does not work inside the bar. */
+    background: var(--theme-bg-secondary);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--elevation-3);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateY(var(--motion-distance-enter));
+    transition: opacity var(--motion-duration-fast) var(--motion-ease-in),
+        transform var(--motion-duration-fast) var(--motion-ease-in), visibility 0s linear var(--motion-duration-fast);
+    z-index: var(--z-dropdown);
+}
+
+.light-theme .nav-radio-panel {
+    border-color: rgba(9, 9, 11, 0.08);
+    box-shadow: var(--elevation-1);
+}
+
+.nav-radio-panel.active {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateY(0);
+    transition-duration: var(--motion-duration-menu);
+    transition-timing-function: var(--motion-ease-out);
+    transition-delay: 0s;
+}
+
+.nav-radio-meta {
     display: flex;
     align-items: center;
-    gap: 8px;
-    z-index: 10;
+    gap: 10px;
+    min-height: 44px;
+    margin-bottom: 12px;
+}
+
+.nav-radio-poster {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--radius-md);
+    object-fit: cover;
+    flex-shrink: 0;
+}
+
+.nav-radio-meta-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.nav-radio-track {
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    color: var(--theme-text-primary);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.nav-radio-duration {
+    font-size: var(--font-size-xs);
+    color: var(--theme-text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.nav-radio-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
 }
 
 .nav-radio-controls {
@@ -733,99 +844,213 @@ button.nav-dropdown-item {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 26px;
-    height: 26px;
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(255, 255, 255, 0.04);
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 0;
     border-radius: var(--radius-md);
-    color: var(--theme-text-secondary);
-    font-size: var(--font-size-2xs);
+    background: var(--theme-text-primary);
+    color: var(--theme-bg-primary);
     cursor: var(--cursor-pointer, pointer);
     transition: var(--transition);
-    padding: 0;
+}
+
+.nav-radio-btn:hover {
+    opacity: 0.85;
+}
+
+.nav-radio-btn svg {
+    width: 16px;
+    height: 16px;
 }
 
 #radioPlayBtn svg {
     margin-left: 2px;
 }
 
-.light-theme .nav-radio-btn {
-    background: rgba(9, 9, 11, 0.05);
-    border-color: rgba(9, 9, 11, 0.02);
-}
-
-.nav-radio-btn:hover {
-    background: rgba(255, 255, 255, 0.12);
-    color: #ffffff;
-    transform: scale(1.05);
-}
-
-.light-theme .nav-radio-btn:hover {
-    background: rgba(9, 9, 11, 0.08);
-    color: #09090b;
-}
-
 .nav-radio-volume {
+    flex: 1;
     display: flex;
     align-items: center;
-    gap: 4px;
-    font-size: var(--font-size-sm);
+    gap: 8px;
+    min-width: 0;
+    color: var(--theme-text-secondary);
 }
 
-.nav-radio-slider {
-    width: 50px;
-    height: 3px;
+#volumeIcon {
+    display: inline-flex;
+}
+
+/* Two classes: the light theme's `.light-theme input` would otherwise paint the track white. */
+.nav-radio-volume .nav-radio-slider {
+    flex: 1;
+    min-width: 0;
+    height: 4px;
+    margin: 0;
+    appearance: none;
+    border-radius: var(--radius-pill);
+    background: rgba(var(--theme-ink-rgb), 0.18);
     cursor: var(--cursor-pointer, pointer);
-    accent-color: #ffffff;
-    vertical-align: middle;
 }
 
-.light-theme .nav-radio-slider {
-    accent-color: #09090b;
+/* The knob is a rounded square, like every knob in the product. */
+.nav-radio-slider::-webkit-slider-thumb {
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: var(--theme-text-primary);
 }
 
-.nav-radio-meta {
+/* Station choice under the player: two segments in one rounded-square frame. */
+.nav-radio-sources {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2px;
+    margin-top: 12px;
+    padding: 3px;
+    border: 1px solid rgba(var(--theme-ink-rgb), 0.1);
+    border-radius: var(--radius-md);
+}
+
+.nav-radio-source {
+    height: 30px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: calc(var(--radius-md) - 3px);
+    background: transparent;
+    color: var(--theme-text-secondary);
+    font: inherit;
+    font-size: var(--font-size-xs);
+    font-weight: 500;
+    cursor: var(--cursor-pointer, pointer);
+    transition: background-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.nav-radio-source:hover {
+    color: var(--theme-text-primary);
+    background: var(--theme-hover-bg);
+}
+
+.nav-radio-source[aria-checked="true"] {
+    background: var(--theme-text-primary);
+    color: var(--theme-bg-primary);
+}
+
+/* ===== Right side groups: thin lines between search with my lists, radio and games, and the account ===== */
+.nav-group {
     display: flex;
     align-items: center;
     gap: 6px;
-    max-width: 200px;
-    overflow: hidden;
 }
 
-.nav-radio-poster {
-    width: 24px;
-    height: 24px;
-    border-radius: var(--radius-sm);
-    object-fit: cover;
-    flex-shrink: 0;
+.nav-group::before,
+.nav-user::before {
+    content: "";
+    flex: none;
+    width: 1px;
+    height: 20px;
+    margin: 0 4px;
+    background: rgba(var(--theme-ink-rgb), 0.12);
 }
 
-.nav-radio-meta-text {
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    min-width: 0;
+/* No radio and no games: no group, no line. Both are shown and hidden by inline display. */
+.nav-group--play:not(:has(> :not([style*="display: none"]))) {
+    display: none;
 }
 
-.nav-radio-track {
-    font-size: var(--font-size-2xs);
-    color: var(--theme-text-secondary);
-    max-width: 160px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+/* ===== «Ещё»: sections that do not fit ===== */
+.nav-item[hidden] {
+    display: none;
 }
 
-.nav-radio-duration {
-    font-size: var(--font-size-2xs);
-    color: var(--theme-text-muted);
-    white-space: nowrap;
+.nav-more-toggle {
+    border-width: 1px;
+    background: none;
+    cursor: var(--cursor-pointer, pointer);
 }
 
-/* Hide radio on mobile */
-@media (max-width: 768px) {
-    .nav-radio {
+.nav-more-chevron {
+    display: inline-flex;
+    transition: transform var(--motion-duration-menu) var(--ease-out);
+}
+
+.nav-more-chevron svg {
+    width: 16px;
+    height: 16px;
+}
+
+.nav-more-toggle[aria-expanded="true"] .nav-more-chevron {
+    transform: rotate(180deg);
+}
+
+.nav-more-dropdown {
+    left: 0;
+    right: auto;
+}
+
+.nav-more-dropdown .nav-dropdown-item[aria-current="page"] {
+    color: var(--theme-text-primary);
+    background: var(--theme-hover-bg);
+}
+
+.nav-more-dropdown .nav-icon {
+    display: inline-flex;
+}
+
+/* Phones get the right side's lists and games as named rows in the menu. */
+.nav-menu-mine {
+    display: none;
+}
+
+/* The account name shows when there is room for it. */
+@media (width < 1280px) {
+    .nav-user-name {
         display: none;
+    }
+}
+
+@media (max-width: 768px) {
+    .nav-mobile-toggle {
+        order: 10;
+    }
+
+    .nav-search-container {
+        margin-left: auto;
+    }
+
+    .nav-group--mine,
+    #navGamesBtn {
+        display: none !important;
+    }
+
+    /* The phone menu is a list: rows run the full width from the left edge. */
+    .nav-menu {
+        align-items: stretch;
+    }
+
+    .nav-menu-mine {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        margin-top: 6px;
+        padding-top: 8px;
+        border-top: 1px solid rgba(var(--theme-ink-rgb), 0.08);
+    }
+
+    .nav-menu-mine__label {
+        padding: 4px 14px;
+        font-size: var(--font-size-xs);
+        color: var(--theme-text-muted);
+    }
+
+    .nav-menu-mine .nav-link {
+        width: 100%;
+        background: none;
+        font: inherit;
+        font-size: var(--font-size-sm);
+        cursor: var(--cursor-pointer, pointer);
     }
 }
 

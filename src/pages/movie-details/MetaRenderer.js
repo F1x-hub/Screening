@@ -228,6 +228,7 @@ class MovieDetailsMetaRendererMethods {
                     ${boxOfficeRows.length > 0 ? `
                     <div class="meta-finance-subgroup meta-finance-subgroup--the-numbers">
                         <span class="meta-finance-heading">Кассовые сборы · The Numbers</span>
+                        ${this.renderBoxOfficePlace(boxOffice?.chartPlace)}
                         ${renderRows(boxOfficeRows)}
                     </div>` : ''}
                     ${physicalRows.length > 0 ? `
@@ -243,6 +244,32 @@ class MovieDetailsMetaRendererMethods {
                     ${chartHtml}
                 </div>
             </div>`;
+    }
+
+    /**
+     * «№2 в прокате США и Канады · уикенд 20 ноября · Весь прокат», or the film's place in the
+     * all-time worldwide records; the link opens «Прокат» with this film marked.
+     */
+    renderBoxOfficePlace(place) {
+        if (!place || typeof BoxOfficeService !== 'function' || !Number.isFinite(Number(place.rank))) return '';
+        const get = (key, vars = {}) => Object.entries(vars).reduce(
+            (text, [name, value]) => text.replaceAll(`{${name}}`, value),
+            String(i18n.get(`box_office.${key}`) || '')
+        );
+        const weekend = place.kind === 'weekend';
+        let note = '';
+        if (weekend && place.date) {
+            const [year, month, day] = place.date.split('-').map(Number);
+            const locale = i18n.currentLocale === 'en' ? 'en-US' : 'ru-RU';
+            const date = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(year, month - 1, day)));
+            note = ` · ${this.escapeHtml(get('place_weekend_note', { date }))}`;
+        }
+        const label = get(weekend ? 'place_weekend' : 'place_records', { rank: Number(place.rank) });
+        const href = BoxOfficeService.pageUrl(weekend ? 'now' : 'records', place.slug);
+        return `<div class="meta-finance-place">
+            <span class="meta-finance-place__text">${this.escapeHtml(label)}${note}</span>
+            <a class="meta-finance-place__link" href="${this.escapeHtml(href)}">${this.escapeHtml(get(weekend ? 'open_chart' : 'open_records'))}</a>
+        </div>`;
     }
 
     translateStatus(status) {

@@ -336,6 +336,118 @@
     transform: translateX(3px);
 }
 
+/* «Сейчас в кино»: the weekend's top six (HomeBoxOffice.js) */
+.box-office-row__date {
+    color: var(--theme-text-secondary);
+    font-size: var(--font-size-sm);
+    font-weight: 400;
+    letter-spacing: 0;
+}
+
+.box-office-row {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 16px;
+}
+
+@media (max-width: 1024px) {
+    .box-office-row {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+.box-office-card {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    color: inherit;
+    text-decoration: none;
+    cursor: var(--cursor-pointer, pointer);
+}
+
+.box-office-card__poster {
+    position: relative;
+    display: block;
+    aspect-ratio: 2 / 3;
+    max-width: 100%;
+    overflow: hidden;
+    border-radius: var(--radius-lg);
+    background: var(--ui-color-surface-muted);
+}
+
+.box-office-card__poster img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform var(--motion-duration-base) var(--motion-ease-out);
+}
+
+.box-office-card:hover .box-office-card__poster img {
+    transform: scale(1.03);
+}
+
+.box-office-card__rank {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    display: grid;
+    place-items: center;
+    min-width: 26px;
+    height: 26px;
+    padding: 0 4px;
+    box-sizing: border-box;
+    border-radius: var(--radius-sm);
+    background: var(--ui-color-surface);
+    color: var(--ui-color-content);
+    font-size: var(--font-size-xs);
+    font-weight: 700;
+    box-shadow: var(--elevation-1);
+}
+
+.box-office-card__rank--top {
+    background: var(--ui-color-content);
+    color: var(--theme-bg-primary);
+}
+
+.box-office-card__title {
+    overflow: hidden;
+    color: var(--theme-text-primary);
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.box-office-card:hover .box-office-card__title {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.box-office-card__gross {
+    margin-top: -4px;
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.box-office-card__gross span {
+    color: var(--theme-text-secondary);
+    font-weight: 400;
+}
+
+.box-office-card:focus-visible {
+    outline: 2px solid var(--ui-color-content);
+    outline-offset: 4px;
+    border-radius: var(--radius-lg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .box-office-card__poster img {
+        transition: none;
+    }
+}
+
 /* ==========================================================================
    5. Discrete Responsive Grid (Zero Ragged Ends)
    ========================================================================== */

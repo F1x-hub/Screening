@@ -109,6 +109,22 @@
                 </div>
             </section>
 
+            <!-- Box office: the weekend's top films (HomeBoxOffice.js). Below Films, so nothing
+                 above Films moves when it appears; hidden until there is a chart to show. -->
+            <section id="box-office-section" class="category-section" aria-labelledby="box-office-title" hidden>
+                <div class="section-header">
+                    <div class="section-header-title">
+                        <svg data-icon="CHART_BARS" class="section-header-icon" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M4 10H6A1 1 0 0 1 7 11V16A1 1 0 0 1 6 17H4A1 1 0 0 1 3 16V11A1 1 0 0 1 4 10ZM9 3H11A1 1 0 0 1 12 4V16A1 1 0 0 1 11 17H9A1 1 0 0 1 8 16V4A1 1 0 0 1 9 3ZM14 7H16A1 1 0 0 1 17 8V16A1 1 0 0 1 16 17H14A1 1 0 0 1 13 16V8A1 1 0 0 1 14 7Z"/></svg>
+                        <h2 id="box-office-title"><span data-i18n="home.sections.box_office">Сейчас в кино</span> <span class="box-office-row__date" id="box-office-date"></span></h2>
+                    </div>
+                    <a href="../box-office/box-office.html" class="section-see-all">
+                        <span data-i18n="home.see_all.box_office">Весь прокат</span>
+                        <svg data-icon="ARROW_RIGHT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10H16M11 5L16 10L11 15"/></svg>
+                    </a>
+                </div>
+                <div class="box-office-row" id="box-office-grid" role="list" data-i18n="[aria-label]home.box_office_label" aria-label="Прокат: лучшие фильмы уикенда в США и Канаде"></div>
+            </section>
+
             <!-- Series Section -->
             <section id="series-section" class="category-section">
                 <div class="section-header">
@@ -166,6 +182,7 @@
     <script defer src="../../shared/config/kinopoisk.config.js"></script>
     <script defer src="../../shared/utils/MediaClassifier.js"></script>
     <script defer src="../../shared/services/TMDBService.js"></script>
+    <script defer src="../../shared/services/BoxOfficeService.js"></script>
     <script defer src="../../shared/services/TmdbFallbackQueueService.js"></script>
     <script defer src="../../shared/services/KinopoiskGraphqlService.js"></script>
     <script defer src="../../shared/services/KinopoiskService.js"></script>
@@ -208,6 +225,7 @@
     <script defer src="HomeSeasonalBanner.js"></script>
     <script type="module" src="../../shared/i18n/I18n.js"></script>
     <script defer src="home.js"></script>
+    <script defer src="HomeBoxOffice.js"></script>
     <script defer src="../../shared/components/ReportWidget.js"></script>
 </body>
 </html>

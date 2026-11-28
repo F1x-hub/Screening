@@ -103,4 +103,28 @@ assert(chartHtml.includes('the-numbers-chart__tooltip'), 'Chart should include t
 assert(chartHtml.includes('data-chart-median="28"'), 'Chart points should carry comparison values for the tooltip');
 assert.equal(manager.renderTheNumbersChart({ boxOffice: { chart: null } }), '', 'Missing chart data should render nothing');
 
+// The film's place in «Прокат»: a line in the The Numbers group with a link to the chart.
+assert.equal(manager.renderBoxOfficePlace({ kind: 'weekend', rank: 2, slug: 'X-(2026)' }), '', 'no place line without BoxOfficeService');
+context.BoxOfficeService = require('../src/shared/services/BoxOfficeService.js');
+context.Intl = Intl;
+const placeTexts = {
+    'box_office.place_weekend': '№{rank} в прокате США и Канады',
+    'box_office.place_weekend_note': 'уикенд {date}',
+    'box_office.place_records': '№{rank} среди самых кассовых фильмов мира',
+    'box_office.open_chart': 'Весь прокат',
+    'box_office.open_records': 'Все рекорды'
+};
+context.i18n.get = key => placeTexts[key] || key;
+context.i18n.currentLocale = 'ru';
+manager.renderBoxOfficePlace = MovieDetailsManager.prototype.renderBoxOfficePlace;
+const weekendPlace = manager.renderBoxOfficePlace({ kind: 'weekend', rank: 2, date: '2026-11-20', slug: 'I-Play-Rocky-(2026)' });
+assert.match(weekendPlace, /№2 в прокате США и Канады · уикенд 20 ноября/);
+assert.match(weekendPlace, /href="src\/pages\/box-office\/box-office.html\?film=I-Play-Rocky-\(2026\)#now"/);
+assert.match(weekendPlace, />Весь прокат</);
+const recordsPlace = manager.renderBoxOfficePlace({ kind: 'records', rank: 12, slug: 'Avatar-(2009)' });
+assert.match(recordsPlace, /№12 среди самых кассовых фильмов мира/);
+assert.match(recordsPlace, /#records"/);
+const placedHtml = manager.renderFinanceMetaItem({ ...financeMovie, boxOffice: { ...financeMovie.boxOffice, chartPlace: { kind: 'records', rank: 12, slug: 'Avatar-(2009)' } } });
+assert.match(placedHtml, /meta-finance-subgroup--the-numbers[\s\S]*meta-finance-place/, 'the place sits in the The Numbers group');
+
 console.log('TheNumbers finance rendering tests passed');

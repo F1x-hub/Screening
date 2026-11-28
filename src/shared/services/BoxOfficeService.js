@@ -1,0 +1,504 @@
+/**
+ * BoxOfficeService - the «Прокат» page's data, read from The Numbers' public chart pages.
+ *
+ * Same policy as TheNumbersService: personal use, a few pages, no cookies, and a local
+ * cache, so an open page costs at most one request per chart per cache period. Parsing is
+ * plain text matching on the tables, so it also runs in Node tests.
+ *
+ * Pages read: the current domestic weekend chart (and the one before it, for the change),
+ * the all-time worldwide and domestic records, and a year's top 100 domestic grosses, which
+ * also carry each film's genre. The Numbers no longer publishes market-by-year or genre-share
+ * pages, so the page counts those from the yearly top 100 and says so.
+ *
+ * Films are matched to TMDB by English title and year, for the Russian title, the poster and
+ * the link to the film page. A film without a confident match keeps its English title and no link.
+ */
+class BoxOfficeService {
+    static HOST = 'https://www.the-numbers.com';
+    static PATHS = {
+        weekend: '/weekend-box-office-chart',
+        worldRecords: '/box-office-records/worldwide/all-movies/cumulative/all-time',
+        domesticRecords: '/box-office-records/domestic/all-movies/cumulative/all-time',
+        year: year => `/market/${year}/top-grossing-movies`
+    };
+    static CACHE_PREFIX = 'box_office_v1_';
+    static MATCH_KEY = 'box_office_tmdb_matches_v1';
+    static HOUR = 60 * 60 * 1000;
+    static TTL = {
+        weekend: 6 * BoxOfficeService.HOUR,
+        records: 24 * BoxOfficeService.HOUR,
+        currentYear: 24 * BoxOfficeService.HOUR,
+        pastYear: 30 * 24 * BoxOfficeService.HOUR,
+        match: 30 * 24 * BoxOfficeService.HOUR,
+        noMatch: 3 * 24 * BoxOfficeService.HOUR
+    };
+    /** The first year The Numbers' yearly tables are complete for. */
+    static FIRST_YEAR = 1995;
+
+    constructor(options = {}) {
+        this.storage = options.storage || (typeof chrome !== 'undefined' ? chrome.storage?.local : null);
+        this.fetchImpl = options.fetchImpl || (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
+        this.tmdbService = options.tmdbService || null;
+        this.now = options.now || (() => Date.now());
+        this.inFlight = new Map();
+        this.matchesPromise = null;
+    }
+
+    // ----- text helpers -----
+
+    static decodeEntities(value) {
+        return String(value || '')
+            .replace(/&nbsp;/g, ' ')
+            .replace(/&amp;/g, '&')
+            .replace(/&quot;/g, '"')
+            .replace(/&#0?39;|&apos;/g, "'")
+            .replace(/&lt;/g, '<')
+            .replace(/&gt;/g, '>')
+            .replace(/&larr;/g, '←')
+            .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
+            .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCodePoint(parseInt(code, 16)));
+    }
+
+    static text(html) {
+        return this.decodeEntities(String(html || '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+    }
+
+    /** "$1,234,567" → 1234567; anything else → null. */
+    static money(value) {
+        const match = /-?\$?\s*([\d,]+(?:\.\d+)?)/.exec(this.text(value));
+        if (!match) return null;
+        const number = Number(match[1].replace(/,/g, ''));
+        return Number.isFinite(number) ? number : null;
+    }
+
+    static integer(value) {
+        const digits = this.text(value).replace(/[^\d-]/g, '');
+        if (!digits || digits === '-') return null;
+        const number = Number(digits);
+        return Number.isFinite(number) ? number : null;
+    }
+
+    /** "+1,788%" → 1788, "-59%" → -59, empty → null. */
+    static percent(value) {
+        const match = /([+-]?[\d,]+(?:\.\d+)?)\s*%/.exec(this.text(value));
+        return match ? Number(match[1].replace(/,/g, '')) : null;
+    }
+
+    static MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+
+    /** "November 20, 2026" or "Apr 4, 2025" → "2026-11-20"; anything else → null. */
+    static isoDate(value) {
+        const match = /([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),\s*(\d{4})/.exec(this.text(value));
+        if (!match) return null;
+        const month = this.MONTHS[match[1].toLowerCase()];
+        if (month === undefined) return null;
+        return `${match[3]}-${String(month + 1).padStart(2, '0')}-${String(match[2]).padStart(2, '0')}`;
+    }
+
+    /**
+     * A film's identity from its link: "/movie/Cat-in-the-Hat-The-(2026)" → the slug, the
+     * year and a readable title, used when the link text is cut short ("The Force �").
+     */
+    static film(cellHtml) {
+        const link = /<a[^>]*href="(\/movie\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/.exec(cellHtml || '');
+        if (!link) return null;
+        const slug = link[1].replace(/^\/movie\//, '');
+        const yearMatch = /\((\d{4})(?:-[^)]*)?\)\s*$/.exec(slug);
+        let fromSlug = slug.replace(/-?\([^)]*\)\s*$/, '').replace(/-/g, ' ').trim();
+        // The Numbers moves a leading article to the end: "Cat in the Hat The".
+        const article = /^(.*)\s(The|A|An)$/.exec(fromSlug);
+        if (article) fromSlug = `${article[2]} ${article[1]}`;
+        const shown = this.text(link[2]);
+        const truncated = !shown || /[\uFFFD\u2026]|\.\.\.$/.test(shown);
+        const title = truncated ? fromSlug : shown;
+        return {
+            slug,
+            url: `${this.HOST}${link[1]}`,
+            title,
+            // The Numbers numbers Star Wars episodes in the title; TMDB does not.
+            searchTitle: title.replace(/\bEp\.?\s+[IVXLC]+:?\s*/, '').trim(),
+            year: yearMatch ? Number(yearMatch[1]) : null
+        };
+    }
+
+    static tableBody(html, tableClass = null) {
+        const source = String(html || '');
+        const start = tableClass ? source.indexOf(`<table class="${tableClass}">`) : source.indexOf('<table');
+        if (start < 0) return { rows: [], foot: '' };
+        const end = source.indexOf('</table>', start);
+        const table = source.slice(start, end < 0 ? undefined : end);
+        const bodyStart = table.indexOf('<tbody>');
+        const bodyEnd = table.indexOf('</tbody>');
+        const body = bodyStart >= 0 ? table.slice(bodyStart, bodyEnd < 0 ? undefined : bodyEnd) : table;
+        const rows = [...body.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)]
+            .map(row => [...row[1].matchAll(/<td\b([^>]*)>([\s\S]*?)<\/td>/g)].map(cell => ({ attrs: cell[1], html: cell[2] })))
+            .filter(cells => cells.length > 0);
+        const footStart = table.indexOf('<tfoot>');
+        return { rows, foot: footStart >= 0 ? table.slice(footStart) : '' };
+    }
+
+    static heading(html) {
+        const match = /<h1[^>]*>([\s\S]*?)<\/h1>/.exec(String(html || ''));
+        return match ? this.text(match[1]) : '';
+    }
+
+    // ----- parsers -----
+
+    /** The domestic weekend chart: every film reported, the total and the weekend before. */
+    static parseWeekend(html) {
+        const heading = this.heading(html);
+        const { rows, foot } = this.tableBody(html, 'chart-desktop');
+        const films = rows.map(cells => {
+            if (cells.length < 9) return null;
+            const film = this.film(cells[2].html);
+            if (!film) return null;
+            const previous = this.text(cells[1].html).replace(/[()]/g, '');
+            const rank = this.integer(cells[0].html);
+            return {
+                ...film,
+                rank,
+                previousRank: /^\d+$/.test(previous) ? Number(previous) : null,
+                isNew: previous.toLowerCase() === 'new',
+                gross: this.money(cells[3].html),
+                estimate: /chart_estimate/.test(cells[3].attrs),
+                change: this.percent(cells[4].html),
+                theaters: this.integer(cells[5].html),
+                average: this.money(cells[6].html),
+                total: this.money(cells[7].html),
+                days: this.integer(cells[8].html)
+            };
+        }).filter(film => film && film.gross !== null);
+        const previous = /href='(\/box-office-chart\/weekend\/(\d{4})\/(\d{2})\/(\d{2}))'[^>]*>\s*(?:&larr;|←)/.exec(String(html || ''));
+        const totalMatch = /<b>\s*(\$[\d,]+)\s*<\/b>\s*<\/td>\s*<td[^>]*>\s*<b>\s*total box office/i.exec(foot);
+        const reporting = /Reporting movies:\s*(\d+)/i.exec(foot);
+        return {
+            date: this.isoDate(heading),
+            heading,
+            films,
+            total: totalMatch ? this.money(totalMatch[1]) : films.reduce((sum, film) => sum + (film.gross || 0), 0),
+            reporting: reporting ? Number(reporting[1]) : films.length,
+            previousPath: previous ? previous[1] : null,
+            previousDate: previous ? `${previous[2]}-${previous[3]}-${previous[4]}` : null
+        };
+    }
+
+    /** All-time worldwide records: worldwide, domestic and international grosses. */
+    static parseWorldRecords(html) {
+        const { rows } = this.tableBody(html);
+        return rows.map(cells => {
+            if (cells.length < 6) return null;
+            const film = this.film(cells[1].html);
+            if (!film) return null;
+            return {
+                ...film,
+                rank: this.integer(cells[0].html),
+                worldwide: this.money(cells[2].html),
+                domestic: this.money(cells[3].html),
+                international: this.money(cells[4].html),
+                domesticShare: this.percent(cells[5].html)
+            };
+        }).filter(row => row && row.worldwide !== null);
+    }
+
+    /** All-time domestic records: release date, distributor, genre and gross. */
+    static parseDomesticRecords(html) {
+        const { rows } = this.tableBody(html);
+        return rows.map(cells => {
+            if (cells.length < 6) return null;
+            const film = this.film(cells[1].html);
+            if (!film) return null;
+            return {
+                ...film,
+                rank: this.integer(cells[0].html),
+                releaseDate: this.isoDate(cells[2].html),
+                distributor: this.text(cells[3].html),
+                genre: this.text(cells[4].html),
+                domestic: this.money(cells[5].html),
+                tickets: this.integer(cells[6]?.html)
+            };
+        }).filter(row => row && row.domestic !== null);
+    }
+
+    /** A year's top 100 domestic grosses, each with its genre. */
+    static parseYear(html) {
+        const { rows } = this.tableBody(html);
+        return rows.map(cells => {
+            if (cells.length < 6) return null;
+            const film = this.film(cells[1].html);
+            if (!film) return null;
+            return {
+                ...film,
+                rank: this.integer(cells[0].html),
+                distributor: this.text(cells[2].html),
+                genre: this.text(cells[3].html),
+                releaseDate: this.isoDate(cells[4].html),
+                gross: this.money(cells[5].html),
+                tickets: this.integer(cells[6]?.html)
+            };
+        }).filter(row => row && row.gross !== null);
+    }
+
+    /** Genre totals and shares from a year's films, largest first. */
+    static genreTotals(films) {
+        const byGenre = new Map();
+        for (const film of films || []) {
+            const genre = film.genre || 'Other';
+            const entry = byGenre.get(genre) || { genre, gross: 0, films: [] };
+            entry.gross += film.gross || 0;
+            entry.films.push(film);
+            byGenre.set(genre, entry);
+        }
+        const total = [...byGenre.values()].reduce((sum, entry) => sum + entry.gross, 0);
+        return [...byGenre.values()]
+            .map(entry => ({ ...entry, share: total > 0 ? entry.gross / total : 0, films: entry.films.sort((a, b) => b.gross - a.gross) }))
+            .sort((a, b) => b.gross - a.gross);
+    }
+
+    // ----- fetching and cache -----
+
+    async fetchHtml(path) {
+        if (!this.fetchImpl) throw new Error('BOX_OFFICE_FETCH_UNAVAILABLE');
+        const response = await this.fetchImpl(`${BoxOfficeService.HOST}${path}`, {
+            method: 'GET',
+            credentials: 'omit',
+            cache: 'no-store',
+            headers: { Accept: 'text/html,application/xhtml+xml' }
+        });
+        if (!response.ok) throw new Error(`BOX_OFFICE_HTTP_${response.status}`);
+        return response.text();
+    }
+
+    async readCache(key) {
+        if (!this.storage?.get) return null;
+        const fullKey = `${BoxOfficeService.CACHE_PREFIX}${key}`;
+        const stored = await this.storage.get(fullKey);
+        return stored?.[fullKey] || null;
+    }
+
+    async writeCache(key, data) {
+        if (!this.storage?.set) return;
+        await this.storage.set({ [`${BoxOfficeService.CACHE_PREFIX}${key}`]: { data, fetchedAt: this.now() } });
+    }
+
+    /**
+     * A parsed page from the cache while it is fresh, otherwise from the site. When the site
+     * fails, the last copy is returned marked stale, so the page still shows something.
+     */
+    async load(key, path, parse, ttl, { force = false } = {}) {
+        if (this.inFlight.has(key)) return this.inFlight.get(key);
+        const promise = (async () => {
+            const cached = await this.readCache(key);
+            const age = this.now() - Number(cached?.fetchedAt || 0);
+            if (!force && cached && age >= 0 && age < ttl) return { data: cached.data, fetchedAt: cached.fetchedAt, stale: false };
+            try {
+                const data = parse(await this.fetchHtml(path));
+                await this.writeCache(key, data);
+                return { data, fetchedAt: this.now(), stale: false };
+            } catch (error) {
+                if (cached) return { data: cached.data, fetchedAt: cached.fetchedAt, stale: true, error: error.message };
+                throw error;
+            }
+        })().finally(() => this.inFlight.delete(key));
+        this.inFlight.set(key, promise);
+        return promise;
+    }
+
+    getWeekend(options) {
+        return this.load('weekend', BoxOfficeService.PATHS.weekend, html => BoxOfficeService.parseWeekend(html), BoxOfficeService.TTL.weekend, options);
+    }
+
+    /** A past weekend never changes once its actuals are in; it keeps for the year cache's time. */
+    getWeekendAt(path, options) {
+        if (!/^\/box-office-chart\/weekend\/\d{4}\/\d{2}\/\d{2}$/.test(String(path || ''))) {
+            return Promise.reject(new Error('BOX_OFFICE_BAD_PATH'));
+        }
+        return this.load(`weekend_${path.split('/').slice(-3).join('-')}`, path, html => BoxOfficeService.parseWeekend(html), BoxOfficeService.TTL.pastYear, options);
+    }
+
+    getRecords(scope = 'world', options) {
+        return scope === 'domestic'
+            ? this.load('records_domestic', BoxOfficeService.PATHS.domesticRecords, html => BoxOfficeService.parseDomesticRecords(html), BoxOfficeService.TTL.records, options)
+            : this.load('records_world', BoxOfficeService.PATHS.worldRecords, html => BoxOfficeService.parseWorldRecords(html), BoxOfficeService.TTL.records, options);
+    }
+
+    getYear(year, options) {
+        const current = new Date(this.now()).getFullYear();
+        const value = Number(year);
+        if (!Number.isInteger(value) || value < BoxOfficeService.FIRST_YEAR || value > current) {
+            return Promise.reject(new Error('BOX_OFFICE_BAD_YEAR'));
+        }
+        const ttl = value >= current - 1 ? BoxOfficeService.TTL.currentYear : BoxOfficeService.TTL.pastYear;
+        return this.load(`year_${value}`, BoxOfficeService.PATHS.year(value), html => BoxOfficeService.parseYear(html), ttl, options);
+    }
+
+    // ----- a film's place -----
+
+    /** "https://www.the-numbers.com/movie/Avatar-(2009)#tab=summary" → "Avatar-(2009)". */
+    static slugFromUrl(url) {
+        const match = /^https:\/\/www\.the-numbers\.com\/movie\/([^?#/]+)/.exec(String(url || ''));
+        if (!match) return null;
+        try { return decodeURIComponent(match[1]); } catch { return match[1]; }
+    }
+
+    /** The «Прокат» page, open on a tab with one film marked. */
+    static pageUrl(tab = 'now', slug = null) {
+        const query = slug ? `?film=${encodeURIComponent(slug)}` : '';
+        const path = `src/pages/box-office/box-office.html${query}#${tab}`;
+        return typeof chrome !== 'undefined' && chrome.runtime?.getURL ? chrome.runtime.getURL(path) : path;
+    }
+
+    /**
+     * The film page for a TMDB match, opened the way Home's TMDB-only cards open it: the
+     * film page finds the Kinopoisk entry itself.
+     */
+    static filmPageUrl(film, match) {
+        const params = new URLSearchParams({
+            resolveTmdbId: String(match.tmdbId),
+            source: 'home-tmdb-only',
+            title: match.title || film.title,
+            originalTitle: match.originalTitle || film.title,
+            year: String(match.year || film.year || ''),
+            mediaType: 'movie'
+        });
+        const path = `src/pages/movie-details/movie-details.html?${params}`;
+        return typeof chrome !== 'undefined' && chrome.runtime?.getURL ? chrome.runtime.getURL(path) : path;
+    }
+
+    /**
+     * Where a film stands, by its The Numbers page: its rank in the current weekend chart
+     * (asked only for films of this or last year), otherwise its place in the all-time
+     * worldwide records, otherwise null. Both charts come from the cache when fresh.
+     */
+    async findChartPlace(sourceUrl, { year = null } = {}) {
+        const slug = BoxOfficeService.slugFromUrl(sourceUrl);
+        if (!slug) return null;
+        const currentYear = new Date(this.now()).getFullYear();
+        if (!year || Number(year) >= currentYear - 1) {
+            try {
+                const { data } = await this.getWeekend();
+                const film = data.films.find(entry => entry.slug === slug && entry.rank);
+                if (film) return { kind: 'weekend', rank: film.rank, days: film.days, date: data.date, slug };
+            } catch { /* fall through to the records */ }
+        }
+        try {
+            const { data } = await this.getRecords('world');
+            const film = data.find(entry => entry.slug === slug);
+            if (film) return { kind: 'records', rank: film.rank, slug };
+        } catch { /* no place */ }
+        return null;
+    }
+
+    // ----- TMDB matching -----
+
+    static normalizeTitle(value) {
+        return String(value || '')
+            .toLowerCase()
+            .normalize('NFKD')
+            .replace(/[\u0300-\u036F]/g, '')
+            .replace(/&/g, ' and ')
+            .replace(/[^\p{L}\p{N}]+/gu, ' ')
+            .replace(/\b(the|a|an)\b/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    /**
+     * The TMDB result that is this film: its year within one of The Numbers' year (or no
+     * year to check) and its original or English title the same. Nothing else counts, so a
+     * film never gets a stranger's poster.
+     */
+    static pickMatch(film, candidates) {
+        const wanted = this.normalizeTitle(film.searchTitle || film.title);
+        if (!wanted) return null;
+        const scored = (candidates || []).map(candidate => {
+            const year = Number(String(candidate.release_date || '').slice(0, 4)) || null;
+            const titles = [candidate.original_title, candidate.title, candidate.original_name, candidate.name]
+                .map(title => this.normalizeTitle(title)).filter(Boolean);
+            const sameTitle = titles.includes(wanted);
+            const yearOk = !film.year || !year || Math.abs(year - film.year) <= 1;
+            return { candidate, sameTitle, yearOk, exactYear: film.year && year === film.year };
+        }).filter(entry => entry.sameTitle && entry.yearOk);
+        scored.sort((a, b) => Number(b.exactYear) - Number(a.exactYear)
+            || (b.candidate.popularity || 0) - (a.candidate.popularity || 0));
+        return scored[0]?.candidate || null;
+    }
+
+    async readMatches() {
+        if (!this.matchesPromise) {
+            this.matchesPromise = (async () => {
+                if (!this.storage?.get) return {};
+                const stored = await this.storage.get(BoxOfficeService.MATCH_KEY);
+                return stored?.[BoxOfficeService.MATCH_KEY] || {};
+            })();
+        }
+        return this.matchesPromise;
+    }
+
+    async writeMatches(matches) {
+        if (!this.storage?.set) return;
+        // Keep the store small: the newest 600 films are far more than the page shows.
+        const entries = Object.entries(matches).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, 600);
+        await this.storage.set({ [BoxOfficeService.MATCH_KEY]: Object.fromEntries(entries) });
+    }
+
+    /**
+     * TMDB details for each film, keyed by The Numbers slug: { tmdbId, title, originalTitle,
+     * posterPath, year } or null when no confident match. Known answers come from the cache;
+     * the rest are searched a few at a time. onMatch is called as each answer arrives.
+     */
+    async matchFilms(films, { onMatch = null } = {}) {
+        const matches = await this.readMatches();
+        const now = this.now();
+        const result = {};
+        const pending = [];
+        for (const film of films || []) {
+            if (!film?.slug || result[film.slug] !== undefined) continue;
+            const known = matches[film.slug];
+            const ttl = known?.match ? BoxOfficeService.TTL.match : BoxOfficeService.TTL.noMatch;
+            if (known && now - (known.at || 0) < ttl) {
+                result[film.slug] = known.match || null;
+            } else {
+                result[film.slug] = null;
+                pending.push(film);
+            }
+        }
+        Object.entries(result).forEach(([slug, match]) => { if (match) onMatch?.(slug, match); });
+        if (!pending.length || !this.tmdbService?.searchByTitleYearCandidates) return result;
+
+        let changed = false;
+        const queue = [...pending];
+        const worker = async () => {
+            while (queue.length) {
+                const film = queue.shift();
+                try {
+                    const candidates = await this.tmdbService.searchByTitleYearCandidates(film.searchTitle || film.title, film.year || '', 'movie');
+                    let picked = BoxOfficeService.pickMatch(film, candidates);
+                    // A year The Numbers files under the North American release can be TMDB's
+                    // year before; search again without it before giving up.
+                    if (!picked && film.year) {
+                        picked = BoxOfficeService.pickMatch(film, await this.tmdbService.searchByTitleYearCandidates(film.searchTitle || film.title, '', 'movie'));
+                    }
+                    const match = picked ? {
+                        tmdbId: picked.id,
+                        title: picked.title || picked.original_title || film.title,
+                        originalTitle: picked.original_title || film.title,
+                        posterPath: picked.poster_path || null,
+                        year: Number(String(picked.release_date || '').slice(0, 4)) || film.year || null
+                    } : null;
+                    matches[film.slug] = { match, at: this.now() };
+                    result[film.slug] = match;
+                    changed = true;
+                    if (match) onMatch?.(film.slug, match);
+                } catch {
+                    // TMDB is unavailable: leave the film unmatched without caching the miss.
+                }
+            }
+        };
+        await Promise.all(Array.from({ length: Math.min(4, queue.length) }, worker));
+        if (changed) await this.writeMatches(matches);
+        return result;
+    }
+}
+
+if (typeof module !== 'undefined' && module.exports) module.exports = BoxOfficeService;
+if (typeof globalThis !== 'undefined') globalThis.BoxOfficeService = BoxOfficeService;

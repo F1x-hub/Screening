@@ -2846,8 +2846,29 @@ class MovieDetailsManager {
             const snapshot = this.getRenderEnrichmentSnapshot(movie.kinopoiskId);
             if (snapshot) snapshot.boxOffice = boxOffice;
             this.updateFinanceSection(updatedMovie, pageContext);
+            this.loadBoxOfficePlace(movie, boxOffice, pageContext);
         } catch (error) {
             console.info('[MovieDetails] The Numbers data unavailable:', error.message);
+        }
+    }
+
+    /**
+     * The film's place in the «Прокат» charts: this weekend's rank for a recent film, else
+     * its place among the all-time worldwide records. Both charts are cached, so this costs
+     * at most one request per chart per cache period. No place, no line.
+     */
+    async loadBoxOfficePlace(movie, boxOffice, pageContext) {
+        if (typeof BoxOfficeService !== 'function' || !boxOffice?.sourceUrl || boxOffice.chartPlace !== undefined) return;
+        try {
+            const place = await new BoxOfficeService().findChartPlace(boxOffice.sourceUrl, { year: movie?.year });
+            if (!place || !this.isPageContextCurrent(pageContext) || this.selectedMovie?.boxOffice?.sourceUrl !== boxOffice.sourceUrl) return;
+            const placed = { ...this.selectedMovie.boxOffice, chartPlace: place };
+            this.selectedMovie = { ...this.selectedMovie, boxOffice: placed };
+            const snapshot = this.getRenderEnrichmentSnapshot(movie.kinopoiskId);
+            if (snapshot) snapshot.boxOffice = placed;
+            this.updateFinanceSection(this.selectedMovie, pageContext);
+        } catch (error) {
+            console.info('[MovieDetails] Box office place unavailable:', error.message);
         }
     }
 

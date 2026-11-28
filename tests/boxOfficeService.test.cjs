@@ -1,0 +1,149 @@
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const BoxOfficeService = require('../src/shared/services/BoxOfficeService.js');
+
+const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures', 'the-numbers', name), 'utf8');
+
+(async () => {
+    // Weekend chart: ranks, the previous rank or «new», money, percentages and the total.
+    const weekend = BoxOfficeService.parseWeekend(fixture('weekend.html'));
+    assert.equal(weekend.date, '2026-11-20');
+    assert.equal(weekend.previousPath, '/box-office-chart/weekend/2026/11/13');
+    assert.equal(weekend.previousDate, '2026-11-13');
+    assert.equal(weekend.total, 166569465, 'the total comes from the table foot, not the shown rows');
+    assert.equal(weekend.reporting, 64);
+    assert.equal(weekend.films.length, 14);
+    const [first, second, third] = weekend.films;
+    assert.deepEqual(
+        { rank: first.rank, isNew: first.isNew, previousRank: first.previousRank, gross: first.gross, change: first.change, theaters: first.theaters, average: first.average, total: first.total, days: first.days, year: first.year },
+        { rank: 1, isNew: true, previousRank: null, gross: 119318775, change: null, theaters: 4018, average: 29696, total: 119318775, days: 3, year: 2026 }
+    );
+    assert.equal(first.title, 'The Hunger Games: Sunrise on the Reaping');
+    assert.equal(second.previousRank, null, '«(-)» is a film back in the chart, not a new one');
+    assert.equal(second.isNew, false);
+    assert.equal(second.change, 1788);
+    assert.equal(third.previousRank, 1);
+    assert.equal(third.change, -59);
+    assert.equal(weekend.films.find(film => film.slug === 'Godzilla-Minus-Zero-(2026-Japan)').year, 2026, 'a country in the slug keeps the year');
+    assert.equal(weekend.films.some(film => film.estimate), true, 'estimated grosses are flagged');
+
+    // Worldwide records, with a title the site cut short.
+    const world = BoxOfficeService.parseWorldRecords(fixture('records-worldwide.html'));
+    assert.equal(world.length, 8);
+    assert.deepEqual(
+        { rank: world[0].rank, title: world[0].title, worldwide: world[0].worldwide, domestic: world[0].domestic, international: world[0].international, share: world[0].domesticShare, year: world[0].year },
+        { rank: 1, title: 'Avengers: Endgame', worldwide: 2942653044, domestic: 898471864, international: 2044181180, share: 30.5, year: 2019 }
+    );
+    const starWars = world.find(row => row.slug === 'Star-Wars-Ep-VII-The-Force-Awakens');
+    assert.equal(starWars.title, 'Star Wars Ep VII The Force Awakens', 'a cut title falls back to the slug');
+    assert.equal(starWars.year, null);
+    assert.equal(starWars.searchTitle, 'Star Wars The Force Awakens', 'TMDB has no episode number in the title');
+
+    // Domestic records and a year's top 100 carry the genre.
+    const domestic = BoxOfficeService.parseDomesticRecords(fixture('records-domestic.html'));
+    assert.equal(domestic[0].title, 'Spider-Man: Brand New Day');
+    assert.equal(domestic[0].releaseDate, '2026-07-31');
+    assert.equal(domestic[0].genre, 'Action');
+    assert.equal(domestic[0].domestic, 959075158);
+
+    const year = BoxOfficeService.parseYear(fixture('year-2025.html'));
+    assert.equal(year.length, 12);
+    assert.deepEqual(
+        { title: year[0].title, genre: year[0].genre, distributor: year[0].distributor, releaseDate: year[0].releaseDate, gross: year[0].gross, tickets: year[0].tickets },
+        { title: 'A Minecraft Movie', genre: 'Adventure', distributor: 'Warner Bros.', releaseDate: '2025-04-04', gross: 424087780, tickets: 35458844 }
+    );
+    assert.equal(year[1].title, 'Lilo & Stitch', 'entities are decoded');
+
+    const genres = BoxOfficeService.genreTotals(year);
+    const total = year.reduce((sum, film) => sum + film.gross, 0);
+    assert.equal(genres.reduce((sum, genre) => sum + genre.gross, 0), total);
+    assert.ok(Math.abs(genres.reduce((sum, genre) => sum + genre.share, 0) - 1) < 1e-9);
+    assert.ok(genres.every((genre, i) => i === 0 || genres[i - 1].gross >= genre.gross), 'largest genre first');
+    assert.ok(genres[0].films.every((film, i, list) => i === 0 || list[i - 1].gross >= film.gross));
+
+    // Slug titles put the moved article back in front.
+    assert.equal(BoxOfficeService.film('<a href="/movie/Cat-in-the-Hat-The-(2026)">The Cat in the Hat</a>').title, 'The Cat in the Hat');
+    assert.equal(BoxOfficeService.film('<a href="/movie/Cat-in-the-Hat-The-(2026)">The Cat in …</a>').title, 'The Cat in the Hat');
+
+    // Matching: same title and a near year, or nothing.
+    const film = { title: 'Superman', searchTitle: 'Superman', year: 2025 };
+    assert.equal(BoxOfficeService.pickMatch(film, [
+        { id: 1, title: 'Супермен', original_title: 'Superman', release_date: '1978-12-14', popularity: 50 },
+        { id: 2, title: 'Супермен', original_title: 'Superman', release_date: '2025-07-09', popularity: 90 }
+    ]).id, 2);
+    assert.equal(BoxOfficeService.pickMatch(film, [{ id: 3, title: 'Superman & Lois', original_title: 'Superman & Lois', release_date: '2025-01-01' }]), null);
+    assert.equal(BoxOfficeService.pickMatch({ title: 'The Cat in the Hat', year: 2026 }, [{ id: 4, original_title: 'Cat in the Hat', release_date: '2026-11-06' }]).id, 4, 'articles do not decide');
+
+    // Cache: a fresh copy is used, a stale one is refreshed, and a failed refresh falls back.
+    const store = {};
+    const storage = { get: async key => ({ [key]: store[key] }), set: async values => Object.assign(store, values) };
+    let now = 1_000_000;
+    let calls = 0;
+    let fail = false;
+    const service = new BoxOfficeService({
+        storage,
+        now: () => now,
+        fetchImpl: async url => {
+            calls += 1;
+            if (fail) return { ok: false, status: 503 };
+            assert.equal(url, 'https://www.the-numbers.com/weekend-box-office-chart');
+            return { ok: true, text: async () => fixture('weekend.html') };
+        }
+    });
+    assert.equal((await service.getWeekend()).data.total, 166569465);
+    await service.getWeekend();
+    assert.equal(calls, 1, 'a fresh copy is not fetched again');
+    now += BoxOfficeService.TTL.weekend + 1;
+    fail = true;
+    const stale = await service.getWeekend();
+    assert.equal(calls, 2);
+    assert.equal(stale.stale, true);
+    assert.equal(stale.data.total, 166569465, 'the last copy shows while the site fails');
+    await assert.rejects(service.getYear(1990), /BOX_OFFICE_BAD_YEAR/);
+    await assert.rejects(service.getWeekendAt('/movie/x'), /BOX_OFFICE_BAD_PATH/);
+
+    // Matches are searched once and remembered, misses too.
+    let searches = 0;
+    const matcher = new BoxOfficeService({
+        storage,
+        now: () => now,
+        tmdbService: {
+            searchByTitleYearCandidates: async (title) => {
+                searches += 1;
+                return title === 'Ebenezer' ? [{ id: 77, title: 'Эбенезер', original_title: 'Ebenezer', release_date: '2026-11-11', poster_path: '/p.jpg' }] : [];
+            }
+        }
+    });
+    const films = [{ slug: 'Ebenezer-(2026)', title: 'Ebenezer', year: 2026 }, { slug: 'Nope-(2026)', title: 'Nope Nope', year: 2026 }];
+    const seen = [];
+    const matched = await matcher.matchFilms(films, { onMatch: slug => seen.push(slug) });
+    assert.deepEqual(matched['Ebenezer-(2026)'], { tmdbId: 77, title: 'Эбенезер', originalTitle: 'Ebenezer', posterPath: '/p.jpg', year: 2026 });
+    assert.equal(matched['Nope-(2026)'], null);
+    assert.deepEqual(seen, ['Ebenezer-(2026)']);
+    const searchesAfterFirst = searches;
+    const again = new BoxOfficeService({ storage, now: () => now, tmdbService: matcher.tmdbService });
+    await again.matchFilms(films);
+    assert.equal(searches, searchesAfterFirst, 'known matches and misses are not searched again');
+
+    // A film's place: the weekend chart for a recent film, the records otherwise.
+    assert.equal(BoxOfficeService.slugFromUrl('https://www.the-numbers.com/movie/Ebenezer-(2026)#tab=summary'), 'Ebenezer-(2026)');
+    assert.equal(BoxOfficeService.slugFromUrl('https://example.com/movie/Ebenezer-(2026)'), null);
+    assert.equal(BoxOfficeService.pageUrl('records', 'Avatar-(2009)'), 'src/pages/box-office/box-office.html?film=Avatar-(2009)#records');
+    const placeStore = {};
+    const placeService = new BoxOfficeService({
+        storage: { get: async key => ({ [key]: placeStore[key] }), set: async values => Object.assign(placeStore, values) },
+        now: () => new Date('2026-11-28T12:00:00Z').getTime(),
+        fetchImpl: async url => ({ ok: true, text: async () => fixture(url.includes('weekend') ? 'weekend.html' : 'records-worldwide.html') })
+    });
+    assert.deepEqual(await placeService.findChartPlace('https://www.the-numbers.com/movie/Ebenezer-(2026)', { year: 2026 }),
+        { kind: 'weekend', rank: 3, days: 10, date: '2026-11-20', slug: 'Ebenezer-(2026)' });
+    assert.deepEqual(await placeService.findChartPlace('https://www.the-numbers.com/movie/Avatar-(2009)', { year: 2009 }),
+        { kind: 'records', rank: 2, slug: 'Avatar-(2009)' });
+    assert.equal(await placeService.findChartPlace('https://www.the-numbers.com/movie/Nobody-(2001)', { year: 2001 }), null);
+
+    console.log('Box office service tests passed');
+})().catch(error => {
+    console.error(error);
+    process.exit(1);
+});

@@ -12,6 +12,8 @@ const files = {
     home: 'src/pages/home/home.css',
     catalog: 'src/pages/catalog/catalog.css',
     downloads: 'src/pages/downloads/downloads.css',
+    // «Прокат»: The Numbers charts; colour only from posters and up/down marks.
+    boxOffice: 'src/pages/box-office/box-office.css',
     // Salvo's page chrome (zalp.js draws the game scene itself).
     zalp: 'src/pages/zalp/zalp.css',
 };

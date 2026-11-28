@@ -686,6 +686,34 @@
     text-transform: uppercase;
 }
 
+/* The film's place in «Прокат»: this weekend's rank or its place in the all-time records. */
+.meta-finance-place {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+    margin: 4px 0 2px;
+    font-size: var(--font-size-sm);
+}
+
+.meta-finance-place__text {
+    color: var(--theme-text-primary);
+    font-weight: 600;
+}
+
+.meta-finance-place__link {
+    color: var(--ui-color-interactive);
+    font-size: var(--font-size-xs);
+    font-weight: 500;
+    text-decoration: none;
+    cursor: var(--cursor-pointer, pointer);
+}
+
+.meta-finance-place__link:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
 .meta-finance-estimated {
     color: var(--theme-text-muted);
     font-size: var(--font-size-2xs);

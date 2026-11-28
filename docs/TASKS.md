@@ -142,6 +142,17 @@ it is built.
 3. **Reactions on the timeline.** In a watch room or on Live, reactions are tied to the
    moment of the film; a later viewing shows above the seek bar where the company laughed
    or jumped. Needs a decision on where reactions are stored and how long.
+4. **Box office page: what is left.** The page is built (2026-11-28): `src/pages/box-office/`,
+   a «Прокат» section in the top bar, data from `BoxOfficeService` (The Numbers chart pages).
+   Not done from the approved mock-up (`docs/mockups/box-office.html`):
+   - hiding the Home «Сейчас в кино» row: Home has no section settings yet;
+   - the Russia market: The Numbers has none, and a Kinopoisk source was not looked at;
+   - budgets and a weekly trend per film in the weekend chart: the chart page has neither,
+     and reading every film's own page costs a request per film;
+   - TMDB matches for films whose TMDB original title differs from The Numbers' English one
+     («Godzilla Minus Zero», «Ramayana»): they show without poster or link rather than risk
+     a wrong one.
+   The navigation the owner chose (2026-11-28) is «Микс» in `docs/mockups/navbar.html`.
 
 ## Film page speed
 

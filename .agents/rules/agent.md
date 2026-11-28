@@ -118,6 +118,21 @@ checklist; `npm run test:visual-design` enforces much of it.
   one way a save becomes `updateRatingText` or `addOrUpdateRating`, and an untouched review is
   never sent. Pages give it the film, the franchise theme and icons, the read and the save; add
   no second rating dialog.
+- **Navigation bar** (`Navigation.js`, `navigation.css`): sections are centred `.nav-item[data-nav-section]`
+  entries; `fitSections()` moves the last ones into «Ещё» (`#navMoreItem`) while they do not fit with
+  16px to spare, and marks «Ещё» when the open page is in it. A new section is one more such entry.
+  The right side is three `.nav-group`s split by thin lines (search with bookmarks, calendar and
+  downloads; radio and games; the account); the radio-and-games group hides itself through `:has()`
+  on the inline `display: none` both are toggled with. The radio is one button whose player opens in
+  `#navRadioPanel` (station choice writes `animeRadioSource`, which the background turns into the
+  stream); Settings still shows and hides it by `#navigationLeft`, and its on/off is read
+  before the first paint because it sits in the bar's flow. Phones (768px and down) keep search,
+  radio and the account in the bar and list sections, lists and games in the burger menu
+  (`.nav-menu-mine` mirrors the downloads and games visibility). Pages can create Navigation twice,
+  so a new toggle needs the `dataset.listenerAttached` guard the account menu uses, or the second
+  instance's click closes what the first opened. Each menu closes on its own outside clicks; the
+  account menu's outside click closes only the account menu (`closeUserDropdown`), not all.
+  `closeAllDropdowns` is for opening one menu.
 - Buttons centre icon and text with an explicit `inline-flex` or `grid` layout and line-height.
   The `M8 5v14l11-7z` Play path needs a 1.5px left and 0.5px up optical correction, only in the
   Play state and only in the control's owner. Controls use the rounded-square radius; circles are
@@ -269,6 +284,20 @@ checklist; `npm run test:visual-design` enforces much of it.
   generated slugs are validated against title, year tolerance and `#movie_finances`; an exact year
   wins over a one-year verified mapping; no cookies; a 24-hour cache; a failure never blocks
   Movie Details.
+- **Box office charts** (`BoxOfficeService`, the «Прокат» page): The Numbers' weekend chart,
+  all-time worldwide and domestic records and `/market/{year}/top-grossing-movies`, parsed as text
+  (fixtures in `tests/fixtures/the-numbers/`). Its market and genre pages are gone (404), so genre
+  shares and year totals are sums of the yearly top 100 and the page says so. Cached in
+  `box_office_v1_*` (weekend 6 h, records and the last two years a day, older years 30 days),
+  fetched one at a time; a failed refresh returns the last copy marked stale. Films match TMDB
+  only on the same normalized title within a year (`box_office_tmdb_matches_v1`, misses kept 3
+  days); no match means no poster and no link, never a guess. A match opens the film page by
+  `resolveTmdbId`, like Home's TMDB-only cards (`BoxOfficeService.filmPageUrl`).
+  Home's «Сейчас в кино» (`HomeBoxOffice.js`) starts when the page is idle and sits below Films,
+  hidden until a chart is there, because nothing above Films may move. The film page asks
+  `findChartPlace(boxOffice.sourceUrl)` after The Numbers data loads: the weekend chart only for
+  this or last year's films, then the worldwide records, matched by The Numbers slug; the place
+  rides on `boxOffice.chartPlace`. «Прокат» marks `?film=<slug>` and scrolls to it once.
 - **Usage**: `QuotaTrackerService` (Home, PersonDetails) only records and never changes fetch or
   fallback behaviour. Firestore usage comes only from the admin-only `firestoreUsage` function
   (Cloud Monitoring; it can lag by minutes and needs `monitoring.timeSeries.list`); usage

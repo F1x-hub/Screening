@@ -62,6 +62,10 @@ lists, provider-aware playback, and Firebase synchronization in one interface.
 - Watch with an ambient light: the colours of the picture spread behind the player on
   every source («Подсветка» in the player menu). Sources whose picture the page cannot
   read use a tab capture, which needs Chrome's optional access to all sites.
+- Follow the box office on the **Прокат** page (a section of the top bar): the current US and
+  Canada weekend chart, all-time worldwide and domestic records, genre shares and the top
+  films of each year, read from The Numbers and linked to the films' pages; Home shows the
+  weekend's top six, and a film page shows the film's place in the chart or the records.
 - See on a world map where the films and series you rated come from («Страны» in the
   profile's «Статистика»), and open any country's films the way a genre opens them.
 - Use light/dark themes with optional seasonal decor, Popup or Side Panel mode,
@@ -487,6 +491,34 @@ keeps npm-compatible three-component semver metadata.
   local. The Firestore rules (owner-only, shape checked) are deployed. Checked live: the TV sent
   «Менталист» S2E5, the extension's Bookmarks page took it in place of its older S2E3, and a
   write from the extension was accepted by the rules.
+- New «Прокат» page, a section of the top bar. «Сейчас в прокате» shows the current US and
+  Canada weekend chart from The Numbers: rank and movement, new releases, weekend gross and the
+  change, theaters, per-theater average, total and days in release, with the weekend total
+  against the weekend before. «Рекорды» lists the all-time top 100 worldwide (with the US and
+  rest-of-world split) or in the US and Canada. «По жанрам» shows each genre's share of a year's
+  100 top-grossing films with that genre's leaders, and «По годам» compares those totals over
+  the last twelve years. Films get their Russian title and poster from TMDB and open their page;
+  a film with no sure match keeps its English title and no link. Charts are cached (the weekend
+  for 6 hours, records for a day, past years for 30 days) and read one page at a time; when
+  The Numbers does not answer, the last copy shows with a note. The Numbers no longer publishes
+  market-by-year or genre pages, so those two tabs are sums of the yearly top 100 and say so.
+- Two more ways into «Прокат». Home has a «Сейчас в кино» row with the weekend's top six
+  (rank, poster, weekend gross, «Весь прокат»); it sits below Films and stays hidden until the
+  chart is there, so nothing above Films moves. A film page whose The Numbers data is loaded
+  shows its place in the The Numbers group of the finance block: «№2 в прокате США и Канады ·
+  уикенд 20 ноября» with «Весь прокат» for a film in this weekend's chart, or «№12 среди самых
+  кассовых фильмов мира» with «Все рекорды». Both links open «Прокат» with that film's row
+  marked and scrolled into view, and the full chart opens if the film is below the top 20.
+- Rebuilt navigation bar. Sections stay centred; the ones that do not fit move into «Ещё ▾»,
+  which is highlighted when the open page is in it, so new sections need no new room. The
+  icons on the right are split by thin lines into search with bookmarks, calendar and
+  downloads, then radio and games, then the account; the account name shows from 1280px up.
+  The radio is now one button (moving bars while it plays) with its player under it: the
+  track, play/stop, volume and the station (Anison FM or Radio Nami, the same setting as in
+  Settings). Clicks inside the player keep it open. It no longer covers the logo and
+  «Случайный» on screens narrower than about 1540px, and it now works on phones too. On
+  phones the bar keeps search, radio and the account, and the menu lists the sections,
+  bookmarks, calendar, downloads and games.
 
 ### Fixes
 
@@ -495,6 +527,14 @@ keeps npm-compatible three-component semver metadata.
   while a video played. The player now keeps the screen on while a video plays or buffers, in
   the player and in «Эфир» (YouTube items included); paused, the TV's own timeout applies again.
   Checked on the owner's TCL: the app holds the screen while playing and releases it on pause.
+
+### Docs
+
+- Add the clickable mock-ups the box office work was decided on: `docs/mockups/box-office.html`
+  (the page, Home's row and the film page's link, under the real navigation bar in its full,
+  plain and guest states) and `docs/mockups/navbar.html` (a «Кино» menu, a side rail, the
+  current bar with «Ещё», and the mix that was built). Both are served over HTTP from the
+  repository root.
 
 </details>
 
