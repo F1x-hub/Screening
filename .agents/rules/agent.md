@@ -118,21 +118,36 @@ checklist; `npm run test:visual-design` enforces much of it.
   one way a save becomes `updateRatingText` or `addOrUpdateRating`, and an untouched review is
   never sent. Pages give it the film, the franchise theme and icons, the read and the save; add
   no second rating dialog.
-- **Navigation bar** (`Navigation.js`, `navigation.css`): sections are centred `.nav-item[data-nav-section]`
-  entries; `fitSections()` moves the last ones into «Ещё» (`#navMoreItem`) while they do not fit with
-  16px to spare, and marks «Ещё» when the open page is in it. A new section is one more such entry.
-  The right side is three `.nav-group`s split by thin lines (search with bookmarks, calendar and
-  downloads; radio and games; the account); the radio-and-games group hides itself through `:has()`
-  on the inline `display: none` both are toggled with. The radio is one button whose player opens in
+- **Navigation bar** (`Navigation.js`, `navigation.css`): `.nav-container` is a grid of logo |
+  sections | `.nav-end` (right side) with `minmax(max-content, 1fr) auto minmax(max-content, 1fr)`,
+  so the sections sit in the page's middle while the sides allow it. The bar shows «Случайный» and
+  «Оценённые» (`[data-nav-section]`) and «Афиша» (`#navMoreItem`/`#navMoreBtn`, `navbar.afisha`),
+  whose menu always lists the `[data-nav-afisha]` entries («Эфир», «Прокат»; hidden in the bar
+  above 768px, burger rows on phones). `fitSections()` adds the last sections to that menu while
+  they do not fit between the 16px column gaps or would lie under the open search field (it holds
+  the left column while the field is open), and marks «Афиша» when the open page is in it; the
+  open page's links carry `aria-current="page"`. A new section is a `[data-nav-section]` or a
+  `[data-nav-afisha]` entry. Right side: search | «Моё» (`.nav-group--mine`: `#navMineBtn` with
+  `#navMineMenu`, the bookmarks, calendar and downloads rows, downloads shown only when MediaPlayer
+  is set up) | radio and games (`.nav-group--play`) | the account, a line before each group; the
+  play group hides itself through `:has()` on the inline `display: none` both are toggled with (on
+  phones on the radio alone, as games move to the burger). Counts for «Моё» go through
+  `setMineCount(page, count)`: by the row, plus one rounded-square dot on the button while a shown
+  row has one (nothing feeds them yet). «Афиша» and «Моё» are `setupBarMenu` menus: in the bar,
+  `inert` while closed, `aria-expanded`, no `aria-haspopup`, Escape and an outside click close
+  them, Escape returns focus to their button. The radio is one button whose player opens in
   `#navRadioPanel` (station choice writes `animeRadioSource`, which the background turns into the
-  stream); Settings still shows and hides it by `#navigationLeft`, and its on/off is read
-  before the first paint because it sits in the bar's flow. Phones (768px and down) keep search,
-  radio and the account in the bar and list sections, lists and games in the burger menu
-  (`.nav-menu-mine` mirrors the downloads and games visibility). Pages can create Navigation twice,
-  so a new toggle needs the `dataset.listenerAttached` guard the account menu uses, or the second
-  instance's click closes what the first opened. Each menu closes on its own outside clicks; the
-  account menu's outside click closes only the account menu (`closeUserDropdown`), not all.
-  `closeAllDropdowns` is for opening one menu.
+  stream); `showAnimeRadio` is read before the first paint, because it sits in the bar's flow, and
+  followed live; Settings also shows and hides it by `#navigationLeft`. Below 640px the radio panel
+  and the open search field are anchored to their buttons across the bar. Phones (768px and down)
+  keep search, radio and the account in the bar and list sections, lists and games in the burger
+  menu (`.nav-menu-mine` mirrors the downloads and games visibility). Pages can create Navigation
+  twice (Home: the auto-init and the page's own): the bar's controls are bound once
+  (`.nav-header[data-listeners-attached]`), and a toggle bound elsewhere needs the
+  `dataset.listenerAttached` guard, or the second instance's click closes what the first opened
+  (`tests/navigationBar.test.cjs`). Each menu closes on its own outside clicks and its own Escape;
+  `closeAllDropdowns` is for opening one menu. Colours of sections, the account trigger and menu
+  rows live only in `navigation.css`; `theme.css` must not set them for the light theme.
 - Buttons centre icon and text with an explicit `inline-flex` or `grid` layout and line-height.
   The `M8 5v14l11-7z` Play path needs a 1.5px left and 0.5px up optical correction, only in the
   Play state and only in the control's owner. Controls use the rounded-square radius; circles are
@@ -293,13 +308,24 @@ checklist; `npm run test:visual-design` enforces much of it.
   known ones. «Мир» on the genre and year tabs reads `/box-office-records/worldwide/all-movies/
   cumulative/released-in-{year}` (films released that year, whole run, no genres); genres come
   from the US tables of that year and the next by slug, else `worldGenre` maps the TMDB match's
-  `genreIds`. Background answers repaint through requestAnimationFrame (a hidden tab repaints
-  once visible); `render()` must never cause another repaint by itself, skips identical markup,
-  and repaints wait while a pointer is down, because a button replaced between mousedown and
-  mouseup loses its click. Cached in
-  `box_office_v1_*` (weekend 6 h, records and the last two years a day, older years 30 days),
-  fetched one at a time; a failed refresh returns the last copy marked stale. Films match TMDB
-  by `pickMatch`: the same normalized title within a year, else (only with a year) a title
+  `genreIds`; only the shown year asks TMDB (`marketFilms(year, { lookUp: true })`), and the
+  twelve-year genre trend counts films whose genre is known (US table or cached match, read with
+  `matchFilms(..., { search: false })`). Background answers repaint through requestAnimationFrame
+  (a hidden tab repaints once visible); `render()` must never cause another repaint by itself,
+  skips identical markup and updates the panel in place (`paint`/`morphChildren`: rows keyed by
+  `data-mk`, bars by `data-key`), so focus, selection and posters survive; never go back to
+  `innerHTML` replacement. Repaints wait while a pointer is down, because a button replaced
+  between mousedown and mouseup loses its click. Data requests live in `requestData()`;
+  «Рекорды» errors are per scope. Bar charts are drawn at their measured width (ResizeObserver),
+  so SVG text stays at the type scale. The running year never shows a change (no same-period
+  figure exists) and its bar is `.is-partial`. Cached in
+  `box_office_v1_*` (weekend 6 h, records and the last two years a day, older years 30 days;
+  the weekend before is one `weekend_previous` key checked by its path), fetched one at a time
+  with a 15 s timeout; a failed, timed-out or empty refresh (`BOX_OFFICE_PARSE_EMPTY`: a parse
+  with no films is never cached) returns the last copy marked stale. TMDB searches go through one
+  queue per service (`queueMatch`, `MATCH_CONCURRENCY` 4, `first` for rows on screen). Films
+  match TMDB by `pickMatch`: the same normalized title within a year (a dated candidate when The
+  Numbers' year is known), else (only with a year) a title
   holding the other's every word or sharing most words in the same year. Non-English films have
   no English title in ru-RU results, so `findTmdbFilm` also searches en-US and keeps the ru-RU
   result with the same id. Cached in `box_office_tmdb_matches_v3` (misses kept 3 days; bump the

@@ -39,14 +39,23 @@ class BoxOfficeService {
     };
     /** The first year The Numbers' yearly tables are complete for. */
     static FIRST_YEAR = 1995;
+    /** A page that has not answered by then counts as failed (the stale copy shows instead). */
+    static FETCH_TIMEOUT_MS = 15000;
+    /** TMDB searches at once for the whole page, however many tables ask. */
+    static MATCH_CONCURRENCY = 4;
 
     constructor(options = {}) {
         this.storage = options.storage || (typeof chrome !== 'undefined' ? chrome.storage?.local : null);
         this.fetchImpl = options.fetchImpl || (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
         this.tmdbService = options.tmdbService || null;
         this.now = options.now || (() => Date.now());
+        this.timeoutMs = options.timeoutMs || BoxOfficeService.FETCH_TIMEOUT_MS;
         this.inFlight = new Map();
         this.matchesPromise = null;
+        // One queue of TMDB searches per service: visible rows go first, genre lookups after.
+        this.matchQueue = [];
+        this.matchJobs = new Map();
+        this.activeMatches = 0;
     }
 
     // ----- text helpers -----
@@ -293,16 +302,42 @@ class BoxOfficeService {
 
     // ----- fetching and cache -----
 
+    /**
+     * The page's HTML, or an error after timeoutMs: a site that never answers must not keep
+     * a skeleton up forever or hold the year queue behind it. The body read counts too.
+     */
     async fetchHtml(path) {
         if (!this.fetchImpl) throw new Error('BOX_OFFICE_FETCH_UNAVAILABLE');
-        const response = await this.fetchImpl(`${BoxOfficeService.HOST}${path}`, {
-            method: 'GET',
-            credentials: 'omit',
-            cache: 'no-store',
-            headers: { Accept: 'text/html,application/xhtml+xml' }
+        const controller = typeof AbortController === 'function' ? new AbortController() : null;
+        let timer = null;
+        const timeout = new Promise((_, reject) => {
+            timer = setTimeout(() => {
+                controller?.abort();
+                reject(new Error('BOX_OFFICE_TIMEOUT'));
+            }, this.timeoutMs);
         });
-        if (!response.ok) throw new Error(`BOX_OFFICE_HTTP_${response.status}`);
-        return response.text();
+        const request = (async () => {
+            const response = await this.fetchImpl(`${BoxOfficeService.HOST}${path}`, {
+                method: 'GET',
+                credentials: 'omit',
+                cache: 'no-store',
+                headers: { Accept: 'text/html,application/xhtml+xml' },
+                signal: controller?.signal
+            });
+            if (!response.ok) throw new Error(`BOX_OFFICE_HTTP_${response.status}`);
+            return response.text();
+        })();
+        try {
+            return await Promise.race([request, timeout]);
+        } finally {
+            clearTimeout(timer);
+            request.catch(() => {});
+        }
+    }
+
+    /** A parse with no films: a challenge page or new markup, never a real chart. */
+    static isEmpty(data) {
+        return Array.isArray(data) ? data.length === 0 : !(data?.films?.length);
     }
 
     async readCache(key) {
@@ -321,14 +356,18 @@ class BoxOfficeService {
      * A parsed page from the cache while it is fresh, otherwise from the site. When the site
      * fails, the last copy is returned marked stale, so the page still shows something.
      */
-    async load(key, path, parse, ttl, { force = false } = {}) {
+    async load(key, path, parse, ttl, { force = false, belongs = null } = {}) {
         if (this.inFlight.has(key)) return this.inFlight.get(key);
         const promise = (async () => {
-            const cached = await this.readCache(key);
+            const stored = await this.readCache(key);
+            // A copy that is empty (saved before empties were refused) or of another page is no copy.
+            const cached = stored && !BoxOfficeService.isEmpty(stored.data) && (!belongs || belongs(stored.data)) ? stored : null;
             const age = this.now() - Number(cached?.fetchedAt || 0);
             if (!force && cached && age >= 0 && age < ttl) return { data: cached.data, fetchedAt: cached.fetchedAt, stale: false };
             try {
                 const data = parse(await this.fetchHtml(path));
+                // Never overwrite a good copy with nothing.
+                if (BoxOfficeService.isEmpty(data)) throw new Error('BOX_OFFICE_PARSE_EMPTY');
                 await this.writeCache(key, data);
                 return { data, fetchedAt: this.now(), stale: false };
             } catch (error) {
@@ -344,12 +383,30 @@ class BoxOfficeService {
         return this.load('weekend', BoxOfficeService.PATHS.weekend, html => BoxOfficeService.parseWeekend(html), BoxOfficeService.TTL.weekend, options);
     }
 
-    /** A past weekend never changes once its actuals are in; it keeps for the year cache's time. */
+    /**
+     * A past weekend never changes once its actuals are in; it keeps for the year cache's time.
+     * Only the latest one asked for is kept (one key, checked by its path), so the cache
+     * does not grow by a weekend a week.
+     */
     getWeekendAt(path, options) {
         if (!/^\/box-office-chart\/weekend\/\d{4}\/\d{2}\/\d{2}$/.test(String(path || ''))) {
             return Promise.reject(new Error('BOX_OFFICE_BAD_PATH'));
         }
-        return this.load(`weekend_${path.split('/').slice(-3).join('-')}`, path, html => BoxOfficeService.parseWeekend(html), BoxOfficeService.TTL.pastYear, options);
+        this.dropDatedWeekends();
+        return this.load('weekend_previous', path, html => ({ ...BoxOfficeService.parseWeekend(html), path }),
+            BoxOfficeService.TTL.pastYear, { ...options, belongs: data => data?.path === path });
+    }
+
+    /** Earlier versions kept every past weekend under its own dated key; drop those once. */
+    dropDatedWeekends() {
+        if (this.datedWeekendsDropped || typeof this.storage?.getKeys !== 'function') return;
+        this.datedWeekendsDropped = true;
+        Promise.resolve(this.storage.getKeys())
+            .then(keys => {
+                const old = (keys || []).filter(key => /^box_office_v1_weekend_\d{4}-\d{2}-\d{2}$/.test(key));
+                return old.length ? this.storage.remove(old) : null;
+            })
+            .catch(() => {});
     }
 
     getRecords(scope = 'world', options) {
@@ -516,7 +573,8 @@ class BoxOfficeService {
             const exactYear = Boolean(film.year && year === film.year);
             const nearYear = Boolean(film.year && year && Math.abs(year - film.year) <= 1);
             if (titles.includes(wanted)) {
-                return (!film.year || !year || nearYear) ? { candidate, rank: 2, exactYear } : null;
+                // With The Numbers' year known, a TMDB entry without a date is a namesake, not this film.
+                return (!film.year || nearYear) ? { candidate, rank: 2, exactYear } : null;
             }
             // Only The Numbers' title may hold extra words: "Superman & Lois" is not "Superman".
             const close = exactYear && titles.some(title => {
@@ -590,7 +648,46 @@ class BoxOfficeService {
      * posterPath, genreIds, year } or null when no confident match. Known answers come from the cache;
      * the rest are searched a few at a time. onMatch is called as each answer arrives.
      */
-    async matchFilms(films, { onMatch = null } = {}) {
+    /**
+     * One TMDB search for a film through the service's shared queue: at most
+     * MATCH_CONCURRENCY at once for the whole page, a film asked twice is searched once,
+     * and `first` puts it ahead of the waiting ones (rows on screen before genre lookups).
+     */
+    queueMatch(film, first = false) {
+        const known = this.matchJobs.get(film.slug);
+        if (known) {
+            if (first) {
+                const index = this.matchQueue.findIndex(job => job.film.slug === film.slug);
+                if (index > 0) this.matchQueue.unshift(...this.matchQueue.splice(index, 1));
+            }
+            return known.promise;
+        }
+        const job = { film };
+        job.promise = new Promise((resolve, reject) => { job.resolve = resolve; job.reject = reject; });
+        this.matchJobs.set(film.slug, job);
+        if (first) this.matchQueue.unshift(job);
+        else this.matchQueue.push(job);
+        this.pumpMatches();
+        return job.promise;
+    }
+
+    pumpMatches() {
+        while (this.activeMatches < BoxOfficeService.MATCH_CONCURRENCY && this.matchQueue.length) {
+            const job = this.matchQueue.shift();
+            this.activeMatches += 1;
+            this.findTmdbFilm(job.film).then(job.resolve, job.reject).finally(() => {
+                this.activeMatches -= 1;
+                this.matchJobs.delete(job.film.slug);
+                this.pumpMatches();
+            });
+        }
+    }
+
+    /**
+     * `search: false` reads only the cache: no TMDB request, and `onKnown(slug, match)` hears
+     * every cached answer, misses (null) included, so a page can use what it already knows.
+     */
+    async matchFilms(films, { onMatch = null, onKnown = null, first = false, search = true } = {}) {
         const matches = await this.readMatches();
         const now = this.now();
         const result = {};
@@ -601,39 +698,32 @@ class BoxOfficeService {
             const ttl = known?.match ? BoxOfficeService.TTL.match : BoxOfficeService.TTL.noMatch;
             if (known && now - (known.at || 0) < ttl) {
                 result[film.slug] = known.match || null;
+                onKnown?.(film.slug, known.match || null);
             } else {
                 result[film.slug] = null;
                 pending.push(film);
             }
         }
         Object.entries(result).forEach(([slug, match]) => { if (match) onMatch?.(slug, match); });
-        if (!pending.length || !this.tmdbService?.searchByTitleYearCandidates) return result;
+        if (!search || !pending.length || !this.tmdbService?.searchByTitleYearCandidates) return result;
 
         let changed = false;
-        const queue = [...pending];
-        const worker = async () => {
-            while (queue.length) {
-                const film = queue.shift();
-                try {
-                    const picked = await this.findTmdbFilm(film);
-                    const match = picked ? {
-                        tmdbId: picked.id,
-                        title: picked.title || picked.original_title || film.title,
-                        originalTitle: picked.original_title || film.title,
-                        posterPath: picked.poster_path || null,
-                        genreIds: Array.isArray(picked.genre_ids) ? picked.genre_ids : [],
-                        year: Number(String(picked.release_date || '').slice(0, 4)) || film.year || null
-                    } : null;
-                    matches[film.slug] = { match, at: this.now() };
-                    result[film.slug] = match;
-                    changed = true;
-                    if (match) onMatch?.(film.slug, match);
-                } catch {
-                    // TMDB is unavailable: leave the film unmatched without caching the miss.
-                }
-            }
-        };
-        await Promise.all(Array.from({ length: Math.min(4, queue.length) }, worker));
+        await Promise.all(pending.map(film => this.queueMatch(film, first).then(picked => {
+            const match = picked ? {
+                tmdbId: picked.id,
+                title: picked.title || picked.original_title || film.title,
+                originalTitle: picked.original_title || film.title,
+                posterPath: picked.poster_path || null,
+                genreIds: Array.isArray(picked.genre_ids) ? picked.genre_ids : [],
+                year: Number(String(picked.release_date || '').slice(0, 4)) || film.year || null
+            } : null;
+            matches[film.slug] = { match, at: this.now() };
+            result[film.slug] = match;
+            changed = true;
+            if (match) onMatch?.(film.slug, match);
+        }, () => {
+            // TMDB is unavailable: leave the film unmatched without caching the miss.
+        })));
         if (changed) await this.writeMatches(matches);
         return result;
     }

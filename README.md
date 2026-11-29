@@ -499,8 +499,9 @@ keeps npm-compatible three-component semver metadata.
   «Мир» (the default: the 100 films released in a year that took the most worldwide, over their
   whole run, with their US and Canada share) and «США и Канада» (the 100 top-grossing films within
   the calendar year). The worldwide table has no genres, so a film takes The Numbers' US genre and,
-  without a US release, its first TMDB genre in The Numbers' terms; a year's share by genre shows
-  once every film has one. «По жанрам» shows each genre's share of a year's
+  without a US release, its first TMDB genre in The Numbers' terms; TMDB is asked only for the
+  year on screen, and the twelve-year trend counts the films whose genre is already known.
+  «По жанрам» shows each genre's share of a year's
   100 top-grossing films, its gross and number of films; picking a genre shows its gross, film
   count, average per film and tickets, its share in each of the last twelve years (a year opens
   on click) and every film of that genre with its place, distributor, gross and tickets.
@@ -525,10 +526,13 @@ keeps npm-compatible three-component semver metadata.
   уикенд 20 ноября» with «Весь прокат» for a film in this weekend's chart, or «№12 среди самых
   кассовых фильмов мира» with «Все рекорды». Both links open «Прокат» with that film's row
   marked and scrolled into view, and the full chart opens if the film is below the top 20.
-- Rebuilt navigation bar. Sections stay centred; the ones that do not fit move into «Ещё ▾»,
-  which is highlighted when the open page is in it, so new sections need no new room. The
-  icons on the right are split by thin lines into search with bookmarks, calendar and
-  downloads, then radio and games, then the account; the account name shows from 1280px up.
+- Rebuilt, shorter navigation bar. «Случайный» and «Оценённые» stay in the bar; «Эфир» and
+  «Прокат» live in «Афиша ▾» («What's on»), which is always there and highlighted when the open
+  page is in it, and sections that do not fit join them there, so new sections need no new
+  room. On the right, search, «Моё ▾» («My lists»: bookmarks, calendar and downloads, the last
+  only once MediaPlayer is set up), radio with games, and the account are split by thin lines;
+  counts belong by their rows in «Моё», and its button shows one small square mark while any
+  has something new. The account name shows from 1280px up.
   The radio is now one button (moving bars while it plays) with its player under it: the
   track, play/stop, volume and the station (Anison FM or Radio Nami, the same setting as in
   Settings). Clicks inside the player keep it open. It no longer covers the logo and
@@ -546,6 +550,40 @@ keeps npm-compatible three-component semver metadata.
 - «Прокат»: two cards side by side now start at the same height. The right one («Где собрали»,
   the open genre) used to sit 20px lower because the spacing meant for stacked cards also
   applied inside the two-column grid.
+- «Прокат» after an audit. Posters and other answers arriving in the background now update the
+  page in place, so the keyboard focus, a text selection and loaded posters stay put. A page The
+  Numbers does not answer within 15 s counts as failed (the last copy shows, or an error with
+  «Повторить»), instead of a skeleton forever that also held up the other years. A page that
+  comes back with no films (a bot check, changed markup) no longer replaces the saved copy and
+  is not kept; an empty chart shows its own message. «Рекорды» keeps errors apart for «Мир» and
+  «США и Канада», so one failing no longer blocks the other. The running year shows no change
+  against the whole year before (The Numbers has no same-period figure) and its bar is dashed
+  and starred with a note under the chart. Opening «По жанрам» or «По годам» in «Мир» no longer
+  starts hundreds of TMDB searches for twelve years: one queue of four searches serves the whole
+  page, rows on screen go first, and only the shown year looks up genres. A film whose year is
+  known no longer matches an undated TMDB namesake. Errors use the shared error card and
+  button, the disabled year arrow is dashed rather than only faded, a broken poster turns into
+  the empty frame, chart labels keep their 11px at any width (two-digit years when narrow),
+  tables are named regions you can scroll with the keyboard with a header that stays in view on
+  long lists, and the tab row no longer shifts when a tab is chosen. Only the latest previous
+  weekend is cached now instead of one entry a week. Checked with new service and page tests and
+  in headless Chromium on fixtures (both themes, 1280 and 400px, error and empty answers); not
+  yet in the installed extension against the live site.
+- Navigation bar after an audit. On Home the phone menu opened and shut in the same click, because
+  the page made the bar twice and bound the burger twice; the bar's controls are now bound once,
+  so on narrow windows (or at 200% zoom) the sections, bookmarks, calendar, downloads and games
+  are reachable again. The sections stand in the middle of the page whenever the sides leave room,
+  and the open search field no longer covers them: the ones under it move into «Афиша» meanwhile.
+  On narrow windows the radio panel and the search field stay on screen (they used to run off the
+  left edge), and turning games on with the radio off no longer leaves two lines side by side.
+  The open page is announced to screen readers, keyboard focus has a clear ring while a click shows
+  none, the radio's play, stop and volume have names, the stations are toggle buttons, and the
+  radio and menu buttons look pressed while open, and Escape returns focus to the button of the
+  menu it closes (the account menu's Escape used to close every menu at once and leave focus
+  inside). In the light theme the sections are grey again
+  with the open one dark, as in the dark theme. Turning the radio on or off in Settings now reaches
+  open pages. Checked with a new test (`tests/navigationBar.test.cjs`) and in Chromium on a page
+  with the real bar (both themes, 1280, 1000, 800 and 360px); not yet in the installed extension.
 
 ### Docs
 

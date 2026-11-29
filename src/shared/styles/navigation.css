@@ -24,10 +24,14 @@
     box-shadow: var(--elevation-1);
 }
 
+/* Logo | sections | right side. The side columns share the free width equally, so the
+   sections sit in the page's middle; a side wider than its share keeps its own width and
+   the sections move between them (fitSections in Navigation.js moves the rest to «Ещё»). */
 .nav-container {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+    column-gap: 16px;
     align-items: center;
-    justify-content: space-between;
     padding: 6px 20px;
     max-width: 1200px;
     margin: 0 auto;
@@ -35,6 +39,7 @@
 
 /* Logo Section */
 .nav-logo {
+    justify-self: start;
     display: flex;
     align-items: center;
     color: #ffffff;
@@ -71,9 +76,13 @@
     list-style: none;
     margin: 0;
     padding: 0;
-    flex: 1;
-    /* May be narrower than its sections: the ones that do not fit go into «Ещё». */
     min-width: 0;
+}
+
+.nav-end {
+    justify-self: end;
+    display: flex;
+    align-items: center;
 }
 
 .nav-item {
@@ -731,7 +740,7 @@ button.nav-dropdown-item {
 .nav-radio-eq i {
     display: block;
     width: 3px;
-    border-radius: 1px;
+    border-radius: var(--radius-xs);
     background: currentColor;
     transform-origin: bottom;
     animation: nav-radio-eq 0.9s ease-in-out infinite alternate;
@@ -758,12 +767,13 @@ button.nav-dropdown-item {
     top: 100%;
     right: 0;
     width: 280px;
+    max-inline-size: calc(100vw - 32px);
     margin-top: 10px;
     padding: 12px;
     box-sizing: border-box;
     /* Opaque, like the account menu: a second blur does not work inside the bar. */
     background: var(--theme-bg-secondary);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(var(--theme-ink-rgb), 0.08);
     border-radius: var(--radius-lg);
     box-shadow: var(--elevation-3);
     opacity: 0;
@@ -776,8 +786,43 @@ button.nav-dropdown-item {
 }
 
 .light-theme .nav-radio-panel {
-    border-color: rgba(9, 9, 11, 0.08);
     box-shadow: var(--elevation-1);
+}
+
+/* Narrow windows: right-aligned under its button the panel would leave the screen on the
+   left, so it spans the bar under the button instead. The open search field likewise runs
+   from the bar's left edge to its button, over the logo. */
+@media (width < 640px) {
+    .nav-search-toggle {
+        anchor-name: --nav-search-toggle;
+    }
+
+    .nav-search-input-wrapper.active {
+        position: fixed;
+        position-anchor: --nav-search-toggle;
+        top: anchor(top);
+        right: anchor(left);
+        left: 16px;
+        width: auto;
+        z-index: 1;
+        /* The field's own fill is translucent: the logo under it must not show through. */
+        border-radius: var(--radius-md);
+        background: var(--theme-bg-secondary);
+    }
+
+    .nav-radio-toggle {
+        anchor-name: --nav-radio-toggle;
+    }
+
+    .nav-radio-panel {
+        position: fixed;
+        position-anchor: --nav-radio-toggle;
+        top: anchor(bottom);
+        right: 16px;
+        left: 16px;
+        width: auto;
+        max-inline-size: none;
+    }
 }
 
 .nav-radio-panel.active {
@@ -933,12 +978,12 @@ button.nav-dropdown-item {
     background: var(--theme-hover-bg);
 }
 
-.nav-radio-source[aria-checked="true"] {
+.nav-radio-source[aria-pressed="true"] {
     background: var(--theme-text-primary);
     color: var(--theme-bg-primary);
 }
 
-/* ===== Right side groups: thin lines between search with my lists, radio and games, and the account ===== */
+/* ===== Right side groups: thin lines between search, «Моё», radio and games, and the account ===== */
 .nav-group {
     display: flex;
     align-items: center;
@@ -955,17 +1000,32 @@ button.nav-dropdown-item {
     background: rgba(var(--theme-ink-rgb), 0.12);
 }
 
-/* No radio and no games: no group, no line. Both are shown and hidden by inline display. */
+/* No radio and no games: no group, no line. Both are shown and hidden by inline display
+   (Settings writes the radio's too). */
 .nav-group--play:not(:has(> :not([style*="display: none"]))) {
     display: none;
 }
 
-/* ===== «Ещё»: sections that do not fit ===== */
+/* A menu button whose menu is open looks pressed, like the account's. */
+.nav-radio-toggle[aria-expanded="true"],
+.nav-more-toggle[aria-expanded="true"],
+.nav-mine-toggle[aria-expanded="true"] {
+    background: var(--theme-active-bg);
+    color: var(--theme-text-primary);
+}
+
+/* ===== «Афиша»: «Эфир» and «Прокат», and the sections that do not fit ===== */
 .nav-item[hidden] {
     display: none;
 }
 
-.nav-more-toggle {
+/* Their own entries are rows of the burger menu on phones only; wider, «Афиша» lists them. */
+.nav-item--afisha {
+    display: none;
+}
+
+.nav-more-toggle,
+.nav-mine-toggle {
     border-width: 1px;
     background: none;
     cursor: var(--cursor-pointer, pointer);
@@ -990,13 +1050,46 @@ button.nav-dropdown-item {
     right: auto;
 }
 
-.nav-more-dropdown .nav-dropdown-item[aria-current="page"] {
+.nav-more-dropdown .nav-dropdown-item[aria-current="page"],
+.nav-mine-dropdown .nav-dropdown-item[aria-current="page"] {
     color: var(--theme-text-primary);
     background: var(--theme-hover-bg);
 }
 
 .nav-more-dropdown .nav-icon {
     display: inline-flex;
+}
+
+/* ===== «Моё»: bookmarks, calendar and downloads under one button ===== */
+.nav-mine {
+    position: relative;
+}
+
+/* Something new in a row: one small mark on the button, the count by the row. */
+.nav-mine-dot {
+    display: inline-block;
+    flex: none;
+    width: 6px;
+    height: 6px;
+    margin-left: -2px;
+    border-radius: var(--radius-xs);
+    background: var(--theme-text-primary);
+}
+
+.nav-mine-count {
+    margin-left: auto;
+    padding: 2px 6px;
+    border-radius: var(--radius-sm);
+    background: rgba(var(--theme-ink-rgb), 0.06);
+    color: var(--theme-text-primary);
+    font-family: var(--font-data);
+    font-size: var(--font-size-2xs);
+    font-weight: 600;
+}
+
+.nav-mine-dot[hidden],
+.nav-mine-count[hidden] {
+    display: none;
 }
 
 /* Phones get the right side's lists and games as named rows in the menu. */
@@ -1012,8 +1105,24 @@ button.nav-dropdown-item {
 }
 
 @media (max-width: 768px) {
+    /* Phones: logo on the left, the rest on the right, the burger last. */
+    .nav-container {
+        display: flex;
+        justify-content: space-between;
+        column-gap: 0;
+    }
+
+    .nav-end {
+        display: contents;
+    }
+
     .nav-mobile-toggle {
         order: 10;
+    }
+
+    /* Games live in the burger menu here: with the radio off the group has nothing to show. */
+    .nav-group--play:not(:has(> #navigationLeft:not([style*="display: none"]))) {
+        display: none;
     }
 
     .nav-search-container {
@@ -1028,6 +1137,10 @@ button.nav-dropdown-item {
     /* The phone menu is a list: rows run the full width from the left edge. */
     .nav-menu {
         align-items: stretch;
+    }
+
+    .nav-item--afisha {
+        display: block;
     }
 
     .nav-menu-mine {
@@ -1060,24 +1173,12 @@ button.nav-dropdown-item {
     pointer-events: none;
 }
 
-/* Focus states for accessibility */
-.nav-link:focus,
-.nav-user-trigger:focus,
-.nav-dropdown-item:focus,
-.nav-signin-btn:focus,
-.nav-mobile-toggle:focus {
-    outline: 1px solid rgba(255, 255, 255, 0.2);
-    outline-offset: 2px;
-}
-
-.light-theme .nav-link:focus,
-.light-theme .nav-user-trigger:focus,
-.light-theme .nav-dropdown-item:focus,
-.light-theme .nav-signin-btn:focus,
-.light-theme .nav-mobile-toggle:focus {
-    outline: 1px solid rgba(9, 9, 11, 0.2);
-}
-
+/* Focus states for accessibility: keyboard focus only, in the text colour (a click shows none). */
+.nav-link:focus-visible,
+.nav-dropdown-item:focus-visible,
+.nav-radio-btn:focus-visible,
+.nav-radio-source:focus-visible,
+.nav-radio-slider:focus-visible,
 .nav-logo:focus-visible,
 .nav-search-toggle:focus-visible,
 .nav-icon-btn:focus-visible,
@@ -1086,6 +1187,11 @@ button.nav-dropdown-item {
 .nav-signin-btn:focus-visible {
     outline: 2px solid var(--theme-text-primary, currentColor);
     outline-offset: 2px;
+}
+
+/* Menu rows run edge to edge: their ring goes inside. */
+.nav-dropdown-item:focus-visible {
+    outline-offset: -2px;
 }
 
 /* Reaction notifications: one card under the header on extension open. */

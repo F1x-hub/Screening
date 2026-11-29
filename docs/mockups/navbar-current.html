@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ru" class="dark-theme">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Макет: текущий бар (настоящий Navigation.js)</title>
+<!-- Mock-up only: the real Navigation.js and navigation.css on a stub chrome.*.
+     ?nav=full|plain|guest picks the bar's contents, ?theme=light the light theme.
+     Serve the repository root over HTTP (launch config "repo-static"). -->
+<script>
+    if (new URLSearchParams(location.search).get('theme') === 'light') {
+        document.documentElement.className = 'light-theme';
+    }
+</script>
+<script src="chrome-stub.js"></script>
+<link rel="stylesheet" href="../../src/shared/styles/common.css">
+<link rel="stylesheet" href="../../src/shared/styles/theme.css">
+<link rel="stylesheet" href="../../src/shared/styles/components.css">
+<link rel="stylesheet" href="../../src/shared/styles/navigation.css">
+<link rel="stylesheet" href="../../src/pages/box-office/box-office.css">
+</head>
+<body>
+<main class="bo"><header class="bo-head"><div class="bo-head__text"><h1 class="bo-title">Прокат</h1><p class="bo-subtitle">Сколько собирают фильмы в кино сейчас и за всё время.</p></div></header></main>
+<script defer src="../../src/shared/utils/Utils.js"></script>
+<script defer src="../../src/shared/utils/IconUtils.js"></script>
+<script defer src="../../src/shared/utils/Icons.js"></script>
+<script defer src="../../src/shared/components/Navigation.js"></script>
+</body>
+</html>

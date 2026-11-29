@@ -77,7 +77,6 @@
 .bo-tab[aria-selected="true"] {
     border-bottom-color: var(--ui-color-content);
     color: var(--ui-color-content);
-    font-weight: 600;
 }
 
 .bo-tab:focus-visible,
@@ -86,6 +85,7 @@
 .bo-hbar:focus-visible,
 .bo-link:focus-visible,
 .bo-chip:focus-visible,
+.bo-table-wrap:focus-visible,
 .bo-year-nav button:focus-visible {
     outline: 2px solid var(--ui-color-content);
     outline-offset: 2px;
@@ -240,6 +240,33 @@
 /* Tables */
 .bo-table-wrap {
     overflow-x: auto;
+}
+
+.bo-table-wrap:focus-visible {
+    outline-offset: -2px;
+}
+
+/* A long table scrolls in its own box, so its header row stays in view. */
+.bo-table-wrap--tall {
+    max-block-size: min(720px, 75vh);
+    overflow-y: auto;
+}
+
+.bo-table-wrap--tall thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--ui-color-surface);
+}
+
+/* Read by assistive technology only: the table's name. */
+.bo-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
 }
 
 .bo-table {
@@ -633,8 +660,10 @@ a.bo-film:hover .bo-film__title {
     cursor: var(--cursor-pointer, pointer);
 }
 
+/* Not only fainter: the frame turns dashed and the arrow muted. */
 .bo-year-nav button:disabled {
-    opacity: 0.4;
+    border-style: dashed;
+    color: var(--ui-color-content-muted);
     cursor: var(--cursor-default, default);
 }
 
@@ -661,7 +690,7 @@ a.bo-film:hover .bo-film__title {
 .bo-chart .bo-axis {
     fill: var(--ui-color-content-muted);
     font-family: var(--font-family);
-    font-size: 11px;
+    font-size: var(--font-size-2xs);
 }
 
 .bo-chart .bo-gridline {
@@ -692,7 +721,27 @@ a.bo-film:hover .bo-film__title {
 }
 
 .bo-chart .bo-bar {
+    rx: var(--radius-sm);
     fill: color-mix(in srgb, var(--ui-color-content) 40%, var(--theme-bg-primary));
+}
+
+/* The running year: a dashed outline and a lighter fill, explained by the note and the star. */
+.bo-chart .bo-bar-group.is-partial .bo-bar {
+    fill: color-mix(in srgb, var(--ui-color-content) 16%, var(--theme-bg-primary));
+    stroke: var(--ui-color-content);
+    stroke-width: 1.5;
+    stroke-dasharray: 4 3;
+}
+
+.bo-chart .bo-bar-group.is-partial:hover .bo-bar,
+.bo-chart .bo-bar-group.is-partial.is-active .bo-bar {
+    fill: color-mix(in srgb, var(--ui-color-content) 55%, var(--theme-bg-primary));
+}
+
+.bo-chart-note {
+    margin: 8px 0 0;
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-xs);
 }
 
 .bo-chart .bo-bar-group:hover .bo-bar,
@@ -703,7 +752,7 @@ a.bo-film:hover .bo-film__title {
 .bo-chart .bo-bar-value {
     fill: var(--ui-color-content-muted);
     font-family: var(--font-family);
-    font-size: 11px;
+    font-size: var(--font-size-2xs);
     font-variant-numeric: tabular-nums;
 }
 
@@ -715,6 +764,7 @@ a.bo-film:hover .bo-film__title {
 }
 
 .bo-chart .bo-bar--pending {
+    rx: var(--radius-xs);
     fill: color-mix(in srgb, var(--ui-color-content) 10%, var(--theme-bg-primary));
 }
 
@@ -726,21 +776,9 @@ a.bo-film:hover .bo-film__title {
     line-height: 1.5;
 }
 
-/* States */
-.bo-state {
-    display: grid;
-    justify-items: center;
-    gap: 10px;
-    padding: 48px 20px;
-    color: var(--ui-color-content-muted);
-    font-size: var(--font-size-sm);
-    text-align: center;
-}
-
-.bo-state h2 {
-    margin: 0;
-    color: var(--ui-color-content);
-    font-size: var(--font-size-lg);
+/* States: the shared .error-state and .empty-state (components.css), given room inside a card. */
+.bo-card__state {
+    padding: 4px 20px;
 }
 
 .bo-skeleton {

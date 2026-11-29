@@ -164,39 +164,11 @@ iframe:not(.live-frame, [src^="chrome-extension:"]) {
     backdrop-filter: blur(20px);
 }
 
-.light-theme .nav-link {
-    color: var(--theme-text-primary);
-}
-
-.light-theme .nav-link:hover {
-    background: var(--theme-hover-bg);
-    color: var(--theme-text-primary);
-}
-
-.light-theme .nav-link.active {
-    background: var(--theme-active-bg);
-    color: var(--theme-text-primary);
-}
-
-.light-theme .nav-user-trigger {
-    color: var(--theme-text-primary);
-}
-
-.light-theme .nav-user-trigger:hover {
-    background: var(--theme-hover-bg);
-}
-
+/* Sections, the account trigger and menu rows: navigation.css owns their colours in both
+   themes (secondary at rest, primary on hover and for the open page). */
 .light-theme .nav-user-dropdown {
     border: 1px solid var(--theme-border);
     box-shadow: var(--elevation-2);
-}
-
-.light-theme .nav-dropdown-item {
-    color: var(--theme-text-primary);
-}
-
-.light-theme .nav-dropdown-item:hover {
-    background: var(--theme-hover-bg);
 }
 
 .light-theme .nav-dropdown-divider {

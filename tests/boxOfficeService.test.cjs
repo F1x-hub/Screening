@@ -193,6 +193,98 @@ const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures', 'the-nu
     assert.equal(await placeService.findChartPlace(null, { year: 2010, titles: ['The Hunger Games: Sunrise on the Reaping'] }), null, 'a far year is another film');
     assert.equal(await placeService.findChartPlace(null, { titles: ['Ebenezer'] }), null, 'no year, no title guess');
 
+    // An empty parse (a challenge page, new markup) is a failure: the good copy stays and shows.
+    {
+        const emptyStore = {};
+        let clock = 5_000_000;
+        let page = fixture('weekend.html');
+        const emptyService = new BoxOfficeService({
+            storage: { get: async key => ({ [key]: emptyStore[key] }), set: async values => Object.assign(emptyStore, values) },
+            now: () => clock,
+            fetchImpl: async () => ({ ok: true, text: async () => page })
+        });
+        await emptyService.getWeekend();
+        page = '<html><body><h1>Just a moment...</h1></body></html>';
+        clock += BoxOfficeService.TTL.weekend + 1;
+        const fallback = await emptyService.getWeekend();
+        assert.equal(fallback.stale, true, 'an empty page is not a fresh chart');
+        assert.equal(fallback.error, 'BOX_OFFICE_PARSE_EMPTY');
+        assert.equal(emptyStore.box_office_v1_weekend.data.films.length, 14, 'the good copy is not overwritten');
+        const bare = new BoxOfficeService({ storage: null, fetchImpl: async () => ({ ok: true, text: async () => page }) });
+        await assert.rejects(bare.getRecords('world'), /BOX_OFFICE_PARSE_EMPTY/, 'without a copy an empty page is an error');
+    }
+
+    // A site that never answers times out instead of keeping the skeleton up.
+    {
+        const hangStore = {};
+        let clock = 9_000_000;
+        let hang = false;
+        let aborted = false;
+        const hangService = new BoxOfficeService({
+            storage: { get: async key => ({ [key]: hangStore[key] }), set: async values => Object.assign(hangStore, values) },
+            now: () => clock,
+            timeoutMs: 30,
+            fetchImpl: async (_url, init) => {
+                if (!hang) return { ok: true, text: async () => fixture('records-worldwide.html') };
+                init.signal?.addEventListener('abort', () => { aborted = true; });
+                return new Promise(() => {});
+            }
+        });
+        await hangService.getRecords('world');
+        hang = true;
+        clock += BoxOfficeService.TTL.records + 1;
+        const late = await hangService.getRecords('world');
+        assert.equal(late.stale, true);
+        assert.equal(late.error, 'BOX_OFFICE_TIMEOUT');
+        assert.equal(aborted, true, 'the hanging request is aborted');
+        const noCopy = new BoxOfficeService({ storage: null, timeoutMs: 30, fetchImpl: () => new Promise(() => {}) });
+        await assert.rejects(noCopy.getYear(2025), /BOX_OFFICE_TIMEOUT/);
+    }
+
+    // The weekend before is kept under one key, checked by its path.
+    {
+        const prevStore = {};
+        const fetched = [];
+        const prevService = new BoxOfficeService({
+            storage: { get: async key => ({ [key]: prevStore[key] }), set: async values => Object.assign(prevStore, values) },
+            fetchImpl: async url => { fetched.push(url); return { ok: true, text: async () => fixture('weekend.html') }; }
+        });
+        await prevService.getWeekendAt('/box-office-chart/weekend/2026/11/13');
+        await prevService.getWeekendAt('/box-office-chart/weekend/2026/11/13');
+        await prevService.getWeekendAt('/box-office-chart/weekend/2026/11/20');
+        assert.equal(fetched.length, 2, 'the same weekend comes from the cache, another one is fetched');
+        assert.deepEqual(Object.keys(prevStore), ['box_office_v1_weekend_previous']);
+        assert.equal(prevStore.box_office_v1_weekend_previous.data.path, '/box-office-chart/weekend/2026/11/20');
+    }
+
+    // With The Numbers' year known, a TMDB namesake without a date is no match.
+    assert.equal(pick('Frankenstein', 2025, { id: 10, original_title: 'Frankenstein', release_date: '' }), null);
+    assert.equal(pick('Frankenstein', null, { id: 10, original_title: 'Frankenstein', release_date: '' }), 10, 'without a year to check the title decides');
+
+    // One TMDB queue for the page: at most MATCH_CONCURRENCY searches, a film asked twice searched once.
+    {
+        let running = 0;
+        let peak = 0;
+        const searched = new Map();
+        const queued = new BoxOfficeService({
+            storage: null,
+            tmdbService: {
+                searchByTitleYearCandidates: async title => {
+                    searched.set(title, (searched.get(title) || 0) + 1);
+                    running += 1;
+                    peak = Math.max(peak, running);
+                    await new Promise(resolve => setTimeout(resolve, 5));
+                    running -= 1;
+                    return [];
+                }
+            }
+        });
+        const batch = (from, to) => Array.from({ length: to - from }, (_, i) => ({ slug: `F${from + i}`, title: `Film ${from + i}`, year: 2025 }));
+        await Promise.all([queued.matchFilms(batch(0, 8)), queued.matchFilms(batch(4, 12), { first: true })]);
+        assert.ok(peak <= BoxOfficeService.MATCH_CONCURRENCY, `at most ${BoxOfficeService.MATCH_CONCURRENCY} searches at once, saw ${peak}`);
+        assert.equal(searched.get('Film 5'), 4, 'a film in both batches is searched once (ru/en, with and without the year)');
+    }
+
     console.log('Box office service tests passed');
 })().catch(error => {
     console.error(error);

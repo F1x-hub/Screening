@@ -303,23 +303,26 @@ class Navigation {
                             </a>
                         </div>
 
-                        <div class="nav-item" data-nav-section>
+                        <!-- «Афиша» entries: always in its menu on wider screens, rows of the burger menu on phones -->
+                        <div class="nav-item nav-item--afisha" data-nav-afisha>
                             <a href="${this.getPageUrl('live')}" class="nav-link" data-page="live" id="navLive">
                                 <span class="nav-icon">${this.icon('LIVE')}</span>
                                 <span data-i18n="navbar.live">Эфир</span>
                             </a>
                         </div>
 
-                        <div class="nav-item" data-nav-section>
+                        <div class="nav-item nav-item--afisha" data-nav-afisha>
                             <a href="${this.getPageUrl('box-office')}" class="nav-link" data-page="box-office" id="navBoxOffice">
                                 <span class="nav-icon">${this.icon('CHART_BARS')}</span>
                                 <span data-i18n="navbar.box_office">Прокат</span>
                             </a>
                         </div>
 
+                        <!-- «Афиша»: «Эфир» and «Прокат», plus the sections that do not fit (fitSections) -->
                         <div class="nav-item nav-item--more" id="navMoreItem" hidden>
-                            <button type="button" class="nav-link nav-more-toggle" id="navMoreBtn" aria-haspopup="true" aria-expanded="false" aria-controls="navMoreMenu">
-                                <span data-i18n="navbar.more">Ещё</span>
+                            <button type="button" class="nav-link nav-more-toggle" id="navMoreBtn" aria-expanded="false" aria-controls="navMoreMenu">
+                                <span class="nav-icon">${this.icon('FILM')}</span>
+                                <span data-i18n="navbar.afisha">Афиша</span>
                                 <span class="nav-more-chevron">${this.icon('CHEVRON_DOWN')}</span>
                             </button>
                             <div class="nav-user-dropdown nav-more-dropdown" id="navMoreMenu" inert></div>
@@ -347,7 +350,9 @@ class Navigation {
                         </div>
                     </nav>
 
-                    <!-- Right side: search with my lists | radio and games | account -->
+                    <!-- Right side: search | my lists | radio and games | account. A wrapper of
+                         its own, as wide a column as the logo's, so the sections sit in the page's middle. -->
+                    <div class="nav-end">
                     <div class="nav-search-container">
                         <button type="button" class="nav-search-toggle" id="navSearchToggle" aria-controls="navSearchInputWrapper" aria-expanded="false" aria-label="${this.i18n?.get('navbar.search') || 'Поиск фильмов'}" title="${this.i18n?.get('navbar.search') || 'Поиск фильмов'}">
                             <span class="nav-icon">${this.icon('SEARCH')}</span>
@@ -356,28 +361,46 @@ class Navigation {
                             <input type="text" class="nav-search-input" id="navSearchInput" data-i18n="navbar.search_placeholder" placeholder="Search movies...">
                         </div>
 
+                        <!-- «Моё»: bookmarks, calendar and downloads in one menu. Their counts sit by
+                             their rows; the button shows one dot while any of them has something new. -->
                         <div class="nav-group nav-group--mine">
-                            <a href="${this.getPageUrl('bookmarks')}" class="nav-icon-btn" id="navBookmarksBtn" data-page="bookmarks" aria-label="${this.i18n?.get('bookmarks.title') || 'Закладки'}" title="${this.i18n?.get('bookmarks.title') || 'Закладки'}">
-                                <span class="nav-icon">${this.icon('BOOKMARK')}</span>
-                            </a>
-                            <a href="${this.getPageUrl('calendar')}" class="nav-icon-btn" id="navCalendarBtn" data-page="calendar" aria-label="${this.i18n?.get('navbar.calendar') || 'Календарь'}" title="${this.i18n?.get('navbar.calendar') || 'Календарь'}">
-                                <span class="nav-icon">${this.icon('CALENDAR')}</span>
-                            </a>
-                            <!-- Downloads: only once MediaPlayer is connected in Settings -->
-                            <a href="${this.getPageUrl('downloads')}" class="nav-icon-btn" id="navDownloadsBtn" data-page="downloads" aria-label="${this.i18n?.get('navbar.downloads') || 'Загрузки'}" title="${this.i18n?.get('navbar.downloads') || 'Загрузки'}" style="display: ${this.showDownloads ? 'inline-flex' : 'none'};">
-                                <span class="nav-icon">${this.icon('DOWNLOADS')}</span>
-                            </a>
+                            <div class="nav-mine">
+                                <button type="button" class="nav-link nav-mine-toggle" id="navMineBtn" aria-expanded="false" aria-controls="navMineMenu">
+                                    <span class="nav-icon">${this.icon('BOOKMARK')}</span>
+                                    <span data-i18n="navbar.mine">Моё</span>
+                                    <span class="nav-mine-dot" id="navMineDot" hidden></span>
+                                    <span class="nav-more-chevron">${this.icon('CHEVRON_DOWN')}</span>
+                                </button>
+                                <div class="nav-user-dropdown nav-mine-dropdown" id="navMineMenu" inert>
+                                    <a href="${this.getPageUrl('bookmarks')}" class="nav-dropdown-item" id="navBookmarksBtn" data-page="bookmarks">
+                                        <span class="nav-dropdown-icon">${this.icon('BOOKMARK')}</span>
+                                        <span data-i18n="bookmarks.title">Закладки</span>
+                                        <span class="nav-mine-count" data-mine-count="bookmarks" hidden></span>
+                                    </a>
+                                    <a href="${this.getPageUrl('calendar')}" class="nav-dropdown-item" id="navCalendarBtn" data-page="calendar">
+                                        <span class="nav-dropdown-icon">${this.icon('CALENDAR')}</span>
+                                        <span data-i18n="navbar.calendar">Календарь</span>
+                                        <span class="nav-mine-count" data-mine-count="calendar" hidden></span>
+                                    </a>
+                                    <!-- Downloads: only once MediaPlayer is connected in Settings -->
+                                    <a href="${this.getPageUrl('downloads')}" class="nav-dropdown-item" id="navDownloadsBtn" data-page="downloads" style="display: ${this.showDownloads ? 'flex' : 'none'};">
+                                        <span class="nav-dropdown-icon">${this.icon('DOWNLOADS')}</span>
+                                        <span data-i18n="navbar.downloads">Загрузки</span>
+                                        <span class="nav-mine-count" data-mine-count="downloads" hidden></span>
+                                    </a>
+                                </div>
+                            </div>
                         </div>
 
                         <!-- The group and its line hide when neither radio nor games is on (navigation.css) -->
                         <div class="nav-group nav-group--play">
                             <!-- Radio: one button; the player opens under it. Settings shows and hides it by id. -->
                             <div id="navigationLeft" class="nav-radio" style="display: ${this.showRadio ? 'flex' : 'none'};">
-                                <button type="button" class="nav-icon-btn nav-radio-toggle" id="navRadioToggle" aria-haspopup="dialog" aria-expanded="false" aria-controls="navRadioPanel" aria-label="${this.i18n?.get('navbar.radio') || 'Радио'}" title="${this.i18n?.get('navbar.radio') || 'Радио'}">
+                                <button type="button" class="nav-icon-btn nav-radio-toggle" id="navRadioToggle" aria-expanded="false" aria-controls="navRadioPanel" aria-label="${this.i18n?.get('navbar.radio') || 'Радио'}" title="${this.i18n?.get('navbar.radio') || 'Радио'}">
                                     <span class="nav-icon nav-radio-idle">${this.icon('HEADPHONES')}</span>
                                     <span class="nav-radio-eq" aria-hidden="true"><i></i><i></i><i></i></span>
                                 </button>
-                                <div class="nav-radio-panel" id="navRadioPanel" role="dialog" aria-label="${this.i18n?.get('navbar.radio') || 'Радио'}" inert>
+                                <div class="nav-radio-panel" id="navRadioPanel" role="group" aria-label="${this.i18n?.get('navbar.radio') || 'Радио'}" inert>
                                     <div class="nav-radio-meta" id="radioMeta">
                                         <img class="nav-radio-poster" id="radioPoster" src="" alt="" style="display:none;">
                                         <div class="nav-radio-meta-text">
@@ -387,18 +410,18 @@ class Navigation {
                                     </div>
                                     <div class="nav-radio-row">
                                         <span class="nav-radio-controls">
-                                            <button type="button" class="nav-radio-btn" id="radioPlayBtn" title="Play"><svg data-icon="PLAY" aria-hidden="true" width="14" height="14" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3.9C5 2.9 5.9 2.3 6.7 2.9L16.2 8.9C17 9.5 17 10.5 16.2 11.1L6.7 17.1C5.9 17.7 5 17.1 5 16.1Z"/></svg></button>
-                                            <button type="button" class="nav-radio-btn" id="radioStopBtn" title="Stop" style="display:none;"><svg data-icon="STOP" aria-hidden="true" width="14" height="14" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M6.5 4H13.5A2.5 2.5 0 0 1 16 6.5V13.5A2.5 2.5 0 0 1 13.5 16H6.5A2.5 2.5 0 0 1 4 13.5V6.5A2.5 2.5 0 0 1 6.5 4Z"/></svg></button>
+                                            <button type="button" class="nav-radio-btn" id="radioPlayBtn" aria-label="${this.i18n?.get('navbar.radio_play') || 'Слушать'}" title="${this.i18n?.get('navbar.radio_play') || 'Слушать'}"><svg data-icon="PLAY" aria-hidden="true" width="14" height="14" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3.9C5 2.9 5.9 2.3 6.7 2.9L16.2 8.9C17 9.5 17 10.5 16.2 11.1L6.7 17.1C5.9 17.7 5 17.1 5 16.1Z"/></svg></button>
+                                            <button type="button" class="nav-radio-btn" id="radioStopBtn" aria-label="${this.i18n?.get('navbar.radio_stop') || 'Остановить'}" title="${this.i18n?.get('navbar.radio_stop') || 'Остановить'}" style="display:none;"><svg data-icon="STOP" aria-hidden="true" width="14" height="14" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M6.5 4H13.5A2.5 2.5 0 0 1 16 6.5V13.5A2.5 2.5 0 0 1 13.5 16H6.5A2.5 2.5 0 0 1 4 13.5V6.5A2.5 2.5 0 0 1 6.5 4Z"/></svg></button>
                                         </span>
                                         <span id="volumeControl" class="nav-radio-volume">
                                             <span id="volumeIcon"><svg data-icon="VOLUME_HIGH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.4A3.8 3.8 0 0 1 13.6 12.6M15.8 4.6A7.6 7.6 0 0 1 15.8 15.4"/></svg></span>
-                                            <input type="range" id="volumeSlider" class="nav-radio-slider"
+                                            <input type="range" id="volumeSlider" class="nav-radio-slider" aria-label="${this.i18n?.get('navbar.radio_volume') || 'Громкость'}"
                                                 min="0" max="1" step="0.05" value="0.8">
                                         </span>
                                     </div>
-                                    <div class="nav-radio-sources" role="radiogroup" aria-label="${this.i18n?.get('navbar.radio_station') || 'Станция'}">
-                                        <button type="button" class="nav-radio-source" role="radio" aria-checked="false" data-radio-source="anison">Anison FM</button>
-                                        <button type="button" class="nav-radio-source" role="radio" aria-checked="false" data-radio-source="radionami">Radio Nami</button>
+                                    <div class="nav-radio-sources" role="group" aria-label="${this.i18n?.get('navbar.radio_station') || 'Станция'}">
+                                        <button type="button" class="nav-radio-source" aria-pressed="false" data-radio-source="anison">Anison FM</button>
+                                        <button type="button" class="nav-radio-source" aria-pressed="false" data-radio-source="radionami">Radio Nami</button>
                                     </div>
                                 </div>
                             </div>
@@ -457,6 +480,7 @@ class Navigation {
                             <span data-i18n="navbar.sign_in">Sign In</span>
                         </button>
                     </div>
+                    </div>
                 </div>
             </header>
         `;
@@ -469,12 +493,26 @@ class Navigation {
     }
 
     setupEventListeners() {
+        // Pages can create Navigation twice (Home: the auto-init below and the page's own).
+        // The bar is rendered once, so its controls are bound once: a second click handler
+        // on the burger would open and close the phone menu in the same click.
+        const header = document.querySelector('.nav-header');
+        if (header && header.dataset.listenersAttached !== 'true') {
+            header.dataset.listenersAttached = 'true';
+            this.bindBarControls();
+        }
+        this.watchBarSettings();
+    }
+
+    bindBarControls() {
         // Mobile toggle
         const mobileToggle = document.getElementById('navMobileToggle');
         const navMenu = document.getElementById('navMenu');
         
         if (mobileToggle && navMenu) {
             mobileToggle.addEventListener('click', () => {
+                // One menu at a time: the radio panel or the account menu closes under it.
+                if (!navMenu.classList.contains('active')) this.closeAllDropdowns();
                 const isOpen = navMenu.classList.toggle('active');
                 mobileToggle.setAttribute('aria-expanded', String(isOpen));
             });
@@ -570,36 +608,9 @@ class Navigation {
         }
 
         this.setupMoreMenu();
+        this.setupMineMenu();
         this.setupRadioPanel();
         this.setupSectionFitting();
-
-        if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
-            chrome.storage.onChanged.addListener((changes, area) => {
-                if (area === 'local' && changes.showGames) {
-                    const btn = document.getElementById('navGamesBtn');
-                    if (btn) {
-                        btn.style.display = changes.showGames.newValue ? 'inline-flex' : 'none';
-                    }
-                    const menuGames = document.getElementById('navMenuGames');
-                    if (menuGames) menuGames.style.display = changes.showGames.newValue ? 'flex' : 'none';
-                    this.showGames = Boolean(changes.showGames.newValue);
-                    this.fitSections();
-                    if (this.showGames && this.user) this.startGameNotifiers(this.user);
-                    else this.stopGameNotifiers();
-                }
-                if (area === 'local' && (changes.mediaPlayerEnabled || changes[Navigation.MEDIA_PLAYER_SETUP_KEY])) {
-                    void this.refreshDownloadsEntry();
-                }
-            });
-        }
-
-        // Global delegation fallback for Bookmarks
-        document.addEventListener('mousedown', (e) => {
-            const btn = e.target.closest('#navBookmarksBtn');
-            if (btn) {
-                // Future handling for bookmarks global clicks
-            }
-        });
 
         // Close mobile menu when clicking outside
         document.addEventListener('mousedown', (e) => {
@@ -613,6 +624,36 @@ class Navigation {
                 navMenu.classList.remove('active');
                 mobileToggle.setAttribute('aria-expanded', 'false');
                 mobileToggle.focus();
+            }
+        });
+    }
+
+    /** Settings changed in another tab (or in Settings) reach the bar without a reload. */
+    watchBarSettings() {
+        if (typeof chrome === 'undefined' || !chrome.storage?.onChanged) return;
+        chrome.storage.onChanged.addListener((changes, area) => {
+            if (area !== 'local') return;
+            if (changes.showGames) {
+                const btn = document.getElementById('navGamesBtn');
+                if (btn) {
+                    btn.style.display = changes.showGames.newValue ? 'inline-flex' : 'none';
+                }
+                const menuGames = document.getElementById('navMenuGames');
+                if (menuGames) menuGames.style.display = changes.showGames.newValue ? 'flex' : 'none';
+                this.showGames = Boolean(changes.showGames.newValue);
+                this.fitSections();
+                if (this.showGames && this.user) this.startGameNotifiers(this.user);
+                else this.stopGameNotifiers();
+            }
+            if (changes.showAnimeRadio) {
+                this.showRadio = Boolean(changes.showAnimeRadio.newValue);
+                const radioBlock = document.getElementById('navigationLeft');
+                if (radioBlock) radioBlock.style.display = this.showRadio ? 'flex' : 'none';
+                if (!this.showRadio) this.closeRadioPanel();
+                this.fitSections();
+            }
+            if (changes.mediaPlayerEnabled || changes[Navigation.MEDIA_PLAYER_SETUP_KEY]) {
+                void this.refreshDownloadsEntry();
             }
         });
     }
@@ -707,12 +748,12 @@ class Navigation {
                 }
             });
 
-            // Close dropdown on escape key
+            // Escape closes this menu only: the others close themselves and take focus back
+            // to their own button.
             document.addEventListener('keydown', (e) => {
-                if (e.key === 'Escape') {
-                    const wasOpen = userDropdown.classList.contains('active');
-                    this.closeAllDropdowns();
-                    if (wasOpen) userTrigger.focus();
+                if (e.key === 'Escape' && userDropdown.classList.contains('active')) {
+                    this.closeUserDropdown();
+                    userTrigger.focus();
                 }
             });
         }
@@ -720,6 +761,7 @@ class Navigation {
 
     closeAllDropdowns() {
         this.closeMoreMenu();
+        this.closeMineMenu();
         this.closeRadioPanel();
         this.closeUserDropdown();
     }
@@ -744,9 +786,12 @@ class Navigation {
         if (!searchToggle || !searchInputWrapper || !searchInput) return;
 
         // Toggle search input on button click
+        // The open field covers the bar's middle: sections under it move into «Ещё» meanwhile.
         const closeSearch = () => {
+            if (!searchInputWrapper.classList.contains('active')) return;
             searchInputWrapper.classList.remove('active');
             searchToggle.setAttribute('aria-expanded', 'false');
+            this.fitSections();
         };
         searchToggle.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -761,6 +806,7 @@ class Navigation {
             } else {
                 searchInputWrapper.classList.add('active');
                 searchToggle.setAttribute('aria-expanded', 'true');
+                this.fitSections();
                 searchInput.focus();
             }
         });
@@ -817,7 +863,9 @@ class Navigation {
         const durationEl = document.getElementById('radioDuration');
         const posterEl = document.getElementById('radioPoster');
 
-        if (!playBtn || !stopBtn) return;
+        // A second Navigation on the page must not send every command twice.
+        if (!playBtn || !stopBtn || playBtn.dataset.listenerAttached === 'true') return;
+        playBtn.dataset.listenerAttached = 'true';
 
         // Check visibility setting
         const radioBlock = document.getElementById('navigationLeft');
@@ -846,7 +894,7 @@ class Navigation {
         // switches the stream when it changes; the listener below updates this player.
         const sourceButtons = [...document.querySelectorAll('[data-radio-source]')];
         const showSource = () => sourceButtons.forEach(button => {
-            button.setAttribute('aria-checked', String(button.dataset.radioSource === currentSource));
+            button.setAttribute('aria-pressed', String(button.dataset.radioSource === currentSource));
         });
         showSource();
         sourceButtons.forEach(button => button.addEventListener('click', () => {
@@ -1741,7 +1789,8 @@ class Navigation {
             return;
         }
         const btn = document.getElementById('navDownloadsBtn');
-        if (btn) btn.style.display = this.showDownloads ? 'inline-flex' : 'none';
+        if (btn) btn.style.display = this.showDownloads ? 'flex' : 'none';
+        this.updateMineDot();
         const menuDownloads = document.getElementById('navMenuDownloads');
         if (menuDownloads) menuDownloads.style.display = this.showDownloads ? 'flex' : 'none';
         this.fitSections();
@@ -1749,22 +1798,33 @@ class Navigation {
 
     setActivePage(page) {
         // Remove active class from all links
-        const navLinks = document.querySelectorAll('.nav-link, .nav-icon-btn[data-page]');
+        const navLinks = document.querySelectorAll('.nav-link, .nav-icon-btn[data-page], .nav-dropdown-item[data-page]');
         navLinks.forEach(link => {
             link.classList.remove('active');
+            link.removeAttribute('aria-current');
         });
 
-        // Add active class to current page (the bar's entry and its copy in the phone menu)
-        document.querySelectorAll(`[data-page="${page}"]`).forEach(link => link.classList.add('active'));
+        // The bar's entry, its copy in the phone menu and the icon button: marked for the eye
+        // and for screen readers.
+        document.querySelectorAll(`.nav-header [data-page="${page}"]`).forEach(link => {
+            link.classList.add('active');
+            if (link.matches('a')) link.setAttribute('aria-current', 'page');
+        });
+
+        // «Моё» (a .nav-link, unmarked above) is marked like «Афиша» when the open page is one of its rows.
+        if (document.querySelector(`#navMineMenu [data-page="${page}"]`)) document.getElementById('navMineBtn')?.classList.add('active');
 
         this.currentPage = page;
         this.fitSections();
     }
 
     /**
-     * Sections stay centred in the bar. While they do not fit with 16px to spare on
-     * each side, the last ones move into «Ещё» (priority+); on phones the whole menu
-     * is the burger panel, so nothing moves. «Ещё» is marked when the open page is in it.
+     * Sections sit in the page's middle while the logo's and the right side's columns
+     * leave room for that (navigation.css: 1fr auto 1fr), and between them otherwise.
+     * «Афиша» (#navMoreItem) always holds «Эфир» and «Прокат» ([data-nav-afisha]); while the
+     * sections do not fit between the columns' 16px gaps, or would run under the open search
+     * field, the last ones join them there (priority+). On phones the whole menu is the burger
+     * panel: nothing moves and «Афиша» hides. «Афиша» is marked when the open page is in it.
      */
     fitSections() {
         const menu = document.getElementById('navMenu');
@@ -1773,24 +1833,47 @@ class Navigation {
         const moreMenu = document.getElementById('navMoreMenu');
         if (!menu || !moreItem || !moreBtn || !moreMenu) return;
         const sections = [...menu.querySelectorAll('[data-nav-section]')];
+        const afisha = [...menu.querySelectorAll('[data-nav-afisha]')];
         sections.forEach(section => { section.hidden = false; });
-        moreItem.hidden = true;
-        moreBtn.classList.remove('active');
         const phone = window.matchMedia?.('(max-width: 768px)').matches;
-        if (!phone && menu.clientWidth > 0) {
+        moreItem.hidden = phone || !afisha.length;
+        moreBtn.classList.remove('active');
+        const container = menu.parentElement;
+        const logo = document.getElementById('navLogo');
+        const end = container?.querySelector('.nav-end');
+        if (container) container.style.gridTemplateColumns = '';
+        if (!phone && container?.clientWidth > 0 && logo && end) {
+            const containerStyle = getComputedStyle(container);
+            const inner = container.clientWidth - parseFloat(containerStyle.paddingLeft) - parseFloat(containerStyle.paddingRight);
+            // The grid's column gaps keep the sections 16px off the logo and the right side.
+            const room = inner - logo.offsetWidth - end.offsetWidth - 2 * (parseFloat(containerStyle.columnGap) || 0);
             const gap = parseFloat(getComputedStyle(menu).columnGap) || 0;
+            const shownItems = () => [...sections, moreItem].filter(item => !item.hidden);
             const contentWidth = () => {
-                const shown = [...sections, moreItem].filter(item => !item.hidden);
+                const shown = shownItems();
                 return shown.reduce((sum, item) => sum + item.offsetWidth, 0) + gap * Math.max(0, shown.length - 1);
             };
-            const room = menu.clientWidth - 32;
-            for (let i = sections.length - 1; i >= 0 && contentWidth() > room; i--) {
+            // The open search field lies over the bar's middle, left of the search button.
+            const search = document.getElementById('navSearchInputWrapper');
+            const searching = search?.classList.contains('active');
+            const searchLeft = searching ? search.getBoundingClientRect().left - 16 : Infinity;
+            if (searching) {
+                // Hold the sections where they stand: re-centred, the ones left would slide
+                // under the field as the others move out.
+                const left = menu.getBoundingClientRect().left - container.getBoundingClientRect().left
+                    - parseFloat(containerStyle.paddingLeft) - (parseFloat(containerStyle.columnGap) || 0);
+                container.style.gridTemplateColumns = `${Math.max(0, left)}px auto 1fr`;
+            }
+            const clear = () => {
+                const shown = shownItems();
+                return !shown.length || shown.at(-1).getBoundingClientRect().right <= searchLeft;
+            };
+            for (let i = sections.length - 1; i >= 0 && (contentWidth() > room || !clear()); i--) {
                 sections[i].hidden = true;
-                moreItem.hidden = false;
             }
         }
         // Our own section markup, copied as it is: no outside text goes in here.
-        moreMenu.innerHTML = sections.filter(section => section.hidden).map(section => {
+        moreMenu.innerHTML = [...sections.filter(section => section.hidden), ...afisha].map(section => {
             const link = section.querySelector('.nav-link');
             const current = link.classList.contains('active');
             if (current) moreBtn.classList.add('active');
@@ -1807,34 +1890,23 @@ class Navigation {
         };
         this.fitSections();
         if (typeof ResizeObserver === 'function') {
+            // The bar's width and the right side's (account, radio, games, downloads). Not the
+            // menu: its width follows from what fitSections leaves in it.
             const observer = new ResizeObserver(refit);
-            ['navMenu', 'navUser'].forEach(id => {
-                const element = document.getElementById(id);
+            ['.nav-header .nav-container', '.nav-header .nav-end'].forEach(selector => {
+                const element = document.querySelector(selector);
                 if (element) observer.observe(element);
             });
-            const right = document.querySelector('.nav-search-container');
-            if (right) observer.observe(right);
         }
         document.fonts?.ready?.then(refit).catch(() => {});
     }
 
     setupMoreMenu() {
-        const moreBtn = document.getElementById('navMoreBtn');
+        this.setupBarMenu('navMoreBtn', 'navMoreMenu', () => this.closeMoreMenu());
+        // Its rows are rebuilt by fitSections, so one handler on the menu opens them.
         const moreMenu = document.getElementById('navMoreMenu');
-        // Pages can create Navigation twice; the second must not add a closing click.
-        if (!moreBtn || !moreMenu || moreBtn.dataset.listenerAttached === 'true') return;
-        moreBtn.dataset.listenerAttached = 'true';
-        moreBtn.addEventListener('click', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            const isOpen = moreMenu.classList.contains('active');
-            this.closeAllDropdowns();
-            if (!isOpen) {
-                moreMenu.classList.add('active');
-                moreMenu.inert = false;
-                moreBtn.setAttribute('aria-expanded', 'true');
-            }
-        });
+        if (!moreMenu || moreMenu.dataset.listenerAttached === 'true') return;
+        moreMenu.dataset.listenerAttached = 'true';
         moreMenu.addEventListener('mousedown', (e) => {
             const item = e.target.closest('[data-page]');
             if (!item || e.button !== 0) return;
@@ -1842,24 +1914,79 @@ class Navigation {
             this.closeMoreMenu();
             this.navigateToPage(item.dataset.page);
         });
+    }
+
+    setupMineMenu() {
+        this.setupBarMenu('navMineBtn', 'navMineMenu', () => this.closeMineMenu());
+    }
+
+    /**
+     * A button with its menu under it («Афиша», «Моё»): the click toggles it and closes the
+     * others, Escape and a click outside close it. Bound once: pages can create Navigation
+     * twice, and a second handler would close what the first opened.
+     */
+    setupBarMenu(buttonId, menuId, close) {
+        const button = document.getElementById(buttonId);
+        const menu = document.getElementById(menuId);
+        if (!button || !menu || button.dataset.listenerAttached === 'true') return;
+        button.dataset.listenerAttached = 'true';
+        button.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const isOpen = menu.classList.contains('active');
+            this.closeAllDropdowns();
+            if (!isOpen) {
+                menu.classList.add('active');
+                menu.inert = false;
+                button.setAttribute('aria-expanded', 'true');
+            }
+        });
         document.addEventListener('mousedown', (e) => {
-            if (!moreBtn.contains(e.target) && !moreMenu.contains(e.target)) this.closeMoreMenu();
+            if (!button.contains(e.target) && !menu.contains(e.target)) close();
         });
         document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' && moreMenu.classList.contains('active')) {
-                this.closeMoreMenu();
-                moreBtn.focus();
+            if (e.key === 'Escape' && menu.classList.contains('active')) {
+                close();
+                button.focus();
             }
         });
     }
 
+    closeBarMenu(buttonId, menuId) {
+        const button = document.getElementById(buttonId);
+        const menu = document.getElementById(menuId);
+        if (!button || !menu) return;
+        menu.classList.remove('active');
+        menu.inert = true;
+        button.setAttribute('aria-expanded', 'false');
+    }
+
     closeMoreMenu() {
-        const moreBtn = document.getElementById('navMoreBtn');
-        const moreMenu = document.getElementById('navMoreMenu');
-        if (!moreBtn || !moreMenu) return;
-        moreMenu.classList.remove('active');
-        moreMenu.inert = true;
-        moreBtn.setAttribute('aria-expanded', 'false');
+        this.closeBarMenu('navMoreBtn', 'navMoreMenu');
+    }
+
+    closeMineMenu() {
+        this.closeBarMenu('navMineBtn', 'navMineMenu');
+    }
+
+    /**
+     * A count by a row of «Моё» (bookmarks, calendar or downloads); 0 or nothing hides it.
+     * The button shows one dot while any shown row has a count.
+     */
+    setMineCount(page, count) {
+        const slot = document.querySelector(`#navMineMenu [data-mine-count="${page}"]`);
+        if (!slot) return;
+        const value = Number(count) || 0;
+        slot.textContent = value > 0 ? String(value) : '';
+        slot.hidden = value <= 0;
+        this.updateMineDot();
+    }
+
+    updateMineDot() {
+        const dot = document.getElementById('navMineDot');
+        if (!dot) return;
+        const slots = [...document.querySelectorAll('#navMineMenu [data-mine-count]')];
+        dot.hidden = !slots.some(slot => !slot.hidden && slot.closest('a')?.style.display !== 'none');
     }
 
     /** The radio is one button in the bar; its player (track, play/stop, volume) opens under it. */

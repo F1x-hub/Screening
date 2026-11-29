@@ -570,8 +570,8 @@ class HomePage {
 
 document.addEventListener('DOMContentLoaded', () => {
     if (typeof Navigation !== 'undefined') {
-        window.navigationInstance = new Navigation();
-        console.log('HomePage: Navigation initialized');
+        // Navigation.js creates the bar on this same event; a second instance is not needed.
+        if (!window.navigationInstance) window.navigationInstance = new Navigation();
     } else {
         console.error('HomePage: Navigation class not found');
     }
