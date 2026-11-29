@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ru" class="dark-theme">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Макет: навбар сейчас и компактный</title>
+<!-- Mock-up only. Above: the real bar (navbar-current.html runs Navigation.js on a stub).
+     Below: the proposed compact bar (navbar-compact-bar.html). Both at the same window width.
+     Serve the repository root over HTTP (launch config "repo-static"). -->
+<link rel="stylesheet" href="../../src/shared/styles/common.css">
+<link rel="stylesheet" href="../../src/shared/styles/theme.css">
+<style>
+    body { margin: 0; padding: 20px 24px 48px; background: var(--theme-bg-secondary); color: var(--theme-text-primary); font-family: var(--font-family); }
+    h1 { margin: 0 0 4px; font-size: var(--font-size-xl); }
+    .lead { margin: 0 0 16px; max-width: 760px; color: var(--theme-text-secondary); font-size: var(--font-size-sm); line-height: 1.5; }
+    .ctrl { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 10px 0; margin-bottom: 8px; background: var(--theme-bg-secondary); }
+    .ctrl > span { font-size: var(--font-size-xs); color: var(--theme-text-muted); margin-right: -8px; }
+    .seg { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--theme-border); border-radius: var(--radius-md); background: var(--theme-bg-primary); }
+    .seg button { padding: 6px 10px; border: 0; border-radius: calc(var(--radius-md) - 3px); background: transparent; color: var(--theme-text-secondary); font: inherit; font-size: var(--font-size-xs); font-weight: 500; cursor: var(--cursor-pointer, pointer); }
+    .seg button:hover { color: var(--theme-text-primary); }
+    .seg button[aria-pressed="true"] { background: var(--theme-text-primary); color: var(--theme-bg-primary); }
+    .row { margin-top: 18px; }
+    .row h2 { margin: 0 0 6px; font-size: var(--font-size-md); }
+    .row p { margin: 0 0 8px; font-size: var(--font-size-xs); color: var(--theme-text-secondary); }
+    .frame { overflow: hidden; border: 1px solid var(--theme-border); border-radius: var(--radius-lg); }
+    .frame iframe { display: block; border: 0; transform-origin: top left; }
+</style>
+</head>
+<body>
+<h1>Навбар: сейчас и компактный</h1>
+<p class="lead">Сверху настоящий бар из <code>Navigation.js</code>, снизу предложение: разделы только текстом слева, справа поиск, радио, «Моё» (закладки, календарь, загрузки) и аватар. Мини-игры переехали в меню аккаунта, имя тоже. Оба бара в окне одной ширины; кнопки во втором баре нажимаются.</p>
+<p class="lead">Сверено с Letterboxd, IMDb и Кинопоиском (без входа, 29.11.2026): справа у всех 3–5 элементов; поиск — настоящее поле (IMDb 660px из 1440, Кинопоиск 310px, Letterboxd 140px), а не значок; ряда из одних значков нет ни у кого; разделы никто не ставит по центру — Letterboxd держит их справа текстом, IMDb и Кинопоиск прячут в меню или боковую панель.</p>
+
+<div class="ctrl">
+    <span>Ширина</span>
+    <div class="seg" data-k="w"><button data-v="1440">1440</button><button data-v="1280">1280</button><button data-v="1000">1000</button><button data-v="800">800</button><button data-v="390">390</button></div>
+    <span>Тема</span>
+    <div class="seg" data-k="theme"><button data-v="dark">Тёмная</button><button data-v="light">Светлая</button></div>
+    <span>Состав</span>
+    <div class="seg" data-k="nav"><button data-v="full">Всё включено</button><button data-v="plain">Без радио и игр</button><button data-v="guest">Гость</button></div>
+    <span>Разделы</span>
+    <div class="seg" data-k="layout"><button data-v="left">Слева, широкий поиск</button><button data-v="right">Справа, как Letterboxd</button></div>
+    <span>Открыто</span>
+    <div class="seg" data-k="open"><button data-v="">Ничего</button><button data-v="mine">Моё</button><button data-v="account">Аккаунт</button><button data-v="radio">Радио</button><button data-v="burger">Меню (узко)</button></div>
+</div>
+
+<div class="row"><h2>Сейчас</h2><p>Настоящий код с текущими правками.</p><div class="frame" id="f1"><iframe title="Текущий бар"></iframe></div></div>
+<div class="row"><h2>Предложение</h2><p>Справа 4 элемента вместо 7, разделительных линий нет.</p><div class="frame" id="f2"><iframe title="Компактный бар"></iframe></div></div>
+
+<script>
+(() => {
+    const state = { w: '1440', theme: 'dark', nav: 'full', layout: 'left', open: '' };
+    const H = 330;
+    const render = () => {
+        document.querySelectorAll('.seg').forEach(seg => seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(state[seg.dataset.k] === b.dataset.v))));
+        document.documentElement.className = state.theme === 'light' ? 'light-theme' : 'dark-theme';
+        const w = Number(state.w);
+        const scale = Math.min(1, document.querySelector('.row').clientWidth / w);
+        const qs = `nav=${state.nav}&theme=${state.theme}`;
+        [['#f1', `navbar-current.html?${qs}`], ['#f2', `navbar-compact-bar.html?${qs}&layout=${state.layout}&open=${state.open}`]].forEach(([id, src]) => {
+            const box = document.querySelector(id);
+            const f = box.querySelector('iframe');
+            if (f.getAttribute('src') !== src) f.setAttribute('src', src);
+            f.style.width = w + 'px';
+            f.style.height = H + 'px';
+            f.style.transform = `scale(${scale})`;
+            box.style.height = Math.round(H * scale) + 'px';
+            box.style.width = Math.round(w * scale) + 2 + 'px';
+        });
+    };
+    document.querySelectorAll('.seg').forEach(seg => seg.addEventListener('click', e => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        state[seg.dataset.k] = b.dataset.v;
+        render();
+    }));
+    addEventListener('resize', render);
+    render();
+})();
+</script>
+</body>
+</html>

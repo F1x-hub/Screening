@@ -7,7 +7,6 @@ import {
     Color,
     CylinderGeometry,
     DirectionalLight,
-    ExtrudeGeometry,
     Group,
     HemisphereLight,
     Mesh,
@@ -20,11 +19,12 @@ import {
     Plane,
     PlaneGeometry,
     PMREMGenerator,
+    PointLight,
+    Quaternion,
     Raycaster,
     RepeatWrapping,
     RingGeometry,
     Scene,
-    ShadowMaterial,
     Shape,
     ShapeGeometry,
     SphereGeometry,
@@ -37,10 +37,15 @@ import { BattleshipBoard } from './BattleshipBoard.js';
 import { SHIP_DECK, SHIP_LENGTH, SHIP_PARTS, createShipModels, disposeShipModels } from './BattleshipShipModels.js';
 
 /**
- * One Battleship board drawn with WebGL: a basin of moving water inside a
- * graphite frame with the coordinates engraved on it, warships that ride the
- * waves, misses as white dots, hits as red crosses with fire, sunk ships as
- * dark wrecks, and splashes and blasts when a shot lands.
+ * One Battleship board drawn with WebGL: a patch of open sea with no board
+ * and no frame. The water runs out past the field and fades into the dark;
+ * the field is a grid of light projected onto the water, marked by buoys
+ * that ride the swell with blinking lamps, and its coordinates glow on the
+ * water around it. Warships with planked decks ride the waves
+ * and leave a wake; misses as white dots, hits as red crosses with fire, sunk
+ * ships as dark wrecks in an oil slick. A shot flies in on an arc and lands
+ * with a splash, or with a flash that lights the water, sparks and smoke; a
+ * sinking ship goes down in a chain of blasts under a column of smoke.
  *
  * It keeps the interface of BattleshipBoard (`update`, `setActiveIndex`,
  * `focusCell`, `cellFromPoint`, `grid`, `destroy`) and keeps a BattleshipBoard
@@ -52,38 +57,47 @@ import { SHIP_DECK, SHIP_LENGTH, SHIP_PARTS, createShipModels, disposeShipModels
  */
 
 const SIZE = 10;
+// The coordinates float on the water in a band this wide around the field.
 const RIM = 0.92;
 const FRAME_OUTER = SIZE + RIM * 2;
-const FRAME_DEPTH = 0.3;
-const FRAME_BEVEL = 0.05;
-const FRAME_TOP = 0.1;
-const GROUND_Y = FRAME_TOP - FRAME_DEPTH - FRAME_BEVEL * 2 - 0.01;
+// The water plane runs this far past the field before it fades out.
+const SEA_SPAN = SIZE + 9;
+const LABEL_Y = 0.06;
 const OVERLAY_Y = 0.05;
 const CROSS_Y = Object.freeze({ water: 0.064, ship: 0.36, wreck: 0.24 });
 const PREVIEW_LIFT = 0.08;
-const IMPACT_DELAY_MS = 120;
+const IMPACT_DELAY_MS = 300;
 const IDLE_FRAME_MS = 32;
-const VIEW_ELEVATION = Object.freeze({ '3d': 0.9, top: 1.5 });
+const VIEW_ELEVATION = Object.freeze({ '3d': 0.82, top: 1.5 });
 export const WAVE_AMPLITUDE = 0.03;
 
 const MARK = Object.freeze({ UNKNOWN: '.', MISS: 'o', HIT: 'x', SUNK: '#', CLEAR: '*' });
 const DEFAULT_COLUMNS = Object.freeze(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J']);
 
 const PALETTE = Object.freeze({
-    seaOwn: '#1f3d4f',
-    seaEnemy: '#1a3243',
+    seaOwn: '#1d4b60',
+    seaEnemy: '#183e55',
     gridLine: '#d3e3ec',
     frame: '#1b1e23',
     trim: '#9aa1ab',
     label: 'rgba(200, 207, 216, 0.95)',
-    hull: '#a9afb7',
-    deck: '#565c64',
-    structure: '#cfd3d8',
+    hull: '#7d8893',
+    boot: '#24282e',
+    deck: '#b48a5e',
+    structure: '#d4d9df',
     metal: '#2d3137',
-    wreckHull: '#5b6067',
-    wreckDeck: '#2b2e33',
-    wreckStructure: '#6a6f76',
+    glass: '#16222d',
+    buoy: '#e7eaee',
+    buoyBand: '#2a2f36',
+    buoyLamp: '#ffc56b',
+    glassGlow: '#5fa8d8',
+    wreckHull: '#4f545b',
+    wreckBoot: '#1d1f22',
+    wreckDeck: '#3a2e24',
+    wreckStructure: '#5f646b',
     wreckMetal: '#1c1e21',
+    wreckGlass: '#111418',
+    slick: '#0b0d10',
     ghost: '#d5dae1',
     preview: '#eef2f6',
     danger: '#e5484d',
@@ -92,6 +106,10 @@ const PALETTE = Object.freeze({
     marker: '#ffffff',
     flame: '#ff7a2e',
     flameCore: '#ffd27a',
+    spark: '#ffcf8a',
+    tracer: '#ffe3b0',
+    blastLight: '#ff9a4a',
+    soot: '#26292e',
     smoke: '#7b8189',
     debris: '#3a3d42',
     foam: '#f3f6f9'
@@ -114,6 +132,8 @@ vec2 bsWaveSlope(vec2 p, float t) {
         0.49 * cos(1.4 * p.y - 1.1 * t + 0.7) + c - 2.3 * d
     );
 }`;
+
+const WAVE_HEIGHT_GLSL = WAVE_GLSL.slice(0, WAVE_GLSL.indexOf('vec2 bsWaveSlope'));
 
 /** Unscaled swell height at a board point (x, z) and time t in seconds. */
 export function waveHeight(x, z, t) {
@@ -200,28 +220,6 @@ const easeOut = t => 1 - (1 - t) ** 3;
 function lay(geometry) {
     geometry.rotateX(-Math.PI / 2);
     return geometry;
-}
-
-function roundedRectShape(width, height, radius) {
-    const x = -width / 2;
-    const y = -height / 2;
-    const shape = new Shape();
-    shape.moveTo(x + radius, y);
-    shape.lineTo(x + width - radius, y);
-    shape.quadraticCurveTo(x + width, y, x + width, y + radius);
-    shape.lineTo(x + width, y + height - radius);
-    shape.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
-    shape.lineTo(x + radius, y + height);
-    shape.quadraticCurveTo(x, y + height, x, y + height - radius);
-    shape.lineTo(x, y + radius);
-    shape.quadraticCurveTo(x, y, x + radius, y);
-    return shape;
-}
-
-function frameShape(outer, width, radius) {
-    const shape = roundedRectShape(outer, outer, radius);
-    shape.holes.push(roundedRectShape(outer - width * 2, outer - width * 2, Math.max(0.01, radius - width)));
-    return shape;
 }
 
 /** Four corner brackets: the keyboard cursor. */
@@ -323,17 +321,19 @@ function rippleTexture(doc) {
     const texture = new CanvasTexture(canvas);
     texture.wrapS = RepeatWrapping;
     texture.wrapT = RepeatWrapping;
-    texture.repeat.set(5, 5);
+    texture.repeat.set(9, 9);
     return texture;
 }
 
-/** Column letters along the far and near rims, row numbers along the sides. */
+/** Column letters on the water beyond the far and near edges, row numbers beside the field. */
 function labelTexture(doc, columns) {
     const size = 1024;
     const { canvas, ctx } = canvas2d(doc, size);
     const unit = size / FRAME_OUTER;
     const toPixel = value => (value / FRAME_OUTER + 0.5) * size;
     ctx.fillStyle = PALETTE.label;
+    ctx.shadowColor = 'rgba(0, 10, 20, 0.85)';
+    ctx.shadowBlur = unit * 0.12;
     ctx.font = `600 ${Math.round(unit * 0.38)}px system-ui, "Segoe UI", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -381,6 +381,110 @@ function hatchTexture(doc) {
         ctx.lineTo(k - size, size);
         ctx.stroke();
     }
+    const texture = new CanvasTexture(canvas);
+    texture.colorSpace = SRGBColorSpace;
+    return texture;
+}
+
+/** Teak planks along the hull (x), with a darker seam between them. */
+function plankTexture(doc) {
+    const size = 128;
+    const { canvas, ctx } = canvas2d(doc, size);
+    const random = mulberry32(31);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, size, size);
+    const rows = 8;
+    const height = size / rows;
+    for (let row = 0; row < rows; row++) {
+        let x = -random() * size * 0.5;
+        while (x < size) {
+            const length = size * (0.35 + random() * 0.4);
+            const tone = 0.82 + random() * 0.18;
+            ctx.fillStyle = `rgb(${Math.round(255 * tone)}, ${Math.round(250 * tone)}, ${Math.round(242 * tone)})`;
+            ctx.fillRect(x, row * height, length - 1.5, height - 1.5);
+            x += length;
+        }
+    }
+    const texture = new CanvasTexture(canvas);
+    texture.colorSpace = SRGBColorSpace;
+    texture.wrapS = RepeatWrapping;
+    texture.wrapT = RepeatWrapping;
+    texture.repeat.set(2.2, 9);
+    texture.anisotropy = 4;
+    return texture;
+}
+
+/** Foam around a hull: a bright bow wave, side wash and a fading trail astern. */
+function wakeTexture(doc) {
+    const width = 256;
+    const height = 96;
+    const { canvas, ctx } = canvas2d(doc, width, height);
+    const random = mulberry32(19);
+    ctx.globalCompositeOperation = 'lighter';
+    for (let k = 0; k < 420; k++) {
+        const t = random();
+        // t = 0 at the stern edge, 1 at the bow.
+        const x = t * width;
+        const spread = (0.18 + (1 - t) * 0.3) * height;
+        const y = height / 2 + (random() < 0.5 ? -1 : 1) * spread * (0.55 + random() * 0.45);
+        const radius = 2 + random() * 5;
+        const alpha = (0.05 + 0.12 * random()) * (0.35 + 0.65 * t ** 0.6);
+        const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius);
+        gradient.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
+        gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+    }
+    const bow = ctx.createRadialGradient(width * 0.9, height / 2, 0, width * 0.9, height / 2, height * 0.42);
+    bow.addColorStop(0, 'rgba(255, 255, 255, 0.5)');
+    bow.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = bow;
+    ctx.fillRect(0, 0, width, height);
+    // The hull itself covers the middle; clear it so the foam rings the ship.
+    ctx.globalCompositeOperation = 'destination-out';
+    const hull = ctx.createRadialGradient(width / 2, height / 2, 0, width / 2, height / 2, height * 0.3);
+    hull.addColorStop(0, 'rgba(0, 0, 0, 0.9)');
+    hull.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.save();
+    ctx.scale(2.4, 1);
+    ctx.fillStyle = hull;
+    ctx.fillRect(0, 0, width, height);
+    ctx.restore();
+    const texture = new CanvasTexture(canvas);
+    texture.colorSpace = SRGBColorSpace;
+    return texture;
+}
+
+/** An oil slick: a dark irregular blot with a faint rainbow sheen at its edge. */
+function slickTexture(doc) {
+    const size = 128;
+    const { canvas, ctx } = canvas2d(doc, size);
+    const random = mulberry32(5);
+    for (let k = 0; k < 14; k++) {
+        const x = size * (0.3 + random() * 0.4);
+        const y = size * (0.3 + random() * 0.4);
+        const radius = size * (0.14 + random() * 0.2);
+        const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius);
+        gradient.addColorStop(0, 'rgba(255, 255, 255, 0.5)');
+        gradient.addColorStop(0.7, 'rgba(255, 255, 255, 0.28)');
+        gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, size, size);
+    }
+    const texture = new CanvasTexture(canvas);
+    texture.colorSpace = SRGBColorSpace;
+    return texture;
+}
+
+/** A soft rounded square: the glow under the aimed cell. */
+function cellGlowTexture(doc) {
+    const size = 64;
+    const { canvas, ctx } = canvas2d(doc, size);
+    ctx.filter = 'blur(5px)';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.beginPath();
+    ctx.roundRect(12, 12, size - 24, size - 24, 8);
+    ctx.fill();
     const texture = new CanvasTexture(canvas);
     texture.colorSpace = SRGBColorSpace;
     return texture;
@@ -569,9 +673,10 @@ export class BattleshipBoardRenderer {
         ['solid', 'wreck', 'ghost', 'valid', 'invalid'].forEach(look => {
             SHIP_PARTS.forEach(part => add(model[part], this.shipMaterials[look][part]));
         });
-        [...Object.values(this.effectMaterials), ...Object.values(this.fireMaterials)].forEach(material => add(this.overlayGeometries.puff, material));
+        [...Object.values(this.effectMaterials), ...Object.values(this.fireMaterials), ...Object.values(this.decalMaterials)]
+            .forEach(material => add(this.overlayGeometries.puff, material));
         [this.overlayMaterials.miss, this.overlayMaterials.clear, this.overlayMaterials.cross,
-            this.overlayMaterials.previewValid, this.overlayMaterials.previewInvalid].forEach(material => add(this.overlayGeometries.fill, material));
+            this.overlayMaterials.previewValid, this.overlayMaterials.previewInvalid, this.overlayMaterials.aimGlow].forEach(material => add(this.overlayGeometries.fill, material));
         const finish = () => {
             if (this.ready || this.disposed || this.flat) return;
             clearTimeout(this.warmTimer);
@@ -595,8 +700,8 @@ export class BattleshipBoardRenderer {
     }
 
     buildLights() {
-        this.scene.add(new HemisphereLight('#e6eef5', '#1b2128', 0.55));
-        const key = new DirectionalLight('#ffffff', 2.4);
+        this.scene.add(new HemisphereLight('#e2edf7', '#1b2128', 0.6));
+        const key = new DirectionalLight('#fff3e2', 2.6);
         key.position.set(-5, 11, 7);
         key.castShadow = true;
         key.shadow.mapSize.set(1536, 1536);
@@ -610,9 +715,21 @@ export class BattleshipBoardRenderer {
         key.shadow.bias = -0.0005;
         key.shadow.normalBias = 0.02;
         this.scene.add(key);
-        const fill = new DirectionalLight('#d6e3ef', 0.45);
+        const fill = new DirectionalLight('#cfe0f2', 0.5);
         fill.position.set(7, 5, -6);
         this.scene.add(fill);
+        const rim = new DirectionalLight('#9cc3ff', 0.55);
+        rim.position.set(2, 3, -11);
+        this.scene.add(rim);
+        // Blasts light the water around them. The lights always exist (dark when
+        // idle), so a shot never changes the light count and recompiles shaders.
+        this.blastLights = [0, 1].map(() => {
+            const light = new PointLight(PALETTE.blastLight, 0, 4.5, 1.6);
+            light.position.set(0, -5, 0);
+            this.scene.add(light);
+            return { light, until: 0 };
+        });
+        this.nextBlastLight = 0;
     }
 
     buildMaterials() {
@@ -620,45 +737,68 @@ export class BattleshipBoardRenderer {
             ripple: rippleTexture(this.doc),
             labels: labelTexture(this.doc, this.options.columns || DEFAULT_COLUMNS),
             soft: softTexture(this.doc),
-            hatch: hatchTexture(this.doc)
+            hatch: hatchTexture(this.doc),
+            planks: plankTexture(this.doc),
+            wake: wakeTexture(this.doc),
+            slick: slickTexture(this.doc),
+            cellGlow: cellGlowTexture(this.doc)
         };
         const sea = new MeshPhysicalMaterial({
             color: new Color(this.side === 'enemy' ? PALETTE.seaEnemy : PALETTE.seaOwn),
             roughness: 0.34,
             metalness: 0,
             clearcoat: 0.45,
-            clearcoatRoughness: 0.22,
-            envMapIntensity: 0.36,
+            clearcoatRoughness: 0.2,
+            envMapIntensity: 0.34,
             normalMap: this.textures.ripple,
-            normalScale: new Vector2(0.12, 0.12)
+            normalScale: new Vector2(0.14, 0.14)
         });
         sea.onBeforeCompile = shader => this.patchSea(shader);
         sea.customProgramCacheKey = () => 'battleship-sea';
         this.materials = {
             sea,
-            frame: new MeshPhysicalMaterial({ color: new Color(PALETTE.frame), roughness: 0.42, metalness: 0.2, clearcoat: 0.7, clearcoatRoughness: 0.2 }),
-            trim: new MeshStandardMaterial({ color: new Color(PALETTE.trim), roughness: 0.3, metalness: 0.9 }),
-            labels: new MeshBasicMaterial({ map: this.textures.labels, transparent: true, depthWrite: false, toneMapped: false }),
-            ground: new ShadowMaterial({ opacity: 0.3 })
+            labels: new MeshBasicMaterial({ map: this.textures.labels, transparent: true, depthWrite: false, depthTest: false, toneMapped: false }),
+            buoy: new MeshStandardMaterial({ color: new Color(PALETTE.buoy), roughness: 0.45, metalness: 0.1 }),
+            buoyBand: new MeshStandardMaterial({ color: new Color(PALETTE.buoyBand), roughness: 0.6, metalness: 0.3 }),
+            buoyLamp: new MeshBasicMaterial({ color: new Color(PALETTE.buoyLamp), toneMapped: false }),
+            buoyHalo: new MeshBasicMaterial({
+                map: this.textures.soft, color: new Color(PALETTE.buoyLamp), transparent: true, opacity: 0.6,
+                blending: AdditiveBlending, depthWrite: false, toneMapped: false
+            })
         };
+        // Open water fades into the page past the field.
+        this.materials.sea.transparent = true;
         const lit = (color, roughness, metalness) => new MeshStandardMaterial({ color: new Color(color), roughness, metalness });
         const see = (color, opacity) => new MeshStandardMaterial({ color: new Color(color), roughness: 0.6, metalness: 0.05, transparent: true, opacity });
         const ghost = see(PALETTE.ghost, 0.42);
         const valid = see(PALETTE.preview, 0.62);
         const invalid = see(PALETTE.danger, 0.62);
         const same = material => Object.fromEntries(SHIP_PARTS.map(part => [part, material]));
+        const planked = (color, roughness) => {
+            const material = lit(color, roughness, 0);
+            material.map = this.textures.planks;
+            return material;
+        };
+        const glass = (color, glow) => new MeshPhysicalMaterial({
+            color: new Color(color), roughness: 0.12, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05,
+            emissive: new Color(glow), emissiveIntensity: 0.35
+        });
         this.shipMaterials = {
             solid: {
-                hull: lit(PALETTE.hull, 0.5, 0.35),
-                deck: lit(PALETTE.deck, 0.8, 0.05),
-                structure: lit(PALETTE.structure, 0.45, 0.25),
-                metal: lit(PALETTE.metal, 0.4, 0.6)
+                hull: new MeshPhysicalMaterial({ color: new Color(PALETTE.hull), roughness: 0.42, metalness: 0.45, clearcoat: 0.35, clearcoatRoughness: 0.3 }),
+                boot: lit(PALETTE.boot, 0.6, 0.2),
+                deck: planked(PALETTE.deck, 0.72),
+                structure: lit(PALETTE.structure, 0.42, 0.22),
+                metal: lit(PALETTE.metal, 0.4, 0.6),
+                glass: glass(PALETTE.glass, PALETTE.glassGlow)
             },
             wreck: {
                 hull: lit(PALETTE.wreckHull, 0.85, 0.2),
-                deck: lit(PALETTE.wreckDeck, 0.95, 0),
+                boot: lit(PALETTE.wreckBoot, 0.9, 0.1),
+                deck: planked(PALETTE.wreckDeck, 0.95),
                 structure: lit(PALETTE.wreckStructure, 0.85, 0.15),
-                metal: lit(PALETTE.wreckMetal, 0.8, 0.3)
+                metal: lit(PALETTE.wreckMetal, 0.8, 0.3),
+                glass: lit(PALETTE.wreckGlass, 0.7, 0.2)
             },
             ghost: same(ghost),
             valid: same(valid),
@@ -676,6 +816,13 @@ export class BattleshipBoardRenderer {
             flame: glow(PALETTE.flame),
             flameCore: glow(PALETTE.flameCore),
             streak: glow('#fff1d0'),
+            spark: glow(PALETTE.spark),
+            tracer: new MeshBasicMaterial({
+                map: this.textures.soft, color: new Color(PALETTE.tracer), transparent: true, opacity: 0.9,
+                blending: AdditiveBlending, depthWrite: false, toneMapped: false
+            }),
+            mist: new MeshBasicMaterial({ map: this.textures.soft, color: new Color(PALETTE.foam), transparent: true, opacity: 0.6, depthWrite: false }),
+            fireball: new MeshBasicMaterial({ map: this.textures.soft, color: new Color(PALETTE.flameCore), transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false }),
             debris: new MeshStandardMaterial({ color: new Color(PALETTE.debris), roughness: 0.7, metalness: 0.3 })
         };
         const onTop = color => {
@@ -684,6 +831,10 @@ export class BattleshipBoardRenderer {
             return material;
         };
         this.fireMaterials = { flame: onTop(PALETTE.flame), core: onTop(PALETTE.flameCore) };
+        this.decalMaterials = {
+            wake: new MeshBasicMaterial({ map: this.textures.wake, color: new Color(PALETTE.foam), transparent: true, opacity: 0.75, depthWrite: false, toneMapped: false }),
+            slick: new MeshBasicMaterial({ map: this.textures.slick, color: new Color(PALETTE.slick), transparent: true, opacity: 0, depthWrite: false })
+        };
     }
 
     /** Swell, ripple normals and the grid lines, painted on the water itself. */
@@ -691,7 +842,8 @@ export class BattleshipBoardRenderer {
         shader.uniforms.uBsTime = this.uniforms.time;
         shader.uniforms.uBsWave = this.uniforms.wave;
         shader.uniforms.uBsLine = { value: new Color(PALETTE.gridLine) };
-        shader.uniforms.uBsLineAlpha = { value: this.side === 'enemy' ? 0.36 : 0.28 };
+        shader.uniforms.uBsLineAlpha = { value: this.side === 'enemy' ? 0.24 : 0.18 };
+        shader.uniforms.uBsFoam = { value: new Color(PALETTE.foam) };
         const half = (SIZE / 2).toFixed(1);
         const span = SIZE.toFixed(1);
         shader.vertexShader = shader.vertexShader
@@ -709,7 +861,7 @@ export class BattleshipBoardRenderer {
                 'vBsBoard = position.xz;'
             ].join('\n'));
         shader.fragmentShader = shader.fragmentShader
-            .replace('#include <common>', '#include <common>\nuniform vec3 uBsLine;\nuniform float uBsLineAlpha;\nvarying vec2 vBsBoard;')
+            .replace('#include <common>', `#include <common>\nuniform vec3 uBsLine;\nuniform float uBsLineAlpha;\nuniform vec3 uBsFoam;\nuniform float uBsTime;\nuniform float uBsWave;\nvarying vec2 vBsBoard;\n${WAVE_HEIGHT_GLSL}`)
             .replace('#include <color_fragment>', [
                 '#include <color_fragment>',
                 `vec2 bsCell = vBsBoard + ${half};`,
@@ -718,7 +870,18 @@ export class BattleshipBoardRenderer {
                 'vec2 bsLines = 1.0 - smoothstep(bsWidth * 0.55, bsWidth * 1.5 + 0.01, bsEdge);',
                 `float bsInside = step(-0.03, bsCell.x) * step(bsCell.x, ${span} + 0.03) * step(-0.03, bsCell.y) * step(bsCell.y, ${span} + 0.03);`,
                 'float bsLine = max(bsLines.x, bsLines.y) * bsInside * uBsLineAlpha;',
-                'diffuseColor.rgb = mix(diffuseColor.rgb, uBsLine, bsLine);'
+                // The field is lit like a projection on the water; the sea around it runs
+                // dark and deep, then fades into the page.
+                `vec2 bsOut = max(abs(vBsBoard) - ${half}, 0.0);`,
+                'float bsAway = length(bsOut);',
+                'diffuseColor.rgb *= mix(1.08, 0.5, smoothstep(0.0, 3.5, bsAway));',
+                `float bsBorder = abs(max(abs(vBsBoard.x), abs(vBsBoard.y)) - ${half});`,
+                'float bsRing = 1.0 - smoothstep(fwidth(bsBorder) * 0.8, fwidth(bsBorder) * 2.5 + 0.015, bsBorder);',
+                'float bsSwell = 0.5 + 0.5 * bsWaveHeight(vBsBoard, uBsTime) * step(0.0001, uBsWave);',
+                'diffuseColor.rgb = mix(diffuseColor.rgb, uBsLine, bsLine);',
+                'diffuseColor.rgb = mix(diffuseColor.rgb, uBsLine, bsRing * (0.55 + 0.25 * bsSwell));',
+                'bsLine = max(bsLine, bsRing * 0.8);',
+                'diffuseColor.a *= 1.0 - smoothstep(0.7, 2.1, bsAway);'
             ].join('\n'))
             .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += uBsLine * bsLine * 0.2;');
     }
@@ -728,60 +891,77 @@ export class BattleshipBoardRenderer {
         this.scene.add(this.board);
         this.disposables = [];
 
-        const outer = FRAME_OUTER - FRAME_BEVEL * 2;
-        const hole = SIZE + 0.08 + FRAME_BEVEL * 2;
-        const frameGeometry = lay(new ExtrudeGeometry(frameShape(outer, (outer - hole) / 2, 0.34), {
-            depth: FRAME_DEPTH,
-            bevelEnabled: true,
-            bevelThickness: FRAME_BEVEL,
-            bevelSize: FRAME_BEVEL,
-            bevelSegments: 3,
-            curveSegments: 8
-        }));
-        frameGeometry.translate(0, FRAME_TOP - FRAME_DEPTH - FRAME_BEVEL, 0);
-        const frame = new Mesh(frameGeometry, this.materials.frame);
-        frame.castShadow = true;
-        frame.receiveShadow = true;
-        this.board.add(frame);
-        this.disposables.push(frameGeometry);
-
-        const trimGeometry = lay(new ExtrudeGeometry(frameShape(SIZE + 0.34, 0.07, 0.05), {
-            depth: 0.012,
-            bevelEnabled: true,
-            bevelThickness: 0.006,
-            bevelSize: 0.006,
-            bevelSegments: 2
-        }));
-        trimGeometry.translate(0, FRAME_TOP, 0);
-        const trim = new Mesh(trimGeometry, this.materials.trim);
-        this.board.add(trim);
-        this.disposables.push(trimGeometry);
-
         const labelGeometry = lay(new PlaneGeometry(FRAME_OUTER, FRAME_OUTER));
         const labels = new Mesh(labelGeometry, this.materials.labels);
-        labels.position.y = FRAME_TOP + 0.003;
-        labels.renderOrder = 1;
+        labels.position.y = LABEL_Y;
+        labels.renderOrder = 2;
         this.board.add(labels);
         this.disposables.push(labelGeometry);
 
-        const seaGeometry = lay(new PlaneGeometry(SIZE + 0.16, SIZE + 0.16, 72, 72));
+        const seaGeometry = lay(new PlaneGeometry(SEA_SPAN, SEA_SPAN, 120, 120));
         const sea = new Mesh(seaGeometry, this.materials.sea);
         sea.receiveShadow = true;
+        sea.renderOrder = -1;
         this.board.add(sea);
         this.sea = sea;
         this.disposables.push(seaGeometry);
 
-        const groundGeometry = lay(new PlaneGeometry(60, 60));
-        const ground = new Mesh(groundGeometry, this.materials.ground);
-        ground.position.y = GROUND_Y;
-        ground.receiveShadow = true;
-        this.scene.add(ground);
-        this.disposables.push(groundGeometry);
+        this.buildBuoys();
 
         this.shipLayer = new Group();
         this.markerLayer = new Group();
         this.effectLayer = new Group();
         this.scene.add(this.shipLayer, this.markerLayer, this.effectLayer);
+    }
+
+    /** Buoys mark the field's corners and the middle of each side; their lamps blink in turn. */
+    buildBuoys() {
+        const float = new CylinderGeometry(0.1, 0.13, 0.16, 16);
+        float.translate(0, 0.02, 0);
+        const band = new CylinderGeometry(0.104, 0.112, 0.05, 16);
+        band.translate(0, 0.02, 0);
+        const post = new CylinderGeometry(0.018, 0.03, 0.26, 8);
+        post.translate(0, 0.23, 0);
+        const lamp = new SphereGeometry(0.035, 12, 8);
+        lamp.translate(0, 0.38, 0);
+        const halo = new PlaneGeometry(0.5, 0.5);
+        this.disposables.push(float, band, post, lamp, halo);
+        const corner = SIZE / 2 + 0.35;
+        const middle = SIZE / 2 + 0.75;
+        const spots = [
+            [-corner, -corner], [corner, -corner], [corner, corner], [-corner, corner],
+            [0, -middle], [middle, 0], [0, middle], [-middle, 0]
+        ];
+        this.buoys = spots.map(([x, z], index) => {
+            const group = new Group();
+            group.position.set(x, 0, z);
+            const parts = [[float, this.materials.buoy], [band, this.materials.buoyBand], [post, this.materials.buoyBand]];
+            parts.forEach(([geometry, material]) => {
+                const mesh = new Mesh(geometry, material);
+                mesh.castShadow = true;
+                group.add(mesh);
+            });
+            group.add(new Mesh(lamp, this.materials.buoyLamp));
+            const glow = new Mesh(halo, this.materials.buoyHalo.clone());
+            glow.position.y = 0.38;
+            glow.renderOrder = 6;
+            group.add(glow);
+            this.board.add(group);
+            return { group, glow, x, z, phase: index * 0.37 };
+        });
+    }
+
+    stepBuoys() {
+        const amplitude = this.uniforms.wave.value;
+        const t = this.time;
+        this.buoys.forEach(buoy => {
+            const slope = waveSlope(buoy.x, buoy.z, t);
+            buoy.group.position.y = waveHeight(buoy.x, buoy.z, t) * amplitude;
+            buoy.group.rotation.set(slope.z * amplitude * 4, 0, -slope.x * amplitude * 4);
+            const blink = this.motion ? ((t * 0.55 + buoy.phase) % 1 < 0.18 ? 1 : 0.25) : 0.6;
+            buoy.glow.material.opacity = 0.75 * blink;
+            buoy.glow.quaternion.copy(this.camera.quaternion);
+        });
     }
 
     buildOverlays() {
@@ -812,7 +992,8 @@ export class BattleshipBoardRenderer {
             puff: new PlaneGeometry(1, 1),
             flame: cone(0.12, 0.36),
             flameCore: cone(0.07, 0.22),
-            streak
+            streak,
+            decal: lay(new PlaneGeometry(1, 1))
         };
         const flat = (color, opacity) => new MeshBasicMaterial({ color: new Color(color), transparent: true, opacity, depthWrite: false, toneMapped: false });
         this.overlayMaterials = {
@@ -820,6 +1001,10 @@ export class BattleshipBoardRenderer {
             reticle: flat(PALETTE.marker, 0.95),
             pending: flat(PALETTE.marker, 0.95),
             cursor: flat(PALETTE.marker, 0.95),
+            aimGlow: new MeshBasicMaterial({
+                map: this.textures.cellGlow, color: new Color(PALETTE.marker), transparent: true, opacity: 0.22,
+                blending: AdditiveBlending, depthWrite: false, toneMapped: false
+            }),
             previewValid: flat(PALETTE.preview, 0.2),
             previewInvalid: new MeshBasicMaterial({
                 map: this.textures.hatch, color: new Color(PALETTE.danger), transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false
@@ -855,8 +1040,10 @@ export class BattleshipBoardRenderer {
             last: make(g.ring, m.last, 3),
             reticle: sight(m.reticle),
             pending: sight(m.pending),
-            cursor: make(g.brackets, m.cursor, 5)
+            cursor: make(g.brackets, m.cursor, 5),
+            aimGlow: make(g.fill, m.aimGlow, 3)
         };
+        this.aim = { target: new Vector3(), pop: 1 };
         this.previewCells = [];
         this.previewShip = null;
     }
@@ -901,6 +1088,7 @@ export class BattleshipBoardRenderer {
         this.ships.forEach((entry, key) => {
             if (wanted.has(key)) return;
             this.shipLayer.remove(entry.root);
+            entry.slick.material.dispose();
             this.ships.delete(key);
         });
         this.cellShip = new Map();
@@ -919,6 +1107,8 @@ export class BattleshipBoardRenderer {
             } else if (entry.look !== look) {
                 this.setShipLook(entry, look);
             }
+            // A ship that goes down while the board watches sinks in a chain of blasts.
+            if (sunk && entry.sinkTarget === 0 && this.primed && this.motion) this.addEffect(this.sinkEffect(entry, cells));
             entry.sinkTarget = sunk ? 1 : 0;
             entry.cells = cells;
             cells.forEach(index => this.cellShip.set(index, entry));
@@ -941,6 +1131,14 @@ export class BattleshipBoardRenderer {
         const pose = shipPose(ship, this.size);
         root.position.set(pose.x, 0, pose.z);
         root.rotation.y = pose.rotationY;
+        // Foam around a ship afloat, an oil slick around a wreck; neither rolls with the hull.
+        const wake = new Mesh(this.overlayGeometries.decal, this.decalMaterials.wake);
+        wake.scale.set(SHIP_LENGTH[ship.length] + 0.55, 1, 0.8);
+        wake.renderOrder = 1;
+        const slick = new Mesh(this.overlayGeometries.decal, this.decalMaterials.slick.clone());
+        slick.scale.set(SHIP_LENGTH[ship.length] + 0.7, 1, 1.05);
+        slick.renderOrder = 1;
+        root.add(wake, slick);
         this.shipLayer.add(root);
         const random = mulberry32(hashString(key));
         return {
@@ -948,6 +1146,8 @@ export class BattleshipBoardRenderer {
             ship,
             root,
             body,
+            wake,
+            slick,
             meshes,
             look,
             pose,
@@ -1080,7 +1280,10 @@ export class BattleshipBoardRenderer {
         }
         let entry = this.previewShip;
         if (!entry || entry.ship.length !== ship.length) {
-            if (entry) this.shipLayer.remove(entry.root);
+            if (entry) {
+                this.shipLayer.remove(entry.root);
+                entry.slick.material.dispose();
+            }
             entry = this.createShip(ship, 'preview', 'ghost');
             entry.meshes.forEach(mesh => {
                 mesh.userData.shipKey = null;
@@ -1121,7 +1324,17 @@ export class BattleshipBoardRenderer {
         this.placeAt(this.overlays.last, state.lastIndex, OVERLAY_Y - 0.002);
         this.placeAt(this.overlays.pending, state.pendingIndex, OVERLAY_Y + 0.004);
         const aim = this.side === 'enemy' && state.pendingIndex === null && this.targetable(this.hoverIndex) ? this.hoverIndex : null;
-        this.placeAt(this.overlays.reticle, aim, OVERLAY_Y + 0.004);
+        // The sight glides from cell to cell and pops in when it appears.
+        const reticle = this.overlays.reticle;
+        const wasVisible = reticle.visible;
+        const shown = reticle.position.clone();
+        this.placeAt(reticle, aim, OVERLAY_Y + 0.004);
+        if (reticle.visible) {
+            this.aim.target.copy(reticle.position);
+            if (wasVisible && this.motion) reticle.position.copy(shown);
+            else this.aim.pop = this.motion ? 0 : 1;
+        }
+        this.overlays.aimGlow.visible = reticle.visible;
         this.placeAt(this.overlays.cursor, this.focusVisible ? this.dom.activeIndex : null, OVERLAY_Y + 0.006);
         this.updateCursorStyle();
         this.requestRender();
@@ -1151,7 +1364,7 @@ export class BattleshipBoardRenderer {
         }
         const entry = this.cellShip.get(index);
         const height = entry ? SHIP_DECK[entry.ship.length] : 0.02;
-        this.addEffect(this.streakEffect(x, z, height));
+        this.addEffect(this.shellEffect(x, z, height));
         this.addEffect(mark === MARK.MISS ? this.splashEffect(x, z, reveal) : this.blastEffect(x, z, height, mark === MARK.SUNK, reveal));
     }
 
@@ -1201,6 +1414,138 @@ export class BattleshipBoardRenderer {
         };
     }
 
+    /**
+     * The shell's flight: an arc from beyond the board's edge with a glowing
+     * trail. Shots at the enemy come from the viewer's side, shots at the own
+     * fleet from the far side.
+     */
+    shellEffect(x, z, height) {
+        const { group, mesh, dispose } = this.effectGroup(0, 0);
+        group.position.set(0, 0, 0);
+        const g = this.overlayGeometries;
+        const e = this.effectMaterials;
+        const from = this.side === 'enemy' ? 1 : -1;
+        const start = new Vector3(x * 0.6 + 1.2, 1.6, z + from * 8.5);
+        const end = new Vector3(x, height, z);
+        const arc = 2.6;
+        const head = mesh(g.puff, e.tracer, 12);
+        const trail = Array.from({ length: 9 }, () => mesh(g.puff, e.tracer, 11));
+        const point = (t, target) => target.copy(start).lerp(end, t).setY(start.y + (end.y - start.y) * t + Math.sin(Math.PI * t) * arc * (1 - t * 0.35));
+        return {
+            update: elapsed => {
+                const t = clamp01(elapsed / IMPACT_DELAY_MS);
+                const flying = t < 1;
+                head.visible = flying;
+                if (flying) {
+                    point(t, head.position);
+                    head.scale.setScalar(0.22);
+                    head.quaternion.copy(this.camera.quaternion);
+                }
+                const fade = clamp01((elapsed - IMPACT_DELAY_MS) / 160);
+                trail.forEach((puff, k) => {
+                    const at = t - (k + 1) * 0.045;
+                    puff.visible = at > 0 && fade < 1;
+                    if (!puff.visible) return;
+                    point(at, puff.position);
+                    puff.scale.setScalar(0.17 * (1 - k / trail.length));
+                    puff.quaternion.copy(this.camera.quaternion);
+                    puff.material.opacity = 0.75 * (1 - k / trail.length) * (1 - fade);
+                });
+                return elapsed < IMPACT_DELAY_MS + 160;
+            },
+            dispose
+        };
+    }
+
+    /** Lights a short orange flash at a point, from the pool of two lights. */
+    flashLight(x, y, z, strength, duration) {
+        const slot = this.blastLights[this.nextBlastLight];
+        this.nextBlastLight = (this.nextBlastLight + 1) % this.blastLights.length;
+        slot.light.position.set(x, y, z);
+        slot.start = null;
+        slot.peak = strength;
+        slot.duration = duration;
+        slot.active = true;
+        this.requestRender();
+    }
+
+    stepLights(now) {
+        let busy = false;
+        this.blastLights.forEach(slot => {
+            if (!slot.active) return;
+            if (slot.start === null) slot.start = now;
+            const t = clamp01((now - slot.start) / slot.duration);
+            slot.light.intensity = slot.peak * (1 - t) ** 2;
+            if (t >= 1) {
+                slot.active = false;
+                slot.light.intensity = 0;
+            } else {
+                busy = true;
+            }
+        });
+        return busy;
+    }
+
+    /**
+     * A ship going down: blasts run along its hull, a column of smoke rises and
+     * bubbles break the surface where it settles.
+     */
+    sinkEffect(entry, cells) {
+        const { group, mesh, dispose } = this.effectGroup(entry.pose.x, entry.pose.z);
+        const g = this.overlayGeometries;
+        const e = this.effectMaterials;
+        const random = mulberry32(hashString(entry.key) + 77);
+        const order = [...cells].sort(() => random() - 0.5);
+        const blasts = order.map((index, k) => ({ index, at: IMPACT_DELAY_MS + 260 + k * 190, done: false }));
+        const column = Array.from({ length: 12 }, (_, k) => {
+            const puff = mesh(g.puff, e.smoke, 10);
+            puff.userData.delay = 400 + k * 170;
+            puff.userData.drift = new Vector3((random() - 0.5) * 0.6, 1.4 + random() * 0.8, (random() - 0.5) * 0.6);
+            puff.visible = false;
+            return puff;
+        });
+        const bubbles = [0, 1, 2, 3].map(k => {
+            const ring = mesh(g.foamRing, e.foam, 6);
+            ring.userData.delay = 1300 + k * 380;
+            ring.userData.offset = (k - 1.5) * 0.35;
+            ring.visible = false;
+            return ring;
+        });
+        const soot = new Color(PALETTE.soot);
+        return {
+            update: elapsed => {
+                blasts.forEach(blast => {
+                    if (blast.done || elapsed < blast.at) return;
+                    blast.done = true;
+                    const { x, z } = cellCenter(blast.index, this.size);
+                    this.addEffect(this.blastEffect(x, z, SHIP_DECK[entry.ship.length] * 0.7, false, () => {}, { immediate: true, scale: 0.75 }));
+                });
+                column.forEach(puff => {
+                    const p = clamp01((elapsed - puff.userData.delay) / 2400);
+                    puff.visible = p > 0 && p < 1;
+                    if (!puff.visible) return;
+                    const d = puff.userData.drift;
+                    puff.position.set(d.x * p, 0.25 + d.y * p, d.z * p);
+                    puff.scale.setScalar(0.35 + easeOut(p) * 1.1);
+                    puff.quaternion.copy(this.camera.quaternion);
+                    puff.material.color.copy(soot);
+                    puff.material.opacity = 0.6 * Math.sin(Math.PI * p);
+                });
+                const along = entry.pose.bow;
+                bubbles.forEach(ring => {
+                    const b = clamp01((elapsed - ring.userData.delay) / 900);
+                    ring.visible = b > 0 && b < 1;
+                    ring.position.set(along.x * ring.userData.offset, OVERLAY_Y - 0.006, along.z * ring.userData.offset);
+                    ring.scale.setScalar(0.3 + easeOut(b) * 1.3);
+                    ring.material.opacity = 0.6 * (1 - b);
+                });
+                group.visible = true;
+                return elapsed < 400 + column.length * 170 + 2400;
+            },
+            dispose
+        };
+    }
+
     splashEffect(x, z, reveal) {
         const { mesh, dispose } = this.effectGroup(x, z);
         const g = this.overlayGeometries;
@@ -1208,13 +1553,19 @@ export class BattleshipBoardRenderer {
         const rings = [0, 1].map(() => mesh(g.foamRing, e.foam, 6));
         const column = mesh(g.column, e.foam, 7);
         const random = mulberry32(Math.floor(x * 97 + z * 13 + 1000));
-        const drops = Array.from({ length: 14 }, () => {
+        const drops = Array.from({ length: 22 }, () => {
             const drop = mesh(g.droplet, e.foam, 7);
             const angle = random() * Math.PI * 2;
-            const speed = 0.35 + random() * 0.55;
-            drop.userData.velocity = new Vector3(Math.cos(angle) * speed, 1.9 + random() * 1.2, Math.sin(angle) * speed);
+            const speed = 0.35 + random() * 0.75;
+            drop.userData.velocity = new Vector3(Math.cos(angle) * speed, 1.9 + random() * 1.6, Math.sin(angle) * speed);
             drop.visible = false;
             return drop;
+        });
+        const mist = Array.from({ length: 5 }, () => {
+            const puff = mesh(g.puff, e.mist, 8);
+            puff.userData.drift = new Vector3((random() - 0.5) * 0.5, 0.35 + random() * 0.35, (random() - 0.5) * 0.5);
+            puff.visible = false;
+            return puff;
         });
         let revealed = false;
         return {
@@ -1247,16 +1598,26 @@ export class BattleshipBoardRenderer {
                     drop.visible = y > 0;
                     drop.position.set(v.x * seconds * 0.5, y, v.z * seconds * 0.5);
                 });
+                mist.forEach(puff => {
+                    const p = clamp01((local - 120) / 1000);
+                    puff.visible = p > 0 && p < 1;
+                    const d = puff.userData.drift;
+                    puff.position.set(d.x * p, 0.15 + d.y * p, d.z * p);
+                    puff.scale.setScalar(0.2 + easeOut(p) * 0.6);
+                    puff.quaternion.copy(this.camera.quaternion);
+                    puff.material.opacity = 0.45 * Math.sin(Math.PI * p);
+                });
                 return local < 1150;
             },
             dispose
         };
     }
 
-    blastEffect(x, z, height, big, reveal) {
+    blastEffect(x, z, height, big, reveal, { immediate = false, scale = 1 } = {}) {
         const { mesh, dispose } = this.effectGroup(x, z);
         const g = this.overlayGeometries;
         const e = this.effectMaterials;
+        const delay = immediate ? 0 : IMPACT_DELAY_MS;
         const flash = mesh(g.flash, e.flash, 9);
         const shock = mesh(g.foamRing, e.smoke, 6);
         const random = mulberry32(Math.floor(x * 31 + z * 71 + 2000));
@@ -1269,20 +1630,32 @@ export class BattleshipBoardRenderer {
             piece.visible = false;
             return piece;
         });
-        const puffs = Array.from({ length: big ? 6 : 4 }, (_, k) => {
-            const puff = mesh(g.puff, e.smoke, 10);
+        const puffs = Array.from({ length: big ? 7 : 5 }, (_, k) => {
+            const puff = mesh(g.puff, e.fireball, 10);
             puff.userData.drift = new Vector3((random() - 0.5) * 0.5, 0.5 + random() * 0.4, (random() - 0.5) * 0.5);
             puff.userData.delay = k * 70;
             puff.visible = false;
             return puff;
         });
-        const peak = big ? 0.8 : 0.58;
+        const sparks = Array.from({ length: big ? 16 : 11 }, () => {
+            const spark = mesh(g.streak, e.spark, 11);
+            const angle = random() * Math.PI * 2;
+            const speed = 1.4 + random() * 1.8;
+            spark.userData.velocity = new Vector3(Math.cos(angle) * speed, 2 + random() * 2.2, Math.sin(angle) * speed);
+            spark.visible = false;
+            return spark;
+        });
+        const peak = (big ? 0.8 : 0.58) * scale;
         const hot = new Color(PALETTE.flameCore);
         const cool = new Color(PALETTE.flame);
+        const soot = new Color(PALETTE.soot);
+        const up = new Vector3(0, 1, 0);
+        const heading = new Vector3();
+        const turn = new Quaternion();
         let revealed = false;
         return {
             update: elapsed => {
-                const local = elapsed - IMPACT_DELAY_MS;
+                const local = elapsed - delay;
                 if (local < 0) {
                     flash.visible = false;
                     shock.visible = false;
@@ -1291,6 +1664,7 @@ export class BattleshipBoardRenderer {
                 if (!revealed) {
                     revealed = true;
                     reveal();
+                    this.flashLight(x, height + 0.45, z, (big ? 26 : 16) * scale, big ? 700 : 480);
                 }
                 const f = clamp01(local / 430);
                 flash.visible = f < 1;
@@ -1316,9 +1690,24 @@ export class BattleshipBoardRenderer {
                     puff.visible = p > 0 && p < 1;
                     const d = puff.userData.drift;
                     puff.position.set(d.x * p, height + 0.12 + d.y * p * 1.4, d.z * p);
-                    puff.scale.setScalar(0.25 + easeOut(p) * 0.75);
+                    puff.scale.setScalar((0.25 + easeOut(p) * 0.75) * scale);
                     puff.quaternion.copy(this.camera.quaternion);
-                    puff.material.opacity = 0.62 * Math.sin(Math.PI * p);
+                    // A fireball that cools into soot.
+                    puff.material.color.copy(hot).lerp(cool, clamp01(p * 3)).lerp(soot, clamp01((p - 0.25) * 1.6));
+                    puff.material.opacity = 0.7 * Math.sin(Math.PI * p);
+                });
+                sparks.forEach(spark => {
+                    const v = spark.userData.velocity;
+                    const t = local / 1000;
+                    const y = height + 0.06 + v.y * t - 4.9 * t * t;
+                    spark.visible = y > 0 && t < 0.7;
+                    if (!spark.visible) return;
+                    spark.position.set(v.x * t * 0.55, y, v.z * t * 0.55);
+                    heading.set(v.x * 0.55, v.y - 9.8 * t, v.z * 0.55).normalize();
+                    turn.setFromUnitVectors(up, heading);
+                    spark.quaternion.copy(turn);
+                    spark.scale.set(1.6, 0.16 * (1 - t / 0.7) + 0.02, 1.6);
+                    spark.material.opacity = 1 - t / 0.7;
                 });
                 return local < 1450;
             },
@@ -1364,6 +1753,14 @@ export class BattleshipBoardRenderer {
         body.position.y = ((front + back) / 2) * (1 - 0.5 * sink) - 0.15 * sink + entry.lift - (1 - entry.appear) * 0.35;
         body.rotation.z = pitch * (1 - sink) + 0.075 * sink * entry.pitchSign;
         body.rotation.x = roll * (1 - sink) + 0.24 * sink * entry.rollSign;
+        const surface = (front + back) / 2 + 0.012;
+        const afloat = entry.look === 'solid' && entry.key !== 'preview';
+        entry.wake.visible = afloat && sink < 0.5;
+        entry.wake.position.y = surface;
+        entry.wake.material.opacity = 0.75;
+        entry.slick.visible = entry.sinkValue > 0.01;
+        entry.slick.position.y = surface - 0.002;
+        entry.slick.material.opacity = 0.32 * sink;
     }
 
     seaHeight(x, z) {
@@ -1420,6 +1817,19 @@ export class BattleshipBoardRenderer {
         if (this.previewShip?.root.visible) this.poseShip(this.previewShip, dt);
         this.markers.forEach((marker, index) => this.placeMarker(index, marker));
         this.fires.forEach((fire, index) => this.stepFire(index, fire, now));
+        this.stepLights(now);
+        this.stepBuoys();
+        const reticle = this.overlays.reticle;
+        if (reticle.visible) {
+            reticle.position.lerp(this.aim.target, this.motion ? 1 - Math.exp(-dt / 0.05) : 1);
+            if (reticle.position.distanceToSquared(this.aim.target) < 1e-6) reticle.position.copy(this.aim.target);
+            this.aim.pop = Math.min(1, this.aim.pop + dt * 5);
+            reticle.scale.setScalar(1 + 0.45 * (1 - easeOut(this.aim.pop)));
+            if (this.motion) reticle.rotation.y += dt * 0.9;
+            const glow = this.overlays.aimGlow;
+            glow.position.set(reticle.position.x, OVERLAY_Y - 0.004, reticle.position.z);
+            this.overlayMaterials.aimGlow.opacity = 0.16 + (this.motion ? 0.08 * Math.sin(now / 240) : 0.04);
+        }
         const pending = this.overlays.pending;
         if (pending.visible) {
             const pulse = this.motion ? 0.5 + 0.5 * Math.sin(now / 150) : 1;
@@ -1438,6 +1848,9 @@ export class BattleshipBoardRenderer {
 
     isBusy() {
         if (this.effects.size || this.cameraTween || this.state.pendingIndex !== null) return true;
+        if (this.blastLights?.some(slot => slot.active)) return true;
+        const reticle = this.overlays?.reticle;
+        if (reticle?.visible && (this.aim.pop < 1 || reticle.position.distanceToSquared(this.aim.target) > 1e-6)) return true;
         for (const entry of this.ships.values()) {
             if (entry.sinkValue !== entry.sinkTarget || entry.appear !== 1) return true;
         }
@@ -1476,11 +1889,12 @@ export class BattleshipBoardRenderer {
      * near edge, which would otherwise leave an empty band at the top).
      */
     fitCamera() {
-        const half = FRAME_OUTER / 2;
+        // The labels and buoys, plus the open water as it fades out.
+        const half = FRAME_OUTER / 2 + 0.9;
         const points = [];
         [-1, 1].forEach(sx => [-1, 1].forEach(sz => {
-            points.push(new Vector3(sx * half, FRAME_TOP, sz * half));
-            points.push(new Vector3(sx * half, GROUND_Y, sz * half));
+            points.push(new Vector3(sx * half, 0.45, sz * half));
+            points.push(new Vector3(sx * half, -0.05, sz * half));
         }));
         // Masts on the far row stay in frame.
         points.push(new Vector3(-SIZE / 2, 0.7, -SIZE / 2), new Vector3(SIZE / 2, 0.7, -SIZE / 2));
@@ -1777,6 +2191,7 @@ export class BattleshipBoardRenderer {
             ...Object.values(this.overlayMaterials || {}),
             ...Object.values(this.effectMaterials || {}),
             ...Object.values(this.fireMaterials || {}),
+            ...Object.values(this.decalMaterials || {}),
             ...Object.values(this.shipMaterials || {}).flatMap(look => Object.values(look))
         ]);
         materials.forEach(material => material.dispose());
@@ -1789,6 +2204,9 @@ export class BattleshipBoardRenderer {
         this.loader = null;
         this.renderer = null;
         this.scene = null;
+        this.buoys?.forEach(buoy => buoy.glow.material.dispose());
+        this.ships.forEach(entry => entry.slick.material.dispose());
+        if (this.previewShip) this.previewShip.slick.material.dispose();
         this.ships.clear();
         this.markers.clear();
         this.cellShip.clear();
@@ -1810,4 +2228,4 @@ export class BattleshipBoardRenderer {
     }
 }
 
-export const BOARD_CONSTANTS = Object.freeze({ SIZE, FRAME_OUTER, FRAME_TOP, OVERLAY_Y, CROSS_Y, WAVE_AMPLITUDE, VIEW_ELEVATION });
+export const BOARD_CONSTANTS = Object.freeze({ SIZE, FRAME_OUTER, SEA_SPAN, OVERLAY_Y, CROSS_Y, WAVE_AMPLITUDE, VIEW_ELEVATION });

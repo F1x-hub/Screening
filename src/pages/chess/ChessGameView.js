@@ -239,6 +239,7 @@ export class ChessGameView {
         this.board.setPosition(game.pieces(), {
             lastMove: last ? { from: last.from, to: last.to } : null,
             check: status.check ? game.kingSquare(game.turn()) : null,
+            mate: status.reason === 'checkmate' ? game.kingSquare(game.turn()) : null,
             captured: game.capturedPieces()
         });
     }

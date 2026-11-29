@@ -45,6 +45,8 @@ const exceptionScopedFiles = [
     'src/pages/battleship/battleship.css',
     // Chess: porcelain and obsidian piece glyphs and the flat board's stone squares.
     'src/pages/chess/chess.css',
+    // «Мини-игры» page: each catalogue card's art carries its game's colours; the chrome uses tokens.
+    'src/pages/games/games.css',
     // Announce stamp scene: the stamp body and its ink are content; the panel uses tokens.
     'src/pages/movie-details/announce-stamp/announce-stamp.css',
     'src/pages/bookmarks/bookmarks.css',

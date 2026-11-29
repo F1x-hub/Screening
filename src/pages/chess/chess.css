@@ -1,9 +1,9 @@
 /**
  * Chess page. The chrome (panels, lists, buttons, clocks, the status line) is
  * neutral. The 3D board and the piece glyphs are game content
- * (docs/design-system.md, exception 3): porcelain and obsidian pieces on grey
- * stone, a semantic danger red only for check and a clock about to run out,
- * always next to a text or an icon.
+ * (docs/design-system.md, exception 3): boxwood and ebony pieces on a maple and
+ * walnut board, a semantic danger red only for check and a clock about to run
+ * out, always next to a text or an icon.
  */
 
 .chess-page {

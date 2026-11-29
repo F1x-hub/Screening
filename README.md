@@ -294,7 +294,7 @@ settings and pairing. See the
 | `npm run test:rating-uniqueness` | Verify the one-rating-per-user-and-movie contract |
 | `npm run test:rating-integrity` | Verify rating ingress and legacy-record deduplication |
 | `npm run test-word-guess` | Run WordGuess data, controller, and persistence tests |
-| `npm run test-games-modal` | Run mini-games launcher, Rubik's Cube, games regression and movie quiz tests |
+| `npm run test-games-modal` | Run mini-games launcher and «Мини-игры» page, Rubik's Cube, games regression and movie quiz tests |
 | `npm run test:battleship` | Verify the Battleship rules, the `battleship` Cloud Function on an in-memory Firestore, fleet placement, the client, the cross-page notices, the 3D board's geometry and flat fallback, and the computer's three levels with its saved local game; the two-browser game and a guest's game against the computer are `npm run test:e2e -- battleship` |
 | `npm run test:chess` | Verify the chess rules (perft, SAN, draws), the bot, the `chess` Cloud Function on an in-memory Firestore, the local store, clocks, notices and strings; the two-browser game is `npm run test:e2e -- chess` |
 | `npm run test:zalp` | Verify Salvo («Залп»): both locales cover every string of the page and the engine, the page keeps to the extension CSP, terrain, blast and projectile rules, the computer's aim and the menu link; a recorded turn replays identically on a second game and a game rebuilt from seed, craters and snapshot matches the live one; the `zalp` Cloud Function's rooms, teams, turn stream, turn order, skipped turns and the end on an in-memory Firestore. The two-browser game is `npm run test:e2e -- zalp` |
@@ -481,6 +481,22 @@ keeps npm-compatible three-component semver metadata.
 
 ### Features
 
+- Mini-games moved from a dialog to a page of their own, «Мини-игры» (`src/pages/games/`), which
+  the bar's games button and its phone-menu copy now open. The page is a catalogue in three groups
+  (Salvo, Battleship and chess, which keep their own pages; the arcade games; the film games) with
+  each game's art and its stored record. A game opens on its own screen: the board takes the whole
+  height under the bar (Tetris's well grows from 480 to about 750 px on a 900 px window), a rail
+  on the left switches games, the panel on the right keeps the score, pieces and controls, and a
+  button puts the screen in full screen. The address follows the game (`games.html#snake`), so
+  Back, links and reloads work; Escape and the rail's first button return to the catalogue and
+  ask first when a round has points. The edges of the 3D scenes fade into the page instead of
+  ending in a box. Salvo's «Все игры» link leads to the page. Each 3D game also got its own
+  camera: Tetris's well is seen straight from the front through a long lens, as an upright
+  column that only sways a couple of degrees with the pointer; Snake's platform is seen from
+  high above, like a map, so the arrows match the screen; 2048 is seen straight on from the
+  front and above, square to the screen, with taller blocks, and its empty nests now show on
+  the dark floor. Neither Tetris nor 2048 is turned sideways any more. All three are framed in the middle of
+  the board's box (`cameraFit.js`); 2048 no longer sits low in it.
 - Where you stopped is shared between the extension and the Android TV app. Each title has one
   small `watchProgress/{uid}_{kpId}` document in Firestore with only the current season,
   episode and position; changing the episode overwrites it, so no per-episode history is kept
@@ -539,6 +555,59 @@ keeps npm-compatible three-component semver metadata.
   «Случайный» on screens narrower than about 1540px, and it now works on phones too. On
   phones the bar keeps search, radio and the account, and the menu lists the sections,
   bookmarks, calendar, downloads and games.
+- Tetris in 3D, and Battleship on the open sea. Tetris now plays in a well of light hanging in
+  empty space (`TetrisRenderer3D`, loaded when the game starts): no box or frame, its edges are
+  glowing tubes that take the falling piece's colour and turn red when the stack nears the top,
+  its back is a faint grid of light, dust drifts behind it, and the blocks are glossy cubes lit
+  from inside. A ghost marks the landing spot, the camera leans with the pointer and the piece,
+  and turns, landings, hard drops (a streak and a shake), cleared rows (a flash, the blocks
+  burst and the rows above settle) and the end (the stack goes grey from the top) are animated.
+  Rules, keys, swipes, scores and overlays are unchanged; without WebGL or after a lost context
+  the flat board plays on, now with lit rounded blocks. Battleship lost its board and frame: each
+  field is a patch of open sea that darkens and fades out past the field, the grid is light
+  projected on the water, buoys with blinking lamps mark the corners and sides, and the
+  coordinates glow on the water. Ships got planked decks, a dark waterline band, window glass,
+  lifeboats, radars and anti-aircraft guns, a wake while afloat and an oil slick once sunk.
+  Shells fly in on an arc with a trail, hits flash and light the water with sparks and a
+  fireball that cools to soot, misses throw up spray and mist, a sinking ship goes down in a
+  chain of blasts under a column of smoke, and the sight glides between cells over a soft glow.
+- 2048 in 3D, and a richer chess set. 2048 now plays in WebGL (`Game2048Renderer`, loaded when
+  the game starts) with no board or frame: heavy glossy blocks with bevelled rounded-square
+  bodies and numbers on their faces hover over shallow nests in a bare floor. The bigger the
+  value, the taller the block, the higher it floats and the brighter it glows (2048 is gold);
+  each casts a soft shadow on the light floor and its own colour on the dark one. Blocks bob
+  gently, lean into their slide, drop into their nest when they appear, jump with a flash when
+  they merge and rise toward the pointer. Rules, keys, swipes, scores, the best tile and the overlays are unchanged; without
+  WebGL or after a lost context the flat board stays. Chess has a maple and walnut parquet
+  board in a lacquered walnut frame with brass inlays and engraved coordinates, boxwood and
+  ebony pieces with brass and silver fittings, a carved knight (ears, mane, narrower muzzle),
+  a slit bishop's mitre, a pointed queen's coronet and warmer studio light. Moves lean into
+  their hop and land with a squash and a ripple, a captured piece is knocked over and spun off
+  to the tray, legal-move markers grow in, the selected piece stands in a pool of light, a
+  checked king shudders under a pulsing red glow and a mated king falls over and stays down.
+  Shadows are redrawn only when pieces move. Rules, the bot, online play, ARIA and the flat
+  board are unchanged.
+- Snake in 3D, and a richer Salvo («Залп»). Snake now plays in three.js (`SnakeRenderer3D`,
+  loaded when the game starts; the view grew to 400 px) on a platform of 400 separate glass
+  tiles floating in the dark, with no board or frame: tiles sink and glow under the snake and
+  fade behind it, warm up round the apple and ripple out when it is eaten, and the field simply
+  ends where the tiles do, over a soft glow in the void. The snake is a chain of glossy rounded cubes that slides smoothly
+  between ticks, tapers to the tail and shows each meal as a bulge travelling down its body; the
+  head turns where it goes, has eyes and flicks its tongue. Apples spin, glow and light the
+  board (every fifth one is gold, with orbiting sparks); a meal bursts into sparks with a ring
+  and a «+15»/«+50» popup, and a crash turns the snake grey and pops it segment by segment
+  before the overlay appears. Rules, keys, swipes, boost, pause, stats and overlays are
+  unchanged; without WebGL or after a lost context the flat board stays. Salvo draws into an
+  HDR, multisampled frame with bloom, grading, a vignette and a short flash for big blasts:
+  lit clouds, sun rays, misty ridges with a tree line, desert terraces, glacier peaks and a
+  glowing volcano; terrain with smooth anti-aliased edges, bevel lighting, round pebbles, grass
+  over the rim, magma veins and lava light from below; water with caustics, glints and foam on
+  the shore, lava with dark crust and heat haze; explosions, rockets and muzzle flashes light
+  the ground and the fighters, explosions get billowing fire, a shock ring, embers and two layers
+  of smoke; fighters, crates and graves have contact shadows and the fighters' labels a health
+  bar. The simulation, the rules and the server copy are untouched. In the light theme the
+  games' «Игра окончена» / pause overlay no longer turns its title and score dark on the dark
+  board.
 
 ### Fixes
 

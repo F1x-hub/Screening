@@ -96,8 +96,17 @@ Z.updateProj = function (g, p, dt) {
 Z.drawProj = function (R, p, time) {
     let f = p.frame;
     if (p.type === 'mine') f = (p.fuse > 0 ? (time * 10) % 1 < 0.5 : p.armed && (time * 1.5) % 1 < 0.18) ? 'p_mine_on' : 'p_mine';
-    R.spr(f, p.x, p.y, 1, 1, p.impact ? Math.atan2(p.vy, p.vx) : p.rot);
+    const ang = p.impact ? Math.atan2(p.vy, p.vx) : p.rot;
+    // engine flame and glow behind rockets (drawing only)
+    if (p.trail && !p.rest) {
+        const c = Math.cos(ang), s = Math.sin(ang), fl = 0.85 + Math.sin(time * 60 + p.x) * 0.15;
+        const hot = p.homing ? [0.85, 0.65, 1.4] : [1.4, 0.9, 0.45];
+        R.spr('soft', p.x - c * 6, p.y - s * 6, 2.2, 2.2, 0, hot, 0.45, true);
+        R.spr('flame', p.x - c * 9, p.y - s * 9, fl, 0.8 + fl * 0.2, ang, hot, 1, true);
+    }
+    R.spr(f, p.x, p.y, 1, 1, ang);
     if (p.homing && p.age > 0.45 && p.fuel > 0) R.spr('soft', p.x, p.y, 1.1, 1.1, 0, [0.7, 0.55, 1], 0.8, true);
+    if (f === 'p_mine_on') R.spr('soft', p.x, p.y - 6, 1.4, 1.4, 0, [1.4, 0.25, 0.2], 0.8, true);
 };
 
 // ---------------------------------------------------------------- airstrike plane

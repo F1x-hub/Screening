@@ -568,6 +568,7 @@ Z.Game = class {
         const R = Z.R, c = this.cam, v = R.view, th = this.world.theme;
         const s = c.shakeT > 0 && !Z.reducedMotion ? c.shakeA * (c.shakeT / 0.45) : 0;
         R.setView(c.x + Z.rand(-s, s), c.y + Z.rand(-s, s), c.zoom * v.dpr);
+        this.collectLights(R);
         R.clear();
         R.drawSky(th, this.clock, this.cloudX, this.seed);
         R.drawWater(th, this.world.waterY, this.clock, false);
@@ -583,6 +584,27 @@ Z.Game = class {
         this.fx.draw(R, true);
         R.flush();
         R.drawWater(th, this.world.waterY, this.clock, true);
+        R.present?.();
+    }
+
+    // light sources for this frame: flagged particles (explosions, muzzle flashes) and flying shells; drawing only
+    collectLights(R) {
+        if (!R.beginLights) return;
+        R.beginLights(this.world.waterY, this.wind);
+        let flash = 0;
+        for (const p of this.fx.list) {
+            if (!p.light) continue;
+            const k = Math.max(0, p.life / p.max);
+            R.addLight(p.x, p.y, p.light * (0.55 + 0.45 * k), (p.li || 1.6) * k, p.lcol || p.col);
+            if (p.flash) flash = Math.max(flash, p.flash * k * k);
+        }
+        for (const p of this.projs) {
+            if (p.dead) continue;
+            if (p.trail) R.addLight(p.x, p.y, 90, p.homing ? 1.1 : 1.3, p.homing ? [0.7, 0.55, 1] : [1, 0.62, 0.28]);
+            else if (p.type === 'dyn') R.addLight(p.x, p.y - 8, 45, 0.8 + Math.random() * 0.4, [1, 0.7, 0.3]);
+            else if (p.type === 'mine' && (p.fuse > 0 || p.armed)) R.addLight(p.x, p.y - 4, 34, p.fuse > 0 ? 1.2 : 0.35, [1, 0.2, 0.15]);
+        }
+        R.flash(flash);
     }
 
     drawAim(R) {

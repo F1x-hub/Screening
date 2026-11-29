@@ -36,31 +36,47 @@ Z.Particles = class {
 };
 
 Z.FX = {
+    // every effect is cosmetic: Math.random only, nothing here reaches the rules
     explosion(g, x, y, r, removed) {
         const P = g.fx, k = r / 16, th = g.world.theme;
-        P.add({ x, y, life: 0.2, s0: k * 2.8, s1: k * 3.4, a0: 1, a1: 0, col: [1, 0.95, 0.8], add: true });
-        P.add({ x, y, frame: 'ring', life: 0.35, s0: k * 0.15, s1: k * 1.05, a0: 0.9, a1: 0, col: [1, 0.9, 0.7], add: true });
+        // flash core: also a point light and a short screen flash
+        P.add({ x, y, life: 0.18, s0: k * 1.7, s1: k * 2.4, a0: 0.85, a1: 0, col: [1.1, 0.95, 0.75], add: true, light: r * 5.5, li: 2.4, lcol: [1, 0.68, 0.32], flash: Math.min(0.32, r / 150) });
+        P.add({ x, y, life: 0.9, s0: k * 1.6, s1: k * 2.4, a0: 0.3, a1: 0, col: [1, 0.45, 0.12], add: true, light: r * 3.5, li: 1.1, lcol: [1, 0.45, 0.15] });
+        P.add({ x, y, frame: 'shock', life: 0.32, s0: k * 0.2, s1: k * 1.5, a0: 0.75, a1: 0, col: [1, 0.92, 0.8], add: true });
+        // fireballs that cool from yellow to deep red as they billow out
         const nf = 8 + Math.round(r / 4);
         for (let i = 0; i < nf; i++) {
             const a = Math.random() * Math.PI * 2, sp = Z.rand(0.3, 1) * r * 3.2;
-            P.add({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, drag: 4, life: Z.rand(0.3, 0.65), s0: k * Z.rand(0.7, 1.3), s1: k * 0.2, a0: 1, a1: 0, col: [1, 0.86, 0.45], col1: [0.85, 0.2, 0.05], add: true });
+            P.add({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, drag: 4, frame: 'fire', life: Z.rand(0.35, 0.75), s0: k * Z.rand(0.6, 1.1), s1: k * Z.rand(1.1, 1.6), a0: 0.75, a1: 0, col: [1.15, 0.72, 0.3], col1: [0.7, 0.12, 0.03], add: true, rot: Math.random() * 6, vr: Z.rand(-3, 3) });
         }
+        for (let i = 0; i < 3; i++) {
+            P.add({ x: x + Z.rand(-r, r) * 0.25, y: y + Z.rand(-r, r) * 0.25, vy: -Z.rand(20, 50), drag: 1.5, frame: 'fire', life: Z.rand(0.5, 0.8), s0: k * 1.4, s1: k * 2.1, a0: 0.45, a1: 0, col: [1, 0.5, 0.18], col1: [0.5, 0.08, 0.02], add: true, rot: Math.random() * 6, vr: Z.rand(-1.5, 1.5) });
+        }
+        // smoke: a dark column that rises, then a lighter haze around it
         const ns = 5 + Math.round(r / 6);
         for (let i = 0; i < ns; i++) {
             const a = Math.random() * Math.PI * 2, sp = Z.rand(10, 60);
-            P.add({ x: x + Z.rand(-r, r) * 0.4, y: y + Z.rand(-r, r) * 0.4, vx: Math.cos(a) * sp + g.wind * 0.1, vy: -Z.rand(15, 45), drag: 0.6, frame: 'smoke', life: Z.rand(1.2, 2.3), s0: k * 0.6, s1: k * Z.rand(1.4, 2), a0: 0.65, a1: 0, col: [0.22, 0.2, 0.19], rot: Math.random() * 6, vr: Z.rand(-1, 1) });
+            P.add({ x: x + Z.rand(-r, r) * 0.4, y: y + Z.rand(-r, r) * 0.4, vx: Math.cos(a) * sp + g.wind * 0.1, vy: -Z.rand(15, 45), drag: 0.6, frame: 'smoke', life: Z.rand(1.4, 2.6), s0: k * 0.6, s1: k * Z.rand(1.5, 2.2), a0: 0.7, a1: 0, col: [0.2, 0.18, 0.17], col1: [0.42, 0.4, 0.38], rot: Math.random() * 6, vr: Z.rand(-1, 1) });
         }
-        for (let i = 0; i < 12; i++) {
-            const a = Math.random() * Math.PI * 2, sp = Z.rand(200, 520);
-            P.add({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, grav: 300, drag: 2, frame: 'spark', align: true, life: Z.rand(0.2, 0.45), s0: 0.9, s1: 0.3, a0: 1, a1: 0, col: [1, 0.85, 0.4], add: true });
+        for (let i = 0; i < 4; i++) {
+            P.add({ x: x + Z.rand(-r, r) * 0.6, y: y - Z.rand(0, r) * 0.5, vx: g.wind * 0.15 + Z.rand(-15, 15), vy: -Z.rand(8, 22), drag: 0.4, frame: 'smoke', life: Z.rand(2.4, 3.4), s0: k * 1.2, s1: k * 3, a0: 0.22, a1: 0, col: [0.55, 0.53, 0.5], rot: Math.random() * 6, vr: Z.rand(-0.4, 0.4) });
+        }
+        for (let i = 0; i < 14; i++) {
+            const a = Math.random() * Math.PI * 2, sp = Z.rand(200, 560);
+            P.add({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, grav: 300, drag: 2, frame: 'spark', align: true, life: Z.rand(0.2, 0.5), s0: 1, s1: 0.3, a0: 1, a1: 0, col: [1.3, 0.95, 0.45], add: true });
+        }
+        // embers that fall and bounce, glowing
+        for (let i = 0; i < 6 + Math.round(r / 8); i++) {
+            const a = -Math.PI / 2 + Z.rand(-1.4, 1.4), sp = Z.rand(90, 300);
+            P.add({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, grav: 520, drag: 0.6, frame: 'dot', collide: true, life: Z.rand(0.9, 1.8), s0: Z.rand(0.7, 1.2), s1: 0.3, a0: 1, a1: 0, col: [1.4, 0.7, 0.25], col1: [0.8, 0.15, 0.05], add: true });
         }
         const dcol = Z.hex(th.debris).slice(0, 3), tcol = Z.hex(th.top0).slice(0, 3);
         const nd = Math.min(42, Math.round(removed / 45));
         for (let i = 0; i < nd; i++) {
             const a = -Math.PI / 2 + Z.rand(-1.3, 1.3), sp = Z.rand(120, 380);
-            P.add({ x: x + Z.rand(-r, r) * 0.5, y: y + Z.rand(-r, r) * 0.5, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, grav: 700, frame: 'sq', collide: true, life: Z.rand(0.9, 1.8), s0: Z.rand(0.5, 1.1), s1: 0.4, a0: 1, a1: 0.2, col: Math.random() < 0.25 ? tcol : dcol, rot: Math.random() * 6, vr: Z.rand(-12, 12) });
+            P.add({ x: x + Z.rand(-r, r) * 0.5, y: y + Z.rand(-r, r) * 0.5, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, grav: 700, frame: 'chunk', collide: true, life: Z.rand(0.9, 1.8), s0: Z.rand(0.5, 1.1), s1: 0.4, a0: 1, a1: 0.2, col: Math.random() < 0.25 ? tcol : dcol, rot: Math.random() * 6, vr: Z.rand(-12, 12) });
         }
-        if (th.lava) for (let i = 0; i < 6; i++) P.add({ x, y, vx: Z.rand(-150, 150), vy: Z.rand(-300, -120), grav: 400, frame: 'dot', life: Z.rand(1, 2), s0: 1.2, s1: 0.4, a0: 1, a1: 0, col: [1, 0.6, 0.2], add: true });
+        if (th.lava) for (let i = 0; i < 6; i++) P.add({ x, y, vx: Z.rand(-150, 150), vy: Z.rand(-300, -120), grav: 400, frame: 'dot', life: Z.rand(1, 2), s0: 1.2, s1: 0.4, a0: 1, a1: 0, col: [1.3, 0.6, 0.2], add: true });
     },
     splash(g, x, big = 1) {
         const th = g.world.theme, y = g.world.waterY;
@@ -68,11 +84,15 @@ Z.FX = {
         for (let i = 0; i < 18 * big; i++) {
             g.fx.add({ x: x + Z.rand(-8, 8), y: y - 2, vx: Z.rand(-110, 110) * big, vy: -Z.rand(160, 420) * big, grav: 800, frame: 'dot', life: Z.rand(0.5, 1.1), s0: Z.rand(0.8, 1.6), s1: 0.6, a0: 1, a1: 0.4, col, add: !!th.lava });
         }
+        for (let i = 0; i < 5 * big; i++) {
+            g.fx.add({ x: x + Z.rand(-12, 12), y: y - 4, vx: Z.rand(-30, 30), vy: -Z.rand(20, 60), drag: 1.5, frame: 'smoke', life: Z.rand(0.6, 1.1), s0: 0.6 * big, s1: 1.4 * big, a0: th.lava ? 0.5 : 0.4, a1: 0, col: th.lava ? [0.35, 0.3, 0.3] : [1, 1, 1], rot: Math.random() * 6 });
+        }
         g.fx.add({ x, y: y + 2, frame: 'ring', life: 0.6, s0: 0.3, s1: 1.6 * big, a0: 0.8, a1: 0, col, add: true });
+        if (th.lava) g.fx.add({ x, y, life: 0.5, s0: 2, s1: 3, a0: 0.8, a1: 0, col: [1.2, 0.5, 0.15], add: true, light: 160, li: 1.6, lcol: [1, 0.45, 0.12] });
     },
     trail(g, x, y, homing) {
-        g.fx.add({ x, y, vx: Z.rand(-12, 12), vy: Z.rand(-20, 0), drag: 1, frame: 'smoke', life: Z.rand(0.5, 0.9), s0: 0.35, s1: 0.9, a0: 0.45, a1: 0, col: [0.85, 0.85, 0.85], rot: Math.random() * 6 });
-        g.fx.add({ x, y, life: 0.12, s0: 0.5, s1: 0.2, a0: 1, a1: 0, col: homing ? [0.75, 0.6, 1] : [1, 0.75, 0.35], add: true });
+        g.fx.add({ x, y, vx: Z.rand(-12, 12), vy: Z.rand(-20, 0), drag: 1, frame: 'smoke', life: Z.rand(0.6, 1.1), s0: 0.35, s1: 1.1, a0: 0.45, a1: 0, col: [0.8, 0.8, 0.8], col1: [0.6, 0.6, 0.62], rot: Math.random() * 6, vr: Z.rand(-1, 1) });
+        g.fx.add({ x, y, frame: 'fire', life: 0.14, s0: 0.45, s1: 0.2, a0: 1, a1: 0, col: homing ? [0.85, 0.65, 1.3] : [1.3, 0.85, 0.4], add: true, rot: Math.random() * 6 });
     },
     sparkle(g, x, y, col = [0.6, 0.95, 1], n = 22) {
         for (let i = 0; i < n; i++) {
@@ -84,7 +104,8 @@ Z.FX = {
         for (let i = 0; i < n; i++) g.fx.add({ x: x + Z.rand(-6, 6), y, vx: Z.rand(-60, 60), vy: -Z.rand(5, 30), drag: 3, frame: 'smoke', life: Z.rand(0.4, 0.8), s0: 0.25, s1: 0.7, a0: 0.5, a1: 0, col: [0.8, 0.76, 0.7] });
     },
     muzzle(g, x, y, ang) {
-        g.fx.add({ x, y, life: 0.08, s0: 1.4, s1: 0.6, a0: 1, a1: 0, col: [1, 0.9, 0.5], add: true });
+        g.fx.add({ x, y, life: 0.1, s0: 1.6, s1: 0.6, a0: 1, a1: 0, col: [1.3, 1, 0.55], add: true, light: 110, li: 1.8, lcol: [1, 0.75, 0.4] });
+        g.fx.add({ x, y, frame: 'fire', life: 0.12, s0: 0.9, s1: 0.4, a0: 1, a1: 0, col: [1.3, 0.85, 0.4], add: true, rot: ang });
         for (let i = 0; i < 6; i++) { const a = ang + Z.rand(-0.25, 0.25), sp = Z.rand(300, 600); g.fx.add({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, drag: 6, frame: 'spark', align: true, life: 0.12, s0: 0.8, s1: 0.2, a0: 1, a1: 0, col: [1, 0.8, 0.4], add: true }); }
     },
     fuse(g, x, y) { g.fx.add({ x, y, vx: Z.rand(-40, 40), vy: -Z.rand(30, 90), grav: 200, frame: 'dot', life: 0.25, s0: 0.6, s1: 0.2, a0: 1, a1: 0, col: [1, 0.85, 0.3], add: true }); },
@@ -208,6 +229,8 @@ Z.Unit = class {
         const stretch = this.onGround ? 1 : Z.clamp(1 + Math.abs(this.vy) / 2400, 1, 1.12);
         const y = this.y - bob;
         const feet = !this.onGround ? 'feet1' : this.walking ? (Math.floor(this.walkT * 9) % 2 ? 'feet1' : 'feet2') : 'feet0';
+        if (this.onGround) R.spr('shadow', this.x, this.y + 10.5, 1, 1, 0, [0, 0, 0], 0.4 * alpha);
+        if (g.active === this && !this.dead) R.spr('soft', this.x, this.y, 3.2, 3.2, 0, Z.mix3(col, [1, 1, 1], 0.3), 0.18, true);
         R.spr(feet, this.x, this.y, f, 1, 0, null, alpha);
         R.spr('body', this.x, y, f / stretch, stretch, 0, col, alpha);
         const active = g.active === this && g.state === 'aim';
@@ -241,7 +264,11 @@ Z.Grave = class {
         }
         if (this.y > w.waterY + 30) this.gone = true;
     }
-    draw(R) { if (!this.gone) R.spr('grave', this.x, this.y, 1, 1, 0, Z.mix3([0.92, 0.92, 0.92], this.team.color, 0.25)); }
+    draw(R) {
+        if (this.gone) return;
+        if (this.ground) R.spr('shadow', this.x, this.y + 0.5, 0.75, 1, 0, [0, 0, 0], 0.35);
+        R.spr('grave', this.x, this.y, 1, 1, 0, Z.mix3([0.92, 0.92, 0.92], this.team.color, 0.25));
+    }
 };
 
 // ---------------------------------------------------------------- supply crate
@@ -284,6 +311,7 @@ Z.Crate = class {
         if (!this.alive) return;
         const sway = this.chute ? Math.sin(this.t * 2.2) * 0.12 : 0;
         if (this.chute) R.spr('chute', this.x, this.y - 8, 1, 1, sway);
+        else R.spr('shadow', this.x, this.y + 9, 0.9, 1, 0, [0, 0, 0], 0.35);
         R.spr(this.kind === 'hp' ? 'crate_hp' : 'crate_w', this.x, this.y, 1, 1, sway * 0.5);
     }
 };

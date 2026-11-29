@@ -1,9 +1,28 @@
 import { getCanvasViewSize, t } from './gamesI18n.js';
 
+/** True when this browser can draw the 3D board (checked before three.js is loaded). */
+function canUseWebGL(doc = globalThis.document) {
+    if (typeof globalThis.WebGLRenderingContext === 'undefined' || !doc?.createElement) return false;
+    try {
+        const probe = doc.createElement('canvas');
+        return Boolean(probe.getContext('webgl2') || probe.getContext('webgl'));
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Snake rules, timing and input. Drawing belongs to a view: the three.js board
+ * (`SnakeRenderer3D.js`, loaded lazily) or, without WebGL, the flat 2D canvas below.
+ * The view only reads `snake`, `prevSnake`, `food`, `stepCount` and the step progress,
+ * and hears about meals and the end of a round; it never changes the game.
+ */
 export class SnakeGame {
     static GRID_SIZE = 20; // 20x20 cells
     // Direction changes typed faster than one step are queued, up to this many.
     static MAX_QUEUED_TURNS = 2;
+    // How long the 3D board shows the end of a round before the overlay covers it.
+    static GAME_OVER_DELAY_MS = 1250;
 
     constructor(canvas, nextCanvas, callbacks, audio) {
         this.canvas = canvas;
@@ -14,6 +33,9 @@ export class SnakeGame {
         this.audio = audio;
 
         this.snake = [];
+        // Cells the snake held before the last step: the view slides each segment from here.
+        this.prevSnake = [];
+        this.stepCount = 0;
         this.dir = { x: 1, y: 0 };
         this.turnQueue = [];
         this.food = { x: 0, y: 0, isGold: false };
@@ -29,7 +51,12 @@ export class SnakeGame {
         this.isWaitingForStart = true;
         this.animFrameId = null;
         this.lastStepTime = 0;
+        this.pausedProgress = 0;
         this.boostMultiplier = 1;
+
+        this.view = null;
+        this.viewToken = 0;
+        this.stopped = false;
 
         this.loadHighScore();
         this.resetState();
@@ -64,6 +91,8 @@ export class SnakeGame {
             { x: 9, y: 10 },
             { x: 8, y: 10 }
         ];
+        this.prevSnake = this.snake.map(segment => ({ ...segment }));
+        this.stepCount = 0;
         this.dir = { x: 1, y: 0 };
         this.turnQueue = [];
         this.score = 0;
@@ -92,6 +121,7 @@ export class SnakeGame {
             if (dx === -this.dir.x && dy === -this.dir.y) {
                 // At rest the snake may set off backwards: it turns round instead of biting itself.
                 this.snake.reverse();
+                this.prevSnake = this.snake.map(segment => ({ ...segment }));
                 this.dir = { x: dx, y: dy };
                 this.render();
                 return;
@@ -118,7 +148,7 @@ export class SnakeGame {
         };
 
         if (head.x < 0 || head.x >= SnakeGame.GRID_SIZE || head.y < 0 || head.y >= SnakeGame.GRID_SIZE) {
-            this.handleGameOver();
+            this.handleGameOver({ crash: head });
             return;
         }
 
@@ -126,13 +156,16 @@ export class SnakeGame {
         const eats = head.x === this.food.x && head.y === this.food.y;
         const body = eats ? this.snake : this.snake.slice(0, -1);
         if (body.some(seg => seg.x === head.x && seg.y === head.y)) {
-            this.handleGameOver();
+            this.handleGameOver({ crash: head });
             return;
         }
 
+        this.prevSnake = this.snake.map(segment => ({ ...segment }));
         this.snake.unshift(head);
+        this.stepCount++;
 
         if (eats) {
+            const meal = { ...this.food };
             this.applesEaten++;
             this.score += this.food.isGold ? 50 : 15;
             this.audio.eat();
@@ -145,7 +178,9 @@ export class SnakeGame {
                 highScore: this.highScore
             });
 
-            if (!this.spawnFood()) {
+            const hasRoom = this.spawnFood();
+            this.view?.onEat?.({ ...meal, points: meal.isGold ? 50 : 15, step: this.stepCount });
+            if (!hasRoom) {
                 this.handleGameOver({ won: true });
                 return;
             }
@@ -156,13 +191,23 @@ export class SnakeGame {
         this.render();
     }
 
-    handleGameOver({ won = false } = {}) {
+    handleGameOver({ won = false, crash = null } = {}) {
         this.isGameOver = true;
         this.isWon = won;
         if (won) this.audio.clear();
         else this.audio.gameOver();
         this.saveHighScore();
         this.render();
+        if (this.view) {
+            // The 3D board plays its ending first; the overlay follows once it is over.
+            this.view.onGameOver?.({ won, crash });
+            clearTimeout(this.gameOverTimer);
+            this.gameOverTimer = setTimeout(() => {
+                this.gameOverTimer = null;
+                if (!this.stopped) this.callbacks.onGameOver(this.score, { won });
+            }, SnakeGame.GAME_OVER_DELAY_MS);
+            return;
+        }
         this.callbacks.onGameOver(this.score, { won });
     }
 
@@ -171,7 +216,15 @@ export class SnakeGame {
         return baseSpeed / this.boostMultiplier;
     }
 
+    /** How far (0..1) the snake has slid from `prevSnake` towards `snake` at `now`. */
+    getStepProgress(now = performance.now()) {
+        if (this.isWaitingForStart || this.isGameOver) return 1;
+        if (this.isPaused) return this.pausedProgress;
+        return Math.min(1, Math.max(0, (now - this.lastStepTime) / this.getStepInterval()));
+    }
+
     start() {
+        this.stopped = false;
         this.isPaused = false;
         this.isGameOver = false;
         // The sidebar is shared by every game: a new round replaces the previous round's numbers.
@@ -189,28 +242,86 @@ export class SnakeGame {
                     this.lastStepTime = timestamp;
                 }
             }
+            this.view?.frame(timestamp);
             this.animFrameId = requestAnimationFrame(loop);
         };
         this.animFrameId = requestAnimationFrame(loop);
+        this.mountView();
         this.render();
     }
 
     togglePause() {
         if (this.isGameOver) return;
-        this.isPaused = !this.isPaused;
-        if (!this.isPaused) this.lastStepTime = performance.now();
+        const now = performance.now();
+        if (!this.isPaused) {
+            // Remember the part of the step already travelled so the board does not jump on resume.
+            this.pausedProgress = this.getStepProgress(now);
+            this.isPaused = true;
+        } else {
+            this.isPaused = false;
+            this.lastStepTime = now - this.pausedProgress * this.getStepInterval();
+        }
         this.callbacks.onPauseToggle(this.isPaused);
         this.render();
     }
 
     stop() {
+        this.stopped = true;
+        this.viewToken++;
+        clearTimeout(this.gameOverTimer);
+        this.gameOverTimer = null;
         if (this.animFrameId) {
             cancelAnimationFrame(this.animFrameId);
             this.animFrameId = null;
         }
+        this.unmountView();
+    }
+
+    // --- View ------------------------------------------------------------------
+
+    /** Loads the three.js board lazily; without WebGL the flat canvas stays. */
+    async mountView() {
+        if (this.view || !this.canvas?.parentElement || !canUseWebGL(this.canvas.ownerDocument)) return;
+        const token = ++this.viewToken;
+        try {
+            const { SnakeRenderer3D } = await import('./SnakeRenderer3D.js');
+            if (this.stopped || token !== this.viewToken || this.view) return;
+            this.view = new SnakeRenderer3D(this.canvas.parentElement, {
+                game: this,
+                onContextLost: () => {
+                    // A lost GPU context falls back to the flat board for the rest of the round.
+                    this.unmountView();
+                    this.render();
+                }
+            });
+            this.canvas.parentElement.classList.add('snake-3d');
+            this.render();
+        } catch (error) {
+            console.warn('[Snake] 3D board unavailable, using the flat one:', error);
+            this.unmountView();
+            this.render();
+        }
+    }
+
+    unmountView() {
+        this.view?.dispose();
+        this.view = null;
+        this.canvas?.parentElement?.classList.remove('snake-3d');
     }
 
     render() {
+        if (this.view) {
+            // The 3D view redraws every frame; the 2D canvas above it keeps only the start hint.
+            const { width, height } = getCanvasViewSize(this.canvas);
+            this.ctx.clearRect(0, 0, width, height);
+            if (this.isWaitingForStart && !this.isPaused) this.drawStartHint(width, (height - width) / 2);
+            return;
+        }
+        this.render2D();
+    }
+
+    /** Flat board used without WebGL. */
+    render2D() {
         const cs = this.cellSize;
         const { width, height } = getCanvasViewSize(this.canvas);
         const boardSize = SnakeGame.GRID_SIZE * cs;

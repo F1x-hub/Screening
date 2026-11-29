@@ -580,6 +580,13 @@ const UI = {
             ctx.beginPath(); ctx.roundRect(x - bw / 2, y - 8, bw, 16, 4); ctx.fill();
             ctx.strokeStyle = u.team.hex; ctx.lineWidth = u === g.mine ? 2.2 : 1.4; ctx.stroke();
             ctx.fillStyle = '#fff'; ctx.fillText(hp, x, y + 0.5);
+            // a slim health bar under the plate: team colour, red when low
+            const share = Z.clamp(u.shownHp / 100, 0, 1.5), bar = 30;
+            ctx.fillStyle = 'rgba(8,10,16,0.7)';
+            ctx.beginPath(); ctx.roundRect(x - bar / 2 - 1, y + 10, bar + 2, 4, 2); ctx.fill();
+            ctx.fillStyle = share < 0.3 ? '#ff5a4f' : u.team.hex;
+            ctx.beginPath(); ctx.roundRect(x - bar / 2, y + 11, Math.max(1.5, bar * Math.min(1, share)), 2, 1); ctx.fill();
+            if (share > 1) { ctx.fillStyle = '#7dffa0'; ctx.beginPath(); ctx.roundRect(x - bar / 2, y + 11, bar * (share - 1), 2, 1); ctx.fill(); }
         }
         for (const p of g.projs) {
             if (p.fuse <= 0 || p.type === 'mine') continue;

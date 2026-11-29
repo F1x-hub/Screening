@@ -62,6 +62,20 @@ export const locales = {
                 online_eyebrow: "ONLINE",
                 online_label: "Online games"
             },
+            page: {
+                page_title: "Mini-games — Screening",
+                title: "Mini-games",
+                subtitle: "A networked match, a few minutes of arcade or a question about films.",
+                section_versus: "With friends and against the computer",
+                section_arcade: "Arcade",
+                section_movies: "About films",
+                fullscreen: "Full screen",
+                exit_fullscreen: "Exit full screen",
+                record: "Record",
+                best_tile: "Best tile",
+                best_time: "Best time",
+                own_page: "Opens its own page"
+            },
             menu: {
                 tetris: {
                     tab: "Tetris",
@@ -3391,6 +3405,20 @@ export const locales = {
                 play_again: "Играть снова",
                 online_eyebrow: "ОНЛАЙН",
                 online_label: "Сетевые игры"
+            },
+            page: {
+                page_title: "Мини-игры — Сеанс",
+                title: "Мини-игры",
+                subtitle: "Партия по сети, пара минут аркады или вопрос про кино.",
+                section_versus: "С друзьями и против компьютера",
+                section_arcade: "Аркады",
+                section_movies: "Про кино",
+                fullscreen: "На весь экран",
+                exit_fullscreen: "Выйти из полноэкранного режима",
+                record: "Рекорд",
+                best_tile: "Лучшая плитка",
+                best_time: "Лучшее время",
+                own_page: "Открывается на своей странице"
             },
             menu: {
                 tetris: {

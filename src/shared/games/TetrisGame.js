@@ -1,4 +1,4 @@
-import { getCanvasViewSize } from './gamesI18n.js';
+import { TetrisCanvasView } from './TetrisCanvasView.js';
 
 // SRS wall-kick offsets (x right, y up as in the guideline); keyed "from>to".
 const JLSTZ_KICKS = {
@@ -23,6 +23,26 @@ const I_KICKS = {
     '0>3': [[0, 0], [-1, 0], [2, 0], [-1, 2], [2, -1]]
 };
 
+/** WebGL is there (checked without loading three.js). */
+function supportsWebGL(doc) {
+    if (typeof globalThis.WebGLRenderingContext === 'undefined' || !doc?.createElement) return false;
+    try {
+        const probe = doc.createElement('canvas');
+        const context = probe.getContext('webgl2') || probe.getContext('webgl');
+        context?.getExtension?.('WEBGL_lose_context')?.loseContext();
+        return Boolean(context);
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Tetris rules and the game loop. Drawing belongs to the views: the flat
+ * TetrisCanvasView (the previews, and the board without WebGL) and the
+ * three.js TetrisRenderer3D, loaded lazily once the game starts. The game
+ * hands them snapshots and tells them about locks, line clears and the end;
+ * nothing a view does feeds back into the rules.
+ */
 export class TetrisGame {
     static COLS = 10;
     static ROWS = 20;
@@ -44,11 +64,11 @@ export class TetrisGame {
 
     constructor(canvas, nextCanvas, callbacks, audio, holdCanvas = null) {
         this.canvas = canvas;
-        this.ctx = canvas.getContext('2d');
-        this.nextCanvas = nextCanvas;
-        this.nextCtx = nextCanvas?.getContext('2d') || null;
-        this.holdCanvas = holdCanvas;
-        this.holdCtx = holdCanvas?.getContext('2d') || null;
+        this.view = new TetrisCanvasView(canvas, nextCanvas, holdCanvas, {
+            cols: TetrisGame.COLS, rows: TetrisGame.ROWS, blockSize: TetrisGame.BLOCK_SIZE
+        });
+        this.view3d = null;
+        this.stopped = false;
         this.callbacks = callbacks;
         this.audio = audio;
 
@@ -118,7 +138,7 @@ export class TetrisGame {
 
     spawnNextPiece() {
         this.nextPiece = TetrisGame.createPiece(this.drawFromBag());
-        this.drawPreview(this.nextCtx, this.nextCanvas, this.nextPiece);
+        this.view.drawNext(this.nextPiece);
     }
 
     spawnPiece(piece = null) {
@@ -137,6 +157,7 @@ export class TetrisGame {
 
         if (this.checkCollision(this.currentPiece.shape, this.pieceX, this.pieceY)) {
             this.isGameOver = true;
+            this.view3d?.onGameOver();
             this.audio.gameOver();
             this.saveHighScore();
             this.callbacks.onGameOver(this.score);
@@ -210,6 +231,7 @@ export class TetrisGame {
                 piece.rotation = to;
                 this.pieceX = x;
                 this.pieceY = y;
+                this.view3d?.onRotate(direction);
                 this.audio.rotate();
                 this.resetLockDelay();
                 this.render();
@@ -280,6 +302,7 @@ export class TetrisGame {
 
     hardDrop() {
         if (this.isPaused || this.isGameOver) return;
+        const fromY = this.pieceY;
         let dropBonus = 0;
         while (!this.checkCollision(this.currentPiece.shape, this.pieceX, this.pieceY + 1)) {
             this.pieceY++;
@@ -288,11 +311,12 @@ export class TetrisGame {
         this.score += dropBonus;
         this.audio.drop();
         this.callbacks.onStatsUpdate({ score: this.score });
-        this.lockPiece();
+        this.lockPiece({ hardDropFrom: fromY });
     }
 
-    lockPiece() {
+    lockPiece({ hardDropFrom = null } = {}) {
         const matrix = this.currentPiece.shape;
+        const landed = [];
         for (let r = 0; r < matrix.length; r++) {
             for (let c = 0; c < matrix[r].length; c++) {
                 if (matrix[r][c]) {
@@ -300,17 +324,22 @@ export class TetrisGame {
                     const gridX = this.pieceX + c;
                     if (gridY >= 0 && gridY < TetrisGame.ROWS) {
                         this.grid[gridY][gridX] = this.currentPiece.color;
+                        landed.push({ x: gridX, y: gridY });
                     }
                 }
             }
         }
 
+        this.view3d?.onLock({ cells: landed, color: this.currentPiece.color, hardDropFrom, landedY: this.pieceY });
         this.clearLines();
         this.spawnPiece();
         this.render();
     }
 
     clearLines() {
+        const full = [];
+        this.grid.forEach((row, index) => { if (row.every(cell => cell !== 0)) full.push(index); });
+        if (full.length) this.view3d?.onLinesCleared(full, full.map(index => [...this.grid[index]]));
         let cleared = 0;
         for (let r = TetrisGame.ROWS - 1; r >= 0; r--) {
             if (this.grid[r].every(cell => cell !== 0)) {
@@ -325,7 +354,9 @@ export class TetrisGame {
             const linePoints = [0, 100, 300, 500, 800];
             this.score += (linePoints[cleared] || 1000) * this.level;
             this.lines += cleared;
+            const previousLevel = this.level;
             this.level = Math.floor(this.lines / 10) + 1;
+            if (this.level > previousLevel) this.view3d?.onLevelUp(this.level);
             this.saveHighScore();
             this.audio.clear();
             this.callbacks.onStatsUpdate({
@@ -360,6 +391,44 @@ export class TetrisGame {
             this.animFrameId = requestAnimationFrame(loop);
         };
         this.animFrameId = requestAnimationFrame(loop);
+        this.attach3D();
+    }
+
+    /**
+     * Swaps the flat board for the WebGL one where it works. The module loads
+     * lazily, so the other canvas games never pay for three.js.
+     */
+    async attach3D() {
+        const host = this.canvas?.parentElement;
+        if (!host || this.view3d || !supportsWebGL(host.ownerDocument)) return;
+        try {
+            const { TetrisRenderer3D } = await import('./TetrisRenderer3D.js');
+            if (this.stopped || this.view3d) return;
+            this.view3d = new TetrisRenderer3D(host, {
+                cols: TetrisGame.COLS,
+                rows: TetrisGame.ROWS,
+                onContextLost: () => this.detach3D()
+            });
+            host.classList.add('has-tetris-3d');
+            this.render();
+        } catch (error) {
+            console.warn('[Tetris] 3D board unavailable, using the flat board:', error);
+            this.detach3D();
+        }
+    }
+
+    /** Back to the flat board: on stop, or when the WebGL context is lost. */
+    detach3D() {
+        const host = this.canvas?.parentElement;
+        host?.classList.remove('has-tetris-3d');
+        const view = this.view3d;
+        this.view3d = null;
+        try {
+            view?.dispose();
+        } catch (error) {
+            console.warn('[Tetris] 3D board cleanup failed', error);
+        }
+        if (!this.stopped) this.view.render(this.snapshot());
     }
 
     togglePause() {
@@ -372,102 +441,41 @@ export class TetrisGame {
             if (this.lockStartedAt !== null) this.lockStartedAt = now;
         }
         this.callbacks.onPauseToggle(this.isPaused);
+        this.view3d?.setPaused(this.isPaused);
         this.render();
     }
 
     stop() {
+        this.stopped = true;
         if (this.animFrameId) {
             cancelAnimationFrame(this.animFrameId);
             this.animFrameId = null;
         }
+        this.detach3D();
     }
 
     drawHoldPiece() {
-        this.drawPreview(this.holdCtx, this.holdCanvas, this.holdType ? TetrisGame.createPiece(this.holdType) : null, this.holdUsed);
+        this.view.drawHold(this.holdType ? TetrisGame.createPiece(this.holdType) : null, this.holdUsed);
     }
 
-    drawPreview(ctx, canvas, piece, dimmed = false) {
-        if (!ctx || !canvas) return;
-        const { width, height } = getCanvasViewSize(canvas);
-        ctx.clearRect(0, 0, width, height);
-        if (!piece) return;
-
-        const matrix = piece.shape;
-        const cellSize = 16;
-        const offsetX = (width - matrix[0].length * cellSize) / 2;
-        const offsetY = (height - matrix.length * cellSize) / 2;
-        ctx.globalAlpha = dimmed ? 0.4 : 1;
-        for (let r = 0; r < matrix.length; r++) {
-            for (let c = 0; c < matrix[r].length; c++) {
-                if (matrix[r][c]) {
-                    ctx.fillStyle = piece.color;
-                    ctx.fillRect(offsetX + c * cellSize, offsetY + r * cellSize, cellSize - 1, cellSize - 1);
-                }
-            }
-        }
-        ctx.globalAlpha = 1;
+    /** What the views draw: the settled grid, the falling piece and its ghost. */
+    snapshot() {
+        const piece = this.currentPiece;
+        return {
+            grid: this.grid,
+            piece: piece && !this.isGameOver ? piece : null,
+            x: this.pieceX,
+            y: this.pieceY,
+            ghostY: piece && !this.isGameOver ? this.getGhostY() : this.pieceY,
+            level: this.level,
+            paused: this.isPaused,
+            over: this.isGameOver
+        };
     }
 
     render() {
-        const bs = TetrisGame.BLOCK_SIZE;
-        const { width, height } = getCanvasViewSize(this.canvas);
-        this.ctx.clearRect(0, 0, width, height);
-
-        // Grid background lines
-        this.ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
-        this.ctx.lineWidth = 1;
-        for (let r = 0; r <= TetrisGame.ROWS; r++) {
-            this.ctx.beginPath();
-            this.ctx.moveTo(0, r * bs);
-            this.ctx.lineTo(TetrisGame.COLS * bs, r * bs);
-            this.ctx.stroke();
-        }
-        for (let c = 0; c <= TetrisGame.COLS; c++) {
-            this.ctx.beginPath();
-            this.ctx.moveTo(c * bs, 0);
-            this.ctx.lineTo(c * bs, TetrisGame.ROWS * bs);
-            this.ctx.stroke();
-        }
-
-        for (let r = 0; r < TetrisGame.ROWS; r++) {
-            for (let c = 0; c < TetrisGame.COLS; c++) {
-                if (this.grid[r][c]) {
-                    this.drawBlock(this.ctx, c * bs, r * bs, bs, this.grid[r][c]);
-                }
-            }
-        }
-
-        if (this.currentPiece && !this.isGameOver) {
-            const ghostY = this.getGhostY();
-            const matrix = this.currentPiece.shape;
-            for (let r = 0; r < matrix.length; r++) {
-                for (let c = 0; c < matrix[r].length; c++) {
-                    if (matrix[r][c]) {
-                        const gx = (this.pieceX + c) * bs;
-                        const gy = (ghostY + r) * bs;
-                        this.ctx.strokeStyle = this.currentPiece.color;
-                        this.ctx.lineWidth = 1.5;
-                        this.ctx.globalAlpha = 0.3;
-                        this.ctx.strokeRect(gx + 1, gy + 1, bs - 2, bs - 2);
-                        this.ctx.globalAlpha = 1.0;
-                    }
-                }
-            }
-
-            for (let r = 0; r < matrix.length; r++) {
-                for (let c = 0; c < matrix[r].length; c++) {
-                    if (matrix[r][c]) {
-                        this.drawBlock(this.ctx, (this.pieceX + c) * bs, (this.pieceY + r) * bs, bs, this.currentPiece.color);
-                    }
-                }
-            }
-        }
-    }
-
-    drawBlock(ctx, x, y, size, color) {
-        ctx.fillStyle = color;
-        ctx.fillRect(x + 1, y + 1, size - 2, size - 2);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
-        ctx.fillRect(x + 2, y + 2, size - 4, 3);
+        const snapshot = this.snapshot();
+        if (this.view3d) this.view3d.update(snapshot);
+        else this.view.render(snapshot);
     }
 }

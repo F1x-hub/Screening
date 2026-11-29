@@ -253,6 +253,8 @@ class Navigation {
                 return chrome.runtime.getURL('src/pages/downloads/downloads.html');
             case 'box-office':
                 return chrome.runtime.getURL('src/pages/box-office/box-office.html');
+            case 'games':
+                return chrome.runtime.getURL('src/pages/games/games.html');
             default:
                 console.warn(`[Navigation] No URL mapping for page: "${page}", falling back to "#"`);
                 return '#';
@@ -343,10 +345,10 @@ class Navigation {
                                 <span class="nav-icon">${this.icon('DOWNLOADS')}</span>
                                 <span data-i18n="navbar.downloads">Загрузки</span>
                             </a>
-                            <button type="button" class="nav-link" id="navMenuGames" style="display: ${this.showGames ? 'flex' : 'none'};">
+                            <a href="${this.getPageUrl('games')}" class="nav-link" data-page="games" id="navMenuGames" style="display: ${this.showGames ? 'flex' : 'none'};">
                                 <span class="nav-icon">${this.icon('GAMES')}</span>
                                 <span data-i18n="navbar.games">Мини-игры</span>
-                            </button>
+                            </a>
                         </div>
                     </nav>
 
@@ -426,9 +428,9 @@ class Navigation {
                                 </div>
                             </div>
 
-                            <button type="button" class="nav-icon-btn" id="navGamesBtn" aria-label="${this.i18n?.get('navbar.games') || 'Мини-игры'}" title="${this.i18n?.get('navbar.games') || 'Мини-игры'}" style="display: ${this.showGames ? 'inline-flex' : 'none'};">
+                            <a href="${this.getPageUrl('games')}" class="nav-icon-btn" data-page="games" id="navGamesBtn" aria-label="${this.i18n?.get('navbar.games') || 'Мини-игры'}" title="${this.i18n?.get('navbar.games') || 'Мини-игры'}" style="display: ${this.showGames ? 'inline-flex' : 'none'};">
                                 <span class="nav-icon">${this.icon('GAMES')}</span>
-                            </button>
+                            </a>
                         </div>
                     </div>
 
@@ -588,22 +590,6 @@ class Navigation {
                 if (e.button !== 0) return;
                 e.preventDefault();
                 this.navigateToPage('downloads');
-            });
-        }
-
-        // The bar's button and its copy in the phone menu open the same games.
-        for (const gamesBtn of [document.getElementById('navGamesBtn'), document.getElementById('navMenuGames')]) {
-            if (!gamesBtn) continue;
-            gamesBtn.addEventListener('mousedown', async (e) => {
-                if (e.button !== 0) return;
-                e.preventDefault();
-                try {
-                    const module = await import('./GamesModal.js');
-                    const modal = module.GamesModal.getInstance();
-                    modal.open();
-                } catch (err) {
-                    console.error('Failed to open GamesModal:', err);
-                }
             });
         }
 
@@ -2238,6 +2224,8 @@ if (typeof window !== 'undefined' && !window.location.pathname.includes('popup.h
             currentPage = 'downloads';
         } else if (window.location.pathname.includes('src/pages/box-office/')) {
             currentPage = 'box-office';
+        } else if (window.location.pathname.includes('src/pages/games/')) {
+            currentPage = 'games';
         } else if (window.location.pathname.includes('admin.html') || window.location.pathname.includes('src/pages/admin/')) {
             // Admin page handles its own navigation init
             return;

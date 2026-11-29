@@ -19,7 +19,13 @@ Z.Art = (function () {
     def('body', 24, 24, BX, BY, (c) => {
         const g = c.createRadialGradient(8.5, 8, 1.5, 12, 13.5, 12.5);
         g.addColorStop(0, '#ffffff'); g.addColorStop(0.55, '#e4e4e4'); g.addColorStop(1, '#8f8f8f');
-        ell(c, 12, 13.5, 10.2, 9.8); fill(c, g); stroke(c, 1.1);
+        ell(c, 12, 13.5, 10.2, 9.8); fill(c, g);
+        // shade under the belly and a glossy highlight, so the round body reads as a ball
+        const sh = c.createRadialGradient(13, 20, 1, 13, 18, 11);
+        sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(0.7, 'rgba(0,0,0,0.05)'); sh.addColorStop(1, 'rgba(0,0,0,0.28)');
+        ell(c, 12, 13.5, 10.2, 9.8); fill(c, sh);
+        ell(c, 7.6, 8.2, 3.2, 2.1); fill(c, 'rgba(255,255,255,0.55)');
+        ell(c, 12, 13.5, 10.2, 9.8); stroke(c, 1.1);
     });
     const feet = (a, b) => (c) => {
         c.fillStyle = '#2b2420';
@@ -201,6 +207,38 @@ Z.Art = (function () {
         const g = c.createRadialGradient(8, 8, 0, 8, 8, 8); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0)');
         c.fillStyle = g;
         c.beginPath(); c.moveTo(8, 0); c.quadraticCurveTo(8.6, 7.4, 16, 8); c.quadraticCurveTo(8.6, 8.6, 8, 16); c.quadraticCurveTo(7.4, 8.6, 0, 8); c.quadraticCurveTo(7.4, 7.4, 8, 0); c.fill();
+    });
+
+    // a lumpy flame puff: several soft blobs, hottest in the middle
+    def('fire', 16, 16, 0.5, 0.5, (c) => {
+        [[8, 8, 6.8, 0.9], [5.2, 9.4, 4.2, 0.7], [10.8, 9.6, 4.4, 0.7], [7, 5.4, 4, 0.65], [10.4, 6, 3.4, 0.6], [8, 11.2, 3.6, 0.6]].forEach(([x, y, r, a]) => {
+            const g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, `rgba(255,255,255,${a})`); g.addColorStop(0.55, `rgba(255,255,255,${a * 0.45})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+            c.fillStyle = g; c.fillRect(0, 0, 16, 16);
+        });
+    });
+    // a soft, thick shock ring
+    def('shock', 32, 32, 0.5, 0.5, (c) => {
+        const g = c.createRadialGradient(16, 16, 9, 16, 16, 15.5);
+        g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.55, 'rgba(255,255,255,0.75)'); g.addColorStop(0.75, 'rgba(255,255,255,0.4)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+        c.fillStyle = g; c.fillRect(0, 0, 32, 32);
+    });
+    // a rock chunk with a lit upper face
+    def('chunk', 6, 6, 0.5, 0.5, (c) => {
+        c.beginPath(); c.moveTo(0.6, 2.2); c.lineTo(2.4, 0.5); c.lineTo(5.2, 1.2); c.lineTo(5.5, 4.2); c.lineTo(3, 5.5); c.lineTo(0.8, 4.4); c.closePath();
+        fill(c, lin(c, 0, 0, 6, 6, [[0, '#ffffff'], [1, '#9a9a9a']])); stroke(c, 0.5, 'rgba(18,18,28,0.6)');
+    });
+    // contact shadow under fighters, crates and graves
+    def('shadow', 22, 6, 0.5, 0.5, (c) => {
+        const g = c.createRadialGradient(11, 3, 0, 11, 3, 11);
+        g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.6, 'rgba(255,255,255,0.5)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+        c.save(); c.scale(1, 6 / 22); c.fillStyle = g; c.fillRect(0, 0, 22, 22); c.restore();
+    });
+    // rocket exhaust: a teardrop pointing back (anchor at the nozzle)
+    def('flame', 16, 8, 0.92, 0.5, (c) => {
+        const g = c.createLinearGradient(16, 0, 0, 0);
+        g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.35, 'rgba(255,255,255,0.7)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+        c.beginPath(); c.moveTo(15.5, 1.6); c.quadraticCurveTo(6, 1.2, 0.5, 4); c.quadraticCurveTo(6, 6.8, 15.5, 6.4); c.closePath();
+        c.fillStyle = g; c.fill();
     });
 
     function build() {

@@ -1258,6 +1258,11 @@
     height: 100%;
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
+    /* The open sea runs past the canvas; its edges fade instead of ending in a cut. */
+    mask-image:
+        linear-gradient(to right, transparent, #000 6%, #000 94%, transparent),
+        linear-gradient(to bottom, transparent, #000 4%, #000 94%, transparent);
+    mask-composite: intersect;
 }
 
 .bs-arena[data-phase="placing"] .bs-board3d__canvas {

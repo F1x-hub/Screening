@@ -1,4 +1,5 @@
 import {
+    AdditiveBlending,
     BackSide,
     BoxGeometry,
     CanvasTexture,
@@ -20,6 +21,7 @@ import {
     PlaneGeometry,
     PMREMGenerator,
     Raycaster,
+    RepeatWrapping,
     RingGeometry,
     Scene,
     ShadowMaterial,
@@ -33,9 +35,15 @@ import {
 import { createPieceGeometries, PIECE_HEIGHTS } from './ChessPieceGeometry.js';
 
 /**
- * WebGL chess board: lacquered frame, 64 stone tiles with real gaps between
- * them, turned pieces with shadows, legal-move markers, drag or click to move,
- * free orbit and captured pieces standing on the table beside the board.
+ * WebGL chess board: a lacquered walnut frame with a brass inlay and engraved
+ * coordinates, 64 parquet squares of maple and walnut whose grain turns from
+ * square to square, turned boxwood and ebony pieces with brass and silver
+ * fittings, legal-move markers, drag or click to move, free orbit and captured
+ * pieces standing on the table beside the board.
+ *
+ * Moves are animated: the piece leans into its hop and settles with a small
+ * squash and a ripple, a captured piece is knocked over and spun off to the
+ * tray, a checked king wobbles under a pulsing red glow and a mated king falls.
  *
  * The renderer never owns the game. It draws what `setPosition()` gives it,
  * asks `selectable()` / `legalTargets()` while the player picks a move and
@@ -44,13 +52,13 @@ import { createPieceGeometries, PIECE_HEIGHTS } from './ChessPieceGeometry.js';
  */
 
 const FILES = 'abcdefgh';
-const TILE = 0.965;
+const TILE = 0.97;
 const TILE_DEPTH = 0.045;
-const TILE_BEVEL = 0.012;
+const TILE_BEVEL = 0.01;
 const TILE_TOP = TILE_DEPTH + TILE_BEVEL * 2;
 const FRAME_SIZE = 9.9;
 const FRAME_DEPTH = 0.32;
-const FRAME_BEVEL = 0.06;
+const FRAME_BEVEL = 0.07;
 const GROUND_Y = -(FRAME_DEPTH + FRAME_BEVEL * 2) - 0.002;
 const TRAY_X = 5.6;
 const TRAY_STEP = 0.72;
@@ -62,23 +70,25 @@ const ELEVATION_MIN = 0.36;
 const ELEVATION_MAX = 1.54;
 const DEFAULT_ELEVATION = 0.84;
 const TOP_ELEVATION = 1.36;
+/** Foot radius of a king as drawn: the pivot it falls over on. */
+const KING_FOOT = 0.34 * 1.2;
+const KING_FALL = 1.3;
 
 const PALETTE = Object.freeze({
-    lightSquare: [188, 191, 198],
-    lightCloud: [208, 210, 216],
-    lightVein: [136, 140, 149],
-    darkSquare: [76, 79, 87],
-    darkCloud: [97, 100, 109],
-    darkVein: [38, 40, 46],
-    frame: '#1b1d21',
-    trim: '#a4a8b0',
-    label: 'rgba(190, 195, 204, 0.92)',
-    whitePiece: '#e7e6e2',
-    blackPiece: '#1b1c20',
-    markerOnLight: '#17181c',
-    markerOnDark: '#f4f5f7',
-    lastMove: '#9aa6bd',
-    select: '#ffffff',
+    maple: { base: [200, 170, 130], early: [218, 192, 152], late: [160, 126, 88] },
+    walnut: { base: [98, 63, 40], early: [124, 84, 56], late: [58, 35, 21] },
+    frame: { base: [54, 33, 22], early: [76, 48, 31], late: [28, 16, 10] },
+    boxwood: { base: [238, 226, 202], early: [246, 238, 220], late: [214, 192, 152] },
+    ebony: { base: [36, 29, 26], early: [56, 45, 39], late: [16, 12, 10] },
+    brass: '#d8ae64',
+    silver: '#c4c8cf',
+    label: 'rgba(226, 194, 134, 0.95)',
+    labelShadow: 'rgba(10, 6, 3, 0.55)',
+    markerOnLight: '#2a1a0e',
+    markerOnDark: '#fff3da',
+    lastMove: '#f2c45e',
+    select: '#fff6e0',
+    ripple: '#fff1d0',
     check: [229, 72, 77],
     hint: '#ffffff'
 });
@@ -95,9 +105,11 @@ function mulberry32(seed) {
 
 const rgba = ([r, g, b], alpha) => `rgba(${r}, ${g}, ${b}, ${alpha})`;
 
-/** Polished stone with soft clouds and thin veins, one texture for the whole board. */
-function stoneTexture(doc, { base, cloud, vein, seed }) {
-    const size = 1024;
+/**
+ * Lacquered wood: wavy growth bands, fine pores along the grain and a soft
+ * figure. The grain runs along the texture's u; `turn` rotates it a quarter.
+ */
+function woodTexture(doc, { base, early, late }, { seed, size = 1024, bands = 54, turn = false, repeat = [1, 1] }) {
     const canvas = doc.createElement('canvas');
     canvas.width = size;
     canvas.height = size;
@@ -105,46 +117,64 @@ function stoneTexture(doc, { base, cloud, vein, seed }) {
     const random = mulberry32(seed);
     ctx.fillStyle = rgba(base, 1);
     ctx.fillRect(0, 0, size, size);
-    for (let i = 0; i < 120; i++) {
+    // Figure: broad light and dark clouds stretched along the grain.
+    for (let i = 0; i < 40; i++) {
         const x = random() * size;
         const y = random() * size;
-        const radius = 50 + random() * 240;
-        const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius);
-        const tone = random() < 0.55 ? cloud : vein;
-        gradient.addColorStop(0, rgba(tone, 0.05 + random() * 0.07));
+        const radius = 80 + random() * 260;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(2.6, 0.5);
+        const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+        const tone = random() < 0.5 ? early : late;
+        gradient.addColorStop(0, rgba(tone, 0.1 + random() * 0.12));
         gradient.addColorStop(1, rgba(tone, 0));
         ctx.fillStyle = gradient;
-        ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+        ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+        ctx.restore();
     }
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    for (let v = 0; v < 26; v++) {
-        let x = random() * size;
-        let y = random() * size;
-        let angle = random() * Math.PI * 2;
-        ctx.strokeStyle = rgba(vein, 0.08 + random() * 0.16);
-        ctx.lineWidth = 0.6 + random() * 2.4;
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        const steps = 30 + Math.floor(random() * 50);
-        for (let s = 0; s < steps; s++) {
-            angle += (random() - 0.5) * 0.55;
-            x += Math.cos(angle) * 12;
-            y += Math.sin(angle) * 12;
-            ctx.lineTo(x, y);
+    // Growth bands: long lines across the texture, gently waving. They wrap
+    // seamlessly because every wave has a whole number of periods.
+    for (let i = 0; i < bands; i++) {
+        const y0 = random() * size;
+        const amplitude = 4 + random() * 22;
+        const periods = 1 + Math.floor(random() * 3);
+        const phase = random() * Math.PI * 2;
+        const dark = random() < 0.62;
+        ctx.strokeStyle = rgba(dark ? late : early, 0.08 + random() * 0.2);
+        ctx.lineWidth = 0.8 + random() * (dark ? 4.5 : 3);
+        for (const shift of [-size, 0, size]) {
+            ctx.beginPath();
+            for (let x = 0; x <= size; x += 8) {
+                const angle = (x / size) * Math.PI * 2 * periods + phase;
+                const y = y0 + shift + Math.sin(angle) * amplitude + Math.sin(angle * 3 + phase) * amplitude * 0.22;
+                if (x === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            ctx.stroke();
         }
-        ctx.stroke();
+    }
+    // Pores: thousands of short dashes along the grain.
+    for (let i = 0; i < 4200; i++) {
+        const x = random() * size;
+        const y = random() * size;
+        ctx.fillStyle = rgba(late, 0.06 + random() * 0.1);
+        ctx.fillRect(x, y, 3 + random() * 16, 1);
     }
     const texture = new CanvasTexture(canvas);
     texture.colorSpace = SRGBColorSpace;
     texture.anisotropy = 8;
-    // Tile caps carry board coordinates in -4…4; map that span onto the texture once.
-    texture.repeat.set(1 / 8, 1 / 8);
-    texture.offset.set(0.5, 0.5);
+    texture.wrapS = RepeatWrapping;
+    texture.wrapT = RepeatWrapping;
+    texture.repeat.set(...repeat);
+    if (turn) {
+        texture.center.set(0.5, 0.5);
+        texture.rotation = Math.PI / 2;
+    }
     return texture;
 }
 
-/** Coordinates engraved on the frame, readable from the nearer side. */
+/** Coordinates engraved on the frame in brass, readable from the nearer side. */
 function labelTexture(doc) {
     const size = 1024;
     const canvas = doc.createElement('canvas');
@@ -153,15 +183,18 @@ function labelTexture(doc) {
     const ctx = canvas.getContext('2d');
     const unit = size / FRAME_SIZE;
     const toPixel = value => (value / FRAME_SIZE + 0.5) * size;
-    ctx.fillStyle = PALETTE.label;
-    ctx.font = `600 ${Math.round(unit * 0.3)}px system-ui, "Segoe UI", sans-serif`;
+    ctx.font = `600 ${Math.round(unit * 0.3)}px Georgia, "Times New Roman", serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const edge = 4.47;
+    const edge = 4.44;
     const draw = (text, x, z, flipped) => {
         ctx.save();
         ctx.translate(toPixel(x), toPixel(z));
         if (flipped) ctx.rotate(Math.PI);
+        // A dark lower edge first: the letters read as cut into the lacquer.
+        ctx.fillStyle = PALETTE.labelShadow;
+        ctx.fillText(text, 0, unit * 0.018);
+        ctx.fillStyle = PALETTE.label;
         ctx.fillText(text, 0, 0);
         ctx.restore();
     };
@@ -178,21 +211,39 @@ function labelTexture(doc) {
     return texture;
 }
 
-/** Soft red glow under a king in check. */
-function glowTexture(doc) {
+/** A soft round glow in one colour: the check alarm and the selection's pool of light. */
+function glowTexture(doc, color) {
     const size = 256;
     const canvas = doc.createElement('canvas');
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext('2d');
     const gradient = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-    gradient.addColorStop(0, rgba(PALETTE.check, 0.95));
-    gradient.addColorStop(0.45, rgba(PALETTE.check, 0.55));
-    gradient.addColorStop(1, rgba(PALETTE.check, 0));
+    gradient.addColorStop(0, rgba(color, 0.95));
+    gradient.addColorStop(0.45, rgba(color, 0.5));
+    gradient.addColorStop(1, rgba(color, 0));
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, size, size);
     const texture = new CanvasTexture(canvas);
     texture.colorSpace = SRGBColorSpace;
+    return texture;
+}
+
+/** The soft dark halo the board casts on the table, darker toward the frame. */
+function contactTexture(doc) {
+    const size = 256;
+    const canvas = doc.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    const inset = size * 0.18;
+    // Used as an alpha map, which reads the green channel: white is opaque.
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, size, size);
+    ctx.filter = `blur(${Math.round(size * 0.07)}px)`;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(inset, inset, size - inset * 2, size - inset * 2);
+    const texture = new CanvasTexture(canvas);
     return texture;
 }
 
@@ -246,8 +297,8 @@ function flat(geometry) {
     return geometry;
 }
 
-function overlayMaterial(color, opacity) {
-    return new MeshBasicMaterial({
+function overlayMaterial(color, opacity, additive = false) {
+    const material = new MeshBasicMaterial({
         color: new Color(color),
         transparent: true,
         opacity,
@@ -257,10 +308,13 @@ function overlayMaterial(color, opacity) {
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2
     });
+    if (additive) material.blending = AdditiveBlending;
+    return material;
 }
 
 const easeInOut = t => (t < 0.5 ? 4 * t * t * t : 1 - ((-2 * t + 2) ** 3) / 2);
 const easeOut = t => 1 - (1 - t) ** 3;
+const easeOutBack = t => 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
 
 export function squareToWorld(square) {
     const file = square.charCodeAt(0) - 97;
@@ -279,28 +333,29 @@ function squareShade(square) {
     return (square.charCodeAt(0) - 97 + Number(square[1]) - 1) % 2 === 0 ? 'dark' : 'light';
 }
 
-/** Studio light for reflections: a dim room with three soft boxes. */
+/** Studio light for reflections: a dim warm room with soft boxes and a window. */
 function studioEnvironment(renderer) {
     const pmrem = new PMREMGenerator(renderer);
     const room = new Scene();
     const disposables = [];
     const roomGeometry = new BoxGeometry(24, 14, 24);
-    const roomMaterial = new MeshBasicMaterial({ color: new Color(0.16, 0.165, 0.18), side: BackSide });
+    const roomMaterial = new MeshBasicMaterial({ color: new Color(0.17, 0.15, 0.135), side: BackSide });
     disposables.push(roomGeometry, roomMaterial);
     room.add(new Mesh(roomGeometry, roomMaterial));
-    const panel = (width, height, position, intensity) => {
+    const panel = (width, height, position, [r, g, b]) => {
         const geometry = new PlaneGeometry(width, height);
-        const material = new MeshBasicMaterial({ color: new Color(intensity, intensity, intensity * 1.02) });
+        const material = new MeshBasicMaterial({ color: new Color(r, g, b) });
         disposables.push(geometry, material);
         const mesh = new Mesh(geometry, material);
         mesh.position.set(...position);
         mesh.lookAt(0, 0, 0);
         room.add(mesh);
     };
-    panel(10, 4, [0, 6.6, 0], 5.5);
-    panel(4, 6, [-10, 3, 3], 2.4);
-    panel(4, 6, [10, 3, -3], 1.8);
-    panel(8, 2.5, [0, 2.5, 11], 1.4);
+    panel(10, 4, [0, 6.6, 0], [5.6, 5.3, 4.9]);
+    panel(4, 6, [-10, 3, 3], [2.6, 2.4, 2.1]);
+    panel(4, 6, [10, 3, -3], [1.5, 1.65, 1.9]);
+    panel(8, 2.5, [0, 2.5, 11], [1.5, 1.4, 1.3]);
+    panel(1.2, 7, [6, 3.5, 9], [3.2, 3.2, 3.3]);
     const target = pmrem.fromScene(room, 0.04);
     disposables.forEach(item => item.dispose());
     pmrem.dispose();
@@ -346,6 +401,7 @@ export class ChessBoardRenderer {
         this.needsRender = true;
         this.frame = null;
         this.tweens = new Set();
+        this.effects = new Set();
         this.pointer = null;
         this.selected = null;
         this.targets = [];
@@ -356,7 +412,9 @@ export class ChessBoardRenderer {
         this.trays = { w: [], b: [] };
         this.lastMove = null;
         this.checkSquare = null;
+        this.mateSquare = null;
         this.hint = null;
+        this.reducedMotion = Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
         this.camera = new PerspectiveCamera(30, 1, 0.1, 200);
         this.view = {
             azimuth: this.orientation === 'w' ? 0 : Math.PI,
@@ -368,9 +426,12 @@ export class ChessBoardRenderer {
         this.renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
         this.renderer.outputColorSpace = SRGBColorSpace;
         this.renderer.toneMapping = NeutralToneMapping;
-        this.renderer.toneMappingExposure = 1;
+        this.renderer.toneMappingExposure = 1.05;
         this.renderer.shadowMap.enabled = true;
         this.renderer.shadowMap.type = PCFShadowMap;
+        // Shadows are redrawn only when something casting them moved (requestRender()).
+        this.renderer.shadowMap.autoUpdate = false;
+        this.shadowsDirty = true;
         this.renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, 2));
         this.canvas = this.renderer.domElement;
         this.canvas.className = 'chess-canvas';
@@ -382,7 +443,7 @@ export class ChessBoardRenderer {
         this.scene = new Scene();
         this.environment = studioEnvironment(this.renderer);
         this.scene.environment = this.environment.texture;
-        this.scene.environmentIntensity = 0.62;
+        this.scene.environmentIntensity = 0.7;
 
         this.buildLights();
         this.buildMaterials();
@@ -407,8 +468,8 @@ export class ChessBoardRenderer {
      */
     warmUp() {
         this.ready = false;
-        const extras = [this.materials.w, this.materials.b, this.materials.wSelected, this.materials.bSelected].map(material => {
-            const mesh = new Mesh(this.pieceGeometries.p, material);
+        const extras = ['w', 'b', 'wSelected', 'bSelected'].map(key => {
+            const mesh = new Mesh(this.pieceGeometries.q, this.pieceMaterials[key]);
             mesh.visible = false;
             this.scene.add(mesh);
             return mesh;
@@ -436,8 +497,8 @@ export class ChessBoardRenderer {
     // --- Scene ------------------------------------------------------------------------------
 
     buildLights() {
-        this.scene.add(new HemisphereLight('#ffffff', '#2c2f36', 0.32));
-        const key = new DirectionalLight('#ffffff', 2.7);
+        this.scene.add(new HemisphereLight('#fff4e6', '#2e2620', 0.36));
+        const key = new DirectionalLight('#fff1de', 2.6);
         key.position.set(-6, 10, 5);
         key.castShadow = true;
         key.shadow.mapSize.set(2048, 2048);
@@ -447,37 +508,67 @@ export class ChessBoardRenderer {
         key.shadow.camera.bottom = -8;
         key.shadow.camera.near = 2;
         key.shadow.camera.far = 30;
-        key.shadow.radius = 4;
+        key.shadow.radius = 5;
         key.shadow.bias = -0.0004;
         key.shadow.normalBias = 0.018;
         this.scene.add(key);
-        const fill = new DirectionalLight('#e4e9f5', 0.42);
+        const fill = new DirectionalLight('#dfe7f7', 0.45);
         fill.position.set(7, 5, -6);
         this.scene.add(fill);
+        // A cool rim from behind the far side outlines the pieces' crowns.
+        const rim = new DirectionalLight('#cfdcff', 0.75);
+        rim.position.set(2, 4, -10);
+        this.scene.add(rim);
     }
 
     buildMaterials() {
-        this.lightStone = stoneTexture(this.doc, { base: PALETTE.lightSquare, cloud: PALETTE.lightCloud, vein: PALETTE.lightVein, seed: 11 });
-        this.darkStone = stoneTexture(this.doc, { base: PALETTE.darkSquare, cloud: PALETTE.darkCloud, vein: PALETTE.darkVein, seed: 29 });
-        this.labels = labelTexture(this.doc);
-        this.glow = glowTexture(this.doc);
-        this.materials = {
-            light: new MeshPhysicalMaterial({ map: this.lightStone, roughness: 0.32, clearcoat: 0.55, clearcoatRoughness: 0.22 }),
-            dark: new MeshPhysicalMaterial({ map: this.darkStone, roughness: 0.36, clearcoat: 0.5, clearcoatRoughness: 0.25 }),
-            frame: new MeshPhysicalMaterial({ color: new Color(PALETTE.frame), roughness: 0.42, metalness: 0.15, clearcoat: 0.8, clearcoatRoughness: 0.18 }),
-            trim: new MeshStandardMaterial({ color: new Color(PALETTE.trim), roughness: 0.28, metalness: 0.92 }),
-            labels: new MeshBasicMaterial({ map: this.labels, transparent: true, depthWrite: false, toneMapped: false }),
-            w: new MeshPhysicalMaterial({ color: new Color(PALETTE.whitePiece), roughness: 0.4, clearcoat: 0.5, clearcoatRoughness: 0.2 }),
-            b: new MeshPhysicalMaterial({ color: new Color(PALETTE.blackPiece), roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.12 }),
-            ground: new ShadowMaterial({ opacity: 0.34 })
+        this.textures = {
+            maple: woodTexture(this.doc, PALETTE.maple, { seed: 11 }),
+            walnut: woodTexture(this.doc, PALETTE.walnut, { seed: 29 }),
+            frame: woodTexture(this.doc, PALETTE.frame, { seed: 47, bands: 70 }),
+            boxwood: woodTexture(this.doc, PALETTE.boxwood, { seed: 5, size: 512, bands: 30, turn: true, repeat: [2, 1] }),
+            ebony: woodTexture(this.doc, PALETTE.ebony, { seed: 71, size: 512, bands: 36, turn: true, repeat: [2, 1] }),
+            labels: labelTexture(this.doc),
+            glow: glowTexture(this.doc, PALETTE.check),
+            light: glowTexture(this.doc, [255, 236, 196]),
+            contact: contactTexture(this.doc)
         };
+        // Squares map board coordinates (-4…4) onto one texture span; each
+        // square then shifts and turns its own patch of wood.
+        [this.textures.maple, this.textures.walnut, this.textures.frame].forEach(texture => {
+            texture.repeat.set(1 / 8, 1 / 8);
+            texture.offset.set(0.5, 0.5);
+        });
+        const t = this.textures;
+        this.materials = {
+            light: new MeshPhysicalMaterial({ map: t.maple, roughness: 0.42, clearcoat: 0.85, clearcoatRoughness: 0.14 }),
+            dark: new MeshPhysicalMaterial({ map: t.walnut, roughness: 0.46, clearcoat: 0.85, clearcoatRoughness: 0.14 }),
+            frame: new MeshPhysicalMaterial({ map: t.frame, roughness: 0.4, clearcoat: 1, clearcoatRoughness: 0.08 }),
+            trim: new MeshStandardMaterial({ color: new Color(PALETTE.brass), roughness: 0.26, metalness: 1 }),
+            labels: new MeshBasicMaterial({ map: t.labels, transparent: true, depthWrite: false, toneMapped: false }),
+            ground: new ShadowMaterial({ opacity: 0.32 }),
+            contact: new MeshBasicMaterial({ color: new Color('#000000'), alphaMap: t.contact, transparent: true, opacity: 0.55, depthWrite: false })
+        };
+        const wood = (map, options) => new MeshPhysicalMaterial({ map, clearcoat: 1, ...options });
+        const metal = color => new MeshStandardMaterial({ color: new Color(color), roughness: 0.28, metalness: 1, envMapIntensity: 1.5 });
+        const woodW = wood(t.boxwood, { roughness: 0.38, clearcoatRoughness: 0.12 });
+        const woodB = wood(t.ebony, { roughness: 0.3, clearcoatRoughness: 0.06 });
+        const brass = metal(PALETTE.brass);
+        const silver = metal(PALETTE.silver);
         // A lifted piece glows faintly so the selection reads at any angle.
-        this.materials.wSelected = this.materials.w.clone();
-        this.materials.wSelected.emissive = new Color('#6f7685');
-        this.materials.wSelected.emissiveIntensity = 0.35;
-        this.materials.bSelected = this.materials.b.clone();
-        this.materials.bSelected.emissive = new Color('#8a93a6');
-        this.materials.bSelected.emissiveIntensity = 0.32;
+        const woodWSelected = woodW.clone();
+        woodWSelected.emissive = new Color('#ffcf8a');
+        woodWSelected.emissiveIntensity = 0.16;
+        const woodBSelected = woodB.clone();
+        woodBSelected.emissive = new Color('#e0c49a');
+        woodBSelected.emissiveIntensity = 0.2;
+        // Material slots follow the geometry groups: 0 wood, 1 metal.
+        this.pieceMaterials = {
+            w: [woodW, brass],
+            b: [woodB, silver],
+            wSelected: [woodWSelected, brass],
+            bSelected: [woodBSelected, silver]
+        };
         this.pieceGeometries = createPieceGeometries();
         this.pickGeometry = new CylinderGeometry(0.4, 0.42, 0.78, 14);
         this.pickGeometry.translate(0, 0.39, 0);
@@ -494,8 +585,8 @@ export class ChessBoardRenderer {
             bevelEnabled: true,
             bevelThickness: FRAME_BEVEL,
             bevelSize: FRAME_BEVEL,
-            bevelSegments: 4,
-            curveSegments: 8
+            bevelSegments: 5,
+            curveSegments: 10
         }));
         frameGeometry.translate(0, -FRAME_DEPTH - FRAME_BEVEL, 0);
         const frame = new Mesh(frameGeometry, this.materials.frame);
@@ -504,17 +595,22 @@ export class ChessBoardRenderer {
         this.board.add(frame);
         this.disposables.push(frameGeometry);
 
-        const trimGeometry = flat(new ExtrudeGeometry(frameShape(8.3, 0.1, 0.08), {
-            depth: 0.026,
-            bevelEnabled: true,
-            bevelThickness: 0.008,
-            bevelSize: 0.008,
-            bevelSegments: 2
-        }));
-        const trim = new Mesh(trimGeometry, this.materials.trim);
-        trim.receiveShadow = true;
-        this.board.add(trim);
-        this.disposables.push(trimGeometry);
+        // Brass inlay around the squares, and a thinner one near the edge.
+        [[8.22, 0.07, 0.06], [9.5, 0.035, 0.26]].forEach(([outer, width, radius]) => {
+            const geometry = flat(new ExtrudeGeometry(frameShape(outer, width, radius), {
+                depth: 0.012,
+                bevelEnabled: true,
+                bevelThickness: 0.006,
+                bevelSize: 0.006,
+                bevelSegments: 2,
+                curveSegments: 8
+            }));
+            geometry.translate(0, -0.012, 0);
+            const trim = new Mesh(geometry, this.materials.trim);
+            trim.receiveShadow = true;
+            this.board.add(trim);
+            this.disposables.push(geometry);
+        });
 
         const labelGeometry = flat(new PlaneGeometry(FRAME_SIZE, FRAME_SIZE));
         const labels = new Mesh(labelGeometry, this.materials.labels);
@@ -524,13 +620,13 @@ export class ChessBoardRenderer {
         this.disposables.push(labelGeometry);
 
         this.tiles = [];
+        const random = mulberry32(97);
         for (let rank = 0; rank < 8; rank++) {
             for (let file = 0; file < 8; file++) {
                 const square = FILES[file] + (rank + 1);
                 const { x, z } = squareToWorld(square);
-                // The cap's UVs are the shape's own coordinates: board space, so
-                // the stone runs on across neighbouring tiles.
-                const geometry = flat(new ExtrudeGeometry(roundedRectShape(TILE - TILE_BEVEL * 2, TILE - TILE_BEVEL * 2, 0.045, x, -z), {
+                // The cap's UVs are the shape's own coordinates: board space.
+                const geometry = flat(new ExtrudeGeometry(roundedRectShape(TILE - TILE_BEVEL * 2, TILE - TILE_BEVEL * 2, 0.03, x, -z), {
                     depth: TILE_DEPTH,
                     bevelEnabled: true,
                     bevelThickness: TILE_BEVEL,
@@ -539,6 +635,7 @@ export class ChessBoardRenderer {
                     curveSegments: 3
                 }));
                 geometry.translate(0, TILE_BEVEL, 0);
+                this.parquetUvs(geometry, x, -z, (file + rank) % 2 === 1, random);
                 const tile = new Mesh(geometry, squareShade(square) === 'dark' ? this.materials.dark : this.materials.light);
                 tile.receiveShadow = true;
                 tile.userData.square = square;
@@ -554,6 +651,29 @@ export class ChessBoardRenderer {
         ground.receiveShadow = true;
         this.scene.add(ground);
         this.disposables.push(groundGeometry);
+
+        const contactGeometry = flat(new PlaneGeometry(FRAME_SIZE * 1.5, FRAME_SIZE * 1.5));
+        const contact = new Mesh(contactGeometry, this.materials.contact);
+        contact.position.y = GROUND_Y + 0.001;
+        contact.renderOrder = -1;
+        this.scene.add(contact);
+        this.disposables.push(contactGeometry);
+    }
+
+    /**
+     * Gives a square its own patch of wood: a random shift, and on alternate
+     * squares the grain turned a quarter, like a parquet.
+     */
+    parquetUvs(geometry, cx, cy, turned, random) {
+        const uv = geometry.attributes.uv;
+        const shiftU = Math.floor(random() * 8) - 4 + random() * 0.4;
+        const shiftV = Math.floor(random() * 8) - 4 + random() * 0.4;
+        for (let i = 0; i < uv.count; i++) {
+            let u = uv.getX(i) - cx;
+            let v = uv.getY(i) - cy;
+            if (turned) [u, v] = [v, -u];
+            uv.setXY(i, cx + u + shiftU, cy + v + shiftV);
+        }
     }
 
     buildOverlays() {
@@ -563,19 +683,22 @@ export class ChessBoardRenderer {
             frame: flat(new ShapeGeometry(frameShape(TILE - 0.03, 0.065, 0.05), 4)),
             thinFrame: flat(new ShapeGeometry(frameShape(TILE - 0.03, 0.035, 0.05), 4)),
             brackets: flat(new ShapeGeometry(bracketShapes(TILE - 0.08, 0.24, 0.06))),
-            dot: flat(new CircleGeometry(0.135, 40)),
+            dot: flat(new CircleGeometry(0.13, 40)),
             ring: flat(new RingGeometry(0.39, 0.45, 56)),
-            glow: flat(new PlaneGeometry(1.5, 1.5))
+            ripple: flat(new RingGeometry(0.4, 0.46, 56)),
+            glow: flat(new PlaneGeometry(1.6, 1.6)),
+            pool: flat(new PlaneGeometry(1.5, 1.5))
         };
         this.overlayMaterials = {
-            lastMove: overlayMaterial(PALETTE.lastMove, 0.5),
+            lastMove: overlayMaterial(PALETTE.lastMove, 0.3),
             select: overlayMaterial(PALETTE.select, 0.95),
             hover: overlayMaterial(PALETTE.select, 0.55),
             cursor: overlayMaterial(PALETTE.select, 0.95),
             hint: overlayMaterial(PALETTE.hint, 0.85),
-            markerOnLight: overlayMaterial(PALETTE.markerOnLight, 0.34),
-            markerOnDark: overlayMaterial(PALETTE.markerOnDark, 0.42),
-            glow: new MeshBasicMaterial({ map: this.glow, transparent: true, depthWrite: false, toneMapped: false })
+            markerOnLight: overlayMaterial(PALETTE.markerOnLight, 0.36),
+            markerOnDark: overlayMaterial(PALETTE.markerOnDark, 0.48),
+            glow: new MeshBasicMaterial({ map: this.textures.glow, transparent: true, depthWrite: false, toneMapped: false }),
+            pool: new MeshBasicMaterial({ map: this.textures.light, transparent: true, opacity: 0.4, depthWrite: false, toneMapped: false, blending: AdditiveBlending })
         };
         const make = (geometry, material, order = 2) => {
             const mesh = new Mesh(geometry, material);
@@ -591,6 +714,7 @@ export class ChessBoardRenderer {
             lastFrom: make(g.fill, m.lastMove),
             lastTo: make(g.fill, m.lastMove),
             check: make(g.glow, m.glow, 3),
+            pool: make(g.pool, m.pool, 3),
             select: make(g.frame, m.select, 4),
             hover: make(g.thinFrame, m.hover, 4),
             cursor: make(g.brackets, m.cursor, 5),
@@ -615,13 +739,16 @@ export class ChessBoardRenderer {
     // --- Pieces ---------------------------------------------------------------------------
 
     createPiece(type, color) {
-        const mesh = new Mesh(this.pieceGeometries[type], this.materials[color]);
+        const mesh = new Mesh(this.pieceGeometries[type], this.pieceMaterials[color]);
         mesh.castShadow = true;
         mesh.receiveShadow = true;
-        mesh.userData = { type, color, square: null };
-        mesh.visible = true;
+        // Facing first, then leaning about world axes (see lean()).
+        mesh.rotation.order = 'ZXY';
         // Knights show their profile, facing left from their owner's side.
-        if (type === 'n') mesh.rotation.y = color === 'w' ? Math.PI : 0;
+        const baseY = type === 'n' ? (color === 'w' ? Math.PI : 0) : 0;
+        mesh.userData = { type, color, square: null, baseY };
+        mesh.rotation.y = baseY;
+        mesh.visible = true;
         // Clicks hit a low invisible drum around the foot, not the whole piece:
         // the crown of a king in front must not cover the pawn behind it.
         const picker = new Mesh(this.pickGeometry, this.pickMaterial);
@@ -637,6 +764,13 @@ export class ChessBoardRenderer {
         this.scene.remove(mesh);
     }
 
+    /** Tilts a piece by `angle` toward the world direction (dx, dz), keeping its facing. */
+    lean(mesh, dx, dz, angle) {
+        mesh.rotation.x = angle * dz;
+        mesh.rotation.z = -angle * dx;
+        mesh.rotation.y = mesh.userData.baseY;
+    }
+
     restPosition(square) {
         const { x, z } = squareToWorld(square);
         return new Vector3(x, TILE_TOP, z);
@@ -650,12 +784,30 @@ export class ChessBoardRenderer {
     }
 
     /**
+     * Which way a king of this colour falls: back toward its own edge and to one
+     * side, so it clears its neighbours and still shows its length to both players.
+     */
+    fallDirection(color) {
+        return color === 'w' ? { x: -0.6, z: 0.8 } : { x: 0.6, z: -0.8 };
+    }
+
+    /** Lays a king `angle` over, pivoting on the rim of its foot. */
+    poseFallen(mesh, square, angle) {
+        const rest = this.restPosition(square);
+        const { x, z } = this.fallDirection(mesh.userData.color);
+        const along = KING_FOOT * (1 - Math.cos(angle));
+        mesh.position.set(rest.x + x * along, rest.y + KING_FOOT * Math.sin(angle) * 0.92, rest.z + z * along);
+        this.lean(mesh, x, z, angle);
+    }
+
+    /**
      * Shows a position without animation.
      * @param {Array<{ square: string, type: string, color: string }>} pieces
      * @param {{ lastMove?: { from: string, to: string } | null, check?: string | null,
-     *   captured?: { w: string[], b: string[] } }} [extras] captured.w lists what white took
+     *   mate?: string | null, captured?: { w: string[], b: string[] } }} [extras]
+     *   captured.w lists what white took; mate is the square of a mated king
      */
-    setPosition(pieces, { lastMove = null, check = null, captured = null } = {}) {
+    setPosition(pieces, { lastMove = null, check = null, mate = null, captured = null } = {}) {
         this.finishTweens();
         const wanted = new Map(pieces.map(piece => [piece.square, piece]));
         const free = [];
@@ -672,11 +824,17 @@ export class ChessBoardRenderer {
             this.pieces.set(square, mesh);
         });
         free.forEach(mesh => this.removePiece(mesh));
+        this.mateSquare = mate && this.pieces.get(mate)?.userData.type === 'k' ? mate : null;
         this.pieces.forEach((mesh, square) => {
             mesh.userData.square = square;
-            mesh.position.copy(this.restPosition(square));
             mesh.scale.setScalar(1);
-            mesh.material = this.materials[mesh.userData.color];
+            mesh.material = this.pieceMaterials[mesh.userData.color];
+            if (square === this.mateSquare) {
+                this.poseFallen(mesh, square, KING_FALL);
+            } else {
+                mesh.position.copy(this.restPosition(square));
+                this.lean(mesh, 0, 0, 0);
+            }
         });
         if (captured) this.setTrays(captured);
         this.lastMove = lastMove;
@@ -701,6 +859,7 @@ export class ChessBoardRenderer {
                 }
                 mesh.position.copy(this.trayPosition(capturer, index));
                 mesh.scale.setScalar(TRAY_SCALE);
+                this.lean(mesh, 0, 0, 0);
                 mesh.visible = this.traysInFrame !== false;
             });
         });
@@ -708,8 +867,9 @@ export class ChessBoardRenderer {
 
     /**
      * Animates a move made by either side. `move` is a ChessGame move
-     * (from, to, color, captureSquare, rookFrom/rookTo, promotion). Resolves
-     * when everything has landed; the caller then confirms with setPosition().
+     * (from, to, color, captureSquare, rookFrom/rookTo, promotion, check, mate).
+     * Resolves when everything has landed (and a mated king has fallen); the
+     * caller then confirms with setPosition().
      */
     animateMove(move) {
         return new Promise(resolve => {
@@ -718,6 +878,11 @@ export class ChessBoardRenderer {
             const mesh = this.pieces.get(move.from);
             if (!mesh) { resolve(); return; }
             const jobs = [];
+            const target = this.restPosition(move.to);
+            const travel = new Vector3().subVectors(target, mesh.position).setY(0);
+            const distance = travel.length();
+            const heading = distance > 0.01 ? travel.clone().normalize() : new Vector3(0, 0, 1);
+            const flight = 230 + Math.min(260, distance * 55);
             const victim = move.captureSquare ? this.pieces.get(move.captureSquare) : null;
             if (victim && victim !== mesh) {
                 this.pieces.delete(move.captureSquare);
@@ -725,42 +890,77 @@ export class ChessBoardRenderer {
                 const tray = this.trays[capturer];
                 tray.push(victim);
                 const slot = this.trayPosition(capturer, tray.length - 1);
-                const job = this.tweenPiece(victim, slot, { delay: 170, duration: 520, arc: 1.4, scale: this.traysInFrame ? TRAY_SCALE : 0.01 });
-                jobs.push(job.then(() => { victim.visible = this.traysInFrame !== false; victim.scale.setScalar(TRAY_SCALE); }));
+                // Knocked back the way the attacker came, then spun off to the tray.
+                const knockAt = Math.max(0, flight - 120);
+                this.addEffect(this.knockEffect(victim, heading, knockAt));
+                const job = this.tweenPiece(victim, slot, {
+                    delay: knockAt + 150,
+                    duration: 560,
+                    arc: 1.4,
+                    scale: this.traysInFrame ? TRAY_SCALE : 0.01,
+                    lean: { dx: heading.x, dz: heading.z, from: 0.5, to: 0 },
+                    spin: (heading.x >= 0 ? 1 : -1) * Math.PI * 2
+                });
+                jobs.push(job.then(() => {
+                    victim.visible = this.traysInFrame !== false;
+                    victim.scale.setScalar(TRAY_SCALE);
+                    this.lean(victim, 0, 0, 0);
+                }));
             }
             this.pieces.delete(move.from);
             this.pieces.set(move.to, mesh);
             mesh.userData.square = move.to;
-            const distance = mesh.position.distanceTo(this.restPosition(move.to));
             const arc = move.piece === 'n' ? 0.75 : 0.18 + Math.min(0.3, distance * 0.04);
-            jobs.push(this.tweenPiece(mesh, this.restPosition(move.to), { duration: 230 + Math.min(260, distance * 55), arc }));
+            jobs.push(this.tweenPiece(mesh, target, {
+                duration: flight,
+                arc,
+                lean: { dx: heading.x, dz: heading.z, from: 0, to: 0, swing: move.piece === 'n' ? 0.22 : 0.14 }
+            }).then(() => this.land(mesh, move.to, Boolean(victim))));
             if (move.rookFrom && move.rookTo) {
                 const rook = this.pieces.get(move.rookFrom);
                 if (rook) {
                     this.pieces.delete(move.rookFrom);
                     this.pieces.set(move.rookTo, rook);
                     rook.userData.square = move.rookTo;
-                    jobs.push(this.tweenPiece(rook, this.restPosition(move.rookTo), { delay: 90, duration: 360, arc: 0.55 }));
+                    const rookTo = this.restPosition(move.rookTo);
+                    const rookDir = new Vector3().subVectors(rookTo, rook.position).setY(0).normalize();
+                    jobs.push(this.tweenPiece(rook, rookTo, {
+                        delay: 90,
+                        duration: 360,
+                        arc: 0.55,
+                        lean: { dx: rookDir.x, dz: rookDir.z, from: 0, to: 0, swing: 0.14 }
+                    }).then(() => this.land(rook, move.rookTo, false)));
                 }
             }
             Promise.all(jobs).then(() => {
-                if (move.promotion && !this.disposed) {
+                if (this.disposed) { resolve(); return; }
+                let finished = Promise.resolve();
+                if (move.promotion) {
                     this.removePiece(mesh);
                     const promoted = this.createPiece(move.promotion, move.color);
-                    promoted.position.copy(this.restPosition(move.to));
+                    promoted.position.copy(target);
                     promoted.userData.square = move.to;
                     promoted.scale.setScalar(0.2);
                     this.pieces.set(move.to, promoted);
-                    this.tweenPiece(promoted, promoted.position.clone(), { duration: 260, arc: 0, scale: 1 }).then(resolve);
-                    return;
+                    this.ripple(move.to, 1.4);
+                    finished = this.tweenPiece(promoted, target, { duration: 300, arc: 0, scale: 1 });
                 }
-                resolve();
+                finished.then(() => {
+                    const king = [...this.pieces.entries()].find(([, piece]) => piece.userData.type === 'k' && piece.userData.color !== move.color);
+                    if (!king || this.disposed) { resolve(); return; }
+                    if (move.mate) {
+                        this.topple(king[1], king[0]).then(resolve);
+                        return;
+                    }
+                    if (move.check) this.addEffect(this.wobbleEffect(king[1]));
+                    resolve();
+                });
             });
         });
     }
 
-    /** Moves a mesh along a hop to `target`; also eases its scale. */
-    tweenPiece(mesh, target, { delay = 0, duration = 300, arc = 0.2, scale = null } = {}) {
+    /** Moves a mesh along a hop to `target`; also eases its scale, lean and spin. */
+    tweenPiece(mesh, target, { delay = 0, duration = 300, arc = 0.2, scale = null, lean = null, spin = 0 } = {}) {
         return new Promise(resolve => {
             const tween = {
                 mesh,
@@ -769,6 +969,8 @@ export class ChessBoardRenderer {
                 fromScale: mesh.scale.x,
                 toScale: scale ?? mesh.scale.x,
                 arc,
+                lean,
+                spin: this.reducedMotion ? 0 : spin,
                 delay,
                 duration: Math.max(1, duration),
                 start: null,
@@ -789,9 +991,17 @@ export class ChessBoardRenderer {
             if (elapsed < 0) return;
             const t = Math.min(1, elapsed / tween.duration);
             const eased = easeInOut(t);
-            tween.mesh.position.lerpVectors(tween.from, tween.to, eased);
-            tween.mesh.position.y += Math.sin(Math.PI * eased) * tween.arc;
-            tween.mesh.scale.setScalar(tween.fromScale + (tween.toScale - tween.fromScale) * easeOut(t));
+            const mesh = tween.mesh;
+            mesh.position.lerpVectors(tween.from, tween.to, eased);
+            mesh.position.y += Math.sin(Math.PI * eased) * tween.arc;
+            mesh.scale.setScalar(tween.fromScale + (tween.toScale - tween.fromScale) * easeOut(t));
+            if (tween.lean && !this.reducedMotion) {
+                const { dx, dz, from, to, swing = 0 } = tween.lean;
+                // Leans into the hop, levels out at the top and lands upright.
+                const angle = from + (to - from) * easeOut(t) + swing * Math.sin(Math.PI * 2 * eased) * (1 - eased);
+                this.lean(mesh, dx, dz, angle);
+            }
+            if (tween.spin) mesh.rotation.y = mesh.userData.baseY + tween.spin * easeOut(t);
             if (t >= 1) this.finishTween(tween);
         });
         this.requestRender();
@@ -803,6 +1013,7 @@ export class ChessBoardRenderer {
         this.tweens.delete(tween);
         tween.mesh.position.copy(tween.to);
         tween.mesh.scale.setScalar(tween.toScale);
+        if (tween.lean || tween.spin) this.lean(tween.mesh, 0, 0, tween.lean?.to ?? 0);
         this.requestRender();
         tween.resolve();
     }
@@ -815,6 +1026,165 @@ export class ChessBoardRenderer {
         return this.tweens.size > 0;
     }
 
+    // --- Effects ------------------------------------------------------------------------------
+    //
+    // An effect is a function of the frame time that returns true while it still
+    // runs. Effects are only cosmetic: setPosition() may overwrite what they
+    // drew, and each one checks that its piece is still where it started.
+
+    addEffect(effect) {
+        if (!effect) return;
+        this.effects.add(effect);
+        this.requestRender();
+    }
+
+    stepEffects(time) {
+        this.effects.forEach(effect => {
+            if (!effect(time)) this.effects.delete(effect);
+        });
+        if (this.effects.size) this.requestRender();
+    }
+
+    /** The touch-down: a short squash and stretch and a ring on the square. */
+    land(mesh, square, capture) {
+        this.ripple(square, capture ? 1.25 : 1);
+        if (this.reducedMotion) return;
+        let start = null;
+        this.addEffect(time => {
+            if (start === null) start = time;
+            const elapsed = (time - start) / 1000;
+            if (!(elapsed < 0.32) || this.pieces.get(square) !== mesh) {
+                if (this.pieces.get(square) === mesh) mesh.scale.setScalar(1);
+                return false;
+            }
+            const wave = Math.exp(-elapsed / 0.07) * Math.cos(elapsed * Math.PI * 2 * 5);
+            mesh.scale.set(1 + wave * 0.045, 1 - wave * 0.07, 1 + wave * 0.045);
+            return true;
+        });
+    }
+
+    /** An expanding, fading ring on a square. */
+    ripple(square, strength = 1) {
+        if (this.reducedMotion) return;
+        const material = overlayMaterial(PALETTE.ripple, 0.55 * strength, true);
+        const ring = new Mesh(this.overlayGeometries.ripple, material);
+        const { x, z } = squareToWorld(square);
+        ring.position.set(x, TILE_TOP + 0.006, z);
+        ring.renderOrder = 4;
+        this.board.add(ring);
+        let start = null;
+        this.addEffect(time => {
+            if (start === null) start = time;
+            const t = Math.min(1, (time - start) / 420);
+            ring.scale.setScalar(0.55 + easeOut(t) * 0.75 * strength);
+            material.opacity = 0.55 * strength * (1 - t);
+            if (t < 1) return true;
+            this.board.remove(ring);
+            material.dispose();
+            return false;
+        });
+    }
+
+    /** A captured piece rocks back as the attacker arrives. */
+    knockEffect(mesh, heading, delay) {
+        if (this.reducedMotion) return null;
+        let start = null;
+        return time => {
+            if (start === null) start = time + delay;
+            const t = (time - start) / 150;
+            if (t < 0) return true;
+            if (!(t < 1) || this.isTweening(mesh)) return false;
+            this.lean(mesh, heading.x, heading.z, 0.5 * easeOut(t));
+            mesh.position.y = TILE_TOP + Math.sin(Math.PI * t) * 0.06;
+            return true;
+        };
+    }
+
+    /** A king in check shudders once. */
+    wobbleEffect(mesh) {
+        if (this.reducedMotion) return null;
+        let start = null;
+        return time => {
+            if (start === null) start = time;
+            const elapsed = (time - start) / 1000;
+            if (!(elapsed < 0.6) || this.isTweening(mesh)) {
+                this.lean(mesh, 0, 0, 0);
+                return false;
+            }
+            const amount = Math.exp(-elapsed / 0.16) * Math.sin(elapsed * Math.PI * 2 * 7) * 0.09;
+            this.lean(mesh, 1, 0.3, amount);
+            return true;
+        };
+    }
+
+    /** A mated king falls over and settles; resolves once it lies still. */
+    topple(mesh, square) {
+        this.mateSquare = square;
+        if (this.reducedMotion) {
+            this.poseFallen(mesh, square, KING_FALL);
+            this.requestRender();
+            return Promise.resolve();
+        }
+        return new Promise(resolve => {
+            let start = null;
+            let landed = false;
+            const done = () => {
+                if (landed) return;
+                landed = true;
+                this.poseFallen(mesh, square, KING_FALL);
+                this.ripple(square, 1.5);
+                resolve();
+            };
+            // Hidden tabs stop animation frames; a timer lays the king down anyway.
+            const timer = setTimeout(() => {
+                this.effects.delete(effect);
+                done();
+            }, 1400);
+            const effect = time => {
+                if (start === null) start = time + 120;
+                const elapsed = (time - start) / 1000;
+                if (elapsed < 0) return true;
+                const fall = 0.5;
+                if (!(elapsed < fall + 0.35)) {
+                    clearTimeout(timer);
+                    done();
+                    return false;
+                }
+                let angle;
+                if (elapsed < fall) {
+                    // Slow to start, like a real piece tipping past its balance point.
+                    angle = KING_FALL * (elapsed / fall) ** 2.4;
+                } else {
+                    const after = elapsed - fall;
+                    angle = KING_FALL - Math.abs(Math.sin(after * Math.PI * 2 * 3)) * Math.exp(-after / 0.08) * 0.16;
+                }
+                this.poseFallen(mesh, square, angle);
+                return true;
+            };
+            this.addEffect(effect);
+        });
+    }
+
+    /** Legal-move markers grow in, nearest first. */
+    popMarkers() {
+        if (this.reducedMotion || !this.selected) return;
+        const origin = squareToWorld(this.selected);
+        let start = null;
+        const markers = this.markers.filter(mesh => mesh.visible);
+        markers.forEach(mesh => mesh.scale.setScalar(0.001));
+        this.addEffect(time => {
+            if (start === null) start = time;
+            let running = false;
+            markers.forEach(mesh => {
+                const delay = Math.hypot(mesh.position.x - origin.x, mesh.position.z - origin.z) * 22;
+                const t = Math.min(1, Math.max(0, (time - start - delay) / 190));
+                mesh.scale.setScalar(Math.max(0.001, easeOutBack(t)));
+                if (t < 1) running = true;
+            });
+            return running;
+        });
+    }
+
     // --- Selection and markers --------------------------------------------------------------
 
     select(square) {
@@ -822,6 +1192,7 @@ export class ChessBoardRenderer {
         this.selected = square;
         this.targets = square ? this.legalTargets(square) : [];
         this.refreshOverlays();
+        this.popMarkers();
         this.onSelect(square);
     }
 
@@ -844,6 +1215,7 @@ export class ChessBoardRenderer {
         this.placeOverlay(o.lastTo, this.lastMove?.to || null);
         this.placeOverlay(o.check, this.checkSquare);
         this.placeOverlay(o.select, this.selected);
+        this.placeOverlay(o.pool, this.selected);
         this.placeOverlay(o.hover, this.hovered && this.hovered !== this.selected && this.isTarget(this.hovered) ? this.hovered : null);
         this.placeOverlay(o.cursor, this.cursorVisible ? this.cursor : null);
         this.placeOverlay(o.hintFrom, this.hint?.from || null);
@@ -871,7 +1243,8 @@ export class ChessBoardRenderer {
 
         this.pieces.forEach((mesh, square) => {
             const lifted = square === this.selected && this.pointer?.mode !== 'drag';
-            mesh.material = this.materials[lifted ? `${mesh.userData.color}Selected` : mesh.userData.color];
+            mesh.material = this.pieceMaterials[lifted ? `${mesh.userData.color}Selected` : mesh.userData.color];
+            if (square === this.mateSquare) return;
             // Only a piece resting on its own square is lifted or lowered here; a
             // dropped piece keeps its height until its move animation takes it.
             const rest = this.restPosition(square);
@@ -928,6 +1301,28 @@ export class ChessBoardRenderer {
         this.hintArrow = new Mesh(geometry, this.overlayMaterials.hint);
         this.hintArrow.renderOrder = 6;
         this.board.add(this.hintArrow);
+    }
+
+    /** The check glow breathes; the selection's light pool shimmers a little. */
+    pulseOverlays(time) {
+        let animating = false;
+        const check = this.overlays.check;
+        if (check.visible) {
+            const wave = this.reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(time * 0.0055);
+            this.overlayMaterials.glow.opacity = 0.62 + wave * 0.38;
+            check.scale.setScalar(0.92 + wave * 0.16);
+            animating = !this.reducedMotion;
+        }
+        const pool = this.overlays.pool;
+        if (pool.visible && !this.reducedMotion) {
+            this.overlayMaterials.pool.opacity = 0.34 + Math.sin(time * 0.004) * 0.06;
+            animating = true;
+        }
+        // About 30 frames a second is plenty for a glow, and the shadows stay as they are.
+        if (animating && time - (this.lastPulseAt || 0) >= 33) {
+            this.lastPulseAt = time;
+            this.requestRender(false);
+        }
     }
 
     // --- Camera --------------------------------------------------------------------------------
@@ -1042,16 +1437,22 @@ export class ChessBoardRenderer {
 
     // --- Loop ------------------------------------------------------------------------------------
 
-    requestRender() {
+    /** Asks for a frame; `shadows: false` when nothing that casts a shadow moved. */
+    requestRender(shadows = true) {
         this.needsRender = true;
+        if (shadows) this.shadowsDirty = true;
     }
 
     loop(time) {
         if (this.disposed) return;
         if (this.cameraTween) this.stepCamera(time);
         if (this.tweens.size) this.stepTweens(time);
+        if (this.effects.size) this.stepEffects(time);
+        this.pulseOverlays(time);
         if (this.needsRender && this.ready) {
             this.needsRender = false;
+            this.renderer.shadowMap.needsUpdate = this.shadowsDirty;
+            this.shadowsDirty = false;
             this.renderer.render(this.scene, this.camera);
         }
         this.frame = requestAnimationFrame(this.loop);
@@ -1175,7 +1576,18 @@ export class ChessBoardRenderer {
             const point = new Vector3();
             if (this.pointerRay(event).ray.intersectPlane(this.dragPlane, point)) {
                 const limit = 4.4;
-                pointer.mesh.position.set(Math.max(-limit, Math.min(limit, point.x)), DRAG_HEIGHT, Math.max(-limit, Math.min(limit, point.z)));
+                const mesh = pointer.mesh;
+                const x = Math.max(-limit, Math.min(limit, point.x));
+                const z = Math.max(-limit, Math.min(limit, point.z));
+                // The carried piece swings a little behind the hand.
+                if (!this.reducedMotion) {
+                    const vx = x - mesh.position.x;
+                    const vz = z - mesh.position.z;
+                    const speed = Math.min(1, Math.hypot(vx, vz) * 3);
+                    const length = Math.hypot(vx, vz) || 1;
+                    this.lean(mesh, vx / length, vz / length, -0.18 * speed);
+                }
+                mesh.position.set(x, DRAG_HEIGHT, z);
                 this.setHover(worldToSquare(point.x, point.z));
                 this.requestRender();
             }
@@ -1193,6 +1605,7 @@ export class ChessBoardRenderer {
         if (pointer.mode === 'drag') {
             const drop = this.hovered;
             this.setHover(null);
+            if (pointer.mesh) this.lean(pointer.mesh, 0, 0, 0);
             if (drop && drop !== pointer.square && this.isTarget(drop)) {
                 this.onMove({ from: pointer.square, to: drop });
             } else if (pointer.mesh) {
@@ -1297,6 +1710,7 @@ export class ChessBoardRenderer {
         if (this.frame !== null) cancelAnimationFrame(this.frame);
         this.tweens.forEach(tween => clearTimeout(tween.timer));
         this.tweens.clear();
+        this.effects.clear();
         this.resizeObserver?.disconnect();
         const canvas = this.canvas;
         canvas.removeEventListener('pointerdown', this.handlers.down);
@@ -1315,7 +1729,8 @@ export class ChessBoardRenderer {
         this.pickGeometry.dispose();
         this.pickMaterial.dispose();
         Object.values(this.materials).forEach(material => material.dispose());
-        [this.lightStone, this.darkStone, this.labels, this.glow].forEach(texture => texture.dispose());
+        new Set(Object.values(this.pieceMaterials).flat()).forEach(material => material.dispose());
+        Object.values(this.textures).forEach(texture => texture.dispose());
         this.environment.dispose();
         this.renderer.dispose();
         this.renderer.forceContextLoss?.();

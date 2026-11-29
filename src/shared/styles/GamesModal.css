@@ -414,6 +414,12 @@ a.game-menu-card {
     height: 320px;
 }
 
+/* The 3D snake board needs a larger view than the flat games. */
+.game-canvas-wrapper.snake-mode {
+    width: 400px;
+    height: 400px;
+}
+
 .movie-quiz,
 .word-guess-game {
     display: none;
@@ -1230,6 +1236,48 @@ a.game-menu-card {
     background: transparent;
 }
 
+/* Snake 3D: the WebGL board lies under the 2D canvas, which then draws only the start hint. */
+.snake-3d-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.game-canvas-wrapper.snake-3d #gameCanvas {
+    position: relative;
+    z-index: 1;
+    pointer-events: none;
+}
+
+/* 2048's WebGL board covers the flat canvas, which stays as the fallback. */
+.game-2048-canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.game-canvas-wrapper.has-3d #gameCanvas {
+    visibility: hidden;
+}
+
+/* Tetris draws its well with WebGL over the flat canvas (TetrisRenderer3D);
+   without WebGL, or after a lost context, the flat canvas plays on. */
+.tetris-3d-canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.game-canvas-wrapper.has-tetris-3d #gameCanvas {
+    visibility: hidden;
+}
+
 /* Overlay inside the game board (Pause / Game Over / Victory) */
 .game-overlay {
     position: absolute;
@@ -1263,7 +1311,8 @@ a.game-menu-card {
     .game-overlay { opacity: 0; }
 }
 
-.game-overlay-title {
+/* Scoped under .game-overlay so the light theme's global h3/p colours do not darken them on the board. */
+.game-overlay .game-overlay-title {
     margin: 0;
     color: #fca5a5;
     font-size: var(--font-size-2xl);
@@ -1278,7 +1327,7 @@ a.game-menu-card {
     color: #86efac;
 }
 
-.game-overlay-score {
+.game-overlay .game-overlay-score {
     margin: 0;
     font-size: var(--font-size-base);
     color: #d1d5db;
@@ -1605,6 +1654,11 @@ a.game-menu-card {
     .game-canvas-wrapper.game-2048-mode {
         width: min(320px, calc(100vw - 64px));
         height: min(320px, calc(100vw - 64px));
+    }
+
+    .game-canvas-wrapper.snake-mode {
+        width: min(400px, calc(100vw - 64px));
+        height: min(400px, calc(100vw - 64px));
     }
 }
 

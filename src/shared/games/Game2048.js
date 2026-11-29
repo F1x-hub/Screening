@@ -31,6 +31,12 @@ export class Game2048 {
         this.awaitingContinue = false;
         this.animation = null;
         this.animationFrame = null;
+        this.view = null;
+        this.stopped = false;
+        this.lastSpawn = null;
+        this.lastMerges = [];
+        // The 3D board loads only where WebGL exists; tests and old GPUs keep the 2D canvas.
+        this.webgl = typeof globalThis.WebGLRenderingContext !== 'undefined';
         this.loadHighScore();
         this.addTile();
         this.addTile();
@@ -62,6 +68,7 @@ export class Game2048 {
         if (!empty.length) return false;
         const { x, y } = empty[Math.floor(Math.random() * empty.length)];
         this.grid[y][x] = Math.random() < 0.9 ? 2 : 4;
+        this.lastSpawn = { x, y };
         return true;
     }
 
@@ -104,12 +111,16 @@ export class Game2048 {
         }));
 
         if (!moved) return;
+        this.lastMerges = [...merged].map(key => {
+            const [x, y] = key.split(':').map(Number);
+            return { x, y };
+        });
         this.score += gained;
         this.highScore = Math.max(this.highScore, this.score);
         this.saveHighScore();
         this.audio.move();
         this.callbacks.onStatsUpdate({ score: this.score, highScore: this.highScore, level: this.getMaxTile(), lines: 0 });
-        this.startMoveAnimation(previousGrid, movingTiles);
+        this.startMoveAnimation(previousGrid, movingTiles, { dx, dy });
     }
 
     getMaxTile() { return Math.max(...this.grid.flat()); }
@@ -130,6 +141,7 @@ export class Game2048 {
     }
 
     finishMove() {
+        this.lastSpawn = null;
         this.addTile();
         this.isGameOver = !this.hasMoves();
         this.callbacks.onStatsUpdate({ score: this.score, highScore: this.highScore, level: this.getMaxTile() });
@@ -146,10 +158,19 @@ export class Game2048 {
         if (this.isGameOver) this.callbacks.onGameOver(this.score);
     }
 
-    startMoveAnimation(previousGrid, tiles) {
+    startMoveAnimation(previousGrid, tiles, direction = null) {
         const baseGrid = previousGrid.map(row => [...row]);
         tiles.forEach(({ fromX, fromY }) => { baseGrid[fromY][fromX] = 0; });
         this.animation = { baseGrid, tiles, progress: 0 };
+        if (this.view) {
+            const animation = this.animation;
+            this.view.animateMove(baseGrid, tiles, 120, direction).then(() => {
+                if (this.animation !== animation || this.stopped) return;
+                this.animation = null;
+                this.finishMove();
+            });
+            return;
+        }
         const startTime = performance.now();
         const duration = 110;
         const animate = (now) => {
@@ -174,15 +195,67 @@ export class Game2048 {
             level: this.getMaxTile()
         });
         this.render();
+        this.mountView();
     }
 
     stop() {
+        this.stopped = true;
         if (this.animationFrame) cancelAnimationFrame(this.animationFrame);
         this.animationFrame = null;
         this.animation = null;
+        this.unmountView();
+    }
+
+    /** Loads the WebGL board lazily; without WebGL, or if it fails, the 2D canvas stays. */
+    async mountView() {
+        const wrapper = this.canvas?.parentElement;
+        if (!this.webgl || this.view || !wrapper) return;
+        try {
+            const { Game2048Renderer } = await import('./Game2048Renderer.js');
+            if (this.stopped || this.view || !Game2048Renderer.isSupported(this.canvas.ownerDocument)) return;
+            this.view = new Game2048Renderer(wrapper, {
+                size: Game2048.SIZE,
+                colorFor: value => Game2048.colorFor(value),
+                fontSize: (value, tileSize) => Game2048.getTileFontSize(value, tileSize),
+                before: this.canvas.nextSibling,
+                onContextLost: () => this.unmountView()
+            });
+            wrapper.classList.add('has-3d');
+            this.view.sync(this.grid);
+        } catch (error) {
+            console.warn('[2048] 3D board unavailable, using the flat board:', error);
+            this.unmountView();
+        }
+    }
+
+    /** Drops the 3D board (closed game or lost context) and repaints the 2D one. */
+    unmountView() {
+        const view = this.view;
+        this.view = null;
+        this.canvas?.parentElement?.classList.remove('has-3d');
+        if (!view) return;
+        view.dispose();
+        if (this.stopped) return;
+        // A slide the 3D board was showing finishes on the flat board.
+        if (this.animation) {
+            this.animation = null;
+            this.finishMove();
+            return;
+        }
+        this.render();
+    }
+
+    static colorFor(value) {
+        return Game2048.COLORS[value] || (value > 2048 ? '#facc15' : Game2048.COLORS[0]);
     }
 
     render() {
+        if (this.view) {
+            if (!this.animation) this.view.sync(this.grid, { spawned: this.lastSpawn, merged: this.lastMerges });
+            this.lastSpawn = null;
+            this.lastMerges = [];
+            return;
+        }
         const { width, height } = getCanvasViewSize(this.canvas);
         const cell = width / Game2048.SIZE;
         const gap = Math.round(cell / 13);

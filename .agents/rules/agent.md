@@ -864,6 +864,15 @@ checklist; `npm run test:visual-design` enforces much of it.
 
 ## Games
 
+- The bar's «Мини-игры» links to the page `src/pages/games/games.html`: `GamesModal` in page mode
+  (`new GamesModal({ mount })`) draws a catalogue there and one screen per game, routed by the hash
+  (`games.html#tetris`); leaving a game returns to the catalogue, Tab is not trapped and keys typed
+  in the bar never reach a game. The board's box comes from `games.css` and the flat canvas is sized
+  to it in `setupCanvases`. The dialog mode stays in the class but nothing opens it now.
+- The 3D arcade games keep distinct angles (Tetris straight front view of the well, Snake high
+  map view, 2048 straight on from front and above, all through long lenses). The owner rejected
+  sideways turns (azimuth/spin) on Tetris and 2048 as a "weird tilt": keep them square to the screen. `cameraFit.js` frames
+  each angle and centres it with a view offset, so a camera move must keep the offset in place.
 - `GamesModal` owns the menu, lifecycle, stats, overlays and keyboard routing. Each game is a
   module under `src/shared/games/`, created only when selected, with strings from `gamesI18n.js`.
   Bundled data (WordGuess, the quiz pool) lives under `src/shared/data/` and is never copied into
@@ -874,6 +883,32 @@ checklist; `npm run test:visual-design` enforces much of it.
   `npm run vendor:three` (`tests/rubiksCubeGame.test.js` checks the exports).
 - Rubik's Cube: CSS `rotateZ` turns clockwise on screen, so a model turn with direction `-1`
   animates with a positive CSS angle.
+- Tetris: `TetrisGame` keeps the rules and the loop; `TetrisCanvasView` draws the previews and
+  the flat board, and `TetrisRenderer3D` (imported lazily in `start()`, never in jsdom) lays a
+  WebGL canvas over `#gameCanvas` and adds `.has-tetris-3d` to the wrapper. Views get snapshots
+  and events (`onRotate`, `onLock`, `onLinesCleared` before the rows go, `onLevelUp`,
+  `onGameOver`) and never feed back; `stop()` and a lost context dispose the 3D view.
+- 2048: `Game2048` keeps the grid, rules and the 2D fallback; `Game2048Renderer` (imported
+  lazily in `start()`, never in jsdom) lays a WebGL canvas over `#gameCanvas` and adds `.has-3d`
+  to the wrapper. The game shows a move with `animateMove()` (resolves on landing, a timer covers
+  hidden tabs) and the settled grid with `sync(grid, { spawned, merged })`; the renderer never
+  changes the grid. Swipes still reach the wrapper through the canvas. Its look is its own:
+  floating blocks over nests in a bare floor, no board or frame (each 3D game gets its own
+  idea; chess keeps the only framed board).
+- Chess 3D: piece geometries carry two material groups (0 wood, 1 metal), so pieces take
+  material pairs. `setPosition()` accepts `mate` (the mated king's square) and keeps that king
+  lying down; `animateMove()` resolves only after a mated king has fallen. Effects (landing
+  squash, ripples, knocks, check wobble) are cosmetic and may be overwritten by
+  `setPosition()`. The shadow map is redrawn only on `requestRender()` with shadows; the check
+  pulse asks for frames without them.
+- Each 3D game has its own spatial idea; do not give them a shared board, stand or frame.
+  Tetris is a well of light tubes in empty space; Battleship is open sea with no frame (the
+  transparent sea plane fades out past the field, buoys mark it, labels lie on the water with
+  `depthTest: false`).
+- Battleship's ship parts are `SHIP_PARTS` (hull, boot, deck, structure, metal, glass), one
+  geometry and one material per part. Blasts light the water from a fixed pool of two
+  `PointLight`s that stay in the scene at zero intensity: adding or removing a light would
+  recompile every lit material mid-game.
 - Battleship, chess and Salvo («Залп») are full pages. Online play has one writer each, the
   server-owned `battleship`, `chess` and `zalp` functions (Bearer ID token, extension-origin
   CORS, approved profile), and clients never write their collections. Each pure UMD rules file is
@@ -888,6 +923,20 @@ checklist; `npm run test:visual-design` enforces much of it.
   (`ZalpRules.checkSnapshot`), and a turn stream must continue exactly where the stored one ends
   (`STREAM_POSITION`). Terrain fades subtract from the density and never multiply it, so no
   island is sliced flat at the map edge. `zalp.css` is token-only.
+- Snake: `SnakeGame` keeps rules, timing, input and the flat 2D board; `SnakeRenderer3D`
+  (imported lazily in `start()`, never in jsdom) puts a WebGL canvas under `#gameCanvas`, which
+  then draws only the start hint (`.snake-3d` on the wrapper). The view reads `snake`,
+  `prevSnake` (cells before the last step), `stepCount` and `getStepProgress()` every frame and
+  hears `onEat` / `onGameOver`; it shows the board one step behind the rules, so the eaten apple
+  stays until the head reaches it. With the 3D view up the modal's `onGameOver` waits
+  `GAME_OVER_DELAY_MS` for the death animation; `stop()` clears that timer. Pause keeps the
+  travelled part of the step. Its idea: 400 separate tiles floating in the void that react to
+  the snake (sink, glow, ripple); no board, stand or walls, the field ends where the tiles do.
+- Salvo's renderer draws into an off-screen target (RGBA16F with `EXT_color_buffer_float`,
+  multisampled when it can) and `present()` adds bloom, grading and the flash; without the
+  post targets it draws straight to the canvas. `ZalpGame.render()` collects point lights each
+  frame from particles flagged `light` (`li`, `lcol`, `flash`) and from flying shells. `Z.FX`
+  runs inside `tick()` but only adds particles with `Math.random`; it must never touch state.
 - Unit suites: `test:battleship`, `test:chess`, `test:zalp`; two-browser specs:
   `npm run test:e2e -- battleship` (or `chess`, `zalp`).
 

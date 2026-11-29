@@ -567,8 +567,9 @@ not proof of the installed extension or real provider behavior.
 Home applies one 25ms stagger to at most six initially visible cards per grid,
 capped at 120ms. Refreshes and below-viewport cards do not replay it. Random's
 decorative glow, float, shimmer and poster motion have finite cycles; wheel,
-audio and game simulation keep their own owners. GamesModal motion belongs to
-its overlay, surface and game-content boundary, never the game loop.
+audio and game simulation keep their own owners. GamesModal motion (the
+«Мини-игры» page and its dialog mode) belongs to its surface and game-content
+boundary, never the game loop.
 
 Image reveal uses one document observer and capture-phase image load/error
 handlers rather than one observer per card. Roots/images are registered weakly;

@@ -5,7 +5,7 @@ import { TetrisGame } from '../games/TetrisGame.js';
 import { SnakeGame } from '../games/SnakeGame.js';
 import { Game2048 } from '../games/Game2048.js';
 import { MovieQuizGame } from '../games/MovieQuizGame.js';
-import { escapeHtml, plural, setupHiDpiCanvas, t } from '../games/gamesI18n.js';
+import { escapeHtml, getGamesLocale, plural, setupHiDpiCanvas, t } from '../games/gamesI18n.js';
 
 // Re-exported so existing callers and tests keep importing games from here.
 export { TetrisGame, SnakeGame, Game2048, MovieQuizGame, AudioFx };
@@ -29,6 +29,9 @@ const SVG_ICONS = {
     ZALP: `<svg data-icon="CANNON" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M6 8.2L12.6 2.7A1 1 0 0 1 14 2.9L16.7 6.1A1 1 0 0 1 16.5 7.5L11 12.1A5 5 0 0 0 6 8.2Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 11A3 3 0 1 0 6 17A3 3 0 1 0 6 11Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 17H17"/></svg>`,
     VOLUME_HIGH: `<svg data-icon="VOLUME_HIGH" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.4A3.8 3.8 0 0 1 13.6 12.6M15.8 4.6A7.6 7.6 0 0 1 15.8 15.4"/></svg>`,
     VOLUME_MUTE: `<svg data-icon="VOLUME_MUTE" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.8L18 12.2M18 7.8L13.6 12.2"/></svg>`,
+    GRID: `<svg data-icon="GRID" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 3H7A1 1 0 0 1 8 4V7A1 1 0 0 1 7 8H4A1 1 0 0 1 3 7V4A1 1 0 0 1 4 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 3H16A1 1 0 0 1 17 4V7A1 1 0 0 1 16 8H13A1 1 0 0 1 12 7V4A1 1 0 0 1 13 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 12H7A1 1 0 0 1 8 13V16A1 1 0 0 1 7 17H4A1 1 0 0 1 3 16V13A1 1 0 0 1 4 12Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M13 11H16A2 2 0 0 1 18 13V16A2 2 0 0 1 16 18H13A2 2 0 0 1 11 16V13A2 2 0 0 1 13 11Z"/></svg>`,
+    FULLSCREEN: `<svg data-icon="FULLSCREEN" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7V5A2 2 0 0 1 5 3H7M13 3H15A2 2 0 0 1 17 5V7M17 13V15A2 2 0 0 1 15 17H13M7 17H5A2 2 0 0 1 3 15V13"/></svg>`,
+    FULLSCREEN_EXIT: `<svg data-icon="FULLSCREEN_EXIT" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 3V5A2 2 0 0 1 5 7H3M13 3V5A2 2 0 0 0 15 7H17M17 13H15A2 2 0 0 0 13 15V17M7 17V15A2 2 0 0 0 5 13H3"/></svg>`,
     CLOSE: `<svg data-icon="CLOSE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg>`
 };
 
@@ -42,7 +45,7 @@ const GAMES = [
 ];
 const GAME_IDS = GAMES.map(game => game.id);
 // Canvas games: sizes are logical CSS pixels; the backing store follows devicePixelRatio.
-const CANVAS_SIZES = { tetris: [240, 480], snake: [320, 320], '2048': [320, 320] };
+const CANVAS_SIZES = { tetris: [240, 480], snake: [400, 400], '2048': [320, 320] };
 const PREVIEW_SIZE = 80;
 const SWIPE_THRESHOLD_PX = 24;
 const DOUBLE_TURN_PREFIX_MS = 1500;
@@ -59,7 +62,14 @@ export class GamesModal {
         return GamesModal.instance;
     }
 
-    constructor() {
+    /**
+     * @param {{ mount?: HTMLElement }} [options] With `mount` the games render as the
+     *   «Мини-игры» page (src/pages/games/) inside that element: a catalogue and one screen
+     *   per game, routed by the URL hash, instead of a dialog over the current page.
+     */
+    constructor({ mount = null } = {}) {
+        this.mount = mount;
+        this.pageMode = Boolean(mount);
         this.overlay = null;
         this.activeGame = null; // 'tetris' | 'snake' | '2048' | 'quiz' | 'word-guess' | 'rubiks'
         this.game = null;
@@ -91,6 +101,13 @@ export class GamesModal {
         this.ensureStylesLoaded();
         if (document.getElementById('gamesModalOverlay')) {
             this.overlay = document.getElementById('gamesModalOverlay');
+            return;
+        }
+
+        if (this.pageMode) {
+            this.mount.innerHTML = this.pageHTML();
+            this.overlay = document.getElementById('gamesModalOverlay');
+            this.attachEvents();
             return;
         }
 
@@ -153,6 +170,21 @@ export class GamesModal {
                     </div>
                     <div class="games-play-view" id="gamesPlayView" hidden>
                         <button class="games-back-btn" id="gamesBackBtn" type="button">← ${escapeHtml(t('modal.back'))}</button>
+${this.bodyHTML()}
+                    </div>
+${this.confirmHTML()}
+                </section>
+            </div>
+        `;
+
+        document.body.insertAdjacentHTML('beforeend', modalHTML);
+        this.overlay = document.getElementById('gamesModalOverlay');
+        this.attachEvents();
+    }
+
+    /** The board, the side panel and the overlays: shared by the dialog and the page. */
+    bodyHTML() {
+        return `
                         <div class="games-modal-body">
                             <div class="movie-quiz" id="movieQuiz" aria-live="polite"></div>
                             <div class="word-guess-game" id="wordGuessGame" aria-live="polite"></div>
@@ -197,7 +229,11 @@ export class GamesModal {
                                 <div class="game-controls-guide" id="gameControlsGuide"></div>
                             </div>
                         </div>
-                    </div>
+`;
+    }
+
+    confirmHTML() {
+        return `
                     <div class="games-close-confirm" id="gamesCloseConfirm" role="alertdialog" aria-modal="true" aria-labelledby="gamesCloseConfirmTitle" aria-describedby="gamesCloseConfirmText" hidden>
                         <div class="games-close-confirm-card">
                             <h3 id="gamesCloseConfirmTitle">${escapeHtml(t('confirm.title'))}</h3>
@@ -208,13 +244,87 @@ export class GamesModal {
                             </div>
                         </div>
                     </div>
+`;
+    }
+
+    /** Catalogue card for a game that runs here; the art colour is game content. */
+    pageCardHTML(game) {
+        const key = gameKey(game.id);
+        return `
+                                <button class="game-menu-card games-page-card" type="button" role="menuitem" data-game="${game.id}">
+                                    <span class="games-page-art games-page-art--${game.id}" aria-hidden="true">${game.icon}</span>
+                                    <span class="game-menu-card-copy"><strong>${escapeHtml(t(`menu.${key}.title`))}</strong><small>${escapeHtml(t(`menu.${key}.subtitle`))}</small><span class="games-page-meta" data-meta="${game.id}"></span></span>
+                                </button>`;
+    }
+
+    /** Catalogue card for a game with a page of its own (Salvo, Battleship, chess). */
+    pageLinkHTML(id, icon) {
+        return `
+                                <a class="game-menu-card games-page-card games-page-card--wide" role="menuitem" href="${escapeHtml(chrome.runtime.getURL(`src/pages/${id}/${id}.html`))}">
+                                    <span class="games-page-art games-page-art--${id}" aria-hidden="true">${icon}</span>
+                                    <span class="game-menu-card-copy"><strong>${escapeHtml(t(`menu.${id}.title`))}</strong><small>${escapeHtml(t(`menu.${id}.subtitle`))}</small></span>
+                                </a>`;
+    }
+
+    pageHTML() {
+        const byId = Object.fromEntries(GAMES.map(game => [game.id, game]));
+        const ownPages = [['zalp', SVG_ICONS.ZALP], ['battleship', SVG_ICONS.BATTLESHIP], ['chess', SVG_ICONS.CHESS]];
+        const tabs = GAMES.map(game => `
+                                <button class="game-tab-btn" id="${game.tabId}" data-game="${game.id}" role="tab" aria-selected="false" title="${escapeHtml(t(`menu.${gameKey(game.id)}.title`))}">
+                                    ${game.icon}
+                                    <span>${escapeHtml(t(`menu.${gameKey(game.id)}.tab`))}</span>
+                                </button>`).join('');
+        const railLinks = ownPages.map(([id, icon]) => `
+                                <a class="games-rail-link" href="${escapeHtml(chrome.runtime.getURL(`src/pages/${id}/${id}.html`))}" title="${escapeHtml(t(`menu.${id}.title`))}" aria-label="${escapeHtml(t(`menu.${id}.title`))}">${icon}</a>`).join('');
+        return `
+            <div class="games-modal-overlay games-page active" id="gamesModalOverlay">
+                <section class="games-modal-container games-page-container menu-mode" aria-labelledby="gamesModalTitle" tabindex="-1">
+                    <div class="games-menu" id="gamesMenu">
+                        <header class="games-page-head">
+                            <h1 id="gamesModalTitle">${escapeHtml(t('page.title'))}</h1>
+                            <p>${escapeHtml(t('page.subtitle'))}</p>
+                        </header>
+                        <section class="games-page-section" aria-labelledby="gamesSectionVersus">
+                            <h2 id="gamesSectionVersus">${escapeHtml(t('page.section_versus'))}</h2>
+                            <div class="games-page-grid games-page-grid--wide" role="menu" aria-labelledby="gamesSectionVersus">${ownPages.map(([id, icon]) => this.pageLinkHTML(id, icon)).join('')}
+                            </div>
+                        </section>
+                        <section class="games-page-section" aria-labelledby="gamesSectionArcade">
+                            <h2 id="gamesSectionArcade">${escapeHtml(t('page.section_arcade'))}</h2>
+                            <div class="games-page-grid" role="menu" aria-labelledby="gamesSectionArcade">${['tetris', 'snake', '2048', 'rubiks'].map(id => this.pageCardHTML(byId[id])).join('')}
+                            </div>
+                        </section>
+                        <section class="games-page-section" aria-labelledby="gamesSectionMovies">
+                            <h2 id="gamesSectionMovies">${escapeHtml(t('page.section_movies'))}</h2>
+                            <div class="games-page-grid" role="menu" aria-labelledby="gamesSectionMovies">${['quiz', 'word-guess'].map(id => this.pageCardHTML(byId[id])).join('')}
+                            </div>
+                        </section>
+                    </div>
+                    <div class="games-play-view" id="gamesPlayView" hidden>
+                        <nav class="games-rail" aria-label="${escapeHtml(t('modal.tabs_label'))}">
+                            <button class="games-rail-home" id="gamesBackBtn" type="button" title="${escapeHtml(t('modal.back'))}" aria-label="${escapeHtml(t('modal.back'))}">${SVG_ICONS.GRID}</button>
+                            <div class="games-tab-bar" role="tablist" aria-orientation="vertical" aria-label="${escapeHtml(t('modal.tabs_label'))}">${tabs}
+                            </div>
+                            <div class="games-rail-links">${railLinks}
+                            </div>
+                        </nav>
+                        <div class="games-stage-head">
+                            <h2 id="gamesPlayTitle"></h2>
+                            <div class="games-modal-controls">
+                                <button class="games-icon-btn" id="gamesMuteBtn" type="button" aria-label="${escapeHtml(t('modal.mute'))}" title="${escapeHtml(t('modal.mute'))}">
+                                    ${SVG_ICONS.VOLUME_HIGH}
+                                </button>
+                                <button class="games-icon-btn" id="gamesFullscreenBtn" type="button" aria-label="${escapeHtml(t('page.fullscreen'))}" title="${escapeHtml(t('page.fullscreen'))}">
+                                    ${SVG_ICONS.FULLSCREEN}
+                                </button>
+                            </div>
+                        </div>
+${this.bodyHTML()}
+                    </div>
+${this.confirmHTML()}
                 </section>
             </div>
         `;
-
-        document.body.insertAdjacentHTML('beforeend', modalHTML);
-        this.overlay = document.getElementById('gamesModalOverlay');
-        this.attachEvents();
     }
 
     attachEvents() {
@@ -231,19 +341,43 @@ export class GamesModal {
         document.getElementById('gamesCloseCancelBtn')?.addEventListener('click', () => this.hideCloseConfirm());
         document.getElementById('gamesCloseConfirmBtn')?.addEventListener('click', () => this.close());
 
-        this.overlay.querySelectorAll('.game-menu-card, .game-tab-btn').forEach(button => {
+        this.overlay.querySelectorAll('.game-menu-card[data-game], .game-tab-btn').forEach(button => {
             button.addEventListener('click', () => this.switchGame(button.dataset.game));
         });
 
-        document.getElementById('gamesBackBtn')?.addEventListener('click', () => this.showGameMenu());
-
-        this.overlay.addEventListener('mousedown', (e) => {
-            if (e.target === this.overlay) {
-                this.requestClose();
-            }
-        });
+        if (this.pageMode) {
+            // On the page "back" leaves the round, so it asks first like Escape does.
+            document.getElementById('gamesBackBtn')?.addEventListener('click', () => this.requestClose());
+            this.bindFullscreen();
+        } else {
+            document.getElementById('gamesBackBtn')?.addEventListener('click', () => this.showGameMenu());
+            this.overlay.addEventListener('mousedown', (e) => {
+                if (e.target === this.overlay) {
+                    this.requestClose();
+                }
+            });
+        }
 
         this.bindSwipeControls(document.getElementById('gameCanvasWrapper'));
+    }
+
+    /** Page only: the play view (rail, board and panel) fills the screen; Escape leaves it. */
+    bindFullscreen() {
+        const button = document.getElementById('gamesFullscreenBtn');
+        const view = document.getElementById('gamesPlayView');
+        if (!button || !view) return;
+        button.hidden = !document.fullscreenEnabled;
+        button.addEventListener('click', () => {
+            if (document.fullscreenElement) document.exitFullscreen?.();
+            else view.requestFullscreen?.().catch(() => {});
+        });
+        document.addEventListener('fullscreenchange', () => {
+            const full = document.fullscreenElement === view;
+            const label = t(full ? 'page.exit_fullscreen' : 'page.fullscreen');
+            button.innerHTML = full ? SVG_ICONS.FULLSCREEN_EXIT : SVG_ICONS.FULLSCREEN;
+            button.setAttribute('aria-label', label);
+            button.title = label;
+        });
     }
 
     /** Swipes (touch or mouse drag) control the canvas games; a tap rotates in Tetris. */
@@ -425,8 +559,38 @@ export class GamesModal {
         }
 
         this.updateSidebarLabels();
+        if (this.pageMode) this.showPageGame(gameType);
         this.startNewGame();
         this.revealView(playView);
+    }
+
+    /** Page only: the screen's title, the tab's title and the address (#tetris) follow the game. */
+    showPageGame(gameType) {
+        const title = t(`menu.${gameKey(gameType)}.title`);
+        const heading = document.getElementById('gamesPlayTitle');
+        if (heading) heading.textContent = title;
+        document.title = `${title} — ${t('page.page_title')}`;
+        if (location.hash !== `#${gameType}`) location.hash = gameType;
+        window.scrollTo?.(0, 0);
+    }
+
+    /** Page only: records under the catalogue cards, read from the games' own storage keys. */
+    async fillPageMeta() {
+        if (typeof chrome === 'undefined' || !chrome.storage?.local) return;
+        const set = (id, text) => {
+            const element = this.overlay?.querySelector(`[data-meta="${id}"]`);
+            if (element) element.textContent = text;
+        };
+        try {
+            const stored = await chrome.storage.local.get(['tetrisHighScore', 'snakeHighScore', 'game2048HighScore', 'movieQuizHighScore']);
+            const number = value => Number(value || 0).toLocaleString(getGamesLocale() === 'ru' ? 'ru-RU' : 'en-US');
+            if (stored.tetrisHighScore) set('tetris', `${t('page.record')}: ${number(stored.tetrisHighScore)}`);
+            if (stored.snakeHighScore) set('snake', `${t('page.record')}: ${number(stored.snakeHighScore)}`);
+            if (stored.game2048HighScore) set('2048', `${t('page.record')}: ${number(stored.game2048HighScore)}`);
+            if (stored.movieQuizHighScore) set('quiz', `${t('page.record')}: ${number(stored.movieQuizHighScore)}`);
+        } catch {
+            // Records are decoration; the catalogue works without them.
+        }
     }
 
     revealView(view) {
@@ -460,6 +624,12 @@ export class GamesModal {
             tab.classList.remove('active');
             tab.setAttribute('aria-selected', 'false');
         });
+        if (this.pageMode) {
+            document.title = t('page.page_title');
+            // Leaving a game adds the bare page to the history, so Back returns to the game.
+            if (location.hash) history.pushState(null, '', location.pathname + location.search);
+            this.fillPageMeta();
+        }
         this.revealView(menu);
     }
 
@@ -542,7 +712,10 @@ export class GamesModal {
 
     handleKeyDown(e) {
         if (!this.overlay || !this.overlay.classList.contains('active')) return;
-        if (e.key === 'Tab') {
+        // The page shares the document with the site's bar: typing in its search and menus
+        // never steers a game, and focus moves freely except inside the confirmation.
+        if (this.pageMode && !this.overlay.contains(e.target) && e.target?.closest?.('input, textarea, select, [contenteditable="true"], .nav-header')) return;
+        if (e.key === 'Tab' && (!this.pageMode || this.isCloseConfirmOpen())) {
             const focusable = this.getFocusableElements();
             if (!focusable.length) {
                 e.preventDefault();
@@ -564,7 +737,7 @@ export class GamesModal {
             return;
         }
         if (e.key === 'Escape') {
-            this.requestClose();
+            if (!this.pageMode || this.activeGame) this.requestClose();
             return;
         }
         if (!this.game || e.altKey || e.metaKey) return;
@@ -688,14 +861,41 @@ export class GamesModal {
         window.addEventListener('blur', this.blurHandler);
         document.addEventListener('visibilitychange', this.visibilityHandler);
 
+        if (this.pageMode) {
+            // The address picks the screen: games.html is the catalogue, games.html#snake a game.
+            this.hashHandler ??= () => this.openFromHash();
+            window.addEventListener('hashchange', this.hashHandler);
+            this.openFromHash();
+            return;
+        }
         this.showGameMenu();
         document.querySelector('.games-modal-container')?.focus();
+    }
+
+    openFromHash() {
+        const id = decodeURIComponent(location.hash.slice(1));
+        if (GAME_IDS.includes(id)) {
+            this.switchGame(id);
+            return;
+        }
+        // Back from a game: a running round ends without a prompt, as leaving any page does.
+        this.hideCloseConfirm({ resume: false });
+        this.showGameMenu();
     }
 
     setupCanvases() {
         const size = CANVAS_SIZES[this.activeGame];
         if (!size) return;
-        setupHiDpiCanvas(document.getElementById('gameCanvas'), size[0], size[1]);
+        let [width, height] = size;
+        // The page gives the board the whole stage; the flat fallback keeps its proportions
+        // and grows to fit (the 3D views size themselves to the same box).
+        const box = this.pageMode ? document.getElementById('gameCanvasWrapper')?.getBoundingClientRect() : null;
+        if (box?.width && box?.height) {
+            const scale = Math.max(1, Math.min(box.width / width, box.height / height));
+            width = Math.floor(width * scale);
+            height = Math.floor(height * scale);
+        }
+        setupHiDpiCanvas(document.getElementById('gameCanvas'), width, height);
         setupHiDpiCanvas(document.getElementById('gameNextCanvas'), PREVIEW_SIZE, PREVIEW_SIZE);
         setupHiDpiCanvas(document.getElementById('gameHoldCanvas'), PREVIEW_SIZE, PREVIEW_SIZE);
     }
@@ -830,6 +1030,12 @@ export class GamesModal {
 
     close() {
         this.hideCloseConfirm({ resume: false });
+        // The page has nothing to close: leaving a game returns to the catalogue.
+        if (this.pageMode) {
+            if (document.fullscreenElement) document.exitFullscreen?.();
+            this.showGameMenu();
+            return;
+        }
         if (this.overlay) {
             this.overlay.classList.remove('active');
             this.overlay.inert = true;

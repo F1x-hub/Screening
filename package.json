@@ -95,7 +95,7 @@
     "test:battleship": "node tests/battleshipRules.test.cjs && node tests/battleshipFunction.test.cjs && node tests/battleshipPlacement.test.mjs && node tests/battleshipNotifier.test.mjs && node tests/battleshipBoardRenderer.test.mjs && node tests/battleshipBot.test.mjs",
     "test:chess": "node tests/chessRules.test.cjs && node tests/chessBot.test.cjs && node tests/chessFunction.test.cjs && node tests/chessClient.test.mjs",
     "test:zalp": "node tests/zalpGame.test.mjs && node tests/zalpReplay.test.mjs && node tests/zalpFunction.test.cjs",
-    "test-games-modal": "node tests/gamesModalMenu.test.js && node tests/rubiksCubeGame.test.js && node tests/gamesAuditFixes.test.js && node tests/movieQuizGame.test.js && node tests/movieQuizModes.test.js && node tests/zalpGame.test.mjs",
+    "test-games-modal": "node tests/gamesModalMenu.test.js && node tests/gamesPage.test.js && node tests/rubiksCubeGame.test.js && node tests/gamesAuditFixes.test.js && node tests/movieQuizGame.test.js && node tests/movieQuizModes.test.js && node tests/zalpGame.test.mjs",
     "backfill": "node scripts/backfill.js"
   },
   "keywords": [
