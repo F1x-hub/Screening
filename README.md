@@ -611,6 +611,27 @@ keeps npm-compatible three-component semver metadata.
 
 ### Fixes
 
+- «Продолжить» on a series no longer brings you back to the credits of an episode you
+  finished. A position at 90% of the episode or within its last 3 minutes (at most 15% of it;
+  films are not affected) counts as watched through: the button then says «Продолжить · S1E10»
+  and starts the next episode from its beginning, across a season boundary too, never from the
+  last special into season 1. The episode length comes from the saved progress or, without it,
+  from TMDB's runtime; with neither, the button stays on the episode where you stopped. When
+  the next episode is announced but not out, the button says «Пересмотреть · S1E9» and the card
+  beside it keeps the date of S1E10; on its air day the button offers it by itself. The rule is
+  one shared function (`resolveWatchTarget` in `PlaybackSelection.js`) for the hero button, the
+  «Смотреть» flow and the player's start; the stored progress and the TV app's
+  `watchProgress` document are unchanged, and episode completion marks still need a reliable
+  source.
+- Announced episodes and seasons no longer pass for released ones (seen on «ДжоДжо:
+  Невероятные приключения», whose season 6 listed 12 episodes while the 12th airs on 4
+  December). The seasons tab, the player's «Серии», the episode arrows, auto-next and the
+  «next episode» take only what is out: a season's count stops at TMDB's last aired episode,
+  regular seasons with nothing out (announced, empty) are gone, and undated placeholders after
+  the last aired episode are dropped. In the seasons tab a dated future episode stays visible,
+  muted, with «Выйдет 04.12.2026», and out of the counts; an episode counts from the start of
+  its air day in local time. Episodes listed twice by TMDB show once. Home's airing anime no
+  longer labels a season that starts next week as a new season.
 - The player's subtitles button no longer turns into a solid blob. Toggling it used to paint the
   fill of the frame's outline, which covered the text lines (white when on, grey when off). It
   now switches between two drawings of the icon set: the outline `SUBTITLES` when off and the new

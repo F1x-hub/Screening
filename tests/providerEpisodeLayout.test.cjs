@@ -26,6 +26,8 @@ function loadManager({ elements = {} } = {}) {
     const context = { window, document, console: quiet, URL, Map, Set, Date, Promise, setTimeout, clearTimeout, setInterval, clearInterval, AbortSignal };
     context.globalThis = context;
     vm.createContext(context);
+    // The page loads the shared episode helpers (resolveAdjacentEpisode) before itself.
+    new vm.Script(read('src/shared/services/player/PlaybackSelection.js'), { filename: 'PlaybackSelection.js' }).runInContext(context);
     new vm.Script(read('src/pages/movie-details/movie-details.js').replace(/^import .*;\r?\n/gm, ''), { filename: 'movie-details.js' }).runInContext(context);
     new vm.Script(read('src/pages/movie-details/WatchEntryPage.js'), { filename: 'WatchEntryPage.js' }).runInContext(context);
     const Manager = window.MovieDetailsManager;

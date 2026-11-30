@@ -3544,6 +3544,16 @@
     border-color: var(--ui-color-border);
 }
 
+/* An announced episode: listed with its date, out of every count. */
+.episode-column.is-upcoming:not(.is-selected) .episode-column-bar {
+    border-style: dashed;
+    background: transparent;
+}
+
+.episode-column.is-upcoming:not(.is-selected) .episode-column-label {
+    color: var(--ui-color-content-subtle);
+}
+
 .episode-column-label {
     display: flex;
     align-items: center;
@@ -3708,6 +3718,15 @@
     font-size: var(--font-size-2xs);
     background: var(--ui-color-interactive);
     color: var(--ui-color-page);
+}
+
+.badge-upcoming {
+    padding: 2px 8px;
+    border-radius: var(--radius-sm);
+    font-size: var(--font-size-2xs);
+    font-weight: 600;
+    color: var(--ui-color-content-muted);
+    border: 1px dashed var(--ui-color-border-hover);
 }
 
 .episode-detail .episode-overview {

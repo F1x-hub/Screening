@@ -2,7 +2,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
-const { isSeriesMedia, resolveWatchTarget } = require('../src/shared/services/player/PlaybackSelection.js');
+const playbackSelection = require('../src/shared/services/player/PlaybackSelection.js');
+const { isSeriesMedia, resolveWatchTarget } = playbackSelection;
 
 function createHarness(language = 'ru') {
     const dom = new JSDOM('<div class="movie-actions-container"></div><div class="movie-detail-info-container"><div class="movie-detail-short-description"></div></div><div class="player-resume-hint" hidden><span class="player-resume-hint__text"></span></div>');
@@ -14,7 +15,7 @@ function createHarness(language = 'ru') {
     let pending = null;
     const context = vm.createContext({
         window: dom.window, document: dom.window.document, console: { ...console, error: () => {} },
-        isSeriesMedia, resolveWatchTarget,
+        ...playbackSelection, EpisodeRelease: playbackSelection,
         chrome: { storage: { onChanged: { addListener: fn => listeners.add(fn), removeListener: fn => listeners.delete(fn) } } },
         setTimeout: fn => { pending = fn; return 1; },
         clearTimeout: () => { pending = null; }

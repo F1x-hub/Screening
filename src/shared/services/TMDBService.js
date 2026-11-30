@@ -1063,7 +1063,8 @@ class TMDBService {
                 detailsCacheChanged = true;
             }
             const seasons = seasonsSource
-                .filter(season => season.season_number > 0 && season.air_date && season.air_date <= isoDate(7))
+                // A season that has not started yet is no «new season»: the label waits for its premiere.
+                .filter(season => season.season_number > 0 && season.air_date && season.air_date <= today)
                 .sort((a, b) => b.air_date.localeCompare(a.air_date));
             const latest = seasons[0];
             // Year-round broadcasts keep one huge season (Conan, Doraemon,

@@ -420,6 +420,24 @@ checklist; `npm run test:visual-design` enforces much of it.
   resumed position comes back as `PLAYER_RESUMED` (or the controller's `onTimestampResume`)
   and shows «Продолжаем с … · С начала» over the player for 6 s (`#playerResumeHint`), never in
   a broadcast or room. Test: `tests/movieDetailsHeroContinue.test.cjs`.
+- «Watched through» (`isEpisodeWatchedThrough` in `PlaybackSelection.js`): a series position
+  at 90% or within the last 3 min (capped at 15% of the episode; content of 2 min or less never)
+  makes `resolveWatchTarget` move on like a completion (`NEXT_AFTER_WATCHED`, from 0). Length:
+  the progress `duration`, else the catalogue runtime the page passes
+  (`getEpisodeRuntimeSeconds`, re-checked when the season loads); with neither, or no known next
+  episode, it resumes. A next episode announced but not out (`movie.nextEpisode` in the future)
+  gives `NEXT_NOT_RELEASED`: the hero says «Пересмотреть · S1E9» and plays it from 0. This is a
+  resume target only: it writes no `completed` and no EpisodeHistory. Home, Profile and
+  Bookmarks show the stored episode as is (they have no season metadata).
+- Released episodes (`getReleasedSeasons` / `getReleasedEpisodes`, `isAirDateReached`): a
+  date-only air date counts from the start of that local day; undated episodes after the last
+  aired dated one are placeholders; summary seasons are capped at TMDB's last aired episode and
+  `nextEpisode`, and regular seasons with nothing out are dropped (Season 0 only when its
+  premiere is ahead). The page reads the catalogue through `getReleasedMovie()` (picker, arrows,
+  auto-next, watch target) and keeps `selectedMovie.seasons` complete so an episode appears on
+  its air day. `MovieDetailsManager.resolveAdjacentEpisode` only applies the provider layout and
+  calls the shared `resolveAdjacentEpisode`; VM harnesses that call it must load
+  `PlaybackSelection.js` first. Test: `tests/episodeReleaseContinue.test.cjs`.
 - The episode picker («Серии», `#playerEpisodesListBtn`) and dialog toggles react to `click` only:
   with `mousedown` the press opens and the following `click` closes. Picker clicks go through
   `playSelection()` with error handling. Capability methods (`supportsEpisodePicker()`,
@@ -811,7 +829,8 @@ checklist; `npm run test:visual-design` enforces much of it.
 - Seasons: resume lives in `ProgressService` (`watching_progress_{movieId}`) and completed history
   in `EpisodeHistoryService` (`episode_history_v1_{movieId}`). Unreleased episodes are left out of
   completion counts, earlier episodes are never inferred as watched, and later hydration keeps an
-  explicit user selection.
+  explicit user selection. The tab lists only released seasons; a dated future episode stays in
+  its season's list, muted (`.is-upcoming`, «Выйдет …»), and out of the counts.
 - Trailers: TMDB structured videos first, then Kinopoisk's, and the scraper only as an async
   fallback. Recommendations: one Kinopoisk `/like/` parse first and TMDB recommendations when it
   yields fewer than four; at least four cards. Franchise parts are batch-mapped once and never

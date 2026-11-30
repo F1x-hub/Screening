@@ -5981,18 +5981,20 @@ class MovieDetailsManager {
         this.updatePlayerNavigationControls();
     }
 
+    /**
+     * The episode before or after `selection`, from what is out (PlaybackSelection's
+     * shared resolveAdjacentEpisode): announced episodes and seasons never count. An
+     * active native source that numbers the seasons itself replaces the catalogue's
+     * lengths with its own, so its arrows never ask for an episode it does not have
+     * (S1E25 of a 24-episode season).
+     */
     resolveAdjacentEpisode(movie, selection, direction, options = {}) {
         if (!movie || !selection || !direction) return null;
-        if (selection.mediaType === 'movie') return null;
-        if (selection.seasonNumber == null || selection.episodeNumber == null) return null;
-
+        const shared = this.getEpisodeReleaseHelpers();
+        if (!shared?.resolveAdjacentEpisode) return null;
         const currentSeasonNum = Number(selection.seasonNumber);
-        const currentEpNum = Number(selection.episodeNumber);
-        if (!Number.isInteger(currentSeasonNum) || currentSeasonNum < 0) return null;
-        if (!Number.isInteger(currentEpNum) || currentEpNum <= 0) return null;
-
-        // A native source numbers the seasons itself; its arrows must not ask it for an
-        // episode it does not have (S1E25 of a 24-episode season).
+        const now = options.now || new Date();
+        movie = this.getReleasedMovie(movie, now);
         const providerLayout = this.getActiveProviderEpisodeLayout?.();
         if (providerLayout && typeof this.applyProviderEpisodeLayout === 'function') {
             movie = this.applyProviderEpisodeLayout(movie, {
@@ -6000,206 +6002,42 @@ class MovieDetailsManager {
             });
             if (providerLayout.episodeCounts[currentSeasonNum] != null) options = { ...options, loadedEpisodes: null };
         }
+        return shared.resolveAdjacentEpisode(movie, selection, direction, {
+            isEpisodePlayableByDate: (ep) => this.isEpisodePlayableByDate(ep),
+            ...options,
+            now
+        });
+    }
 
-        const playabilityCheck = options.isEpisodePlayableByDate || ((ep) => this.isEpisodePlayableByDate(ep));
-        const seasons = Array.isArray(movie.seasons) ? movie.seasons : [];
+    /** PlaybackSelection's shared episode helpers (a page global, or the window's copy). */
+    getEpisodeReleaseHelpers() {
+        const scope = typeof window !== 'undefined' ? window : globalThis;
+        const release = scope.EpisodeRelease || globalThis.EpisodeRelease || null;
+        const adjacent = (typeof resolveAdjacentEpisode === 'function' && resolveAdjacentEpisode)
+            || scope.resolveAdjacentEpisode || globalThis.resolveAdjacentEpisode || null;
+        if (!release && !adjacent) return null;
+        return { ...(release || {}), resolveAdjacentEpisode: adjacent };
+    }
 
-        const getSeasonNum = (s) => Number(s.season_number ?? s.seasonNumber ?? s.number ?? -1);
-        const getEpCount = (s) => Number(s.episode_count ?? s.episodeCount ?? s.episodesCount ?? s.episodes?.length ?? 0);
-
-        // ==========================================
-        // SPECIALS / SEASON 0 (PART 7: Isolated)
-        // ==========================================
-        if (currentSeasonNum === 0) {
-            const season0 = seasons.find(s => getSeasonNum(s) === 0);
-            let season0Count = season0 ? getEpCount(season0) : 0;
-            if (options.loadedEpisodes && options.loadedSeasonNumber === 0) {
-                season0Count = Math.max(season0Count, options.loadedEpisodes.length);
-            }
-
-            if (direction === 'previous') {
-                if (currentEpNum > 1) {
-                    const prevEpNum = currentEpNum - 1;
-                    let epObj = null;
-                    if (season0?.episodes) epObj = season0.episodes.find(e => Number(e.episode_number ?? e.episodeNumber ?? e.number) === prevEpNum);
-                    else if (options.loadedEpisodes && options.loadedSeasonNumber === 0) epObj = options.loadedEpisodes.find(e => Number(e.episode_number ?? e.episodeNumber ?? e.number) === prevEpNum);
-                    return {
-                        seasonNumber: 0,
-                        episodeNumber: prevEpNum,
-                        episodeTitle: epObj?.name || epObj?.title || epObj?.nameRu || null,
-                        airDate: epObj?.air_date || epObj?.airDate || null,
-                        isReleased: true
-                    };
-                }
-                return null;
-            }
-
-            if (direction === 'next') {
-                if (season0Count > 0 && currentEpNum < season0Count) {
-                    const nextEpNum = currentEpNum + 1;
-                    let epObj = null;
-                    if (season0?.episodes) epObj = season0.episodes.find(e => Number(e.episode_number ?? e.episodeNumber ?? e.number) === nextEpNum);
-                    else if (options.loadedEpisodes && options.loadedSeasonNumber === 0) epObj = options.loadedEpisodes.find(e => Number(e.episode_number ?? e.episodeNumber ?? e.number) === nextEpNum);
-
-                    if (epObj && !playabilityCheck(epObj)) return null;
-
-                    return {
-                        seasonNumber: 0,
-                        episodeNumber: nextEpNum,
-                        episodeTitle: epObj?.name || epObj?.title || epObj?.nameRu || null,
-                        airDate: epObj?.air_date || epObj?.airDate || null,
-                        isReleased: true
-                    };
-                }
-                return null; // Specials do NOT jump to Season 1
-            }
-            return null;
+    /**
+     * The title with only the seasons and episodes that are out
+     * (EpisodeRelease.getReleasedSeasons): the source of every count, list, arrow and
+     * «next episode» of the page. The stored movie keeps the full catalogue, so an
+     * episode appears by itself on the day it airs. Cached per seasons array and day.
+     */
+    getReleasedMovie(movie = this.selectedMovie, now = new Date()) {
+        if (!movie || !Array.isArray(movie.seasons) || movie.seasons.length === 0) return movie;
+        const helpers = this.getEpisodeReleaseHelpers();
+        if (!helpers?.getReleasedSeasons) return movie;
+        const day = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
+        const cache = this.releasedSeasonsCache;
+        if (cache && cache.seasons === movie.seasons && cache.day === day
+            && cache.lastEpisode === movie.lastEpisode && cache.nextEpisode === movie.nextEpisode) {
+            return cache.released === movie.seasons ? movie : { ...movie, seasons: cache.released };
         }
-
-        // ==========================================
-        // REGULAR SEASONS (SEASON >= 1)
-        // ==========================================
-        const regularSeasons = seasons
-            .filter(s => getSeasonNum(s) > 0)
-            .sort((a, b) => getSeasonNum(a) - getSeasonNum(b));
-
-        const currentSeasonObj = regularSeasons.find(s => getSeasonNum(s) === currentSeasonNum);
-        let currentSeasonEpCount = currentSeasonObj ? getEpCount(currentSeasonObj) : 0;
-        if (options.loadedEpisodes && options.loadedSeasonNumber === currentSeasonNum) {
-            currentSeasonEpCount = Math.max(currentSeasonEpCount, options.loadedEpisodes.length);
-        }
-
-        // ------------------------------------------
-        // DIRECTION: PREVIOUS
-        // ------------------------------------------
-        if (direction === 'previous') {
-            if (currentEpNum > 1) {
-                // Same-season previous (Part 4)
-                const targetEpNum = currentEpNum - 1;
-                let epObj = null;
-                if (currentSeasonObj?.episodes) {
-                    epObj = currentSeasonObj.episodes.find(e => Number(e.episode_number ?? e.episodeNumber ?? e.number) === targetEpNum);
-                } else if (options.loadedEpisodes && options.loadedSeasonNumber === currentSeasonNum) {
-                    epObj = options.loadedEpisodes.find(e => Number(e.episode_number ?? e.episodeNumber ?? e.number) === targetEpNum);
-                }
-
-                return {
-                    seasonNumber: currentSeasonNum,
-                    episodeNumber: targetEpNum,
-                    episodeTitle: epObj?.name || epObj?.title || epObj?.nameRu || null,
-                    airDate: epObj?.air_date || epObj?.airDate || null,
-                    isReleased: true
-                };
-            }
-
-            // Cross-season previous (Part 6)
-            if (currentEpNum === 1) {
-                const prevSeasons = regularSeasons.filter(s => getSeasonNum(s) < currentSeasonNum);
-                if (prevSeasons.length === 0) return null; // S1E1 has no previous
-
-                const prevSeasonObj = prevSeasons[prevSeasons.length - 1];
-                const prevSeasonNum = getSeasonNum(prevSeasonObj);
-                const prevSeasonEpCount = getEpCount(prevSeasonObj);
-                if (prevSeasonEpCount <= 0) return null;
-
-                let epObj = null;
-                if (prevSeasonObj.episodes) {
-                    epObj = prevSeasonObj.episodes.find(e => Number(e.episode_number ?? e.episodeNumber ?? e.number) === prevSeasonEpCount);
-                }
-
-                return {
-                    seasonNumber: prevSeasonNum,
-                    episodeNumber: prevSeasonEpCount,
-                    episodeTitle: epObj?.name || epObj?.title || epObj?.nameRu || null,
-                    airDate: epObj?.air_date || epObj?.airDate || null,
-                    isReleased: true
-                };
-            }
-
-            return null;
-        }
-
-        // ------------------------------------------
-        // DIRECTION: NEXT
-        // ------------------------------------------
-        if (direction === 'next') {
-            // Same-season next (Part 3)
-            if (currentSeasonEpCount > 0 && currentEpNum < currentSeasonEpCount) {
-                const targetEpNum = currentEpNum + 1;
-                let epObj = null;
-                if (currentSeasonObj?.episodes) {
-                    epObj = currentSeasonObj.episodes.find(e => Number(e.episode_number ?? e.episodeNumber ?? e.number) === targetEpNum);
-                } else if (options.loadedEpisodes && options.loadedSeasonNumber === currentSeasonNum) {
-                    epObj = options.loadedEpisodes.find(e => Number(e.episode_number ?? e.episodeNumber ?? e.number) === targetEpNum);
-                }
-
-                // Future episode check (Part 8 & 9)
-                if (epObj && !playabilityCheck(epObj)) {
-                    return null;
-                }
-
-                // Check against movie.nextEpisode if present
-                if (movie.nextEpisode) {
-                    const nextEpSeason = Number(movie.nextEpisode.season_number ?? movie.nextEpisode.seasonNumber);
-                    const nextEpNum = Number(movie.nextEpisode.episode_number ?? movie.nextEpisode.episodeNumber);
-                    if (nextEpSeason === currentSeasonNum && nextEpNum === targetEpNum) {
-                        if (!playabilityCheck(movie.nextEpisode)) {
-                            return null;
-                        }
-                    }
-                }
-
-                return {
-                    seasonNumber: currentSeasonNum,
-                    episodeNumber: targetEpNum,
-                    episodeTitle: epObj?.name || epObj?.title || epObj?.nameRu || null,
-                    airDate: epObj?.air_date || epObj?.airDate || null,
-                    isReleased: true
-                };
-            }
-
-            // Cross-season next (Part 5)
-            if (currentSeasonEpCount > 0 && currentEpNum >= currentSeasonEpCount) {
-                const nextSeasons = regularSeasons.filter(s => getSeasonNum(s) > currentSeasonNum);
-                if (nextSeasons.length === 0) return null; // Last season of ended/current run
-
-                const nextSeasonObj = nextSeasons[0];
-                const nextSeasonNum = getSeasonNum(nextSeasonObj);
-                const nextSeasonEpCount = getEpCount(nextSeasonObj);
-                if (nextSeasonEpCount <= 0 && !nextSeasonObj.providerListed) return null;
-
-                let epObj = null;
-                if (nextSeasonObj.episodes) {
-                    epObj = nextSeasonObj.episodes.find(e => Number(e.episode_number ?? e.episodeNumber ?? e.number) === 1);
-                }
-
-                if (epObj && !playabilityCheck(epObj)) {
-                    return null;
-                }
-
-                if (movie.nextEpisode) {
-                    const nextEpSeason = Number(movie.nextEpisode.season_number ?? movie.nextEpisode.seasonNumber);
-                    const nextEpNum = Number(movie.nextEpisode.episode_number ?? movie.nextEpisode.episodeNumber);
-                    if (nextEpSeason === nextSeasonNum && nextEpNum === 1) {
-                        if (!playabilityCheck(movie.nextEpisode)) {
-                            return null;
-                        }
-                    }
-                }
-
-                return {
-                    seasonNumber: nextSeasonNum,
-                    episodeNumber: 1,
-                    episodeTitle: epObj?.name || epObj?.title || epObj?.nameRu || null,
-                    airDate: epObj?.air_date || epObj?.airDate || null,
-                    isReleased: true
-                };
-            }
-
-            return null;
-        }
-
-        return null;
+        const released = helpers.getReleasedSeasons(movie.seasons, { lastEpisode: movie.lastEpisode, nextEpisode: movie.nextEpisode, now });
+        this.releasedSeasonsCache = { seasons: movie.seasons, day, lastEpisode: movie.lastEpisode, nextEpisode: movie.nextEpisode, released };
+        return released === movie.seasons ? movie : { ...movie, seasons: released };
     }
 
     updatePlayerNavigationControls() {
@@ -6513,6 +6351,8 @@ class MovieDetailsManager {
 
         const selection = this.playbackController?.getSelection();
         const activePlayingSeason = selection?.seasonNumber || 1;
+        // Announced seasons and episodes are not offered: only what is out (getReleasedMovie).
+        const catalogueSeasons = this.getReleasedMovie(this.selectedMovie)?.seasons || [];
         const activePlayingEpisode = selection?.episodeNumber || 1;
         const browsingSeason = Number(this.pickerBrowsingSeasonNumber || activePlayingSeason) || 1;
         const seasonvarEntry = this.playerRegistry?.seasonvar;
@@ -6573,13 +6413,13 @@ class MovieDetailsManager {
         } else if (seasonvarSeasons.length) {
             seasons = seasonvarSeasons;
         } else if (
-            this.selectedMovie?.seasons?.length
+            catalogueSeasons.length
             && !seasonvarSeasons.some(s => Number(s.seasonNumber) === Number(browsingSeason) && s.url)
         ) {
             // `number || seasonNumber` turned Season 0 (specials) into «undefined сезон».
             // A provider moved through its own menus has no Season 0 to open.
             const nativeBridge = this.playbackController?.getAdapter?.(activeProvider)?.getSelectionMode?.() === 'NATIVE_BRIDGE';
-            seasons = this.selectedMovie.seasons
+            seasons = catalogueSeasons
                 .map(s => Number(s.number ?? s.seasonNumber ?? s.season_number))
                 .filter((seasonNumber, index, list) => Number.isInteger(seasonNumber) && seasonNumber >= 0
                     && list.indexOf(seasonNumber) === index && !(nativeBridge && seasonNumber === 0))
@@ -6644,10 +6484,10 @@ class MovieDetailsManager {
                 url: null
             }));
         } else if (
-            this.selectedMovie?.seasons?.length
+            catalogueSeasons.length
             && !seasonvarSeasons.some(s => Number(s.seasonNumber) === Number(browsingSeason) && s.url)
         ) {
-            const matchedSeason = this.selectedMovie.seasons.find(s => Number(s.number ?? s.seasonNumber ?? s.season_number) === browsingSeason);
+            const matchedSeason = catalogueSeasons.find(s => Number(s.number ?? s.seasonNumber ?? s.season_number) === browsingSeason);
             if (matchedSeason) {
                 if (matchedSeason.episodes?.length) {
                     episodes = matchedSeason.episodes.map((ep, i) => ({
@@ -7353,11 +7193,33 @@ class MovieDetailsManager {
                 loadedSeasonNumber: this.selectedSeasonNumber || null,
                 isEpisodePlayableByDate: (ep) => this.isEpisodePlayableByDate(ep),
                 resolveAdjacentEpisode: (m, s, d, o) => this.resolveAdjacentEpisode(m, s, d, o),
+                episodeDurationSeconds: this.getEpisodeRuntimeSeconds(movie, progress?.season, progress?.episode),
                 ...options
             });
         }
 
         return null;
+    }
+
+    /**
+     * An episode's catalogue length in seconds (TMDB `runtime`, minutes), from the loaded
+     * season lists or the title's last/next episode; null when no catalogue names it.
+     * Only for the «watched through» rule when the stored progress has no duration.
+     */
+    getEpisodeRuntimeSeconds(movie, seasonNumber, episodeNumber) {
+        const season = Number(String(seasonNumber ?? '').match(/\d+/)?.[0]);
+        const episode = Number(String(episodeNumber ?? '').match(/\d+/)?.[0]);
+        if (!Number.isInteger(season) || !Number.isInteger(episode) || episode < 1) return null;
+        const same = item => item && Number(item.seasonNumber ?? item.season_number ?? season) === season
+            && Number(item.episodeNumber ?? item.episode_number ?? item.number) === episode;
+        const lists = [
+            this.seasonsBrowserCache?.get?.(season)?.episodes,
+            movie?.seasons?.find?.(item => Number(item?.number ?? item?.seasonNumber ?? item?.season_number) === season)?.episodes
+        ];
+        const candidates = [...lists.flatMap(list => (Array.isArray(list) ? list : []).map(item => ({ seasonNumber: season, ...item }))),
+            movie?.lastEpisode, movie?.nextEpisode];
+        const runtime = Number(candidates.find(item => same(item) && Number(item.runtime) > 0)?.runtime);
+        return runtime > 0 ? Math.round(runtime * 60) : null;
     }
 
     async handleWatchClick() {
@@ -11258,13 +11120,15 @@ class MovieDetailsManager {
         if (isSeries) {
             const action = this.getContinueWatchingAction(movie, progress);
             if (!action) return watch;
+            const verb = action.kind === 'rewatch' ? 'rewatch_action' : 'continue_action';
             return {
-                kind: action.kind === 'resume' ? 'resume-episode' : 'next-episode',
-                label: `${i18n.get('movie_details.continue_action')} · S${action.seasonNumber}E${action.episodeNumber}`,
+                kind: action.kind === 'resume' ? 'resume-episode' : action.kind === 'rewatch' ? 'rewatch-episode' : 'next-episode',
+                label: `${i18n.get(`movie_details.${verb}`)} · S${action.seasonNumber}E${action.episodeNumber}`,
                 restart: action.kind === 'resume' && action.timestamp >= minimum,
                 seasonNumber: action.seasonNumber,
                 episodeNumber: action.episodeNumber,
                 episodeTitle: action.episodeTitle || null,
+                upcoming: action.upcoming || null,
                 timestamp: action.kind === 'resume' ? action.timestamp : 0
             };
         }
@@ -11287,7 +11151,8 @@ class MovieDetailsManager {
         const title = movie?.nameRu || movie?.name || '';
         const mainAria = state.kind === 'resume-film'
             ? i18n.get('movie_details.continue_from_aria').replace('{title}', title).replace('{time}', this.formatResumeTime(state.timestamp))
-            : state.kind === 'watch' ? '' : i18n.get('movie_details.continue_episode_aria').replace('{episode}', `S${state.seasonNumber}E${state.episodeNumber}`);
+            : state.kind === 'watch' ? ''
+                : i18n.get(state.kind === 'rewatch-episode' ? 'movie_details.rewatch_episode_aria' : 'movie_details.continue_episode_aria').replace('{episode}', `S${state.seasonNumber}E${state.episodeNumber}`);
         const restartLabel = state.kind === 'resume-episode'
             ? i18n.get('movie_details.episode_from_start')
             : i18n.get('movie_details.watch_from_start');
@@ -11855,21 +11720,41 @@ class MovieDetailsManager {
         if (!movie || !progress || !watchTarget) return null;
         const isSeries = Boolean(movie.isSeries || ['tv-series', 'mini-series', 'animated-series', 'tv'].includes(movie.type));
         if (!isSeries) return null;
-        const resume = watchTarget.reason === 'RESUME_IN_PROGRESS' || (!progress.completed && progress.season != null && progress.episode != null);
-        if (!resume && watchTarget.reason !== 'NEXT_AFTER_COMPLETED') return null;
+        // A finished episode (completed, or watched into its credits) moves on to the next
+        // one; with the next one announced but not out, that episode is offered again.
+        const movedOn = ['NEXT_AFTER_COMPLETED', 'NEXT_AFTER_WATCHED', 'NEXT_NOT_RELEASED'].includes(watchTarget.reason);
+        const resume = watchTarget.reason === 'RESUME_IN_PROGRESS' || (!movedOn && !progress.completed && progress.season != null && progress.episode != null);
+        if (!resume && !movedOn) return null;
         if ((resume ? progress.season : watchTarget.seasonNumber) == null || (resume ? progress.episode : watchTarget.episodeNumber) == null) return null;
         const seasonNumber = Number(resume ? progress.season : watchTarget.seasonNumber);
         const episodeNumber = Number(resume ? progress.episode : watchTarget.episodeNumber);
+        const sameEpisode = Number(progress.season) === seasonNumber && Number(progress.episode) === episodeNumber;
         if (!Number.isInteger(seasonNumber) || seasonNumber < 0 || !Number.isInteger(episodeNumber) || episodeNumber < 1) return null;
         const season = (Array.isArray(seasons) ? seasons.find(item => Number(item.number ?? item.season_number) === seasonNumber && item.episodes) : null)
             || movie.seasons?.find(item => Number(item.number ?? item.season_number) === seasonNumber);
         const episode = season?.episodes?.find(item => Number(item.episodeNumber ?? item.episode_number ?? item.number) === episodeNumber);
         return {
             seasonNumber, episodeNumber,
-            episodeTitle: resume ? (episode?.name || episode?.title || episode?.nameRu || progress.episodeLabel || null) : (watchTarget.episodeTitle || null),
+            episodeTitle: resume || sameEpisode ? (episode?.name || episode?.title || episode?.nameRu || (resume ? progress.episodeLabel : null) || null) : (watchTarget.episodeTitle || episode?.name || episode?.title || null),
             timestamp: resume && Number.isFinite(Number(progress.timestamp)) ? Math.max(0, Number(progress.timestamp)) : 0,
-            kind: resume ? 'resume' : 'next'
+            kind: resume ? 'resume' : watchTarget.reason === 'NEXT_NOT_RELEASED' ? 'rewatch' : 'next',
+            upcoming: !resume && watchTarget.reason === 'NEXT_NOT_RELEASED' ? (watchTarget.upcoming || null) : null
         };
+    }
+
+    /**
+     * A position stored without its length is judged by the catalogue runtime once the
+     * episode's season is loaded: the hero may then move on to the next episode.
+     */
+    refreshWatchTargetFromCatalogue(seasonNumber) {
+        const progress = this.currentProgressRecord;
+        const movie = this.selectedMovie;
+        if (!movie || !progress || progress.completed || Number(progress.duration) > 0
+            || Number(progress.season) !== Number(seasonNumber) || !this.currentWatchTarget) return;
+        const target = this.resolveWatchTarget(movie, progress);
+        if (!target || target.reason === this.currentWatchTarget.reason) return;
+        this.currentWatchTarget = target;
+        this.patchHeroWatchButtons(movie);
     }
 
     handleContinueWatching() {
@@ -12159,6 +12044,8 @@ class MovieDetailsManager {
 
     renderSeasonsTab(seasons, nextEpisode = null, lastEpisode = null, tmdbId = null, progress = this.currentProgressRecord, watchTarget = this.currentWatchTarget, history = this.currentEpisodeHistory) {
         if (!Array.isArray(seasons) || seasons.length === 0) return '';
+        // Seasons with nothing out yet are left out, and summary counts hold only aired episodes.
+        seasons = this.getEpisodeReleaseHelpers()?.getReleasedSeasons?.(seasons, { lastEpisode, nextEpisode }) || seasons;
         const identity = `${this.pageGeneration || 0}:${this.selectedMovie?.kinopoiskId || ''}:${tmdbId || this.selectedMovie?.externalId?.tmdb || ''}`;
         if (this.seasonsBrowserIdentity !== identity) {
             this.seasonsBrowserIdentity = identity;
@@ -12198,10 +12085,21 @@ class MovieDetailsManager {
         </section>`;
     }
 
+    /**
+     * A season's episode list for the tab: numbered, sorted, one entry per number, and
+     * without the undated placeholders announced after the last aired episode. Dated
+     * future episodes stay, marked «Выйдет …» and left out of the counts.
+     */
     normalizeBrowserEpisodes(episodes, seasonNumber) {
-        return episodes.filter(ep => Number.isInteger(Number(ep.episodeNumber)) && Number(ep.episodeNumber) > 0)
+        const seen = new Set();
+        const numbered = episodes.filter(ep => Number.isInteger(Number(ep.episodeNumber)) && Number(ep.episodeNumber) > 0)
             .map(ep => ({ ...ep, seasonNumber: Number(seasonNumber), episodeNumber: Number(ep.episodeNumber) }))
-            .sort((a, b) => a.episodeNumber - b.episodeNumber);
+            .sort((a, b) => a.episodeNumber - b.episodeNumber)
+            .filter(ep => !seen.has(ep.episodeNumber) && seen.add(ep.episodeNumber));
+        const helpers = this.getEpisodeReleaseHelpers();
+        if (!helpers?.getReleasedEpisodes || !helpers.isEpisodeAired) return numbered;
+        const released = new Set(helpers.getReleasedEpisodes(numbered));
+        return numbered.filter(ep => released.has(ep) || helpers.isEpisodeAired(ep) === false);
     }
 
     renderSeasonBrowserPlaceholder(season) {
@@ -12258,6 +12156,7 @@ class MovieDetailsManager {
             const data = { ...(raw || {}), episodes: this.normalizeBrowserEpisodes(raw?.episodes || [], season.number) };
             if (identity !== this.seasonsBrowserIdentity || !this.isPageContextCurrent(pageContext)) return;
             this.seasonsBrowserCache.set(season.number, data);
+            this.refreshWatchTargetFromCatalogue(season.number);
             if (isCurrent()) {
                 if (data.episodes.length) paint(data);
                 else panel.innerHTML = '<p class="season-empty-notice">Информация о сериях отсутствует</p>';
@@ -12346,7 +12245,8 @@ class MovieDetailsManager {
     }
 
     getEpisodeSeasonSummary(episodes, stats, seasonNumber) {
-        const ratings = stats.average === null ? `${episodes.length} ${this.getPluralEpisodes(episodes.length)} · оценок пока нет`
+        const out = episodes.filter(ep => this.isEpisodeReleasedForRating(ep, this.seasonsBrowserAirDate)).length;
+        const ratings = stats.average === null ? `${out} ${this.getPluralEpisodes(out)} · оценок пока нет`
             : `★ ${stats.average.toFixed(1)} среднее · ${this.formatVotes(stats.votes)} ${this.getPluralRatings(stats.votes)}`;
         return `Серии ${seasonNumber === 0 ? '· Спецвыпуски' : `S${seasonNumber}`} · ${ratings}`;
     }
@@ -12425,7 +12325,7 @@ class MovieDetailsManager {
                 const voted = Boolean(score);
                 const isSelected = Number(ep.episodeNumber) === this.seasonsBrowserEpisode;
                 const state = this.getBrowserEpisodeState(ep, progress, history, currentSelection);
-                return `<button type="button" id="episode-browser-tab-${seasonNumber}-${Number(ep.episodeNumber)}" class="episode-column${isSelected ? ' is-selected' : ''}${voted ? '' : ' is-unrated'}" data-action="select-browser-episode" data-season-number="${seasonNumber}" data-episode-number="${Number(ep.episodeNumber)}" role="tab" aria-controls="episode-detail-panel" aria-selected="${isSelected}" aria-label="Серия ${Number(ep.episodeNumber)}, средняя оценка ${voted ? score.avg.toFixed(1) : 'нет оценок'}" tabindex="${isSelected ? 0 : -1}"><span class="episode-column-bar" style="--episode-bar-position:${((this.getEpisodeChartHeight(ep, stats, seasonAirDate) - 22) / 38).toFixed(6)}"><span class="episode-column-score">${voted ? score.avg.toFixed(1) : '—'}</span></span><span class="episode-column-label">E${Number(ep.episodeNumber)}<span class="episode-column-markers"><span data-marker="watched" title="Просмотрено"${state.watched ? '' : ' hidden'}>✓</span><span data-marker="resume" title="Продолжить"${state.resume ? '' : ' hidden'}>●</span><span data-marker="rated" title="Вы оценили"${state.rated ? '' : ' hidden'}>★</span><span data-marker="playing" title="Смотрю"${state.playing ? '' : ' hidden'}>▶</span></span></span></button>`;
+                return `<button type="button" id="episode-browser-tab-${seasonNumber}-${Number(ep.episodeNumber)}" class="episode-column${isSelected ? ' is-selected' : ''}${voted ? '' : ' is-unrated'}${state.released ? '' : ' is-upcoming'}" data-action="select-browser-episode" data-season-number="${seasonNumber}" data-episode-number="${Number(ep.episodeNumber)}" role="tab" aria-controls="episode-detail-panel" aria-selected="${isSelected}" aria-label="Серия ${Number(ep.episodeNumber)}, средняя оценка ${voted ? score.avg.toFixed(1) : 'нет оценок'}" tabindex="${isSelected ? 0 : -1}"><span class="episode-column-bar" style="--episode-bar-position:${((this.getEpisodeChartHeight(ep, stats, seasonAirDate) - 22) / 38).toFixed(6)}"><span class="episode-column-score">${voted ? score.avg.toFixed(1) : '—'}</span></span><span class="episode-column-label">E${Number(ep.episodeNumber)}<span class="episode-column-markers"><span data-marker="watched" title="Просмотрено"${state.watched ? '' : ' hidden'}>✓</span><span data-marker="resume" title="Продолжить"${state.resume ? '' : ' hidden'}>●</span><span data-marker="rated" title="Вы оценили"${state.rated ? '' : ' hidden'}>★</span><span data-marker="playing" title="Смотрю"${state.playing ? '' : ' hidden'}>▶</span></span></span></button>`;
             }).join('')}</div></div><button type="button" class="episode-chart-scroll" data-action="scroll-episode-chart" data-direction="next" aria-label="Прокрутить серии вправо" hidden>›</button></div>
             <div id="episode-detail-panel" role="tabpanel" aria-labelledby="episode-browser-tab-${seasonNumber}-${this.seasonsBrowserEpisode}">${this.renderSelectedEpisode(selected, progress, watchTarget, history, currentSelection, seasonAirDate)}</div>`;
     }
@@ -12434,13 +12334,20 @@ class MovieDetailsManager {
         const season = Number(ep.seasonNumber), episode = Number(ep.episodeNumber);
         const same = record => record && Number(record.seasonNumber ?? record.season) === season && Number(record.episodeNumber ?? record.episode) === episode;
         const playing = Boolean(same(selection) && (!selection.kinopoiskId || Number(selection.kinopoiskId) === Number(this.selectedMovie?.kinopoiskId)));
-        return { watched: Boolean(history?.[`${season}:${episode}`]), resume: Boolean(progress && !progress.completed && same(progress)), playing,
+        // An episode watched into its credits is not offered to resume: the target moved on.
+        const finished = ['NEXT_AFTER_WATCHED', 'NEXT_NOT_RELEASED'].includes(this.currentWatchTarget?.reason);
+        return { watched: Boolean(history?.[`${season}:${episode}`]), resume: Boolean(progress && !progress.completed && !finished && same(progress)), playing,
             rated: Number(this.getEpisodeRatingFor(season, episode)?.r) || 0,
             released: this.isEpisodeReleasedForRating(ep, this.seasonsBrowserAirDate) };
     }
 
     renderBrowserEpisodeBadges(ep, state) {
-        return `<span class="badge-playing-episode"${state.playing ? '' : ' hidden'}>Смотрю</span><span class="badge-watched-episode"${state.watched ? '' : ' hidden'}>✓ Просмотрено</span><span class="badge-resume-episode"${state.resume ? '' : ' hidden'}>Продолжить</span><span class="episode-user-rating-badge"${state.rated ? '' : ' hidden'}>Вы ★ ${state.rated}</span><span class="badge-upcoming"${state.released ? ' hidden' : ''}>Серия ещё не вышла</span>`;
+        return `<span class="badge-playing-episode"${state.playing ? '' : ' hidden'}>Смотрю</span><span class="badge-watched-episode"${state.watched ? '' : ' hidden'}>✓ Просмотрено</span><span class="badge-resume-episode"${state.resume ? '' : ' hidden'}>Продолжить</span><span class="episode-user-rating-badge"${state.rated ? '' : ' hidden'}>Вы ★ ${state.rated}</span><span class="badge-upcoming"${state.released ? ' hidden' : ''}>${this.escapeHtml(this.getUpcomingEpisodeLabel(ep))}</span>`;
+    }
+
+    /** «Выйдет 04.12.2026» for an announced episode, «Серия ещё не вышла» without a date. */
+    getUpcomingEpisodeLabel(ep) {
+        return ep?.airDate ? `Выйдет ${this.formatDate(ep.airDate)}` : 'Серия ещё не вышла';
     }
 
     renderSelectedEpisode(ep, progress = this.currentProgressRecord, watchTarget = this.currentWatchTarget, history = this.currentEpisodeHistory, selection = this.seasonsBrowserPlayingSelection !== undefined ? this.seasonsBrowserPlayingSelection : this.playbackController?.currentSelection, seasonAirDate = this.seasonsBrowserAirDate) {

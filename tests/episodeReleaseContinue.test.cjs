@@ -1,0 +1,195 @@
+/**
+ * «Продолжить» after an episode watched into its credits, and announced episodes and
+ * seasons kept out of every list, count and «next episode». The rules live in
+ * PlaybackSelection.js (shared with the page's arrows, auto-next and picker).
+ * Dates are fixed: «today» is 2026-11-30 unless a case says otherwise.
+ */
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const {
+    resolveWatchTarget, resolveAdjacentEpisode, getReleasedSeasons, getReleasedEpisodes,
+    isEpisodeWatchedThrough, isAirDateReached
+} = require('../src/shared/services/player/PlaybackSelection.js');
+const { createHarness } = require('./movieDetailsHeroContinue.test.cjs');
+
+const TODAY = new Date(2026, 10, 30, 12, 0, 0);
+const at = (season, episode, timestamp, duration = null, completed = false) => ({ season, episode, timestamp, duration, completed });
+
+// JoJo's Bizarre Adventure as TMDB had it on 2026-11-30: Steel Ball Run (season 6) lists
+// 12 episodes, the 12th airs on 2026-12-04.
+const JOJO = {
+    kinopoiskId: 677580, isSeries: true, type: 'anime',
+    seasons: [
+        { number: 0, episodeCount: 7, airDate: '2017-06-15', isSpecial: true },
+        { number: 1, episodeCount: 26, airDate: '2012-10-06' },
+        { number: 5, episodeCount: 38, airDate: '2021-12-01' },
+        { number: 6, episodeCount: 12, airDate: '2026-03-19' }
+    ],
+    lastEpisode: { seasonNumber: 6, episodeNumber: 11, airDate: '2026-11-27', runtime: 25 },
+    nextEpisode: { seasonNumber: 6, episodeNumber: 12, airDate: '2026-12-04', runtime: null }
+};
+
+test('watched through: 90% of the episode or inside the credits tail, never guessed', () => {
+    const ep24 = 24 * 60;
+    assert.equal(isEpisodeWatchedThrough(at(1, 9, 20 * 60, ep24)), false, '4 min left of 24 is not the credits');
+    assert.equal(isEpisodeWatchedThrough(at(1, 9, 21 * 60, ep24)), true, 'the last 3 min of an anime episode are its ending');
+    assert.equal(isEpisodeWatchedThrough(at(1, 9, 20 * 60, 23 * 60)), true, '3 min left of 23');
+    assert.equal(isEpisodeWatchedThrough(at(1, 1, 40 * 60, 45 * 60)), false, '5 min left of 45 (89%)');
+    assert.equal(isEpisodeWatchedThrough(at(1, 1, 40.5 * 60, 45 * 60)), true, '90% of 45 min');
+    assert.equal(isEpisodeWatchedThrough(at(1, 1, 8.4 * 60, 10 * 60)), false, 'a 10-minute short keeps a 1:30 tail, not 3 min');
+    assert.equal(isEpisodeWatchedThrough(at(1, 1, 8.6 * 60, 10 * 60)), true);
+    assert.equal(isEpisodeWatchedThrough(at(1, 1, 100, 110)), false, '2 minutes or less is never judged by position');
+    assert.equal(isEpisodeWatchedThrough(at(1, 9, 21 * 60)), false, 'no length anywhere: stays where it was');
+    assert.equal(isEpisodeWatchedThrough(at(1, 9, 21 * 60), ep24), true, 'the catalogue runtime stands in for a missing length');
+    assert.equal(isEpisodeWatchedThrough({ season: null, episode: null, timestamp: 7000, duration: 7200 }), false, 'films are not affected');
+});
+
+test('a watched-through episode moves to the next one, across a season, never into specials', () => {
+    const series = {
+        isSeries: true,
+        seasons: [{ number: 0, episodeCount: 3 }, { number: 1, episodeCount: 10 }, { number: 2, episodeCount: 8 }]
+    };
+    const options = { now: TODAY };
+    assert.deepEqual(resolveWatchTarget(series, at(1, 9, 1300, 1440), options),
+        { seasonNumber: 1, episodeNumber: 10, initialTimestamp: 0, reason: 'NEXT_AFTER_WATCHED' });
+    assert.deepEqual(resolveWatchTarget(series, at(1, 9, 1100, 1440), options),
+        { seasonNumber: 1, episodeNumber: 9, initialTimestamp: 1100, reason: 'RESUME_IN_PROGRESS' }, 'not finished: resume');
+    assert.deepEqual(resolveWatchTarget(series, at(1, 10, 1300, 1440), options),
+        { seasonNumber: 2, episodeNumber: 1, initialTimestamp: 0, reason: 'NEXT_AFTER_WATCHED' }, 'the season boundary');
+    assert.deepEqual(resolveWatchTarget(series, at(2, 8, 1300, 1440), options),
+        { seasonNumber: 2, episodeNumber: 8, initialTimestamp: 1300, reason: 'RESUME_IN_PROGRESS' }, 'the last episode: nothing to move to');
+    assert.equal(resolveWatchTarget(series, at(0, 3, 1300, 1440), options).reason, 'RESUME_IN_PROGRESS',
+        'the last special does not lead into season 1');
+    assert.deepEqual(resolveWatchTarget({ isSeries: true }, at(1, 9, 1300, 1440), options),
+        { seasonNumber: 1, episodeNumber: 9, initialTimestamp: 1300, reason: 'RESUME_IN_PROGRESS' }, 'no metadata: no guess');
+    assert.equal(resolveWatchTarget(series, at(1, 9, 1300, null), { ...options, episodeDurationSeconds: 1440 }).reason,
+        'NEXT_AFTER_WATCHED', 'the page passes the catalogue runtime');
+    // A reliably completed episode still moves on as before.
+    assert.equal(resolveWatchTarget(series, at(1, 3, 600, 1440, true), options).reason, 'NEXT_AFTER_COMPLETED');
+});
+
+test('the next episode not out yet: this one is offered again, until its date comes', () => {
+    const progress = at(6, 11, 23 * 60, 25 * 60);
+    const before = resolveWatchTarget(JOJO, progress, { now: TODAY });
+    assert.equal(before.reason, 'NEXT_NOT_RELEASED');
+    assert.deepEqual([before.seasonNumber, before.episodeNumber, before.initialTimestamp], [6, 11, 0]);
+    assert.deepEqual(before.upcoming, { seasonNumber: 6, episodeNumber: 12, airDate: '2026-12-04' });
+    const completed = resolveWatchTarget(JOJO, { ...progress, completed: true }, { now: TODAY });
+    assert.equal(completed.reason, 'NEXT_NOT_RELEASED', 'a reliable completion says the same');
+    const onAirDay = resolveWatchTarget(JOJO, progress, { now: new Date(2026, 11, 4, 0, 5) });
+    assert.deepEqual([onAirDay.reason, onAirDay.seasonNumber, onAirDay.episodeNumber], ['NEXT_AFTER_WATCHED', 6, 12],
+        'from the start of its air day (local time) the episode is out');
+    // A next season announced but not started.
+    const between = {
+        isSeries: true,
+        seasons: [{ number: 1, episodeCount: 12, airDate: '2025-01-01' }, { number: 2, episodeCount: 12, airDate: '2027-01-10' }],
+        nextEpisode: { seasonNumber: 2, episodeNumber: 1, airDate: '2027-01-10' }
+    };
+    const waiting = resolveWatchTarget(between, at(1, 12, 1400, 1440), { now: TODAY });
+    assert.deepEqual([waiting.reason, waiting.seasonNumber, waiting.episodeNumber], ['NEXT_NOT_RELEASED', 1, 12]);
+});
+
+test('announced episodes and seasons are left out (JoJo, today 2026-11-30)', () => {
+    const released = getReleasedSeasons(JOJO.seasons, { lastEpisode: JOJO.lastEpisode, nextEpisode: JOJO.nextEpisode, now: TODAY });
+    assert.deepEqual(released.map(season => [season.number, season.episodeCount]), [[0, 7], [1, 26], [5, 38], [6, 11]]);
+    assert.equal(released[3].announcedEpisodeCount, 12);
+    assert.equal(released[1], JOJO.seasons[1], 'unchanged seasons are the same objects');
+    assert.equal(getReleasedSeasons(released, { lastEpisode: JOJO.lastEpisode, nextEpisode: JOJO.nextEpisode, now: TODAY }), released, 'idempotent');
+    const withSeven = [...JOJO.seasons, { number: 7, episodeCount: 0, airDate: null }, { number: 8, episodeCount: 24, airDate: '2027-10-01' }];
+    assert.deepEqual(getReleasedSeasons(withSeven, { lastEpisode: JOJO.lastEpisode, nextEpisode: JOJO.nextEpisode, now: TODAY })
+        .map(season => season.number), [0, 1, 5, 6], 'empty and future seasons are dropped whole');
+    // The arrows and auto-next stop at S6E11; previous still works.
+    const sel = (s, e) => ({ mediaType: 'anime', seasonNumber: s, episodeNumber: e });
+    assert.equal(resolveAdjacentEpisode(JOJO, sel(6, 11), 'next', { now: TODAY }), null);
+    assert.equal(resolveAdjacentEpisode(JOJO, sel(6, 10), 'next', { now: TODAY }).episodeNumber, 11);
+    assert.deepEqual(resolveAdjacentEpisode(JOJO, sel(6, 1), 'previous', { now: TODAY }).seasonNumber, 5);
+    // Without TMDB's last/next episode a summary is left as it is: nothing to judge by.
+    const kp = [{ number: 1, episodeCount: 24 }, { number: 2, episodeCount: 0 }];
+    assert.equal(getReleasedSeasons(kp, { now: TODAY }), kp);
+});
+
+test('a season list: future and placeholder episodes out, today in, undated gaps kept', () => {
+    const episodes = [
+        { episodeNumber: 1, airDate: '2026-11-16' },
+        { episodeNumber: 2, airDate: null },
+        { episodeNumber: 3, airDate: '2026-11-30' },
+        { episodeNumber: 4, airDate: '2026-12-07' },
+        { episodeNumber: 5, airDate: null }
+    ];
+    assert.deepEqual(getReleasedEpisodes(episodes, TODAY).map(ep => ep.episodeNumber), [1, 2, 3],
+        'E2 has no date but comes before an aired one; E3 airs today; E5 is a placeholder');
+    assert.deepEqual(getReleasedEpisodes([{ episodeNumber: 1 }, { episodeNumber: 2 }], TODAY).map(ep => ep.episodeNumber), [1, 2],
+        'a season without any date keeps everything');
+    assert.equal(getReleasedEpisodes([{ episodeNumber: 1, airDate: '2027-01-01' }], TODAY).length, 0);
+    assert.equal(isAirDateReached('2026-11-30', TODAY), true);
+    assert.equal(isAirDateReached('2026-12-01', new Date(2026, 10, 30, 23, 59)), false);
+    assert.equal(isAirDateReached('', TODAY), null);
+});
+
+test('the page: hero button, arrows and the seasons tab use only what is out', () => {
+    const { manager: m, dom } = createHarness();
+    const doc = dom.window.document;
+    // Dates far from the real today keep the page cases stable.
+    m.selectedMovie = {
+        kinopoiskId: 42, name: 'Series', isSeries: true, status: 'returning',
+        seasons: [{ number: 1, episodeCount: 10, airDate: '2000-01-01' }, { number: 2, episodeCount: 0, airDate: null }],
+        lastEpisode: { seasonNumber: 1, episodeNumber: 9, airDate: '2000-03-01' },
+        nextEpisode: { seasonNumber: 1, episodeNumber: 10, airDate: '2099-01-01', name: 'Finale' }
+    };
+    const label = () => doc.querySelector('.watch-movie-label').textContent;
+    const show = progress => {
+        m.currentProgressRecord = progress;
+        m.currentWatchTarget = m.resolveWatchTarget(m.selectedMovie, progress);
+        m.patchHeroWatchButtons(m.selectedMovie);
+    };
+    show(at(1, 8, 20 * 60, 24 * 60));
+    assert.equal(label(), 'Продолжить · S1E8', 'four minutes left: resume');
+    show(at(1, 8, 21.5 * 60, 24 * 60));
+    assert.equal(label(), 'Продолжить · S1E9', 'into the credits: the next episode, from its start');
+    assert.equal(m.getHeroWatchState().timestamp, 0);
+    assert.equal(doc.querySelector('.watch-restart-btn').hidden, true);
+    show(at(1, 9, 21.5 * 60, 24 * 60));
+    assert.equal(label(), 'Пересмотреть · S1E9', 'the next one is announced: this one again');
+    assert.equal(doc.querySelector('.watch-movie-btn').getAttribute('aria-label'), 'Пересмотреть S1E9: следующая серия ещё не вышла');
+    assert(m.renderHeroNextEpisode(m.selectedMovie).includes('S1E10'), 'the card beside it names the coming episode and its date');
+    assert.equal(m.renderSeasonsContinueBanner(m.selectedMovie, m.currentProgressRecord, m.currentWatchTarget, m.selectedMovie.seasons), '');
+    // No stored length: the catalogue runtime decides once it is known.
+    m.selectedMovie.nextEpisode = null;
+    m.selectedMovie.lastEpisode = { seasonNumber: 1, episodeNumber: 10, airDate: '2000-03-08' };
+    show(at(1, 8, 21.5 * 60, null));
+    assert.equal(label(), 'Продолжить · S1E8', 'no length known: the position stays');
+    m.seasonsBrowserCache = new Map([[1, { episodes: [{ seasonNumber: 1, episodeNumber: 8, runtime: 24 }] }]]);
+    m.refreshWatchTargetFromCatalogue(1);
+    assert.equal(label(), 'Продолжить · S1E9');
+
+    // Arrows: an announced episode is never the next one, even when the season summary counts it.
+    m.selectedMovie.lastEpisode = { seasonNumber: 1, episodeNumber: 9, airDate: '2000-03-01' };
+    m.selectedMovie.nextEpisode = { seasonNumber: 1, episodeNumber: 10, airDate: '2099-01-01' };
+    const sel = (s, e) => ({ mediaType: 'tv-series', seasonNumber: s, episodeNumber: e });
+    assert.equal(m.resolveAdjacentEpisode(m.selectedMovie, sel(1, 9), 'next'), null);
+    assert.equal(m.resolveAdjacentEpisode(m.selectedMovie, sel(1, 8), 'next').episodeNumber, 9);
+    assert.deepEqual(m.getReleasedMovie(m.selectedMovie).seasons.map(season => [season.number, season.episodeCount]), [[1, 9]],
+        'the empty announced season 2 is gone');
+
+    // Seasons tab: the announced episode stays, muted with its date, out of the count;
+    // an undated placeholder after it is dropped, and a duplicate number shows once.
+    const episodes = m.normalizeBrowserEpisodes([
+        { episodeNumber: 9, airDate: '2000-03-01' }, { episodeNumber: 8, airDate: '2000-02-23' },
+        { episodeNumber: 9, airDate: '2000-03-01' }, { episodeNumber: 10, airDate: '2099-01-01' }, { episodeNumber: 11 }
+    ], 1);
+    assert.deepEqual(episodes.map(ep => ep.episodeNumber), [8, 9, 10]);
+    m.seasonsBrowserSeasons = [{ number: 1, episodeCount: 9 }];
+    m.getEpisodeRatingFor = () => null;
+    const plural = (n, forms) => forms[(n % 10 === 1 && n % 100 !== 11) ? 0 : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20)) ? 1 : 2];
+    m.getPluralEpisodes = n => plural(n, ['серия', 'серии', 'серий']);
+    m.getPluralSeasons = n => plural(n, ['сезон', 'сезона', 'сезонов']);
+    m.renderEpisodeRatingControl = () => '';
+    m.seasonsBrowserEpisode = 10;
+    const html = m.renderEpisodesList(episodes, null, null, null, {}, null, '2000-01-01');
+    assert.match(html, /Серии S1 · 2 серии · оценок пока нет/);
+    assert.match(html, /episode-column is-selected is-unrated is-upcoming"[^>]*data-episode-number="10"/);
+    assert.match(html, /<span class="badge-upcoming">Выйдет 01\.01\.2099<\/span>/);
+    const tab = m.renderSeasonsTab(m.selectedMovie.seasons, m.selectedMovie.nextEpisode, m.selectedMovie.lastEpisode, 1, null, null, {});
+    assert.match(tab, /1 сезон</, 'season 2 (announced, empty) is not a tab');
+    assert.doesNotMatch(tab, /season-browser-tab-2/);
+});
