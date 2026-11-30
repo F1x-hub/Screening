@@ -1372,6 +1372,36 @@ class MovieDetailsManager {
         }
     }
 
+    /**
+     * The search found no single title: the person picks one from Kinopoisk's
+     * results, and the choice is saved for this card.
+     * @returns {Promise<boolean>} whether a title was chosen and opened
+     */
+    async resolveHomeRouteByChoice(item) {
+        if (typeof HomeMatchPicker === 'undefined' || typeof HomeMovieNavigationService === 'undefined') return false;
+        const navigation = new HomeMovieNavigationService({
+            kinopoiskService: firebaseManager.getKinopoiskService()
+        });
+        const choice = await HomeMatchPicker.choose({
+            title: item.name,
+            originalTitle: item.alternativeName,
+            year: item.year,
+            loadCandidates: () => navigation.htmlSearchService?.searchMovieCandidates?.(item.searchTitle || item.name || item.alternativeName)
+        });
+        const kinopoiskId = choice ? await navigation.rememberChoice(item, choice) : null;
+        if (!kinopoiskId) return false;
+        this.replaceWithCanonicalHomeRoute(item, kinopoiskId);
+        this.showHomeResolutionState(choice.title || item.name);
+        await this.loadMovieById(kinopoiskId, false, false);
+        this.initPlayerRegistry();
+        if (this.selectedMovie) {
+            this.preloadAllPlayers(kinopoiskId);
+            this.perf?.complete();
+            this.startPendingTorrentDownloadRoute?.();
+        }
+        return true;
+    }
+
     async resolveHomeMovieRoute(urlParams) {
         const item = this.homeRouteItem(urlParams);
         const { tmdbId, name: title, year, mediaType } = item;
@@ -1436,6 +1466,7 @@ class MovieDetailsManager {
             }
         } catch (error) {
             console.warn('[MovieDetails] Home TMDB-only route failed:', error);
+            if (error?.code === 'KINOPOISK_NOT_FOUND' && await this.resolveHomeRouteByChoice(item)) return;
             this.page.showError(error, {
                 context: {
                     operation: 'home-movie-resolution',

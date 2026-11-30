@@ -225,6 +225,78 @@ class KinopoiskPersonHtmlService {
      * @param {string} event
      * @param {Object} [details]
      */
+    /**
+     * Several results share the requested name and year: when the caller knows what
+     * the title is (options.identityFacts, an async TMDB lookup), the full search page,
+     * which shows countries and running time, settles which one it is. The quick
+     * GraphQL search has neither, so this costs one page load, only in this case.
+     * @returns {Promise<Object|null>}
+     */
+    async _pickSameNameResult(results, candidateTitles, year, searchTitle, options = {}) {
+        if (typeof options.identityFacts !== 'function') return null;
+        const matches = this._matchingMovieSearchResults(results, candidateTitles, year, options);
+        if (matches.length < 2) return null;
+        let facts;
+        try {
+            facts = await options.identityFacts();
+        } catch (error) {
+            this._kpTrace('search:identity-facts-error', { searchTitle, message: error?.message || String(error) });
+            return null;
+        }
+        if (!facts || (!(facts.countries || []).length && !(Number(facts.runtime) > 0))) return null;
+
+        let detailed = matches;
+        if (!matches.some(movie => Array.isArray(movie.countries) || Number(movie.runtimeMinutes) > 0)) {
+            try {
+                const response = await this.kinopoiskService.scrapeSearchResultsOffscreen(searchTitle, {
+                    limit: 20,
+                    timeoutMs: 10000,
+                    mediaType: options.mediaType || null,
+                    skipGraphql: true,
+                    requestKey: `kp-search-detailed:${this._normalizeMovieTitle(searchTitle)}`,
+                    priority: options.priority || 'visible-identity',
+                    sessionId: options.sessionId || null,
+                    returnDiagnostics: true
+                });
+                const items = Array.isArray(response) ? response : response?.items;
+                detailed = this._matchingMovieSearchResults(items, candidateTitles, year, options);
+            } catch (error) {
+                this._kpTrace('search:detailed-error', { searchTitle, message: error?.message || String(error) });
+                return null;
+            }
+        }
+        const picked = this.pickByIdentityFacts(detailed, facts);
+        this._kpTrace('search:same-name-pick', {
+            searchTitle,
+            candidates: detailed.map(movie => ({ id: movie.id, year: movie.year, countries: movie.countries, runtime: movie.runtimeMinutes })),
+            facts,
+            pickedId: Number(picked?.id) || null
+        });
+        return picked;
+    }
+
+    /**
+     * Every film or series the search page shows for a title, with what it tells
+     * about each (poster, countries, director, running time), for a person to choose
+     * from when the search could not decide alone.
+     * @returns {Promise<Array<Object>|null>} null when the search did not finish
+     */
+    async searchMovieCandidates(title, options = {}) {
+        const query = String(title || '').trim();
+        if (!query || typeof this.kinopoiskService?.scrapeSearchResultsOffscreen !== 'function') return null;
+        const response = await this.kinopoiskService.scrapeSearchResultsOffscreen(query, {
+            limit: 20,
+            timeoutMs: 10000,
+            skipGraphql: true,
+            requestKey: `kp-search-detailed:${this._normalizeMovieTitle(query)}`,
+            priority: 'visible-identity',
+            returnDiagnostics: true
+        });
+        const items = Array.isArray(response) ? response : response?.items;
+        if (!Array.isArray(items)) return null;
+        return items.filter(item => Number(item?.id) > 0 && (item.type === 'film' || item.type === 'series'));
+    }
+
     _kpTrace(event, details = {}) {
         if (event.includes('error')) {
             console.warn('[KPCardTrace]', event, details);
@@ -250,7 +322,7 @@ class KinopoiskPersonHtmlService {
             const result = await this._findMovieByTitle(titles, year, options);
             return result?.failed && !options.reportFailure ? null : result;
         }
-        const inFlightKey = `${this._normalizeMovieTitle(firstTitle)}|${Number(year) || ''}|${options.mediaType || ''}|${options.allowYearTolerance ? 'tolerant' : 'strict'}|${Number(options.maxYearDelta) || ''}|${options.requireRating ? 'rating' : 'identity'}`;
+        const inFlightKey = `${this._normalizeMovieTitle(firstTitle)}|${Number(year) || ''}|${options.mediaType || ''}|${options.allowYearTolerance ? 'tolerant' : 'strict'}|${Number(options.maxYearDelta) || ''}|${options.requireRating ? 'rating' : 'identity'}${options.factsKey ? `|${options.factsKey}` : ''}`;
         if (this.movieSearchInFlight.has(inFlightKey)) {
             this._kpTrace('search:in-flight-hit', { inFlightKey });
             return this.movieSearchInFlight.get(inFlightKey);
@@ -283,7 +355,9 @@ class KinopoiskPersonHtmlService {
 
         const searchTitle = candidateTitles[0];
         // Every title counts: two films can share the name that is searched for.
-        const cacheKey = `${candidateTitles.map(title => this._normalizeMovieTitle(title)).join('/')}|${Number(year) || ''}|${options.mediaType || ''}|${options.allowYearTolerance ? 'tolerant' : 'strict'}|${Number(options.maxYearDelta) || ''}|${options.requireRating ? 'rating' : 'identity'}`;
+        // A caller that can tell same-name titles apart (factsKey: its TMDB identity)
+        // may get a different answer than one that cannot.
+        const cacheKey = `${candidateTitles.map(title => this._normalizeMovieTitle(title)).join('/')}|${Number(year) || ''}|${options.mediaType || ''}|${options.allowYearTolerance ? 'tolerant' : 'strict'}|${Number(options.maxYearDelta) || ''}|${options.requireRating ? 'rating' : 'identity'}${options.factsKey ? `|${options.factsKey}` : ''}`;
         this._kpTrace('search:start', {
             searchTitle,
             candidateTitles,
@@ -327,7 +401,10 @@ class KinopoiskPersonHtmlService {
                 const failureReason = Array.isArray(scrapeResponse)
                     ? null
                     : scrapeResponse?.failureReason || null;
-                const firstMovie = this._selectMovieSearchResult(results, candidateTitles, year, options);
+                let firstMovie = this._selectMovieSearchResult(results, candidateTitles, year, options);
+                if (!firstMovie && Array.isArray(results)) {
+                    firstMovie = await this._pickSameNameResult(results, candidateTitles, year, searchTitle, options);
+                }
                 if (!firstMovie && results !== null) {
                     console.warn('[KinopoiskPersonHtmlService] No verified movie match in browser results:', {
                         titles: candidateTitles,
@@ -845,10 +922,74 @@ class KinopoiskPersonHtmlService {
     }
 
     _selectMovieSearchResult(results, candidateTitles, year, options = {}) {
+        const distinctMatches = this._matchingMovieSearchResults(results, candidateTitles, year, options);
+        if (distinctMatches.length <= 1) return distinctMatches[0] || null;
+        // Several titles share a name. Both names matching are independent evidence;
+        // with no single title like that nothing is guessed, however close the year.
+        const wanted = candidateTitles.map(title => this._normalizeMovieTitle(title)).filter(Boolean);
+        const bothNames = distinctMatches.filter(movie => {
+            const title = this._normalizeMovieTitle(movie.title);
+            const original = this._normalizeMovieTitle(movie.originalTitle);
+            return title && original && title !== original && wanted.includes(title) && wanted.includes(original);
+        });
+        return bothNames.length === 1 ? bothNames[0] : null;
+    }
+
+    /**
+     * Picks one of several same-name search results by what the requested title is
+     * known to be (TMDB's countries and running time). A result is kept only when at
+     * least one fact agrees and none disagrees, and only a single kept result wins:
+     * «Надежда» (Korea, 156 min) against «Надежда» (Turkey, 114 min).
+     * @param {Array<Object>} matches - results that already match the title and year
+     * @param {{countries?: string[], runtime?: number}|null} facts - ISO country codes, minutes
+     * @returns {Object|null}
+     */
+    pickByIdentityFacts(matches, facts) {
+        if (!Array.isArray(matches) || matches.length === 0 || !facts) return null;
+        const wantedCountries = new Set((facts.countries || [])
+            .flatMap(code => KinopoiskPersonHtmlService.countryNames(code)));
+        const runtime = Number(facts.runtime) || 0;
+        const kept = matches.filter(movie => {
+            let agrees = 0;
+            const countries = (movie.countries || []).map(name => KinopoiskPersonHtmlService.normalizeCountry(name)).filter(Boolean);
+            if (countries.length && wantedCountries.size) {
+                if (!countries.some(name => wantedCountries.has(name))) return false;
+                agrees += 1;
+            }
+            const minutes = Number(movie.runtimeMinutes) || 0;
+            if (minutes > 0 && runtime > 0 && movie.type !== 'series') {
+                const delta = Math.abs(minutes - runtime);
+                if (delta > 15) return false;
+                if (delta <= 5) agrees += 1;
+            }
+            return agrees > 0;
+        });
+        return kept.length === 1 ? kept[0] : null;
+    }
+
+    static normalizeCountry(name) {
+        return String(name || '').toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    }
+
+    /** The names Kinopoisk may give a country (ISO 3166 code), normalized. */
+    static countryNames(code) {
+        const iso = String(code || '').trim().toUpperCase();
+        if (!/^[A-Z]{2}$/.test(iso)) return [];
+        const names = [...(KinopoiskPersonHtmlService.COUNTRY_ALIASES[iso] || [])];
+        try {
+            names.push(new Intl.DisplayNames(['ru'], { type: 'region' }).of(iso));
+        } catch {
+            // Without Intl names only the aliases are compared.
+        }
+        return names.map(name => KinopoiskPersonHtmlService.normalizeCountry(name)).filter(Boolean);
+    }
+
+    /** Search results that match one of the titles, the media type and the year. */
+    _matchingMovieSearchResults(results, candidateTitles, year, options = {}) {
         const movies = Array.isArray(results)
             ? results.filter(item => Number(item?.id) > 0 && (item.type === 'film' || item.type === 'series'))
             : [];
-        if (movies.length === 0) return null;
+        if (movies.length === 0) return [];
 
         const wanted = candidateTitles.map(title => this._normalizeMovieTitle(title)).filter(Boolean);
         const targetYear = Number(year) || null;
@@ -865,16 +1006,7 @@ class KinopoiskPersonHtmlService {
             if (wantedKind && mediaType !== wantedKind) return false;
             return !targetYear || Math.abs(movieYear - targetYear) <= (allowYearTolerance ? maxYearDelta : 0);
         });
-        const distinctMatches = [...new Map(matches.map(movie => [Number(movie.id), movie])).values()];
-        if (distinctMatches.length <= 1) return distinctMatches[0] || null;
-        // Several titles share a name. Both names matching are independent evidence;
-        // with no single title like that nothing is guessed, however close the year.
-        const bothNames = distinctMatches.filter(movie => {
-            const title = this._normalizeMovieTitle(movie.title);
-            const original = this._normalizeMovieTitle(movie.originalTitle);
-            return title && original && title !== original && wanted.includes(title) && wanted.includes(original);
-        });
-        return bothNames.length === 1 ? bothNames[0] : null;
+        return [...new Map(matches.map(movie => [Number(movie.id), movie])).values()];
     }
 
     _normalizeSearchMediaType(value) {
@@ -1065,6 +1197,33 @@ class KinopoiskPersonHtmlService {
         return String(value || '').replace(/<[^>]*>/g, ' ');
     }
 }
+
+/** Kinopoisk's own names where they differ from the Russian names Intl gives. */
+KinopoiskPersonHtmlService.COUNTRY_ALIASES = Object.freeze({
+    US: ['США'],
+    KR: ['Корея Южная', 'Южная Корея'],
+    KP: ['Корея Северная', 'КНДР'],
+    GB: ['Великобритания'],
+    SU: ['СССР'],
+    CZ: ['Чехия'],
+    AE: ['ОАЭ'],
+    HK: ['Гонконг'],
+    MO: ['Макао'],
+    TW: ['Тайвань'],
+    IR: ['Иран'],
+    VN: ['Вьетнам'],
+    MK: ['Северная Македония', 'Македония'],
+    MD: ['Молдова'],
+    BY: ['Беларусь'],
+    KG: ['Киргизия', 'Кыргызстан'],
+    LA: ['Лаос'],
+    SY: ['Сирия'],
+    TZ: ['Танзания'],
+    VE: ['Венесуэла'],
+    BO: ['Боливия'],
+    PS: ['Палестина'],
+    CD: ['Конго (ДРК)', 'ДР Конго']
+});
 
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = KinopoiskPersonHtmlService;

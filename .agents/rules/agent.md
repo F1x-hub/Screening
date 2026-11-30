@@ -899,6 +899,12 @@ checklist; `npm run test:visual-design` enforces much of it.
   without `retryAfter` are stale), and a technical search failure writes no negative. The route
   shows `KINOPOISK_NOT_FOUND` only for a search that finished without a card; one that did not
   finish keeps «Повторить».
+- Same-name results (two «Надежда» within the year tolerance) are never guessed from names. With
+  the card's TMDB facts (`getIdentityFacts`: countries, runtime) the search reads the full search
+  page once (`skipGraphql`; GraphQL suggest has no such fields and its query text cannot change)
+  and picks the single result with an agreeing fact and none disagreeing. Still no answer → the
+  film page opens `HomeMatchPicker`; the choice is saved as `userChosen` in
+  `home_kp_html_mapping_v5`, skips the identity check and TTL, and no automatic write replaces it.
 - Non-Russian payloads carry the Russian `searchTitle` for Kinopoisk searches and never wait for
   Russian data. The personal tier waits for auth and never shows the guest CTA while a session is
   being restored.

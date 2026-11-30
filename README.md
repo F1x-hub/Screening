@@ -481,6 +481,9 @@ keeps npm-compatible three-component semver metadata.
 
 ### Features
 
+- A Home or catalogue card the Kinopoisk search cannot match alone now opens «Какой это
+  фильм?» instead of an error: Kinopoisk's results with poster, year, country, running time and
+  director, and the chosen title is remembered for that card.
 - Cards of titles that are not out yet show one «Скоро» badge with a clock on the poster,
   with the year or the premiere date when it is known («Скоро · 2027», «Скоро · 18 дек.»),
   instead of two empty «КП —» and «IMDb —» badges.
@@ -688,6 +691,9 @@ keeps npm-compatible three-component semver metadata.
 
 ### Fixes
 
+- Cards whose name several Kinopoisk titles share (TMDB's 호프, «Надежда» 2026) open the right
+  film and get its ratings: the search compares TMDB's countries and running time with the
+  Kinopoisk search page instead of giving up with «Этого фильма нет в Kinopoisk».
 - Home page: a card with a long genre line («Невероятные приключения ДжоДжо») no longer
   widens its column and stretches the whole row; the line ends with an ellipsis and all
   six cards keep one width.

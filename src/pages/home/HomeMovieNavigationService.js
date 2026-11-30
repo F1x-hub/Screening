@@ -3,8 +3,11 @@
  * This service never calls the Kinopoisk API.
  */
 class HomeMovieNavigationService {
-    constructor({ kinopoiskService = null, htmlSearchService = null, idMappingService = null } = {}) {
+    constructor({ kinopoiskService = null, htmlSearchService = null, idMappingService = null, tmdbService = null } = {}) {
         this.kinopoiskService = kinopoiskService;
+        // Read only when Kinopoisk shows several titles with the requested name.
+        this.tmdbService = tmdbService;
+        this.identityFactsCache = new Map();
         // Created on first use: only the film page's known-mapping check needs it.
         this.idMappingService = idMappingService;
         this.htmlSearchService = htmlSearchService || (
@@ -125,6 +128,7 @@ class HomeMovieNavigationService {
     }
 
     _isUsableMapping(cached, item, mediaType) {
+        if (cached?.userChosen === true && cached.status === 'resolved' && Number(cached.kpId) > 0) return true;
         const cacheAge = Date.now() - Number(cached?.updatedAt);
         return cached?.status === 'resolved' && cached.verified === true && Number(cached.kpId) > 0
             && cacheAge >= 0 && cacheAge < this.resolvedCacheTtlMs
@@ -189,7 +193,10 @@ class HomeMovieNavigationService {
             // Identity and rating are separate contracts. A search card can
             // expose a valid KP ID before its numeric rating is rendered.
             requireRating: false,
-            reportFailure: true
+            reportFailure: true,
+            // Same-name titles are told apart by TMDB's countries and running time.
+            factsKey: key,
+            identityFacts: () => this._identityFacts(tmdbId, mediaType)
         });
         if (result?.failed) {
             // The search did not run to completion: no negative mapping, so
@@ -261,6 +268,61 @@ class HomeMovieNavigationService {
             imdbId: result.imdbId || null,
             source: 'kinopoisk-html'
         };
+    }
+
+    /** TMDB's countries and running time for a title, once per service. */
+    _identityFacts(tmdbId, mediaType) {
+        const key = `${mediaType}:${tmdbId}`;
+        if (!this.identityFactsCache.has(key)) {
+            const tmdb = this.tmdbService
+                || globalThis.firebaseManager?.getTMDBService?.()
+                || (typeof TMDBService !== 'undefined' ? new TMDBService() : null);
+            const promise = typeof tmdb?.getIdentityFacts === 'function'
+                ? tmdb.getIdentityFacts(tmdbId, mediaType).catch(error => {
+                    this.identityFactsCache.delete(key);
+                    throw error;
+                })
+                : Promise.resolve(null);
+            this.identityFactsCache.set(key, promise);
+        }
+        return this.identityFactsCache.get(key);
+    }
+
+    /**
+     * Saves the Kinopoisk title a person picked for a TMDB card. It is their answer,
+     * so it needs no title or year check and does not expire; the card and its route
+     * open it from then on.
+     * @param {Object} item - the card (tmdbId, mediaType)
+     * @param {Object} choice - a search result: id, type, title, originalTitle, year, kpRating
+     * @returns {Promise<number|null>} the Kinopoisk ID saved
+     */
+    async rememberChoice(item = {}, choice = {}) {
+        const tmdbId = Number(item.tmdbId || item.id);
+        const kpId = Number(choice.id || choice.kinopoiskId);
+        if (!Number.isSafeInteger(tmdbId) || tmdbId <= 0 || !Number.isSafeInteger(kpId) || kpId <= 0) return null;
+        const mediaType = this._normalizeMediaType(item.mediaType || item.type);
+        const key = `${mediaType}:${tmdbId}`;
+        await this._writeCache({
+            [key]: {
+                status: 'resolved',
+                kpId,
+                tmdbId,
+                mediaType,
+                title: String(choice.title || choice.name || '').trim(),
+                originalTitle: String(choice.originalTitle || '').trim() || null,
+                year: Number(choice.year) || null,
+                resolvedMediaType: this._normalizeMediaType(choice.type === 'series' ? 'tv' : (choice.mediaType || 'movie')),
+                source: 'user-choice',
+                verified: true,
+                userChosen: true,
+                kpRating: Number(choice.kpRating) || 0,
+                kpVotes: Number(choice.kpVotes) || 0,
+                imdbRating: 0,
+                imdbId: null,
+                updatedAt: Date.now()
+            }
+        });
+        return kpId;
     }
 
     _requestedTitles(item) {
@@ -397,6 +459,8 @@ class HomeMovieNavigationService {
             const merged = { ...latest };
             Object.entries(cache).forEach(([key, value]) => {
                 const previous = merged[key];
+                // A person's own choice is replaced only by another choice.
+                if (previous?.userChosen === true && value?.userChosen !== true) return;
                 if (!previous || Number(value?.updatedAt) >= Number(previous?.updatedAt)) {
                     merged[key] = value;
                 }

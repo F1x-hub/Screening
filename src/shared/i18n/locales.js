@@ -3101,6 +3101,17 @@ export const locales = {
         },
         movie_details: {
             loading: "Loading movie info...",
+            match_picker: {
+                title: "Which title is it?",
+                message: "Kinopoisk has no exact match for “{title}”. Pick the right one and the extension will remember it.",
+                loading: "Searching Kinopoisk…",
+                none: "None of these",
+                series: "series",
+                director: "Director: {name}",
+                minutes: "{m} min",
+                hours: "{h} h",
+                hours_minutes: "{h} h {m} min"
+            },
             continue_action: "Continue",
             continue_from: "Continue from {time}",
             continue_from_aria: "Continue {title} from {time}",
@@ -6756,6 +6767,17 @@ export const locales = {
         },
         movie_details: {
             loading: "Загрузка информации о фильме...",
+            match_picker: {
+                title: "Какой это фильм?",
+                message: "На Кинопоиске нет точного совпадения для «{title}». Выберите нужный фильм — расширение запомнит выбор.",
+                loading: "Ищем на Кинопоиске…",
+                none: "Нет нужного",
+                series: "сериал",
+                director: "Режиссёр: {name}",
+                minutes: "{m} мин",
+                hours: "{h} ч",
+                hours_minutes: "{h} ч {m} мин"
+            },
             continue_action: "Продолжить",
             continue_from: "Продолжить с {time}",
             continue_from_aria: "Продолжить «{title}» с {time}",

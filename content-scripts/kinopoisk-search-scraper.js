@@ -45,6 +45,8 @@
                         const votesElement = resultRoot.querySelector('[class*="kinopoiskCount"]');
                         const kpRating = parseSearchNumber(ratingElement?.textContent || '');
                         const kpVotes = parseSearchInteger(votesElement?.textContent || '');
+                        const facts = parseSearchResultFacts(resultRoot);
+                        const posterUrl = normalizeKinopoiskPosterUrl(resultRoot.querySelector?.('img')?.getAttribute('src'));
 
                         items.push({
                             type,
@@ -53,7 +55,9 @@
                             ...(originalTitle ? { originalTitle } : {}),
                             ...(yearMatch ? { year: Number(yearMatch[1]) } : {}),
                             ...(kpRating > 0 ? { kpRating } : {}),
-                            ...(kpVotes > 0 ? { kpVotes } : {})
+                            ...(kpVotes > 0 ? { kpVotes } : {}),
+                            ...facts,
+                            ...(posterUrl ? { posterUrl } : {})
                         });
                     }
                 }
@@ -61,6 +65,35 @@
         });
 
         return items;
+    }
+
+    /**
+     * What a search result tells apart from its titles: the countries and director
+     * («Корея Южная • фантастика  Режиссёр: На Хон-джин») and a film's running time
+     * («, 2026, 2 ч 36 мин»). Titles that share a name are told apart by these.
+     * @param {Element} resultRoot
+     * @returns {{countries?: string[], director?: string, runtimeMinutes?: number}}
+     */
+    function parseSearchResultFacts(resultRoot) {
+        const secondary = Array.from(resultRoot?.querySelectorAll?.('[class*="secondaryText"]') || [])
+            .map(element => element.textContent || '').join(' ');
+        const runtime = secondary.match(/(?:(\d+)\s*ч)?\s*(?:(\d+)\s*мин)/);
+        const hoursOnly = secondary.match(/(\d+)\s*ч(?!\s*\d)/);
+        const runtimeMinutes = runtime
+            ? (Number(runtime[1]) || 0) * 60 + (Number(runtime[2]) || 0)
+            : (hoursOnly ? Number(hoursOnly[1]) * 60 : 0);
+        const infoLine = Array.from(resultRoot?.querySelectorAll?.('[class*="truncatedText"]') || [])
+            .map(element => String(element.textContent || '').replace(/\s+/g, ' ').trim())
+            .find(text => text.includes('•') || /Режисс[её]р/i.test(text)) || '';
+        const countries = infoLine.includes('•')
+            ? infoLine.split('•')[0].split(',').map(name => name.trim()).filter(Boolean)
+            : [];
+        const director = infoLine.match(/Режисс[её]р:\s*(.+)$/i)?.[1]?.trim() || '';
+        return {
+            ...(countries.length ? { countries } : {}),
+            ...(director ? { director } : {}),
+            ...(runtimeMinutes > 0 ? { runtimeMinutes } : {})
+        };
     }
 
     function getRatingHydrationState(root = document) {
@@ -526,6 +559,7 @@
     if (typeof module !== 'undefined' && module.exports) {
         module.exports = {
             extractSearchItemsFromDOM,
+            parseSearchResultFacts,
             extractSimilarMoviesFromDOM,
             getRatingHydrationState,
             isChallengeOrCaptchaPage,
