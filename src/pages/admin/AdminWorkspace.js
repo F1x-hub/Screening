@@ -116,6 +116,8 @@
 
         if (!alreadyShown) {
             this.ensureSectionLoaded(section);
+            // The queue may already be loaded by the overview; the automatic check starts on opening.
+            if (section === 'tmdb-fallbacks') this.maybeStartIdentityAutoRun?.();
             if (window.scrollY > 0) window.scrollTo({ top: 0 });
         }
         if (options.focus) {
@@ -289,8 +291,8 @@
         } else if (this.identityCounts?.total > 0) {
             const parts = [];
             if (this.identityCounts.critical) parts.push(`${this.identityCounts.critical} влияют на Главную`);
-            if (this.identityCounts.all) parts.push(`TMDB → Кинопоиск: ${this.identityCounts.all}`);
-            if (this.identityCounts.imdb) parts.push(`Кинопоиск → IMDb: ${this.identityCounts.imdb}`);
+            if (this.identityCounts.home) parts.push(`Главная: ${this.identityCounts.home}`);
+            if (this.identityCounts.ratings) parts.push(`оценки без IMDb: ${this.identityCounts.ratings}`);
             add({ tone: 'warning', title: `${plural(this.identityCounts.total, ['тайтл ждёт', 'тайтла ждут', 'тайтлов ждут'])} проверки ID`, detail: parts.join(' · '), action: 'Проверить', section: 'tmdb-fallbacks' });
         }
 
@@ -502,7 +504,6 @@
             $('livePlannerAdd')?.click();
         } else if (action === 'manual-mapping') {
             this.showSection('tmdb-fallbacks');
-            this.switchIdentitySubtab?.('tmdb-to-kp');
             const input = $('manualMapTmdbId');
             input?.scrollIntoView({ block: 'center' });
             input?.focus({ preventScroll: true });
@@ -591,10 +592,15 @@
             results.push({ kind: 'user', group: 'Пользователи', label: user.displayName || 'Пользователь без имени', meta: user.email || user.id, user });
         });
 
-        (this.unmappedQueueData || []).forEach((item) => {
-            const haystack = `${item.title || ''} ${item.originalTitle || ''} ${item.tmdbId || ''}`.toLowerCase();
+        (this.identityTasks || this.unmappedQueueData || []).forEach((item) => {
+            const isRatings = item.kind === 'ratings';
+            const haystack = `${item.title || ''} ${item.originalTitle || ''} ${item.tmdbId || ''} ${item.kinopoiskId || ''}`.toLowerCase();
             if (!haystack.includes(query)) return;
-            results.push({ kind: 'identity', group: 'Проверка ID', label: item.title || item.originalTitle || `TMDB ${item.tmdbId}`, meta: `${item.year || 'год неизвестен'} · TMDB ${item.mediaType}:${item.tmdbId}`, key: item.key });
+            const label = item.title || item.originalTitle || (isRatings ? `Кинопоиск ${item.kinopoiskId}` : `TMDB ${item.tmdbId}`);
+            const meta = isRatings
+                ? `${item.year || 'год неизвестен'} · Кинопоиск ${item.kinopoiskId} · нужен IMDb`
+                : `${item.year || 'год неизвестен'} · TMDB ${item.mediaType}:${item.tmdbId}`;
+            results.push({ kind: 'identity', group: 'Проверка ID', label, meta, key: item.key });
         });
 
         const numeric = query.match(/^\d{2,}$/);
@@ -688,11 +694,9 @@
             $('userDetailPanel')?.scrollIntoView({ block: 'nearest' });
         } else if (item.kind === 'identity') {
             this.showSection('tmdb-fallbacks');
-            this.switchIdentitySubtab?.('tmdb-to-kp');
             this.selectIdentityTask?.(item.key, { focus: true });
         } else if (item.kind === 'manual-tmdb') {
             this.showSection('tmdb-fallbacks');
-            this.switchIdentitySubtab?.('tmdb-to-kp');
             const tmdbInput = $('manualMapTmdbId');
             if (tmdbInput) {
                 tmdbInput.value = item.tmdbId;

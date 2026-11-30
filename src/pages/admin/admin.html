@@ -418,12 +418,12 @@
                             </div>
                         </div>
 
-                        <!-- TMDB fallback & Manual Mapping Pane -->
+                        <!-- «Проверка ID»: one queue, checked automatically -->
                         <div class="settings-pane" id="pane-tmdb-fallbacks">
                             <div class="pane-header admin-pane-header">
                                 <div>
-                                    <h2>Связывание и проверка ID</h2>
-                                    <p>Ручной маппинг TMDB → Кинопоиск (для Главной страницы) и привязка IMDb ID для Кинопоиска.</p>
+                                    <h2>Проверка ID</h2>
+                                    <p>Связи TMDB ↔ Кинопоиск для Главной и IMDb ID для оценок в одной очереди.</p>
                                 </div>
                                 <div class="pane-actions">
                                     <button id="refreshTmdbFallbacksBtn" class="button-refresh" type="button">Обновить</button>
@@ -441,176 +441,127 @@
                                         </p>
                                     </div>
                                     <button id="startIdentityWorkflowBtn" class="identity-workspace-cta" type="button" hidden>
-                                        Открыть задачи
-                                    </button>
-                                </div>
-                                <div class="identity-workstream-list" aria-label="Очереди проверки">
-                                    <button class="identity-workstream-card" data-identity-subtab="tmdb-to-kp" type="button">
-                                        <span class="identity-workstream-label">Главная · TMDB → Кинопоиск</span>
-                                        <strong id="identityTmdbSummaryCount">0</strong>
-                                        <span class="identity-workstream-state" id="identityTmdbSummaryState">Нет активных задач</span>
-                                    </button>
-                                    <button class="identity-workstream-card" data-identity-subtab="kp-to-imdb" type="button">
-                                        <span class="identity-workstream-label">Оценки · Кинопоиск → IMDb</span>
-                                        <strong id="identityImdbSummaryCount">0</strong>
-                                        <span class="identity-workstream-state" id="identityImdbSummaryState">Нет активных задач</span>
+                                        К очереди
                                     </button>
                                 </div>
                             </section>
 
-                            <!-- Sub-tabs navigation -->
-                            <div class="admin-subtabs" role="tablist" aria-label="Тип проверки идентификаторов">
-                                <button class="admin-subtab-btn active" id="tab-tmdb-to-kp" data-subtab="tmdb-to-kp" type="button" role="tab" aria-selected="true" aria-controls="subtab-tmdb-to-kp">
-                                    TMDB → Кинопоиск (Главная) <span class="badge-count-inline" id="unmappedTmdbCountBadge">0</span>
-                                </button>
-                                <button class="admin-subtab-btn" id="tab-kp-to-imdb" data-subtab="kp-to-imdb" type="button" role="tab" aria-selected="false" aria-controls="subtab-kp-to-imdb">
-                                    Кинопоиск → IMDb (Оценки) <span class="badge-count-inline" id="kpMissingImdbCountBadge">0</span>
-                                </button>
-                            </div>
+                            <!-- The one queue: Home titles without a Kinopoisk card and Kinopoisk films without an IMDb ID -->
+                            <div class="settings-section" style="margin-bottom: 24px;">
+                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                                    <div>
+                                        <h3 class="admin-section-title">Очередь проверки</h3>
+                                        <p class="admin-section-subtitle">Тайтлы Главной без карточки Кинопоиска и фильмы Кинопоиска без IMDb ID для оценок. Топ-12 Главной идут первыми.</p>
+                                    </div>
+                                    <div style="display: flex; gap: 8px; align-items: center;">
+                                        <button id="clearUnmappedQueueBtn" class="btn btn-secondary admin-btn-sm" type="button">Очистить очередь Главной</button>
+                                    </div>
+                                </div>
 
-                            <!-- Sub-tab 1: TMDB -> Kinopoisk Manual Mapping -->
-                            <div class="admin-subtab-content" id="subtab-tmdb-to-kp" role="tabpanel" aria-labelledby="tab-tmdb-to-kp">
-                                <!-- Manual Quick Mapping Form -->
-                                <div class="tmdb-form-card">
-                                    <h3 class="tmdb-form-title">Добавить связь вручную</h3>
-                                    <p class="tmdb-form-desc">Сначала проверим карточку Кинопоиска, затем вы подтвердите связь для Главной страницы.</p>
-                                    <form id="quickManualMappingForm" class="tmdb-form-grid">
-                                        <div class="tmdb-form-group">
-                                            <label class="tmdb-form-label" for="manualMapMediaType">Тип медиа</label>
-                                            <select id="manualMapMediaType" class="tmdb-select">
-                                                <option value="tv">Сериал / Аниме (tv)</option>
-                                                <option value="movie">Фильм (movie)</option>
+                                <!-- AI judge (DeepSeek through the identityAiJudge function) -->
+                                <div class="identity-ai" id="identityAiPanel">
+                                    <div class="identity-ai-head">
+                                        <div class="identity-ai-text">
+                                            <h4 class="identity-ai-title">Автопроверка</h4>
+                                            <p class="identity-ai-status" id="identityAiStatus" aria-live="polite">Сначала внешние ID и поиск по названию, году и типу, затем DeepSeek. Вам остаются только спорные тайтлы.</p>
+                                        </div>
+                                        <div class="identity-ai-actions">
+                                            <button id="identityAiRunBtn" class="btn btn-primary admin-btn-sm" type="button">Разобрать очередь сейчас</button>
+                                            <button id="identityAiStopBtn" class="btn btn-secondary admin-btn-sm" type="button" hidden>Остановить</button>
+                                        </div>
+                                    </div>
+                                    <div class="identity-ai-settings">
+                                        <label class="identity-ai-field" for="identityAiModel">
+                                            <span>Модель</span>
+                                            <select id="identityAiModel" class="admin-input">
+                                                <option value="deepseek-flash">deepseek-flash</option>
                                             </select>
-                                        </div>
-                                        <div class="tmdb-form-group">
-                                            <label class="tmdb-form-label" for="manualMapTmdbId">TMDB ID / ссылка</label>
-                                            <input type="text" id="manualMapTmdbId" class="tmdb-input" placeholder="например, 312949" required>
-                                        </div>
-                                        <div class="tmdb-form-group">
-                                            <label class="tmdb-form-label" for="manualMapKpId">Kinopoisk ID / ссылка</label>
-                                            <input type="text" id="manualMapKpId" class="tmdb-input" placeholder="например, 5912401" required>
-                                        </div>
-                                        <div class="tmdb-form-group">
-                                            <label class="tmdb-form-label" for="manualMapTitle">Название (опционально)</label>
-                                            <input type="text" id="manualMapTitle" class="tmdb-input" placeholder="Название тайтла">
-                                        </div>
-                                        <div>
-                                            <button type="submit" class="tmdb-btn-bind">Проверить кандидата</button>
-                                        </div>
-                                    </form>
-                                    <div id="quickManualMappingPreview" class="identity-manual-preview" aria-live="polite"></div>
-                                </div>
-
-                                <!-- Unmapped Queue from Discovery -->
-                                <div class="settings-section" style="margin-bottom: 24px;">
-                                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                                        <div>
-                                            <h3 class="admin-section-title">Приоритетная очередь новинок TMDB</h3>
-                                            <p class="admin-section-subtitle">Тайтлы с Главной, требующие ручной привязки к Кинопоиску, отсортированные по влиянию на Top-12.</p>
-                                        </div>
-                                        <div style="display: flex; gap: 8px; align-items: center;">
-                                            <button id="autoMapQueueBtn" class="btn-primary admin-btn-sm admin-btn-sm--icon" type="button">
-                                                <svg data-icon="BOLT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 2.6L4.4 11H9.4L8.6 17.4L15.6 8.6H10.2Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M11 2.6L4.4 11H9.4L8.6 17.4L15.6 8.6H10.2Z"/></svg>
-                                                Автоматически сопоставить очередь
-                                            </button>
-                                            <button id="clearUnmappedQueueBtn" class="btn btn-secondary admin-btn-sm" type="button">Очистить очередь</button>
-                                        </div>
-                                    </div>
-
-                                    <!-- AI judge (DeepSeek through the identityAiJudge function) -->
-                                    <div class="identity-ai" id="identityAiPanel">
-                                        <div class="identity-ai-head">
-                                            <div class="identity-ai-text">
-                                                <h4 class="identity-ai-title">ИИ-проверка</h4>
-                                                <p class="identity-ai-status" id="identityAiStatus" aria-live="polite">DeepSeek выбирает карточку Кинопоиска; ключ хранится в «API-ключах».</p>
-                                            </div>
-                                            <div class="identity-ai-actions">
-                                                <button id="identityAiRunBtn" class="btn btn-primary admin-btn-sm" type="button">Прогнать очередь через ИИ</button>
-                                                <button id="identityAiStopBtn" class="btn btn-secondary admin-btn-sm" type="button" hidden>Остановить</button>
-                                            </div>
-                                        </div>
-                                        <div class="identity-ai-settings">
-                                            <label class="identity-ai-field" for="identityAiModel">
-                                                <span>Модель</span>
-                                                <select id="identityAiModel" class="admin-input">
-                                                    <option value="deepseek-flash">deepseek-flash</option>
-                                                </select>
-                                            </label>
-                                            <label class="identity-ai-field" for="identityAiThreshold">
-                                                <span>Сам решает от уверенности</span>
-                                                <select id="identityAiThreshold" class="admin-input">
-                                                    <option value="0.8">80%</option>
-                                                    <option value="0.85">85%</option>
-                                                    <option value="0.9">90%</option>
-                                                    <option value="0.95">95%</option>
-                                                    <option value="1">Никогда, только подсказки</option>
-                                                </select>
-                                            </label>
-                                            <label class="live-switch identity-ai-switch"><input id="identityAiAutoAsk" type="checkbox"><span class="live-switch__track" aria-hidden="true"></span>Спрашивать ИИ, когда открываю тайтл</label>
-                                            <p class="identity-ai-usage" id="identityAiUsage">Запросов к ИИ пока не было.</p>
-                                            <button id="identityAiResetUsageBtn" class="identity-ai-link" type="button">Сбросить счётчик</button>
-                                        </div>
-                                    </div>
-
-                                    <!-- Priority & Category Filters -->
-                                    <div class="queue-filter-bar" id="tmdbQueueFilterBar">
-                                        <button class="queue-filter-btn active" data-filter="all" type="button">Все <span class="badge-count-inline" id="filterCountAll">0</span></button>
-                                        <button class="queue-filter-btn" data-filter="critical" type="button"><svg data-icon="FIRE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.4 2.6C10.8 5.8 15.8 7.4 15.8 12A5.8 5.6 0 0 1 4.2 12C4.2 10 5.2 8.6 6.4 7.6C6.8 8.8 7.4 9.4 8.2 9.6C9.2 7.6 8.8 4.8 10.4 2.6Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3.23L10 17.6C13.21 17.6 15.8 15.09 15.8 12C15.8 7.4 10.8 5.8 10.4 2.6C10.25 2.8 10.12 3.01 10 3.23Z"/></svg> Топ-12 Главной <span class="badge-count-inline" id="filterCountCritical">0</span></button>
-                                        <button class="queue-filter-btn" data-filter="films" type="button">Фильмы <span class="badge-count-inline" id="filterCountFilms">0</span></button>
-                                        <button class="queue-filter-btn" data-filter="series" type="button">Сериалы <span class="badge-count-inline" id="filterCountSeries">0</span></button>
-                                        <button class="queue-filter-btn" data-filter="cartoons" type="button">Мультфильмы <span class="badge-count-inline" id="filterCountCartoons">0</span></button>
-                                        <button class="queue-filter-btn" data-filter="anime" type="button">Аниме <span class="badge-count-inline" id="filterCountAnime">0</span></button>
-                                        <button class="queue-filter-btn" data-filter="snoozed" type="button">Отложенные <span class="badge-count-inline" id="filterCountSnoozed">0</span></button>
-                                    </div>
-
-                                    <div class="identity-focus" id="tmdbFocusWorkspace">
-                                        <div id="tmdbUnmappedList" class="identity-queue" aria-label="Очередь TMDB">
-                                            <div class="reports-loading">Загрузка очереди TMDB…</div>
-                                        </div>
-                                        <section class="identity-task" id="tmdbTaskPanel" aria-label="Текущая задача" aria-live="polite">
-                                            <p class="identity-task-empty">Выберите тайтл в очереди слева.</p>
-                                        </section>
+                                        </label>
+                                        <label class="identity-ai-field" for="identityAiThreshold">
+                                            <span>Сохранять сама от уверенности</span>
+                                            <select id="identityAiThreshold" class="admin-input">
+                                                <option value="0.8">80%</option>
+                                                <option value="0.85">85%</option>
+                                                <option value="0.9">90%</option>
+                                                <option value="0.95">95%</option>
+                                                <option value="1">Никогда, только подсказки</option>
+                                            </select>
+                                        </label>
+                                        <label class="live-switch identity-ai-switch"><input id="identityAiAutoRun" type="checkbox"><span class="live-switch__track" aria-hidden="true"></span>Разбирать очередь сама, когда открываю раздел</label>
+                                        <p class="identity-ai-usage" id="identityAiUsage">Запросов к ИИ пока не было.</p>
+                                        <button id="identityAiResetUsageBtn" class="identity-ai-link" type="button">Сбросить счётчик</button>
                                     </div>
                                 </div>
 
-                                <!-- Active Manual Mappings -->
-                                <div class="settings-section">
-                                    <div class="admin-section-head">
-                                        <div>
-                                            <h3 class="admin-section-title">Активные ручные привязки</h3>
-                                            <p style="margin: 4px 0 0; color: var(--text-secondary); font-size: 0.8rem;">Подтверждённые связи публикуются в общей базе для авторизованных пользователей.</p>
-                                        </div>
-                                        <div style="display: flex; gap: 8px;">
-                                            <button id="publishManualMappingsBtn" class="btn btn-secondary admin-btn-sm" type="button">Опубликовать локальные связи</button>
-                                            <button id="exportManualMappingsBtn" class="btn btn-secondary admin-btn-sm" type="button">Экспорт JSON</button>
-                                            <button id="importManualMappingsBtn" class="btn btn-secondary admin-btn-sm" type="button">Импорт JSON</button>
-                                            <input type="file" id="importManualMappingsFile" accept=".json" style="display: none;">
-                                        </div>
+                                <!-- Priority & Category Filters -->
+                                <div class="queue-filter-bar" id="tmdbQueueFilterBar">
+                                    <button class="queue-filter-btn active" data-filter="all" type="button">Все <span class="badge-count-inline" id="filterCountAll">0</span></button>
+                                    <button class="queue-filter-btn" data-filter="critical" type="button"><svg data-icon="FIRE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.4 2.6C10.8 5.8 15.8 7.4 15.8 12A5.8 5.6 0 0 1 4.2 12C4.2 10 5.2 8.6 6.4 7.6C6.8 8.8 7.4 9.4 8.2 9.6C9.2 7.6 8.8 4.8 10.4 2.6Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3.23L10 17.6C13.21 17.6 15.8 15.09 15.8 12C15.8 7.4 10.8 5.8 10.4 2.6C10.25 2.8 10.12 3.01 10 3.23Z"/></svg> Топ-12 Главной <span class="badge-count-inline" id="filterCountCritical">0</span></button>
+                                    <button class="queue-filter-btn" data-filter="home" type="button">Главная <span class="badge-count-inline" id="filterCountHome">0</span></button>
+                                    <button class="queue-filter-btn" data-filter="ratings" type="button">Оценки без IMDb <span class="badge-count-inline" id="filterCountRatings">0</span></button>
+                                    <button class="queue-filter-btn" data-filter="snoozed" type="button">Отложенные <span class="badge-count-inline" id="filterCountSnoozed">0</span></button>
+                                </div>
+
+                                <div class="identity-focus" id="tmdbFocusWorkspace">
+                                    <div id="tmdbUnmappedList" class="identity-queue" aria-label="Очередь проверки">
+                                        <div class="reports-loading">Загрузка очереди…</div>
                                     </div>
-                                    <div id="tmdbManualMappingsList">
-                                        <div class="reports-loading">Загрузка списка привязок...</div>
-                                    </div>
+                                    <section class="identity-task" id="tmdbTaskPanel" aria-label="Текущая задача" aria-live="polite">
+                                        <p class="identity-task-empty">Выберите тайтл в очереди слева.</p>
+                                    </section>
                                 </div>
                             </div>
 
-                            <!-- Sub-tab 2: Kinopoisk -> IMDb Fallback Queue -->
-                            <div class="admin-subtab-content" id="subtab-kp-to-imdb" role="tabpanel" aria-labelledby="tab-kp-to-imdb" hidden>
-                                <div class="settings-section">
-                                    <div class="admin-section-head">
-                                        <div>
-                                            <h3 class="admin-section-title">Фильмы Кинопоиска без IMDb ID</h3>
-                                            <p class="admin-section-subtitle">Фильмы, для которых КП не передал IMDb ID. Укажите проверенный ID в формате tt1234567.</p>
-                                        </div>
-                                        <button id="autoMapKpToImdbBtn" class="btn-primary admin-btn-sm admin-btn-sm--icon" type="button">
-                                            <svg data-icon="BOLT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 2.6L4.4 11H9.4L8.6 17.4L15.6 8.6H10.2Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M11 2.6L4.4 11H9.4L8.6 17.4L15.6 8.6H10.2Z"/></svg>
-                                            Авто-поиск IMDb через TMDB
-                                        </button>
+                            <!-- Active Manual Mappings -->
+                            <div class="settings-section">
+                                <div class="admin-section-head">
+                                    <div>
+                                        <h3 class="admin-section-title">Активные ручные привязки</h3>
+                                        <p style="margin: 4px 0 0; color: var(--text-secondary); font-size: 0.8rem;">Подтверждённые связи публикуются в общей базе для авторизованных пользователей.</p>
                                     </div>
-                                    <div class="tmdb-fallback-list" id="tmdbFallbacksList">
-                                        <div class="reports-loading">Загрузка очереди...</div>
+                                    <div style="display: flex; gap: 8px;">
+                                        <button id="publishManualMappingsBtn" class="btn btn-secondary admin-btn-sm" type="button">Опубликовать локальные связи</button>
+                                        <button id="exportManualMappingsBtn" class="btn btn-secondary admin-btn-sm" type="button">Экспорт JSON</button>
+                                        <button id="importManualMappingsBtn" class="btn btn-secondary admin-btn-sm" type="button">Импорт JSON</button>
+                                        <input type="file" id="importManualMappingsFile" accept=".json" style="display: none;">
                                     </div>
                                 </div>
+                                <div id="tmdbManualMappingsList">
+                                    <div class="reports-loading">Загрузка списка привязок...</div>
+                                </div>
                             </div>
+
+                            <!-- Manual Quick Mapping Form -->
+                            <div class="tmdb-form-card">
+                                <h3 class="tmdb-form-title">Добавить связь вручную</h3>
+                                <p class="tmdb-form-desc">Сначала проверим карточку Кинопоиска, затем вы подтвердите связь для Главной страницы.</p>
+                                <form id="quickManualMappingForm" class="tmdb-form-grid">
+                                    <div class="tmdb-form-group">
+                                        <label class="tmdb-form-label" for="manualMapMediaType">Тип медиа</label>
+                                        <select id="manualMapMediaType" class="tmdb-select">
+                                            <option value="tv">Сериал / Аниме (tv)</option>
+                                            <option value="movie">Фильм (movie)</option>
+                                        </select>
+                                    </div>
+                                    <div class="tmdb-form-group">
+                                        <label class="tmdb-form-label" for="manualMapTmdbId">TMDB ID / ссылка</label>
+                                        <input type="text" id="manualMapTmdbId" class="tmdb-input" placeholder="например, 312949" required>
+                                    </div>
+                                    <div class="tmdb-form-group">
+                                        <label class="tmdb-form-label" for="manualMapKpId">Kinopoisk ID / ссылка</label>
+                                        <input type="text" id="manualMapKpId" class="tmdb-input" placeholder="например, 5912401" required>
+                                    </div>
+                                    <div class="tmdb-form-group">
+                                        <label class="tmdb-form-label" for="manualMapTitle">Название (опционально)</label>
+                                        <input type="text" id="manualMapTitle" class="tmdb-input" placeholder="Название тайтла">
+                                    </div>
+                                    <div>
+                                        <button type="submit" class="tmdb-btn-bind">Проверить кандидата</button>
+                                    </div>
+                                </form>
+                                <div id="quickManualMappingPreview" class="identity-manual-preview" aria-live="polite"></div>
+                            </div>
+
                         </div>
 
                         <!-- Firestore Usage Pane -->

@@ -1655,6 +1655,8 @@ class IdMappingService {
                 verdict: String(note.verdict || ''),
                 reason: String(note.reason || '').slice(0, 200),
                 model: String(note.model || '').slice(0, 64),
+                // The Kinopoisk card the check leaned to, offered to the admin first.
+                suggestion: Number.isSafeInteger(Number(note.suggestion)) && Number(note.suggestion) > 0 ? Number(note.suggestion) : null,
                 at: Date.now()
             };
         } else {

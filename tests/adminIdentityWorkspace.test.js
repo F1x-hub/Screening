@@ -11,24 +11,26 @@ const styles = read('src', 'shared', 'styles', 'admin.css');
 
 assert.match(html, /identity-workspace/);
 assert.match(html, /startIdentityWorkflowBtn/);
-assert.match(html, /data-identity-subtab="kp-to-imdb"/);
-assert.match(html, /role="tablist"/);
+// One queue for Home (TMDB → Kinopoisk) and ratings (Kinopoisk → IMDb): no sub-tabs.
+assert.doesNotMatch(html, /data-identity-subtab|admin-subtab|subtab-kp-to-imdb/);
+assert.match(html, /data-filter="home"/);
+assert.match(html, /data-filter="ratings"/);
+assert.match(html, /id="identityAiAutoRun"/);
 assert.match(html, /quickManualMappingPreview/);
 assert.match(html, /Проверить кандидата/);
 assert.match(html, /publishManualMappingsBtn/);
 
-assert.match(script, /renderIdentityWorkspaceSummary\(counts, pendingImdb\)/);
-assert.match(script, /this\.pendingImdbItems = pendingImdb \|\| \[\];/);
-assert.match(script, /const pendingItems = this\.pendingImdbItems \|\| \[\];/);
-assert.match(script, /tmdbCount === 0 && imdbCount > 0/);
-assert.match(script, /this\.switchIdentitySubtab\(recommendedSubtab\)/);
+assert.match(script, /renderIdentityWorkspaceSummary\(counts\)/);
+assert.match(script, /IdentityAiJudgeService\.buildQueueTasks\(this\.unmappedQueueData, this\.pendingImdbItems\)/);
+assert.match(script, /this\.renderRatingsIdentityTask\?\.\(item, panel\)/);
+assert.doesNotMatch(script, /switchIdentitySubtab|renderImdbFallbacksList/);
 assert.match(script, /await this\.verifyQuickManualMapping\(/);
 assert.match(script, /isCompatibleType\(mediaType, kpType, kpMovie\)/);
 assert.match(script, /Подтверждение заблокировано/);
 assert.match(script, /publishLocalManualMappings\(\)/);
 
 assert.match(styles, /\.identity-workspace/);
-assert.match(styles, /\.identity-workstream-list/);
+assert.match(styles, /\.identity-ai-verdict/);
 assert.match(styles, /\.identity-verification-card/);
 assert.match(styles, /@media \(max-width: 640px\)/);
 

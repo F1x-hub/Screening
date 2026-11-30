@@ -74,7 +74,14 @@ class TmdbFallbackQueueService {
         return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
     }
 
-    async saveManualMapping(item, imdbId, adminId) {
+    /**
+     * @param {Object} item - queue item with kinopoiskId
+     * @param {string} imdbId - tt1234567
+     * @param {string} adminId
+     * @param {{tmdbId?:number, via?:string, confidence?:number}} [meta] - how the ID was found
+     *   («Проверка ID»: 'kp' external IDs, 'rules' TMDB search, 'ai' DeepSeek, 'admin' by hand)
+     */
+    async saveManualMapping(item, imdbId, adminId, meta = {}) {
         const normalizedImdbId = imdbId?.trim();
         if (!TmdbFallbackQueueService.isValidImdbId(normalizedImdbId)) {
             throw new Error('IMDb ID must use the format tt1234567');
@@ -82,23 +89,74 @@ class TmdbFallbackQueueService {
         if (!this.db || !item?.kinopoiskId) throw new Error('Movie queue item is missing');
 
         const movieId = String(item.kinopoiskId);
+        const provenance = {};
+        if (Number.isSafeInteger(Number(meta.tmdbId)) && Number(meta.tmdbId) > 0) provenance.tmdbId = Number(meta.tmdbId);
+        if (meta.via) provenance.resolvedVia = String(meta.via).slice(0, 16);
+        if (Number.isFinite(Number(meta.confidence))) provenance.confidence = Number(meta.confidence);
         const batch = this.db.batch();
         batch.set(this.db.collection(this.mappingCollection).doc(movieId), {
             kinopoiskId: Number(item.kinopoiskId),
             imdbId: normalizedImdbId,
+            ...provenance,
             confirmedBy: adminId,
             confirmedAt: firebase.firestore.FieldValue.serverTimestamp()
         });
         batch.set(this.db.collection(this.queueCollection).doc(movieId), {
             status: 'resolved',
             imdbId: normalizedImdbId,
+            ...provenance,
             resolvedBy: adminId,
             resolvedAt: firebase.firestore.FieldValue.serverTimestamp()
         }, { merge: true });
         await batch.commit();
     }
+
+    /**
+     * Keep a film out of the «Проверка ID» queue until `days` pass (no IMDb page yet,
+     * not on TMDB). It stays pending, so it comes back by itself.
+     */
+    async deferItem(kinopoiskId, days, note = null) {
+        if (!this.db || !kinopoiskId) throw new Error('Movie queue item is missing');
+        await this.db.collection(this.queueCollection).doc(String(kinopoiskId)).set({
+            deferredUntil: Date.now() + days * 24 * 60 * 60 * 1000,
+            ...(note ? { aiNote: TmdbFallbackQueueService.cleanNote(note) } : {})
+        }, { merge: true });
+    }
+
+    /** Store the automatic check's last answer on a queue item. */
+    async annotateItem(kinopoiskId, note) {
+        if (!this.db || !kinopoiskId) throw new Error('Movie queue item is missing');
+        await this.db.collection(this.queueCollection).doc(String(kinopoiskId)).set({
+            aiNote: TmdbFallbackQueueService.cleanNote(note)
+        }, { merge: true });
+    }
+
+    /** Fill a queue item that was reported without its name or year («Unknown Title»). */
+    async updateFacts(kinopoiskId, facts) {
+        if (!this.db || !kinopoiskId || !facts) return;
+        const patch = {};
+        if (facts.name) patch.name = String(facts.name).slice(0, 200);
+        if (facts.alternativeName || facts.enName) patch.alternativeName = String(facts.alternativeName || facts.enName).slice(0, 200);
+        if (Number(facts.year) > 0) patch.year = Number(facts.year);
+        if (facts.posterUrl) patch.posterUrl = String(facts.posterUrl).slice(0, 500);
+        if (!Object.keys(patch).length) return;
+        await this.db.collection(this.queueCollection).doc(String(kinopoiskId)).set(patch, { merge: true });
+    }
+
+    static cleanNote(note) {
+        return {
+            verdict: String(note?.verdict || '').slice(0, 20),
+            reason: String(note?.reason || '').slice(0, 200),
+            model: String(note?.model || '').slice(0, 64),
+            suggestion: Number.isSafeInteger(Number(note?.suggestion)) ? Number(note.suggestion) : null,
+            at: Date.now()
+        };
+    }
 }
 
 if (typeof window !== 'undefined') {
     window.TmdbFallbackQueueService = TmdbFallbackQueueService;
+}
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = TmdbFallbackQueueService;
 }

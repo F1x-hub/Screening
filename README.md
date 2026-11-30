@@ -675,19 +675,23 @@ keeps npm-compatible three-component semver metadata.
   games' «Игра окончена» / pause overlay no longer turns its title and score dark on the dark
   board.
 
-- Admin «Проверка ID»: AI check with DeepSeek. Add a DeepSeek key under «API-ключи» (it is
-  stored in Secret Manager like the other keys, and the table shows its balance); the new
-  admin-only `identityAiJudge` function calls DeepSeek, so the key never reaches the page. «Спросить
-  ИИ» on a title searches Kinopoisk by its original and Russian names and returns «Нашёл
-  карточку» (the card opens for «Подтвердить связь»), «На Кинопоиске нет» (snooze for 14 days) or
-  «Не уверен» with the candidates to pick from, each with confidence and short reasons. Empty
-  searches and a single card with the same original title, year and type are settled without the
-  AI. A film card never goes to a TMDB series and a year more than 1 apart (2 for series) turns a
-  match into «Не уверен», whatever the AI says. «Прогнать очередь через ИИ» goes through the
-  visible queue two titles at a time: links above the chosen confidence (80–95%, or «Никогда»)
-  are saved, «нет на Кинопоиске» is snoozed, the rest stays with an «ИИ?» mark and its reason;
-  links it saved carry an «ИИ» mark in the list. The block shows tokens spent and an upper cost
-  estimate, and can ask the AI as soon as a title opens.
+- Admin «Проверка ID» is one automatic queue. The two tabs (TMDB → Кинопоиск for Home,
+  Кинопоиск → IMDb for ratings) are merged: Home titles without a Kinopoisk card and Kinopoisk
+  films without an IMDb ID share one list with «Главная» / «Оценки без IMDb» filters and Home's
+  top 12 first. Opening the section checks every task not looked at for a week, without a click:
+  IDs the catalogs already know (Kinopoisk's own TMDB/IMDb IDs, the app's TMDB → Kinopoisk
+  resolver), then a search by name, year and type (a single exact fit is taken; TMDB is searched
+  again without the year), and only then DeepSeek through the new admin-only `identityAiJudge`
+  function. Answers above the chosen confidence (80–95%, or «Никогда») are saved, a title missing
+  from the other catalog (or on TMDB without an IMDb ID) is deferred for 14 or 30 days, and the
+  rest stays with an «ИИ?» mark, its reason and the best guess opened first, so the admin only
+  confirms. A film never goes to a series and a year more than 1 apart (2 for series) turns a
+  match into «Не уверен», whatever the AI says. Films reported as «Unknown Title» get their name
+  and year from Kinopoisk. A ratings task takes an IMDb ID, an IMDb link or a TMDB link and shows
+  the TMDB title before «Подтвердить»; «Нет на IMDb» defers it. Without a DeepSeek key the check
+  runs on the rules alone. The DeepSeek key goes under «API-ключи» (Secret Manager; the table
+  shows its balance) and never reaches the page; the block shows tokens spent and an upper cost
+  estimate. Links the check saved carry an «ИИ» mark.
 
 ### Fixes
 

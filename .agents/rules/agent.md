@@ -1034,8 +1034,10 @@ checklist; `npm run test:visual-design` enforces much of it.
   a page that needs a dropped field must not use that option. Uploads use versioned names, and the old object is deleted only after the
   document points to the new one. A GIF becomes an animated WebP in the browser
   (`src/shared/utils/animatedWebp.js`, no encoder library) only when that is smaller.
-- Admin: hidden until the Firestore admin check passes; user-facing copy is Russian; TMDB→KP
-  mapping is inspect first, then confirm («Подобрать» only fills the ID to inspect). `AdminWorkspace.js`
+- Admin: hidden until the Firestore admin check passes; user-facing copy is Russian; «Проверка ID» is
+  one queue (`IdentityAiJudgeService.buildQueueTasks`): Home's local unmapped TMDB titles and the
+  Firestore `tmdbFallbackQueue` (Kinopoisk films without an IMDb ID); a manual link is inspect
+  first, then confirm. `AdminWorkspace.js`
   extends `AdminPanelManager` and owns routing (`#section` in the URL), first-show loading
   (`ensureSectionLoaded`) and «Обзор»; `init()` must not await section data. The overview also
   loads approvals, the ID queue, keys, Firestore usage and `getCommunityCounts`, because they feed
@@ -1049,11 +1051,14 @@ checklist; `npm run test:visual-design` enforces much of it.
   `AdminService.updateRatingAsAdmin` and the separate admin `allow update` in the rules (score,
   comment, review, `ratingSource`, timestamps, `adminEditedBy` only). Deleting a rating removes
   only that document; collections live in the author's browser and are not touched.
-  «ИИ-проверка» (`AdminIdentityAi.js`, `IdentityAiJudgeService.js`, `functions/identityAiJudge.js`):
-  the function only answers admins and only judges the candidates the page sent; the page re-checks
-  type and year (`applyGates`) before anything is saved, and only a queue run saves on its own. The
-  AI provenance (`resolvedBy: 'ai'`, `ai`) stays in the local mapping cache: the shared Firestore
-  mapping keeps its fixed field set. Keep `SYSTEM_PROMPT` byte-stable, DeepSeek caches its prefix.
+  Its automatic check (`AdminIdentityAi.js`, `IdentityAiJudgeService.js`, `functions/identityAiJudge.js`)
+  runs on opening the section over tasks not checked for a week (`aiNote.at`); it saves only above the
+  threshold and after the type/year gates (`applyGates`), defers via `snoozedUntil` (Home) or
+  `deferredUntil` (ratings, still `pending`, so no new index). A failed TMDB `external_ids` request is
+  an error, never «no IMDb». The judge function only answers admins and only accepts candidate IDs it
+  was sent. AI provenance for Home stays in the local mapping cache (the shared Firestore mapping keeps
+  its fixed field set); ratings mappings record `resolvedVia`/`tmdbId`. Keep `SYSTEM_PROMPT`
+  byte-stable, DeepSeek caches its prefix.
 - Settings: `settings.js` loads render-blocking from `<head>` and applies the saved language from
   `localStorage['movieExtensionLanguage']` before the first paint. Without a saved language the UI
   follows the browser's locale when it exists, otherwise English. Theme and «Курсор» apply at

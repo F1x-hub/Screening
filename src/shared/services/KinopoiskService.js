@@ -1451,6 +1451,47 @@ class KinopoiskService {
     }
 
     /**
+     * What the admin «Проверка ID» needs to find a Kinopoisk film elsewhere: the raw
+     * card's names, year, type, countries, length and the TMDB/IMDb IDs Kinopoisk
+     * knows. One request, no TMDB enrichment and no fallback queue report.
+     * @param {number|string} movieId - Kinopoisk movie ID
+     * @returns {Promise<Object|null>} null when Kinopoisk has no such card
+     */
+    async getIdentityFacts(movieId) {
+        const url = `${this.baseUrl}${KINOPOISK_CONFIG.ENDPOINTS.MOVIE}/${encodeURIComponent(movieId)}`;
+        const response = await this._fetchWithRotation(url, { method: 'GET', signal: AbortSignal.timeout(12000) });
+        if (response.status === 404) return null;
+        if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+        const movie = await response.json();
+        const kpId = Number(movie?.id || movie?.kinopoiskId);
+        if (!Number.isSafeInteger(kpId) || kpId <= 0) return null;
+        const names = (list) => (Array.isArray(list)
+            ? list.map((entry) => (typeof entry === 'string' ? entry : entry?.name)).filter(Boolean).slice(0, 5)
+            : []);
+        const imdb = typeof movie.externalId?.imdb === 'string' ? movie.externalId.imdb.trim() : '';
+        const tmdb = Number(movie.externalId?.tmdb);
+        return {
+            kpId,
+            name: String(movie.name || ''),
+            alternativeName: String(movie.alternativeName || ''),
+            enName: String(movie.enName || ''),
+            year: Number(movie.year) || null,
+            type: String(movie.type || ''),
+            isSeries: movie.isSeries === true || /series/.test(String(movie.type || '')),
+            countries: names(movie.countries),
+            genres: names(movie.genres),
+            movieLength: Number(movie.movieLength) || null,
+            seriesLength: Number(movie.seriesLength) || null,
+            description: String(movie.shortDescription || movie.description || '').slice(0, 600),
+            posterUrl: movie.poster?.previewUrl || movie.poster?.url || '',
+            externalId: {
+                imdb: /^tt\d{7,10}$/i.test(imdb) ? imdb : null,
+                tmdb: Number.isSafeInteger(tmdb) && tmdb > 0 ? tmdb : null
+            }
+        };
+    }
+
+    /**
      * Get detailed movie information by ID
      * @param {number} movieId - Kinopoisk movie ID
      * @param {Object} fallbackContext - Existing cache and optional reliable title/year context

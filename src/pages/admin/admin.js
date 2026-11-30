@@ -3180,35 +3180,13 @@ class AdminPanelManager {
 
         this.activeQueueFilter = 'all';
         this.unmappedQueueData = [];
-        this.activeIdentitySubtab = 'tmdb-to-kp';
         this.initIdentityAi?.();
-        this.hasAutoSelectedIdentitySubtab = false;
 
-        // Subtabs switching
-        const subtabBtns = document.querySelectorAll('.admin-subtab-btn');
-        subtabBtns.forEach(btn => {
-            btn.addEventListener('click', () => {
-                this.hasAutoSelectedIdentitySubtab = true;
-                this.switchIdentitySubtab(btn.dataset.subtab);
-            });
+        // «Следующее действие» jumps to the queue.
+        document.getElementById('startIdentityWorkflowBtn')?.addEventListener('click', () => {
+            document.getElementById('tmdbFocusWorkspace')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+            document.querySelector('#tmdbUnmappedList .identity-queue-item.is-active')?.focus({ preventScroll: true });
         });
-
-        document.querySelectorAll('[data-identity-subtab]').forEach(btn => {
-            btn.addEventListener('click', () => {
-                this.hasAutoSelectedIdentitySubtab = true;
-                this.switchIdentitySubtab(btn.dataset.identitySubtab);
-                document.querySelector('.admin-subtabs')?.scrollIntoView({ block: 'nearest' });
-            });
-        });
-
-        const startWorkflowBtn = document.getElementById('startIdentityWorkflowBtn');
-        if (startWorkflowBtn) {
-            startWorkflowBtn.addEventListener('click', () => {
-                this.hasAutoSelectedIdentitySubtab = true;
-                this.switchIdentitySubtab(startWorkflowBtn.dataset.subtab);
-                document.querySelector('.admin-subtabs')?.scrollIntoView({ block: 'nearest' });
-            });
-        }
 
         // Queue filter bar buttons
         const filterBtns = document.querySelectorAll('#tmdbQueueFilterBar .queue-filter-btn');
@@ -3238,129 +3216,6 @@ class AdminPanelManager {
                     }
                     await this.loadTmdbFallbacks();
                     Utils.showToast('Очередь TMDB очищена', 'success');
-                }
-            });
-        }
-
-        // Auto-map entire queue button (Level 1 TMDB + Level 2 IMDb + Level 3 Metadata Search)
-        const autoMapQueueBtn = document.getElementById('autoMapQueueBtn');
-        if (autoMapQueueBtn) {
-            autoMapQueueBtn.addEventListener('click', async () => {
-                const unmappedItems = this.unmappedQueueData || [];
-                if (unmappedItems.length === 0) {
-                    Utils.showToast('Очередь пуста — нет тайтлов для сопоставления.', 'info');
-                    return;
-                }
-
-                if (!(await ConfirmDialog.confirm({ title: 'Запустить авто-привязку?', message: `Авто-поиск и привязка для ${unmappedItems.length} тайтлов в очереди.`, confirmLabel: 'Запустить' }))) return;
-
-                try {
-                    autoMapQueueBtn.disabled = true;
-                    autoMapQueueBtn.innerHTML = `
-                        <svg data-icon="LOADING" class="spin-icon" style="animation: spin 1s linear infinite;" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3A7 7 0 1 1 3 10"/></svg>
-                        Сопоставление...
-                    `;
-
-                    if (!this.idMappingService) this.idMappingService = new IdMappingService();
-                    const kinopoiskService = this.kinopoiskService || (typeof window !== 'undefined' && window.firebaseManager?.getKinopoiskService?.()) || new KinopoiskService();
-
-                    // Force batch resolution with cascade
-                    const resultMap = await this.idMappingService.resolveBatch(unmappedItems, {
-                        forceRefresh: true,
-                        kinopoiskService,
-                        skipQueue: true
-                    });
-
-                    let resolvedCount = 0;
-                    let notFoundCount = 0;
-
-                    for (const [key, res] of resultMap.entries()) {
-                        if (res.status === 'resolved' && res.kinopoiskId) {
-                            resolvedCount++;
-                            await this.idMappingService.removeUnmappedQueueItem(key);
-                        } else if (res.status === 'not-found') {
-                            notFoundCount++;
-                            // Snooze confirmed missing items on KP for 14 days so they don't clutter the queue
-                            await this.idMappingService.snoozeUnmappedQueueItem(key, 14, 'no-kp-page');
-                        }
-                    }
-
-                    Utils.showToast(`Авто-сопоставление завершено. Найдено и привязано: ${resolvedCount}, отложено (нет на КП): ${notFoundCount}`, 'success');
-                    await this.loadTmdbFallbacks();
-                } catch (err) {
-                    console.error('Error during auto-mapping queue:', err);
-                    Utils.showToast(`Ошибка авто-сопоставления: ${err.message}`, 'error');
-                } finally {
-                    autoMapQueueBtn.disabled = false;
-                    autoMapQueueBtn.innerHTML = `
-                        <svg data-icon="BOLT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 2.6L4.4 11H9.4L8.6 17.4L15.6 8.6H10.2Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M11 2.6L4.4 11H9.4L8.6 17.4L15.6 8.6H10.2Z"/></svg>
-                        Автоматически сопоставить очередь
-                    `;
-                }
-            });
-        }
-
-        // Auto-map Kinopoisk -> IMDb fallback queue button via TMDB search
-        const autoMapKpToImdbBtn = document.getElementById('autoMapKpToImdbBtn');
-        if (autoMapKpToImdbBtn) {
-            autoMapKpToImdbBtn.addEventListener('click', async () => {
-                const pendingItems = this.pendingImdbItems || [];
-                if (pendingItems.length === 0) {
-                    Utils.showToast('Очередь пуста — нет фильмов Кинопоиска без IMDb ID.', 'info');
-                    return;
-                }
-
-                if (!(await ConfirmDialog.confirm({ title: 'Запустить поиск IMDb ID?', message: `Авто-поиск IMDb ID через TMDB для ${pendingItems.length} фильмов.`, confirmLabel: 'Запустить' }))) return;
-
-                try {
-                    autoMapKpToImdbBtn.disabled = true;
-                    autoMapKpToImdbBtn.innerHTML = `
-                        <svg data-icon="LOADING" class="spin-icon" style="animation: spin 1s linear infinite;" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3A7 7 0 1 1 3 10"/></svg>
-                        Поиск IMDb...
-                    `;
-
-                    let tmdbService = null;
-                    if (typeof window !== 'undefined' && window.firebaseManager?.getTMDBService) {
-                        tmdbService = window.firebaseManager.getTMDBService();
-                    } else if (typeof TMDBService !== 'undefined') {
-                        tmdbService = new TMDBService();
-                    }
-
-                    if (!tmdbService) {
-                        throw new Error('TMDBService недоступен');
-                    }
-
-                    let foundCount = 0;
-                    for (const item of pendingItems) {
-                        const title = item.name || item.alternativeName;
-                        if (!title) continue;
-
-                        try {
-                            const tmdbData = await tmdbService.searchByTitleYear(title, item.year);
-                            if (tmdbData?.id) {
-                                const ext = await tmdbService.getExternalIds(tmdbData.id, tmdbData.mediaType || 'movie');
-                                const imdbId = ext?.imdb_id;
-                                if (imdbId && TmdbFallbackQueueService.isValidImdbId(imdbId)) {
-                                    await this.tmdbFallbackService.saveManualMapping(item, imdbId, this.currentUser?.uid || 'admin');
-                                    foundCount++;
-                                }
-                            }
-                        } catch (err) {
-                            console.warn(`[AutoMap IMDb] Failed to find IMDb for [${item.kinopoiskId}] ${title}:`, err.message);
-                        }
-                    }
-
-                    Utils.showToast(`Авто-поиск IMDb завершен! Найдено и сохранено: ${foundCount} из ${pendingItems.length}`, 'success');
-                    await this.loadTmdbFallbacks();
-                } catch (err) {
-                    console.error('Error during auto-mapping IMDb queue:', err);
-                    Utils.showToast(`Ошибка авто-поиска IMDb: ${err.message}`, 'error');
-                } finally {
-                    autoMapKpToImdbBtn.disabled = false;
-                    autoMapKpToImdbBtn.innerHTML = `
-                        <svg data-icon="BOLT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 2.6L4.4 11H9.4L8.6 17.4L15.6 8.6H10.2Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M11 2.6L4.4 11H9.4L8.6 17.4L15.6 8.6H10.2Z"/></svg>
-                        Авто-поиск IMDb через TMDB
-                    `;
                 }
             });
         }
@@ -3488,86 +3343,21 @@ class AdminPanelManager {
         // The queue loads with the overview or when «Проверка ID» opens (AdminWorkspace.js).
     }
 
-    switchIdentitySubtab(targetSubtab) {
-        const validSubtabs = new Set(['tmdb-to-kp', 'kp-to-imdb']);
-        if (!validSubtabs.has(targetSubtab)) return;
-
-        this.activeIdentitySubtab = targetSubtab;
-        document.querySelectorAll('.admin-subtab-btn').forEach(btn => {
-            const isActive = btn.dataset.subtab === targetSubtab;
-            btn.classList.toggle('active', isActive);
-            btn.setAttribute('aria-selected', String(isActive));
-        });
-
-        const tabTmdbToKp = document.getElementById('subtab-tmdb-to-kp');
-        const tabKpToImdb = document.getElementById('subtab-kp-to-imdb');
-        if (tabTmdbToKp) tabTmdbToKp.hidden = targetSubtab !== 'tmdb-to-kp';
-        if (tabKpToImdb) tabKpToImdb.hidden = targetSubtab !== 'kp-to-imdb';
-
-        document.querySelectorAll('[data-identity-subtab]').forEach(btn => {
-            const isActive = btn.dataset.identitySubtab === targetSubtab;
-            btn.classList.toggle('is-active', isActive);
-            btn.setAttribute('aria-current', isActive ? 'true' : 'false');
-        });
-    }
-
-    renderIdentityWorkspaceSummary(counts, pendingImdb) {
-        const tmdbCount = Number(counts?.all) || 0;
-        const criticalTmdbCount = Number(counts?.critical) || 0;
-        const imdbCount = Array.isArray(pendingImdb) ? pendingImdb.length : 0;
-        const total = tmdbCount + imdbCount;
-
-        const tmdbCountEl = document.getElementById('identityTmdbSummaryCount');
-        const imdbCountEl = document.getElementById('identityImdbSummaryCount');
-        const tmdbStateEl = document.getElementById('identityTmdbSummaryState');
-        const imdbStateEl = document.getElementById('identityImdbSummaryState');
+    renderIdentityWorkspaceSummary(counts) {
         const summaryEl = document.getElementById('identityWorkspaceSummary');
         const startBtn = document.getElementById('startIdentityWorkflowBtn');
-
-        if (tmdbCountEl) tmdbCountEl.textContent = tmdbCount;
-        if (imdbCountEl) imdbCountEl.textContent = imdbCount;
-        if (tmdbStateEl) {
-            tmdbStateEl.textContent = tmdbCount > 0
-                ? (criticalTmdbCount > 0 ? `${criticalTmdbCount} влияют на Главную` : 'Требуют проверки для Главной')
-                : 'Нет активных задач';
+        const total = Number(counts?.all) || 0;
+        let summary = 'Всё связано: проверять нечего.';
+        if (total > 0) {
+            const parts = [];
+            if (counts.home) parts.push(`Главная: ${counts.home}${counts.critical ? ` (топ-12: ${counts.critical})` : ''}`);
+            if (counts.ratings) parts.push(`оценки: ${counts.ratings}`);
+            summary = `${total} ${this.pluralizeTask(total)} — ${parts.join(', ')}. Автопроверка разбирает очередь сама; вам остаются только спорные.`;
         }
-        if (imdbStateEl) {
-            imdbStateEl.textContent = imdbCount > 0
-                ? 'Не хватает IMDb ID для оценок'
-                : 'Нет активных задач';
-        }
-
-        let recommendedSubtab = null;
-        let summary = 'Активных задач нет.';
-        let actionLabel = 'Открыть задачи';
-
-        if (tmdbCount === 0 && imdbCount > 0) {
-            recommendedSubtab = 'kp-to-imdb';
-            summary = `${imdbCount} ${this.pluralizeTask(imdbCount)} ждут IMDb ID для оценок.`;
-            actionLabel = `Открыть ${imdbCount} ${this.pluralizeTask(imdbCount)}`;
-        } else if (tmdbCount > 0 && imdbCount === 0) {
-            recommendedSubtab = 'tmdb-to-kp';
-            summary = criticalTmdbCount > 0
-                ? `${criticalTmdbCount} ${this.pluralizeTask(criticalTmdbCount)} влияют на выдачу Главной.`
-                : `${tmdbCount} ${this.pluralizeTask(tmdbCount)} ждут связи с Кинопоиском.`;
-            actionLabel = `Открыть ${tmdbCount} ${this.pluralizeTask(tmdbCount)}`;
-        } else if (tmdbCount > 0 && imdbCount > 0) {
-            recommendedSubtab = criticalTmdbCount > 0 ? 'tmdb-to-kp' : 'kp-to-imdb';
-            summary = `${total} ${this.pluralizeTask(total)} в двух очередях. Начните с ${recommendedSubtab === 'tmdb-to-kp' ? 'Главной' : 'оценок'}.`;
-            const suggestedCount = recommendedSubtab === 'tmdb-to-kp' ? tmdbCount : imdbCount;
-            actionLabel = `Открыть ${suggestedCount} ${this.pluralizeTask(suggestedCount)}`;
-        }
-
         if (summaryEl) summaryEl.textContent = summary;
         if (startBtn) {
             startBtn.hidden = total === 0;
-            startBtn.dataset.subtab = recommendedSubtab || '';
-            startBtn.textContent = actionLabel;
-        }
-
-        if (!this.hasAutoSelectedIdentitySubtab) {
-            if (recommendedSubtab) this.switchIdentitySubtab(recommendedSubtab);
-            this.hasAutoSelectedIdentitySubtab = true;
+            startBtn.textContent = 'К очереди';
         }
     }
 
@@ -3675,11 +3465,9 @@ class AdminPanelManager {
     async loadTmdbFallbacks() {
         const unmappedList = document.getElementById('tmdbUnmappedList');
         const manualList = document.getElementById('tmdbManualMappingsList');
-        const imdbList = document.getElementById('tmdbFallbacksList');
 
-        if (unmappedList) unmappedList.innerHTML = '<div class="reports-loading">Загрузка очереди TMDB...</div>';
+        if (unmappedList && !this.identityTasks) unmappedList.innerHTML = '<div class="reports-loading">Загрузка очереди…</div>';
         if (manualList) manualList.innerHTML = '<div class="reports-loading">Загрузка списка привязок...</div>';
-        if (imdbList) imdbList.innerHTML = '<div class="reports-loading">Загрузка очереди...</div>';
 
         try {
             if (!this.idMappingService) this.idMappingService = new IdMappingService();
@@ -3687,136 +3475,64 @@ class AdminPanelManager {
                 this.tmdbFallbackService = new TmdbFallbackQueueService(firebaseManager);
             }
 
-            const [unmappedQueue, manualMappings, pendingImdb] = await Promise.all([
+            const [unmappedQueue, manualMappings, pendingRatings] = await Promise.all([
                 this.idMappingService ? this.idMappingService.getUnmappedQueue() : Promise.resolve([]),
                 this.idMappingService ? this.idMappingService.getManualMappings() : Promise.resolve([]),
                 this.tmdbFallbackService ? this.tmdbFallbackService.getPendingItems().catch(err => {
-                    console.warn('[Admin] Could not load IMDb queue:', err);
+                    console.warn('[Admin] Could not load the ratings queue:', err);
                     return [];
                 }) : Promise.resolve([])
             ]);
 
             this.unmappedQueueData = unmappedQueue || [];
-            this.pendingImdbItems = pendingImdb || [];
+            this.pendingImdbItems = pendingRatings || [];
+            // One queue: Home titles without a Kinopoisk card and Kinopoisk films without an IMDb ID.
+            this.identityTasks = IdentityAiJudgeService.buildQueueTasks(this.unmappedQueueData, this.pendingImdbItems);
+            const counts = IdentityAiJudgeService.countQueueTasks(this.identityTasks);
 
-            // Update filter counters
-            const now = Date.now();
-            const counts = {
-                all: 0,
-                critical: 0,
-                films: 0,
-                series: 0,
-                cartoons: 0,
-                anime: 0,
-                snoozed: 0
+            const setCount = (id, value) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = value;
             };
-
-            this.unmappedQueueData.forEach(item => {
-                const isSnoozed = item.snoozedUntil && now < item.snoozedUntil && (item.manualStatus === 'no-kp-page' || item.manualStatus === 'ignored');
-                if (isSnoozed) {
-                    counts.snoozed++;
-                } else {
-                    counts.all++;
-                    if (item.priority === 'CRITICAL') counts.critical++;
-                    const sec = item.section || (item.mediaType === 'tv' ? 'series' : 'films');
-                    if (sec === 'films') counts.films++;
-                    else if (sec === 'series') counts.series++;
-                    else if (sec === 'cartoons') counts.cartoons++;
-                    else if (sec === 'anime') counts.anime++;
-                }
-            });
-
-            const elAll = document.getElementById('filterCountAll');
-            const elCrit = document.getElementById('filterCountCritical');
-            const elFilms = document.getElementById('filterCountFilms');
-            const elSeries = document.getElementById('filterCountSeries');
-            const elCartoons = document.getElementById('filterCountCartoons');
-            const elAnime = document.getElementById('filterCountAnime');
-            const elSnoozed = document.getElementById('filterCountSnoozed');
-
-            if (elAll) elAll.textContent = counts.all;
-            if (elCrit) elCrit.textContent = counts.critical;
-            if (elFilms) elFilms.textContent = counts.films;
-            if (elSeries) elSeries.textContent = counts.series;
-            if (elCartoons) elCartoons.textContent = counts.cartoons;
-            if (elAnime) elAnime.textContent = counts.anime;
-            if (elSnoozed) elSnoozed.textContent = counts.snoozed;
-
-            // Update badge counts
-            const unmappedBadge = document.getElementById('unmappedTmdbCountBadge');
-            const imdbBadge = document.getElementById('kpMissingImdbCountBadge');
-            const totalCountBadge = document.getElementById('tmdbFallbacksCount');
+            setCount('filterCountAll', counts.all);
+            setCount('filterCountCritical', counts.critical);
+            setCount('filterCountHome', counts.home);
+            setCount('filterCountRatings', counts.ratings);
+            setCount('filterCountSnoozed', counts.snoozed);
+            setCount('tmdbFallbacksCount', `${counts.all} ${this.pluralizeTask(counts.all)}`);
             const navTmdbCountBadge = document.getElementById('adminNavTmdbCount');
-
-            const totalTasks = counts.all + (pendingImdb?.length || 0);
-            if (unmappedBadge) unmappedBadge.textContent = counts.all;
-            if (imdbBadge) imdbBadge.textContent = pendingImdb?.length || 0;
-            if (totalCountBadge) totalCountBadge.textContent = `${totalTasks} ${this.pluralizeTask(totalTasks)}`;
             if (navTmdbCountBadge) {
-                navTmdbCountBadge.textContent = totalTasks > 0 ? String(totalTasks) : '';
-                navTmdbCountBadge.dataset.tone = totalTasks > 0 ? 'warning' : '';
+                navTmdbCountBadge.textContent = counts.all > 0 ? String(counts.all) : '';
+                navTmdbCountBadge.dataset.tone = counts.all > 0 ? 'warning' : '';
             }
-            this.identityCounts = { ...counts, imdb: pendingImdb?.length || 0, total: totalTasks };
+            this.identityCounts = { ...counts, total: counts.all };
             this.identityLoadFailed = false;
             this.renderOverview?.();
 
-            this.renderIdentityWorkspaceSummary(counts, this.pendingImdbItems);
+            this.renderIdentityWorkspaceSummary(counts);
             this.applyQueueFiltersAndRender();
             this.renderManualMappingsList(manualMappings || []);
-            this.renderImdbFallbacksList(this.pendingImdbItems);
+            this.maybeStartIdentityAutoRun?.();
         } catch (error) {
-            console.error('Error loading TMDB fallbacks:', error);
+            console.error('Error loading the identity queue:', error);
             this.identityLoadFailed = true;
             this.renderOverview?.();
             if (unmappedList) unmappedList.innerHTML = `<div class="reports-empty" style="color: var(--status-error);">Ошибка: ${this.escapeHtml(error.message)}</div>`;
             if (manualList) manualList.innerHTML = `<div class="reports-empty" style="color: var(--status-error);">Ошибка: ${this.escapeHtml(error.message)}</div>`;
-            if (imdbList) imdbList.innerHTML = `<div class="reports-empty" style="color: var(--status-error);">Ошибка: ${this.escapeHtml(error.message)}</div>`;
         }
     }
 
     applyQueueFiltersAndRender() {
-        const now = Date.now();
         const filter = this.activeQueueFilter || 'all';
-
-        let filtered = this.unmappedQueueData.filter(item => {
-            const isSnoozed = item.snoozedUntil && now < item.snoozedUntil && (item.manualStatus === 'no-kp-page' || item.manualStatus === 'ignored');
-            if (filter === 'snoozed') {
-                return isSnoozed;
-            }
-            if (isSnoozed) return false;
-
-            if (filter === 'critical') return item.priority === 'CRITICAL';
-            const sec = item.section || (item.mediaType === 'tv' ? 'series' : 'films');
-            if (filter === 'films') return sec === 'films';
-            if (filter === 'series') return sec === 'series';
-            if (filter === 'cartoons') return sec === 'cartoons';
-            if (filter === 'anime') return sec === 'anime';
+        const filtered = (this.identityTasks || []).filter((task) => {
+            if (filter === 'snoozed') return task.deferred;
+            if (task.deferred) return false;
+            if (filter === 'critical') return task.kind === 'home' && task.priority === 'CRITICAL';
+            if (filter === 'home') return task.kind === 'home';
+            if (filter === 'ratings') return task.kind === 'ratings';
             return true; // 'all'
         });
-
-        // Priority sort
-        const priorityWeight = { 'CRITICAL': 4, 'HIGH': 3, 'MEDIUM': 2, 'LOW': 1 };
-        filtered.sort((a, b) => {
-            const weightA = priorityWeight[a.priority] || 1;
-            const weightB = priorityWeight[b.priority] || 1;
-            if (weightA !== weightB) return weightB - weightA;
-
-            const seenA = a.timesSeen || 1;
-            const seenB = b.timesSeen || 1;
-            if (seenA !== seenB) return seenB - seenA;
-
-            const rankA = (Number.isInteger(a.productRank) && a.productRank > 0)
-                ? a.productRank
-                : ((Number.isInteger(a.tmdbRank) && a.tmdbRank > 0) ? a.tmdbRank : 999);
-            const rankB = (Number.isInteger(b.productRank) && b.productRank > 0)
-                ? b.productRank
-                : ((Number.isInteger(b.tmdbRank) && b.tmdbRank > 0) ? b.tmdbRank : 999);
-            if (rankA !== rankB) return rankA - rankB;
-
-            return (b.updatedAt || 0) - (a.updatedAt || 0);
-        });
-
-        this.renderTmdbUnmappedList(filtered);
+        this.renderTmdbUnmappedList(IdentityAiJudgeService.sortQueueTasks(filtered));
     }
 
     // «Проверка ID»: the queue on the left, one title at a time on the right.
@@ -3841,15 +3557,18 @@ class AdminPanelManager {
             button.type = 'button';
             button.className = 'identity-queue-item';
             button.dataset.key = item.key;
+            const isRatings = item.kind === 'ratings';
             const section = item.section || (item.mediaType === 'tv' ? 'series' : 'films');
+            const where = isRatings ? 'Оценки · нужен IMDb' : `Главная · ${sectionNames[section] || this.escapeHtml(section)}`;
+            const fallbackTitle = isRatings ? `Кинопоиск ${item.kinopoiskId}` : `TMDB ${item.tmdbId}`;
             const poster = item.posterUrl
                 ? `<img class="identity-queue-poster" src="${this.escapeHtml(item.posterUrl)}" alt="" loading="lazy">`
                 : '<span class="identity-queue-poster identity-queue-poster--empty" aria-hidden="true"></span>';
             button.innerHTML = `
                 ${poster}
                 <span class="identity-queue-text">
-                    <span class="identity-queue-title">${this.escapeHtml(item.title || item.originalTitle || `TMDB ${item.tmdbId}`)}</span>
-                    <span class="identity-queue-meta">${item.year ? `${this.escapeHtml(String(item.year))} · ` : ''}${sectionNames[section] || this.escapeHtml(section)}</span>
+                    <span class="identity-queue-title">${this.escapeHtml(item.title || item.originalTitle || fallbackTitle)}</span>
+                    <span class="identity-queue-meta">${item.year ? `${this.escapeHtml(String(item.year))} · ` : ''}${where}</span>
                 </span>
                 ${item.priority === 'CRITICAL' ? '<span class="identity-queue-flag" title="Влияет на топ-12 Главной">Топ-12</span>' : ''}
                 ${item.aiNote?.verdict === 'uncertain' ? `<span class="identity-queue-flag identity-queue-flag--ai" title="ИИ не уверен: ${this.escapeHtml(item.aiNote.reason || 'без причины')}">ИИ?</span>` : ''}
@@ -3897,7 +3616,12 @@ class AdminPanelManager {
         const panel = document.getElementById('tmdbTaskPanel');
         if (!panel) return;
         if (!item) {
-            panel.innerHTML = '<p class="identity-task-empty">Очередь пуста. Новые тайтлы появятся, когда Главная встретит фильм без связи с Кинопоиском.</p>';
+            panel.innerHTML = '<p class="identity-task-empty">Очередь пуста. Задачи появятся, когда Главная встретит фильм без связи с Кинопоиском или карточке Кинопоиска не хватит IMDb ID.</p>';
+            return;
+        }
+        // Kinopoisk films without an IMDb ID have their own panel (AdminIdentityAi.js).
+        if (item.kind === 'ratings') {
+            this.renderRatingsIdentityTask?.(item, panel);
             return;
         }
 
@@ -4206,83 +3930,6 @@ class AdminPanelManager {
                 } catch (err) {
                     console.error('Error deleting mapping:', err);
                     Utils.showToast(`Ошибка: ${err.message}`, 'error');
-                }
-            });
-        });
-    }
-
-    renderImdbFallbacksList(pendingItems) {
-        const container = document.getElementById('tmdbFallbacksList');
-        if (!container) return;
-        container.innerHTML = '';
-
-        if (!pendingItems || pendingItems.length === 0) {
-            container.innerHTML = `
-                <div class="tmdb-empty-state">
-                                        <div class="tmdb-empty-title">Все фильмы имеют IMDb ID</div>
-                    <div class="tmdb-empty-desc">Сейчас нет фильмов Кинопоиска, которым нужен IMDb ID.</div>
-                </div>
-            `;
-            return;
-        }
-
-        pendingItems.forEach(item => {
-            const card = document.createElement('div');
-            card.className = 'tmdb-fallback-item';
-
-            const posterImg = item.posterUrl
-                ? `<img src="${this.escapeHtml(item.posterUrl)}" class="movie-poster" alt="">`
-                : `<div class="movie-poster" style="display: flex; align-items: center; justify-content: center; font-size: 10px; color: var(--theme-text-muted);">НЕТ</div>`;
-
-            card.innerHTML = `
-                <div class="tmdb-fallback-movie">
-                    ${posterImg}
-                    <div style="min-width: 0; flex: 1;">
-                        <div style="font-weight: 600; color: var(--theme-text-primary); font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                            ${this.escapeHtml(item.name || item.alternativeName || 'Фильм Кинопоиска')}
-                        </div>
-                        <div style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--theme-text-secondary); margin-top: 4px;">
-                            ${item.year ? `<span style="font-weight: 500;">${item.year}</span> <span>•</span>` : ''}
-                            <span>Kinopoisk ID: <code style="background: var(--theme-bg-tertiary); padding: 2px 6px; border-radius: var(--radius-sm); color: var(--theme-text-primary);">${item.kinopoiskId}</code></span>
-                        </div>
-                    </div>
-                </div>
-                <div style="display: flex; align-items: center; gap: 10px;">
-                    <input type="text" class="admin-input tmdb-imdb-input" placeholder="tt1234567" style="width: 150px; height: 38px;" data-kp-id="${item.kinopoiskId}">
-                    <button class="tmdb-btn-bind btn-save-imdb-mapping" type="button" style="height: 38px; padding: 0 16px;" data-kp-id="${item.kinopoiskId}">
-                        Сохранить
-                    </button>
-                </div>
-            `;
-
-            container.appendChild(card);
-        });
-
-        // Add event listeners for IMDb save buttons
-        container.querySelectorAll('.btn-save-imdb-mapping').forEach(btn => {
-            btn.addEventListener('click', async () => {
-                const kpId = btn.dataset.kpId;
-                const input = container.querySelector(`.tmdb-imdb-input[data-kp-id="${kpId}"]`);
-                const imdbId = input?.value?.trim();
-
-                if (!imdbId || !TmdbFallbackQueueService.isValidImdbId(imdbId)) {
-                    Utils.showToast('Укажите IMDb ID в формате tt1234567', 'warning');
-                    return;
-                }
-
-                try {
-                    btn.disabled = true;
-                    btn.textContent = 'Сохранение...';
-                    const item = pendingItems.find(p => String(p.kinopoiskId) === String(kpId));
-                    await this.tmdbFallbackService.saveManualMapping(item, imdbId, this.currentUser?.uid || 'admin');
-
-                    Utils.showToast(`IMDb ID ${imdbId} сохранён для фильма [KP: ${kpId}]`, 'success');
-                    await this.loadTmdbFallbacks();
-                } catch (err) {
-                    console.error('Error saving IMDb mapping:', err);
-                    Utils.showToast(`Ошибка: ${err.message}`, 'error');
-                    btn.disabled = false;
-                    btn.textContent = 'Сохранить';
                 }
             });
         });
