@@ -481,6 +481,9 @@ keeps npm-compatible three-component semver metadata.
 
 ### Features
 
+- A title Kinopoisk knows but has too few votes for (Kinopoisk's «рейтинг формируется») shows
+  «КП» with a clock on cards, the vote count in its tooltip, and «Формируется» on the film page,
+  instead of «КП —».
 - A Home or catalogue card the Kinopoisk search cannot match alone now opens «Какой это
   фильм?» instead of an error: Kinopoisk's results with poster, year, country, running time and
   director, and the chosen title is remembered for that card.
@@ -695,6 +698,11 @@ keeps npm-compatible three-component semver metadata.
 
 ### Fixes
 
+- «Какой это фильм?» shows every poster (Kinopoisk's poster by ID when the search page has not
+  drawn one yet) and waits for the Kinopoisk ratings of the results.
+- After a title is picked or found from a Home card, the card asks for its ratings again instead
+  of keeping «КП —» from before; a title picked by hand gets its ratings even when its name
+  differs from TMDB's.
 - Cards whose name several Kinopoisk titles share (TMDB's 호프, «Надежда» 2026) open the right
   film and get its ratings: the search compares TMDB's countries and running time with the
   Kinopoisk search page instead of giving up with «Этого фильма нет в Kinopoisk».

@@ -103,6 +103,45 @@ const HomeMatchPicker = require('../src/pages/movie-details/HomeMatchPicker.js')
     await navigation._writeNegative({}, 'movie:77');
     assert.equal(await navigation.findKnownMapping(otherCard), turkish.id, 'A negative never replaces a choice');
 
+    // A choice resets the card's old «no rating» record; a found rating is kept otherwise.
+    store.movie_card_ratings_v4 = {
+        'tmdb:movie:77': { kpRating: 0, status: 'no-ratings' },
+        'tmdb:tv:60761': { kpRating: 7.4, status: 'resolved' },
+        'tmdb:tv:5': { kpRating: 0, status: 'no-ratings' }
+    };
+    await navigation.rememberChoice(otherCard, turkish);
+    assert.equal(store.movie_card_ratings_v4['tmdb:movie:77'], undefined);
+    assert.equal(await navigation.forgetCardRatings({ tmdbId: 60761, mediaType: 'tv' }), false, 'A rated card keeps its record');
+    assert.ok(store.movie_card_ratings_v4['tmdb:tv:60761']);
+    assert.equal(await navigation.forgetCardRatings({ tmdbId: 5, mediaType: 'tv' }), true);
+    // The chosen title reaches the enrichment as the person's own answer.
+    const chosen = await navigation.resolve(otherCard);
+    assert.equal(chosen.userChosen, true);
+    assert.equal(chosen.kinopoiskId, turkish.id);
+
+    // A Kinopoisk title with votes and no rating is «forming»; without votes it has no rating.
+    const MovieRatingsEnrichmentService = require('../src/shared/services/MovieRatingsEnrichmentService.js');
+    const enrichment = new MovieRatingsEnrichmentService({ storage: null });
+    const candidateFor = votes => ({ kpId: 15398783, kpVotes: votes, item: { tmdbId: 326247, name: 'Ночь дурака', year: 2026, mediaType: 'tv' } });
+    assert.equal(enrichment.createRecord(candidateFor(39), { kpId: 15398783, kpRating: 0, imdbRating: 8.2, kpState: 'unavailable' }).kpState, 'forming');
+    assert.equal(enrichment.createRecord(candidateFor(0), { kpId: 15398783, kpRating: 0, kpState: 'unavailable' }).kpState, 'unavailable');
+    assert.equal(enrichment.createRecord(candidateFor(39), { kpId: 15398783, kpRating: 0, kpState: 'pending' }).kpState, 'pending');
+    assert.equal(enrichment.createRecord(candidateFor(900), { kpId: 15398783, kpRating: 7.1 }).kpState, 'available');
+
+    // Search result posters: the page's own; the picker falls back to Kinopoisk's by ID.
+    const { searchResultPosterUrl } = require('../content-scripts/kinopoisk-search-scraper.js');
+    const withImage = { querySelector: () => ({ getAttribute: name => (name === 'srcset'
+        ? '//cdn.example/get-kinopoisk-image/1/a/72x108 1x, //cdn.example/get-kinopoisk-image/1/a/136x204 2x'
+        : null) }) };
+    assert.equal(searchResultPosterUrl(withImage), 'https://cdn.example/get-kinopoisk-image/1/a/136x204');
+    assert.equal(searchResultPosterUrl({ querySelector: () => null }), '', 'No picture yet: the reader falls back by ID');
+    const placeholder = { querySelector: () => ({ getAttribute: name => (name === 'src' ? 'data:image/gif;base64,R0lGOD' : null) }) };
+    assert.equal(searchResultPosterUrl(placeholder), '', 'A placeholder is no poster');
+    assert.deepEqual(HomeMatchPicker.posterFallbacks(840074), [
+        'https://st.kp.yandex.net/images/film_iphone/iphone360_840074.jpg',
+        'https://st.kp.yandex.net/images/film_big/840074.jpg'
+    ]);
+
     // The picker lists the same name and the nearest year first.
     const ordered = HomeMatchPicker.orderCandidates([
         { id: 333, type: 'film', title: 'Звёздные войны: Эпизод 4 – Новая надежда', year: 1977 },

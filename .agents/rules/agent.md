@@ -392,6 +392,13 @@ checklist; `npm run test:visual-design` enforces much of it.
 - Provider ratings print one decimal (`MovieCard.formatProviderRating`) and keep their badge place
   in every state; a person's score is never shown as one. Only Movie Details calls
   `RatingsRefreshService`.
+- `kpState: 'forming'`: a known KP ID with votes (`votes.kp`) and no rating yet. The card shows
+  «КП» with a clock and the vote count in the tooltip, Movie Details «Формируется»; it is a
+  negative record, so it is asked again. «—» stays for no KP title or no votes.
+- A TMDB card's `tmdb:` record is dropped (`HomeMovieNavigationService.forgetCardRatings`) when a
+  person picks its title (always) or the film page resolves it (only without a KP rating), so
+  Home asks again instead of keeping «КП —» until expiry. A pick is `userChosen` and passes the
+  enrichment identity check without the TMDB title/year match.
 
 ## Player and sources
 
@@ -905,6 +912,8 @@ checklist; `npm run test:visual-design` enforces much of it.
   and picks the single result with an agreeing fact and none disagreeing. Still no answer → the
   film page opens `HomeMatchPicker`; the choice is saved as `userChosen` in
   `home_kp_html_mapping_v5`, skips the identity check and TTL, and no automatic write replaces it.
+  Search pictures are drawn after the results, so the scraper may return no `posterUrl`; the
+  picker then uses `st.kp.yandex.net` posters by KP ID (`posterFallbacks`).
 - Non-Russian payloads carry the Russian `searchTitle` for Kinopoisk searches and never wait for
   Russian data. The personal tier waits for auth and never shows the guest CTA while a session is
   being restored.

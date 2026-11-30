@@ -46,7 +46,7 @@
                         const kpRating = parseSearchNumber(ratingElement?.textContent || '');
                         const kpVotes = parseSearchInteger(votesElement?.textContent || '');
                         const facts = parseSearchResultFacts(resultRoot);
-                        const posterUrl = normalizeKinopoiskPosterUrl(resultRoot.querySelector?.('img')?.getAttribute('src'));
+                        const posterUrl = searchResultPosterUrl(resultRoot);
 
                         items.push({
                             type,
@@ -65,6 +65,22 @@
         });
 
         return items;
+    }
+
+    /**
+     * A search result's poster: the largest picture the page gives, or '' when the page
+     * has not set one yet (it draws pictures after the results; readers then use
+     * Kinopoisk's poster by ID, see HomeMatchPicker.posterFallbacks).
+     * @param {Element} resultRoot
+     * @returns {string}
+     */
+    function searchResultPosterUrl(resultRoot) {
+        const image = resultRoot?.querySelector?.('img');
+        const srcset = String(image?.getAttribute('srcset') || '').split(',')
+            .map(source => source.trim().split(/\s+/)[0]).filter(Boolean);
+        const source = [srcset[srcset.length - 1], image?.getAttribute('src'), image?.getAttribute('data-src')]
+            .find(value => value && !/^(?:data|blob):/i.test(value));
+        return source ? normalizeKinopoiskPosterUrl(source) : '';
     }
 
     /**
@@ -560,6 +576,7 @@
         module.exports = {
             extractSearchItemsFromDOM,
             parseSearchResultFacts,
+            searchResultPosterUrl,
             extractSimilarMoviesFromDOM,
             getRatingHydrationState,
             isChallengeOrCaptchaPage,

@@ -288,7 +288,9 @@ class KinopoiskPersonHtmlService {
             limit: 20,
             timeoutMs: 10000,
             skipGraphql: true,
-            requestKey: `kp-search-detailed:${this._normalizeMovieTitle(query)}`,
+            // A person reads these: the page waits until the ratings are drawn.
+            requireRating: true,
+            requestKey: `kp-search-detailed:${this._normalizeMovieTitle(query)}|rating`,
             priority: 'visible-identity',
             returnDiagnostics: true
         });

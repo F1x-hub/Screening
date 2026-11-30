@@ -159,23 +159,32 @@ class MovieCard {
         imdbPending = false,
         kpUnavailable = false,
         imdbUnavailable = false,
-        upcoming = null
+        upcoming = null,
+        kpForming = false,
+        kpVotes = 0
     } = {}) {
         const kp = this.normalizeRating(kpRating);
         const imdb = this.normalizeRating(imdbRating);
         const user = this.normalizeRating(userRating);
         // A title not out yet has no ratings to wait for: one «Скоро» badge stands in
         // for the two empty provider badges.
-        if (upcoming && kp <= 0 && imdb <= 0 && !(showSkeleton || kpPending || imdbPending)) {
+        if (upcoming && kp <= 0 && imdb <= 0 && !kpForming && !(showSkeleton || kpPending || imdbPending)) {
             return `${this.renderUpcomingBadge(upcoming)}${this.renderUserRatingBadge(user)}`;
         }
         // Each provider keeps its place whatever its state, so a badge never moves when
         // the other provider's rating arrives.
-        const providerBadge = (label, value, className, siteName, isLoading, isMissing) => {
+        const providerBadge = (label, value, className, siteName, isLoading, isMissing, isForming = false) => {
             if (value > 0) {
                 return `
                 <span class="mc-badge ${className}" title="Оценка ${siteName}">
                     <span class="mc-badge-source">${label}</span><span>${this.formatProviderRating(value)}</span>
+                </span>`;
+            }
+            if (isForming) {
+                const title = this.formingRatingTitle(kpVotes);
+                return `
+                <span class="mc-badge mc-badge-forming" title="${this.escapeHtml(title)}" aria-label="${this.escapeHtml(title)}">
+                    <span class="mc-badge-source">${label}</span><svg data-icon="CLOCK" class="mc-badge-forming-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3A7 7 0 1 0 10 17A7 7 0 1 0 10 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6V10L12.6 12"/></svg>
                 </span>`;
             }
             if (isLoading) {
@@ -193,7 +202,7 @@ class MovieCard {
             return '';
         };
         return `
-            ${providerBadge('КП', kp, 'mc-badge-kp', 'Кинопоиска', showSkeleton || kpPending, kpUnavailable || showUnavailable)}
+            ${providerBadge('КП', kp, 'mc-badge-kp', 'Кинопоиска', !kpForming && (showSkeleton || kpPending), kpUnavailable || showUnavailable, kpForming)}
             ${providerBadge('IMDb', imdb, 'mc-badge-imdb', 'IMDb', showSkeleton || imdbPending, imdbUnavailable || showUnavailable)}
             ${this.renderUserRatingBadge(user)}
         `;
@@ -250,6 +259,18 @@ class MovieCard {
                     <svg data-icon="CLOCK" class="mc-badge-upcoming-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3A7 7 0 1 0 10 17A7 7 0 1 0 10 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6V10L12.6 12"/></svg>
                     <span class="mc-badge-source">${this.escapeHtml(this.t('upcoming_badge', 'Скоро'))}</span>${detail ? `<span class="mc-badge-upcoming-detail">${this.escapeHtml(detail)}</span>` : ''}
                 </span>`;
+    }
+
+    /** «Рейтинг Кинопоиска формируется: 39 оценок» for a title with too few votes yet. */
+    static formingRatingTitle(votes = 0) {
+        const count = Number(votes) || 0;
+        const base = this.t('kp_forming', 'Рейтинг Кинопоиска формируется');
+        if (count <= 0) return base;
+        const locale = this.dateLocale();
+        const word = locale === 'ru-RU'
+            ? ({ one: 'оценка', few: 'оценки', many: 'оценок', other: 'оценки' })[new Intl.PluralRules('ru').select(count)]
+            : (count === 1 ? 'vote' : 'votes');
+        return `${base}: ${count.toLocaleString(locale)} ${word}`;
     }
 
     /** The signed-in user's own score, beside the provider badges; nothing for no score. */
@@ -314,7 +335,9 @@ class MovieCard {
             kpUnavailable: ratings.kpState === 'unavailable' || ratings.kpUnavailable === true,
             imdbUnavailable: ratings.imdbState === 'unavailable' || ratings.imdbUnavailable === true,
             showUnavailable,
-            upcoming: this.upcomingReleaseForCard(card)
+            upcoming: this.upcomingReleaseForCard(card),
+            kpForming: ratings.kpState === 'forming',
+            kpVotes: Number(ratings.votes?.kp ?? ratings.kpVotes) || 0
         });
         overlay.dataset.ratingsLoaded = 'true';
         return true;

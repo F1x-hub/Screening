@@ -145,6 +145,22 @@ MovieCard.updateCompactRatings({
 assert.match(upcomingOverlay.innerHTML, /mc-badge-upcoming/);
 assert.doesNotMatch(upcomingOverlay.innerHTML, /mc-badge-unavailable/);
 
+// Kinopoisk knows the title but has too few votes: «КП» with a clock, not «КП —».
+const formingHtml = MovieCard.renderCompactRatingBadges({ kpForming: true, kpVotes: 39, imdbRating: 8.2, kpUnavailable: true });
+assert.match(formingHtml, /mc-badge-forming/);
+assert.match(formingHtml, /формируется: 39 оценок/);
+assert.doesNotMatch(formingHtml, />КП<\/span><span>—/);
+assert.deepEqual(order(formingHtml), ['КП', 'IMDb'], 'The forming badge keeps the KP place');
+assert.match(MovieCard.formingRatingTitle(22), /22 оценки$/);
+assert.match(MovieCard.formingRatingTitle(21), /21 оценка$/);
+const formingOverlay = { innerHTML: '', dataset: {} };
+MovieCard.updateCompactRatings({
+    dataset: { movieYear: String(new Date().getFullYear() + 1) },
+    querySelector: selector => selector === '.mc-badges-overlay' ? formingOverlay : null
+}, { status: 'no-ratings', kpRating: 0, imdbRating: 0, kpState: 'forming', votes: { kp: 39 } });
+assert.match(formingOverlay.innerHTML, /mc-badge-forming/, 'Votes mean the title is out: no «Скоро»');
+assert.doesNotMatch(formingOverlay.innerHTML, /mc-badge-upcoming/);
+
 console.log('✅ Movie card KP/IMDb labels and TMDB suppression passed');
 
 // Keep compact renderer regressions in the existing shared MovieCard test gate.

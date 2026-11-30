@@ -1132,6 +1132,18 @@ span.mc-user-name.mc-skeleton {
     border: 1px solid rgba(161, 161, 170, 0.28);
 }
 
+/* Kinopoisk knows the title but has too few votes for a rating: «КП» and a clock,
+   on the same dark glass as a missing rating, the vote count in the tooltip. */
+.mc-badge-forming {
+    background: rgba(39, 39, 42, 0.82);
+    color: rgba(255, 255, 255, 0.86);
+    border: 1px solid rgba(161, 161, 170, 0.28);
+}
+
+.mc-badge-forming-icon {
+    flex-shrink: 0;
+}
+
 /* A title not out yet: one neutral, inverted badge instead of two empty ratings,
    so it reads as a state, not as missing data. Same on both themes, like the
    provider badges: it sits on the poster, not on the page. */

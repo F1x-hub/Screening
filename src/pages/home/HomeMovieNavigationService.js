@@ -162,7 +162,8 @@ class HomeMovieNavigationService {
                 year: Number(cached.year),
                 mediaType: cached.resolvedMediaType,
                 verified: true,
-                source: 'html-cache'
+                userChosen: cached.userChosen === true,
+                source: cached.userChosen === true ? 'user-choice' : 'html-cache'
             };
         }
         if (cached?.status === 'not-found'
@@ -322,7 +323,42 @@ class HomeMovieNavigationService {
                 updatedAt: Date.now()
             }
         });
+        await this.forgetCardRatings(item, { always: true });
         return kpId;
+    }
+
+    /**
+     * Drops what the card-ratings cache (MovieRatingsEnrichmentService,
+     * `movie_card_ratings_v4`) holds for a TMDB card, so the next Home or catalogue
+     * view asks for its ratings by the Kinopoisk ID now known instead of showing the
+     * old «КП —» until that record expires. Without `always`, a record that already
+     * has a Kinopoisk rating is kept.
+     * @param {Object} item - the card (tmdbId, mediaType)
+     * @returns {Promise<boolean>} whether a record was removed
+     */
+    async forgetCardRatings(item = {}, { always = false } = {}) {
+        const tmdbId = Number(item.tmdbId || item.id);
+        if (!Number.isSafeInteger(tmdbId) || tmdbId <= 0) return false;
+        const storage = globalThis.chrome?.storage?.local;
+        if (!storage?.get || !storage?.set) return false;
+        const cacheKey = HomeMovieNavigationService.CARD_RATINGS_CACHE_KEY;
+        const recordKey = `tmdb:${this._normalizeMediaType(item.mediaType || item.type)}:${tmdbId}`;
+        const remove = async () => {
+            const cache = await new Promise(resolve => storage.get([cacheKey], result => resolve(result?.[cacheKey] || {})));
+            const record = cache[recordKey];
+            if (!record || (!always && Number(record.kpRating) > 0)) return false;
+            delete cache[recordKey];
+            await new Promise(resolve => storage.set({ [cacheKey]: cache }, resolve));
+            return true;
+        };
+        const locks = globalThis.navigator?.locks;
+        try {
+            // The enrichment service writes this cache under the same lock.
+            return locks?.request ? await locks.request(`movie-ratings-cache:${cacheKey}`, remove) : await remove();
+        } catch (error) {
+            console.warn('[HomeMovieNavigation] Could not reset card ratings:', error?.message || error);
+            return false;
+        }
     }
 
     _requestedTitles(item) {
@@ -473,6 +509,8 @@ class HomeMovieNavigationService {
         return this.cacheWritePromise;
     }
 }
+
+HomeMovieNavigationService.CARD_RATINGS_CACHE_KEY = 'movie_card_ratings_v4';
 
 if (typeof window !== 'undefined') window.HomeMovieNavigationService = HomeMovieNavigationService;
 if (typeof globalThis !== 'undefined') globalThis.HomeMovieNavigationService = HomeMovieNavigationService;

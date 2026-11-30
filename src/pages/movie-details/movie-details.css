@@ -1209,6 +1209,16 @@
     font-variant-numeric: tabular-nums;
 }
 
+/* Kinopoisk has votes but no rating yet: a word in place of the number, the tile
+   keeps the height of a number. */
+.rating-value.rating-value--forming {
+    font-family: inherit;
+    font-size: var(--font-size-md);
+    font-weight: 600;
+    line-height: var(--font-size-xl);
+    letter-spacing: 0;
+}
+
 /* While a rating loads only its placeholder is dimmed, so the provider's name keeps
    its full colour. The ink channel is white on the dark page and near-black on the
    light one, so the shimmer stays visible in both themes instead of white on white. */

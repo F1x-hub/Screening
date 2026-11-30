@@ -1453,6 +1453,8 @@ class MovieDetailsManager {
                 tmdbId,
                 kinopoiskId
             });
+            // A card that showed «КП —» before the title was found asks again next time.
+            void resolver.forgetCardRatings?.(item);
             // Keep the existing details controller and loader alive. A full
             // location.replace() would initialize MovieDetails a second time
             // and show a second generic loading screen.
@@ -3270,10 +3272,15 @@ class MovieDetailsManager {
             const countKey = `${movie?.kinopoiskId}:${provider}`;
             const countUp = rating > 0 && !this.providerTilesCounted.has(countKey) ? ` data-count-to="${valueText}"` : '';
             if (rating > 0) this.providerTilesCounted.add(countKey);
+            // Kinopoisk counts votes before it shows a rating: with votes and no rating
+            // the rating is still forming, which is not the same as «no rating».
+            const forming = provider === 'kp' && rating <= 0 && votes > 0;
             body = `<span class="rating-label">${label}</span>
                 ${rating > 0
                     ? `<span class="rating-value"${countUp}>${valueText}</span>`
-                    : '<span class="rating-value rating-value--unavailable">—</span>'}
+                    : forming
+                        ? `<span class="rating-value rating-value--forming" title="${this.escapeHtml(i18n.get('movie_details.kp_forming_hint') || 'Недостаточно оценок: Кинопоиск ещё не показывает рейтинг')}">${this.escapeHtml(i18n.get('movie_details.kp_forming') || 'Формируется')}</span>`
+                        : '<span class="rating-value rating-value--unavailable">—</span>'}
                 ${votes > 0
                     ? `<span class="rating-votes">${i18n.get('movie_details.votes_count').replace('{count}', this.formatVotes(votes))}</span>`
                     : '<span class="rating-votes rating-votes--placeholder" aria-hidden="true">&nbsp;</span>'}`;

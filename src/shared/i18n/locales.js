@@ -2738,6 +2738,7 @@ export const locales = {
             user_fallback: "User",
             coming_soon: "Coming soon",
             upcoming_badge: "Soon",
+            kp_forming: "Kinopoisk rating is still forming",
             not_released_title: "Not released yet",
             no_ratings_title: "No ratings yet",
             add_favorite: "Add to Favorites",
@@ -3101,6 +3102,8 @@ export const locales = {
         },
         movie_details: {
             loading: "Loading movie info...",
+            kp_forming: "Forming",
+            kp_forming_hint: "Too few votes: Kinopoisk does not show a rating yet",
             match_picker: {
                 title: "Which title is it?",
                 message: "Kinopoisk has no exact match for “{title}”. Pick the right one and the extension will remember it.",
@@ -6402,6 +6405,7 @@ export const locales = {
             user_fallback: "Пользователь",
             coming_soon: "Скоро в кино",
             upcoming_badge: "Скоро",
+            kp_forming: "Рейтинг Кинопоиска формируется",
             not_released_title: "Фильм ещё не вышел в прокат",
             no_ratings_title: "Оценки пока отсутствуют",
             add_favorite: "В избранное",
@@ -6767,6 +6771,8 @@ export const locales = {
         },
         movie_details: {
             loading: "Загрузка информации о фильме...",
+            kp_forming: "Формируется",
+            kp_forming_hint: "Недостаточно оценок: Кинопоиск ещё не показывает рейтинг",
             match_picker: {
                 title: "Какой это фильм?",
                 message: "На Кинопоиске нет точного совпадения для «{title}». Выберите нужный фильм — расширение запомнит выбор.",

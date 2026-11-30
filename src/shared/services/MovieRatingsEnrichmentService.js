@@ -880,7 +880,9 @@ class MovieRatingsEnrichmentService {
                 return { ...candidate, kpId: 0, searchFailed: true, searchReason: result.reason };
             }
             const resultOriginalTitle = String(result?.originalTitle || result?.originalName || '').trim();
+            // A title the person picked by hand is theirs: its name and year may differ from TMDB's.
             const identityVerified = !candidate.item.isTmdbOnly
+                || result?.userChosen === true
                 || (result?.verified === true && this.isTmdbIdentityCompatible(result, candidate.item));
             if (resultOriginalTitle && candidate.card?.dataset) {
                 if (identityVerified) {
@@ -1097,6 +1099,11 @@ class MovieRatingsEnrichmentService {
         const kpId = Number(values.kpId || candidate.kpId) || 0;
         const kpRating = Number(values.kpRating) || 0;
         const imdbRating = Number(values.imdbRating) || 0;
+        const kpVotes = Number(values.votes?.kp || candidate.kpVotes) || 0;
+        // Kinopoisk knows the title and has votes, but too few for a rating yet:
+        // «рейтинг формируется», not «no rating».
+        const kpForming = kpId > 0 && kpRating <= 0 && kpVotes > 0
+            && (!values.kpState || values.kpState === 'unavailable' || values.kpState === 'forming');
         return {
             status,
             kpId,
@@ -1108,11 +1115,11 @@ class MovieRatingsEnrichmentService {
             kpRating,
             imdbRating,
             votes: {
-                kp: Number(values.votes?.kp || candidate.kpVotes) || 0,
+                kp: kpVotes,
                 imdb: Number(values.votes?.imdb || candidate.imdbVotes) || 0
             },
             imdbId: values.imdbId || null,
-            kpState: values.kpState || (kpRating > 0 ? 'available' : 'unavailable'),
+            kpState: kpForming ? 'forming' : (values.kpState || (kpRating > 0 ? 'available' : 'unavailable')),
             imdbState: values.imdbState || (imdbRating > 0 ? 'available' : 'unavailable'),
             updatedAt: now,
             expiresAt: now + (

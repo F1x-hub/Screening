@@ -60,6 +60,16 @@
         return rest ? t('hours_minutes', '{h} ч {m} мин', { h: hours, m: rest }) : t('hours', '{h} ч', { h: hours });
     }
 
+    /** Kinopoisk's posters by ID, served for every title without the search page. */
+    function posterFallbacks(id) {
+        const kinopoiskId = Number(id);
+        if (!Number.isSafeInteger(kinopoiskId) || kinopoiskId <= 0) return [];
+        return [
+            `https://st.kp.yandex.net/images/film_iphone/iphone360_${kinopoiskId}.jpg`,
+            `https://st.kp.yandex.net/images/film_big/${kinopoiskId}.jpg`
+        ];
+    }
+
     function element(tag, className, text) {
         const node = document.createElement(tag);
         if (className) node.className = className;
@@ -73,13 +83,23 @@
         button.dataset.kinopoiskId = String(item.id);
 
         const poster = element('span', 'home-match-option__poster');
-        if (item.posterUrl) {
+        // The search page's own picture first, then Kinopoisk's posters by ID.
+        const sources = [item.posterUrl, ...posterFallbacks(item.id)].filter((value, index, all) => value && all.indexOf(value) === index);
+        if (sources.length) {
             const image = document.createElement('img');
-            image.src = item.posterUrl;
             image.alt = '';
-            image.loading = 'lazy';
             image.decoding = 'async';
-            image.addEventListener('error', () => image.remove(), { once: true });
+            image.referrerPolicy = 'no-referrer';
+            let next = 0;
+            const tryNext = () => {
+                if (next >= sources.length) {
+                    image.remove();
+                    return;
+                }
+                image.src = sources[next++];
+            };
+            image.addEventListener('error', tryNext);
+            tryNext();
             poster.appendChild(image);
         }
         button.appendChild(poster);
@@ -211,7 +231,7 @@
         });
     }
 
-    const HomeMatchPicker = { choose, orderCandidates, formatRuntime };
+    const HomeMatchPicker = { choose, orderCandidates, formatRuntime, posterFallbacks };
     root.HomeMatchPicker = HomeMatchPicker;
     if (typeof module !== 'undefined' && module.exports) module.exports = HomeMatchPicker;
 })(typeof globalThis !== 'undefined' ? globalThis : window);
