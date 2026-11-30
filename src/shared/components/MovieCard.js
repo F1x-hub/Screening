@@ -158,11 +158,17 @@ class MovieCard {
         kpPending = false,
         imdbPending = false,
         kpUnavailable = false,
-        imdbUnavailable = false
+        imdbUnavailable = false,
+        upcoming = null
     } = {}) {
         const kp = this.normalizeRating(kpRating);
         const imdb = this.normalizeRating(imdbRating);
         const user = this.normalizeRating(userRating);
+        // A title not out yet has no ratings to wait for: one «Скоро» badge stands in
+        // for the two empty provider badges.
+        if (upcoming && kp <= 0 && imdb <= 0 && !(showSkeleton || kpPending || imdbPending)) {
+            return `${this.renderUpcomingBadge(upcoming)}${this.renderUserRatingBadge(user)}`;
+        }
         // Each provider keeps its place whatever its state, so a badge never moves when
         // the other provider's rating arrives.
         const providerBadge = (label, value, className, siteName, isLoading, isMissing) => {
@@ -191,6 +197,59 @@ class MovieCard {
             ${providerBadge('IMDb', imdb, 'mc-badge-imdb', 'IMDb', showSkeleton || imdbPending, imdbUnavailable || showUnavailable)}
             ${this.renderUserRatingBadge(user)}
         `;
+    }
+
+    /**
+     * Whether a title is not out yet and what to say about when it comes out. A known
+     * release date decides alone; without one, a year after the current one is
+     * upcoming and the current year counts as upcoming too (Kinopoisk often gives only
+     * the year, and a title this year with no rating anywhere has rarely come out).
+     * @param {{year?: number|string, date?: string}} release - date as YYYY-MM-DD
+     * @returns {{detail: string, title: string}|null}
+     */
+    static upcomingRelease({ year, date } = {}, now = new Date()) {
+        const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        const title = this.t('not_released_title', 'Not released yet');
+        const isoDate = /^\d{4}-\d{2}-\d{2}/.test(String(date || '')) ? String(date).slice(0, 10) : '';
+        if (isoDate) {
+            if (isoDate <= today) return null;
+            const day = new Date(`${isoDate}T00:00:00`);
+            const format = options => new Intl.DateTimeFormat(this.dateLocale(), options).format(day);
+            // Russian adds «г.» after a year; the badge has no room for it.
+            const detail = format({
+                day: 'numeric',
+                month: 'short',
+                ...(day.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {})
+            }).replace(/\s*г\.$/, '');
+            return { detail, title: `${title}: ${format({ day: 'numeric', month: 'long', year: 'numeric' })}` };
+        }
+        const releaseYear = parseInt(year, 10);
+        if (!Number.isFinite(releaseYear) || releaseYear < now.getFullYear()) return null;
+        return { detail: releaseYear > now.getFullYear() ? String(releaseYear) : '', title };
+    }
+
+    /** The earliest known premiere of a title, YYYY-MM-DD, or '' when none is known. */
+    static earliestReleaseDate(movie = {}) {
+        const premiere = movie.premiere || {};
+        // Some lists build releaseDate as «<year>-01-01» from a bare year; that is no date.
+        const releaseDate = /-01-01/.test(String(movie.releaseDate || '').slice(4, 10)) ? '' : movie.releaseDate;
+        return [premiere.world, premiere.russia, releaseDate]
+            .map(value => String(value || '').slice(0, 10))
+            .filter(value => /^\d{4}-\d{2}-\d{2}$/.test(value))
+            .sort()[0] || '';
+    }
+
+    /** The upcoming state of a drawn card, read from its data attributes. */
+    static upcomingReleaseForCard(card) {
+        return this.upcomingRelease({ year: card?.dataset?.movieYear, date: card?.dataset?.releaseDate });
+    }
+
+    static renderUpcomingBadge({ detail = '', title = '' } = {}) {
+        return `
+                <span class="mc-badge mc-badge-upcoming" title="${this.escapeHtml(title)}">
+                    <svg data-icon="CLOCK" class="mc-badge-upcoming-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3A7 7 0 1 0 10 17A7 7 0 1 0 10 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6V10L12.6 12"/></svg>
+                    <span class="mc-badge-source">${this.escapeHtml(this.t('upcoming_badge', 'Скоро'))}</span>${detail ? `<span class="mc-badge-upcoming-detail">${this.escapeHtml(detail)}</span>` : ''}
+                </span>`;
     }
 
     /** The signed-in user's own score, beside the provider badges; nothing for no score. */
@@ -254,7 +313,8 @@ class MovieCard {
             imdbPending: ratings.imdbState === 'pending' || ratings.imdbPending === true,
             kpUnavailable: ratings.kpState === 'unavailable' || ratings.kpUnavailable === true,
             imdbUnavailable: ratings.imdbState === 'unavailable' || ratings.imdbUnavailable === true,
-            showUnavailable
+            showUnavailable,
+            upcoming: this.upcomingReleaseForCard(card)
         });
         overlay.dataset.ratingsLoaded = 'true';
         return true;
@@ -403,6 +463,9 @@ class MovieCard {
         if (movie.englishTitle) card.dataset.movieEnglishTitle = movie.englishTitle;
         if (movie.searchTitle) card.dataset.movieSearchTitle = movie.searchTitle;
         if (movie.year || movie.releaseDate) card.dataset.movieYear = String(movie.year || String(movie.releaseDate).slice(0, 4));
+        else if (year) card.dataset.movieYear = String(year);
+        const releaseDate = this.earliestReleaseDate(movie);
+        if (releaseDate) card.dataset.releaseDate = releaseDate;
         if (movie.mediaType || movie.type) card.dataset.mediaType = String(movie.mediaType || movie.type);
         if (data.id) card.dataset.ratingId = data.id;
         if (hasReview) card.dataset.hasReview = 'true';
@@ -422,7 +485,7 @@ class MovieCard {
                          class="mc-poster"${posterLoadingAttributes}${posterDeferredAttributes}>
                     <div class="mc-poster-overlay"></div>
                     
-                    <div class="mc-badges-overlay" aria-label="${this.escapeHtml(this.t('ratings_label', 'Рейтинги'))}">${this.renderCompactRatingBadges({ kpRating: kinopoiskRating, imdbRating, userRating: displayedUserRating, showSkeleton: showRatingSkeleton })}</div>
+                    <div class="mc-badges-overlay" aria-label="${this.escapeHtml(this.t('ratings_label', 'Рейтинги'))}">${this.renderCompactRatingBadges({ kpRating: kinopoiskRating, imdbRating, userRating: displayedUserRating, showSkeleton: showRatingSkeleton, upcoming: this.upcomingReleaseForCard(card) })}</div>
                 </a>
                 
                 ${showThreeDotMenu ? `

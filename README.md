@@ -481,6 +481,9 @@ keeps npm-compatible three-component semver metadata.
 
 ### Features
 
+- Cards of titles that are not out yet show one «Скоро» badge with a clock on the poster,
+  with the year or the premiere date when it is known («Скоро · 2027», «Скоро · 18 дек.»),
+  instead of two empty «КП —» and «IMDb —» badges.
 - Skip the opening and the credits in series and anime: the player shows «Пропустить
   опенинг» / «Пропустить заставку» (and «Пропустить пересказ») over the intro, and at the
   credits «Следующая серия» with an 8-second countdown, or «Пропустить титры» when a scene
@@ -685,6 +688,9 @@ keeps npm-compatible three-component semver metadata.
 
 ### Fixes
 
+- Home page: a card with a long genre line («Невероятные приключения ДжоДжо») no longer
+  widens its column and stretches the whole row; the line ends with an ellipsis and all
+  six cards keep one width.
 - Admin «Оценки каталога» now works on ratings, one row each, instead of one page of cached
   films that showed only the latest rating. Search (film, ID, user, e-mail or comment), the user
   list (now filled, with counts) and «Показать» (all / with text / with a review / without text)

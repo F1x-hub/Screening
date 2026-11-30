@@ -121,6 +121,30 @@ for (const ratings of [
 }
 assert.equal(order(MovieCard.renderCompactRatingBadges({ showSkeleton: true, kpUnavailable: true })).length, 2, 'One badge per provider');
 
+// A title not out yet shows one «Скоро» badge instead of two empty ratings.
+const now = new Date(2026, 10, 30);
+assert.deepEqual(MovieCard.upcomingRelease({ year: 2027 }, now).detail, '2027');
+assert.equal(MovieCard.upcomingRelease({ year: 2026 }, now).detail, '', 'The current year is upcoming, without a detail');
+assert.equal(MovieCard.upcomingRelease({ year: 2025 }, now), null);
+assert.equal(MovieCard.upcomingRelease({ year: 2027, date: '2026-11-01' }, now), null, 'A past date wins over the year');
+assert.ok(MovieCard.upcomingRelease({ year: 2026, date: '2026-12-18' }, now).detail);
+assert.equal(MovieCard.earliestReleaseDate({ releaseDate: '2027-01-01' }), '', 'A date built from a bare year is no date');
+assert.equal(MovieCard.earliestReleaseDate({ premiere: { world: '2027-06-18T00:00:00Z', russia: '2027-06-01' } }), '2027-06-01');
+const upcoming = { detail: '2027', title: 'Not released yet' };
+const upcomingHtml = MovieCard.renderCompactRatingBadges({ kpUnavailable: true, imdbUnavailable: true, upcoming, userRating: 8 });
+assert.match(upcomingHtml, /mc-badge-upcoming/);
+assert.match(upcomingHtml, /mc-badge-user/, 'The user\'s own score stays');
+assert.equal(order(upcomingHtml).length, 0);
+assert.equal(order(MovieCard.renderCompactRatingBadges({ showSkeleton: true, upcoming })).length, 2, 'Loading ratings still show the skeletons');
+assert.doesNotMatch(MovieCard.renderCompactRatingBadges({ kpRating: 7, imdbUnavailable: true, upcoming }), /mc-badge-upcoming/, 'A real rating wins');
+const upcomingOverlay = { innerHTML: '', dataset: {} };
+MovieCard.updateCompactRatings({
+    dataset: { movieYear: String(new Date().getFullYear() + 1) },
+    querySelector: selector => selector === '.mc-badges-overlay' ? upcomingOverlay : null
+}, { status: 'no-ratings', kpRating: 0, imdbRating: 0 });
+assert.match(upcomingOverlay.innerHTML, /mc-badge-upcoming/);
+assert.doesNotMatch(upcomingOverlay.innerHTML, /mc-badge-unavailable/);
+
 console.log('✅ Movie card KP/IMDb labels and TMDB suppression passed');
 
 // Keep compact renderer regressions in the existing shared MovieCard test gate.

@@ -1132,6 +1132,29 @@ span.mc-user-name.mc-skeleton {
     border: 1px solid rgba(161, 161, 170, 0.28);
 }
 
+/* A title not out yet: one neutral, inverted badge instead of two empty ratings,
+   so it reads as a state, not as missing data. Same on both themes, like the
+   provider badges: it sits on the poster, not on the page. */
+.mc-variant-search .mc-badge.mc-badge-upcoming {
+    padding-block: 1px;
+    gap: 4px;
+    background: rgba(250, 250, 250, 0.94);
+    color: #09090b;
+    border: 1px solid rgba(255, 255, 255, 0.7);
+    white-space: nowrap;
+}
+
+.mc-badge-upcoming-icon {
+    flex-shrink: 0;
+}
+
+.mc-badge-upcoming-detail {
+    padding-left: 4px;
+    border-left: 1px solid rgba(9, 9, 11, 0.25);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
 .mc-rating-skeleton-label {
     font-size: var(--font-size-2xs);
     font-weight: 800;
