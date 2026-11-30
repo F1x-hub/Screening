@@ -13,7 +13,7 @@ console.log('🧪 Running MovieDetails player audit regression tests...');
 
 const read = path => fs.readFileSync(new URL(path, import.meta.url), 'utf8');
 const html = read('../src/pages/movie-details/movie-details.html');
-const source = read('../src/pages/movie-details/movie-details.js');
+const source = createRequire(import.meta.url)('./helpers/movieDetailsSource.cjs').readMovieDetailsSource();
 const playerCss = read('../src/shared/styles/player.css');
 
 // Methods installed onto MovieDetails from the page's panel modules.

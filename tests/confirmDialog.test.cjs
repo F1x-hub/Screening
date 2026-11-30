@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
+const { readMovieDetailsSource } = require('./helpers/movieDetailsSource.cjs');
 
 const root = path.resolve(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
@@ -75,7 +76,7 @@ async function main() {
         'src/pages/settings/settings.js',
         'src/popup/popup.js', 'src/pages/movie-details/UserRatingsPanel.js'
     ];
-    assert.doesNotMatch(read('src/pages/movie-details/movie-details.js'), /[^.\w]confirm\(/, 'movie-details.js must not call window.confirm()');
+    assert.doesNotMatch(readMovieDetailsSource(), /[^.\w]confirm\(/, 'movie-details.js must not call window.confirm()');
     for (const file of sourceFiles) {
         const source = read(file);
         assert.doesNotMatch(source, /[^.\w]confirm\(/, `${file} must use ConfirmDialog instead of window.confirm()`);

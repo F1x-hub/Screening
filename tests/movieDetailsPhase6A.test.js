@@ -1,9 +1,10 @@
 const assert = require('assert');
 const fs = require('fs');
 const vm = require('vm');
+const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
 
-const source = fs.readFileSync('src/pages/movie-details/movie-details.js', 'utf8')
-    .replace(/^import .*;\r?$/gm, '');
+const sources = readMovieDetailsFiles().map(({ source }) => source.replace(/^import .*;\r?$/gm, ''));
+const source = sources.join('\n');
 
 const documentStub = {
     getElementById: () => null,
@@ -40,7 +41,7 @@ const context = vm.createContext({
     clearTimeout
 });
 vm.runInContext(fs.readFileSync('src/pages/movie-details/UserRatingsPanel.js', 'utf8'), context);
-vm.runInContext(source, context);
+for (const source of sources) vm.runInContext(source, context);
 
 const MovieDetailsManager = context.window.MovieDetailsManager;
 const deferred = () => {

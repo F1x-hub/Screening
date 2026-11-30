@@ -11,7 +11,9 @@
 import assert from 'node:assert';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { createRequire } from 'node:module';
 import { PersonDetailsPageController } from '../src/pages/person-details/person-details.js';
+const { readMovieDetailsSource } = createRequire(import.meta.url)('./helpers/movieDetailsSource.cjs');
 
 const personDetailsCss = fs.readFileSync('src/pages/person-details/person-details.css', 'utf8');
 const personDetailsJs = fs.readFileSync('src/pages/person-details/person-details.js', 'utf8');
@@ -551,7 +553,7 @@ console.log('\n--- 6. Testing Filmography Roles, Filters, Sorting & Paging ---')
 console.log('\n--- 7. Testing MovieDetails Actor & Crew Navigation Links ---');
 
 {
-    const movieDetailsJs = fs.readFileSync('src/pages/movie-details/movie-details.js', 'utf8');
+    const movieDetailsJs = readMovieDetailsSource();
 
     // 7.1 renderActorCard contains provider-namespaced link
     assert.ok(movieDetailsJs.includes('person-details.html?personKey='), 'Actor card generates person-details URL');

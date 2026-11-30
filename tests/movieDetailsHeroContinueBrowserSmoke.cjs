@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const { chromium } = require('playwright');
 const { pageStyles } = require('./motionP0BrowserSmoke.cjs');
 const { createHarness } = require('./movieDetailsHeroContinue.test.cjs');
+const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
 
 async function main() {
     const browser = await chromium.launch({ headless: true });
@@ -19,7 +20,7 @@ async function main() {
                     fixture.selectedMovie.seasons[0].episodes[0].name = '1 серия — длинное название эпизода';
                     await page.setContent(`<html class="${theme}"><head><style>${css}</style></head><body class="${theme}"><main class="movie-details-page-container"><div class="movie-detail-info-container"><h1>Название сериала</h1>${fixture.renderHeroNextEpisode(fixture.selectedMovie)}<p class="movie-detail-short-description">Описание сериала</p></div></main></body></html>`);
                     await page.addScriptTag({ content: read('src/shared/i18n/locales.js').replace('export const locales', 'window.fixtureLocales') });
-                    await page.addScriptTag({ content: read('src/pages/movie-details/movie-details.js').replace(/^import .*;\r?$/gm, '') });
+                    for (const file of readMovieDetailsFiles()) await page.addScriptTag({ content: file.source.replace(/^import .*;\r?$/gm, '') });
                     await page.evaluate(({ movie, progress, language }) => {
                         window.i18n = { get(key, values = {}) {
                             let value = key.split('.').reduce((value, part) => value[part], fixtureLocales[language]);

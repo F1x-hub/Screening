@@ -6,6 +6,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { readMovieDetailsSource } = require('./helpers/movieDetailsSource.cjs');
 
 const read = relativePath => fs.readFileSync(path.join(__dirname, '..', relativePath), 'utf8');
 
@@ -72,7 +73,7 @@ async function run() {
     assert.ok(merged.imdbCheckedAt > 0, 'Movie Details sees the check time');
 
     // Movie Details: the page ID reaches the tile; checked titles are not re-scraped.
-    const details = read('src/pages/movie-details/movie-details.js');
+    const details = readMovieDetailsSource();
     assert.match(details, /imdbId: result\?\.imdbId \|\| pageRatings\?\.imdbId \|\| null,\s*imdbChecked: Boolean\(pageRatings\) && pageRatings\.imdbAnswered !== false/);
     assert.match(details, /identity: \{ \.\.\.\(movie\.identity \|\| \{\}\), imdbId: knownImdbId \}/);
     assert.match(details, /\(\(resultImdbRating <= 0 \|\| !hasImdbId\) && !imdbRecentlyChecked\)/);

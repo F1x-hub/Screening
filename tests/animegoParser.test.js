@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { JSDOM } = require('jsdom');
+const { getMovieDetailsMethods } = require('./helpers/movieDetailsSource.cjs');
 
 console.log('🧪 Running AnimeGoParser tests...');
 
@@ -609,18 +610,14 @@ const searchHtml = `<!doctype html><html><body><div class="ani-grid">
 
     // 5c. MovieDetails host: dub selector and filler marks.
     {
-        const source = fs.readFileSync('src/pages/movie-details/movie-details.js', 'utf8');
-        const extract = (name, nextName) => {
-            const start = source.indexOf(`\n    ${name}(`);
-            const end = source.indexOf(`\n    ${nextName}(`, start + 1);
-            assert.ok(start > 0 && end > start, `${name} must stay extractable`);
-            return source.slice(start, end);
-        };
-        const methods = [
-            extract('refreshProviderDubSelector', 'async onProviderDubChange'),
-            extract('async onProviderDubChange', 'getSourceButtonProviderKey'),
-            extract('renderPickerEpisodeButtons', 'async onPickerSeasonClick')
-        ].join('\n');
+        // getMovieDetailsMethods throws when a method is missing or defined twice.
+        const methods = getMovieDetailsMethods(
+            'refreshProviderDubSelector', 'retryHdrezkaSource', 'refreshHdrezkaAccessActions',
+            'bindProviderDubStateListener', 'bindProviderVideoTracking',
+            'onProviderDubChange', 'getCanonicalSeasonLayout', 'loadProviderSeasonEpisodes', 'getProviderFillerEpisodes',
+            'renderPickerEpisodeButtons', 'buildPickerEpisodeRanges', 'renderPickerEpisodeRanges',
+            'updatePickerEpisodeHeader', 'onPickerEpisodeSearch'
+        );
         const html = fs.readFileSync('src/pages/movie-details/movie-details.html', 'utf8');
         assert.match(html, /id="sourceDubControl" hidden/);
         assert.match(html, /<select class="source-toolbar__dub-select" id="sourceDubSelect"/);

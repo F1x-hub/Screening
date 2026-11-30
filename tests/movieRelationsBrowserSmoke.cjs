@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
 const { chromium } = require('playwright');
 const { pageStyles } = require('./motionP0BrowserSmoke.cjs');
 async function main() {
@@ -10,7 +11,7 @@ async function main() {
             const page = await browser.newPage({ viewport: { width, height: 700 } });
             await page.setContent(`<html class="${theme}"><style>${pageStyles('src/pages/movie-details/movie-details.html')}</style><body class="${theme}"><main class="movie-details-page-container"><h1>Аватар: Легенда об Аанге</h1><div class="movie-detail-description"><p>Описание сериала</p><div id="userRatingsSection">Отзывы</div></div></main></body></html>`);
             await page.addScriptTag({ content: fs.readFileSync('src/shared/i18n/locales.js', 'utf8').replace('export const locales', 'window.fixtureLocales') });
-            await page.addScriptTag({ content: fs.readFileSync('src/pages/movie-details/movie-details.js', 'utf8').replace(/^import .*;\r?$/gm, '') });
+            for (const { source } of readMovieDetailsFiles()) await page.addScriptTag({ content: source.replace(/^import .*;\r?$/gm, '') });
             await page.evaluate(() => {
                 window.i18n = { currentLocale: 'ru', get: key => key.split('.').reduce((value, part) => value?.[part], fixtureLocales.ru) || key };
                 const owner = Object.create(MovieDetailsManager.prototype);

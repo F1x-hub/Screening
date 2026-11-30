@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import { runAnnounce } from '../src/pages/movie-details/announce-stamp/announceFlow.js';
 
 const movie = { kinopoiskId: 1, name: 'Зелёная книга', year: 2018, posterUrl: 'https://image.tmdb.org/t/p/w500/x.jpg', description: 'Описание фильма' };
@@ -63,7 +64,7 @@ function spies() {
 }
 
 // Page wiring: «Запланировать» is the only way into the scene; the temporary «Тест» button is gone.
-const page = fs.readFileSync('src/pages/movie-details/movie-details.js', 'utf8');
+const page = createRequire(import.meta.url)('./helpers/movieDetailsSource.cjs').readMovieDetailsSource();
 assert.match(page, /'sendAnnounceBtn'\)\?\.addEventListener\('click', \(\) => this\.sendAnnounce\(\)\)/);
 assert.doesNotMatch(page, /testAnnounceBtn|dryRun/);
 assert.doesNotMatch(fs.readFileSync('src/pages/movie-details/movie-details.html', 'utf8'), /testAnnounceBtn/);

@@ -7,6 +7,9 @@ import FranchiseService from '../src/shared/services/FranchiseService.js';
 import TMDBService from '../src/shared/services/TMDBService.js';
 import MediaAggregatorService from '../src/shared/services/MediaAggregatorService.js';
 import { i18n } from '../src/shared/i18n/I18n.js';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
 
 const identity = (tmdbId, kpId) => ({ tmdbId, kpId, mediaType: 'movie', status: 'resolved', identityStatus: 'VERIFIED', verificationMethod: 'exact_external_tmdb' });
 const data = { unrelated: identity(1000, 2000), 'movie:557': identity(557, 396), 'kp:movie:396': identity(557, 396),
@@ -72,7 +75,7 @@ const register = document.addEventListener.bind(document);
 document.addEventListener = (type, ...args) => { if (type !== 'DOMContentLoaded') register(type, ...args); };
 i18n.currentLocale = 'ru';
 const context = vm.createContext({ window: dom.window, document, console, i18n, FranchiseService, setTimeout, clearTimeout, URLSearchParams });
-vm.runInContext(fs.readFileSync('src/pages/movie-details/movie-details.js', 'utf8').replace(/^import .*;\r?$/gm, ''), context);
+vm.runInContext(readMovieDetailsFiles().map(file => file.source.replace(/^import .*;\r?$/gm, '')).join('\n'), context);
 const manager = Object.create(context.window.MovieDetailsManager.prototype);
 const movie = { kinopoiskId: 838, tmdbId: 557, name: 'Spider-Man', collection: { tmdbId: 556, name: 'Spider-Man (Collection)' },
     sequelsAndPrequels: [{ id: 2898, name: 'Spider-Man 2' }, { id: 82441, name: 'Spider-Man 3' }, { id: 602409, name: 'Reboot' }] };

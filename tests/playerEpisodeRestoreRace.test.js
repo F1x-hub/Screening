@@ -3,10 +3,9 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const { PlaybackController } = require('../src/shared/services/player/PlaybackController');
+const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
 
-const movieDetailsPath = path.join(__dirname, '../src/pages/movie-details/movie-details.js');
-
-function loadManager(sourcePath, globalName) {
+function loadManager(globalName) {
     const listeners = new Map();
     const window = {
         location: {
@@ -43,9 +42,11 @@ function loadManager(sourcePath, globalName) {
     };
     context.globalThis = context;
 
-    const source = fs.readFileSync(sourcePath, 'utf8').replace(/^import .*;\r?\n/gm, '');
     vm.createContext(context);
-    new vm.Script(source, { filename: sourcePath }).runInContext(context);
+    for (const file of readMovieDetailsFiles()) {
+        const source = file.source.replace(/^import .*;\r?\n/gm, '');
+        new vm.Script(source, { filename: file.path }).runInContext(context);
+    }
 
     return {
         Manager: window[globalName],
@@ -66,7 +67,7 @@ function createIframe(requestId = '7') {
 }
 
 function createMovieDetailsHarness() {
-    const { Manager, getMessageListener, window } = loadManager(movieDetailsPath, 'MovieDetailsManager');
+    const { Manager, getMessageListener, window } = loadManager('MovieDetailsManager');
     const iframe = createIframe();
     const sent = [];
     let activeIframe = iframe;
@@ -302,7 +303,7 @@ async function testMovieRestoreCarriesTheSavedPosition() {
 }
 
 async function testNavigationDiscardedAfterSelectionChanges() {
-    const { Manager } = loadManager(movieDetailsPath, 'MovieDetailsManager');
+    const { Manager } = loadManager('MovieDetailsManager');
     const manager = Object.create(Manager.prototype);
     let currentSelection = {
         kinopoiskId: 42,

@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const { readMovieDetailsSource } = require('./helpers/movieDetailsSource.cjs');
 
 const root = path.resolve(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
@@ -17,7 +18,7 @@ const storageRules = read('rules/storage.rules');
 const firebaseConfig = read('firebase.json');
 const functions = read('functions/index.js');
 // Comment reactions on Movie Details live in UserRatingsPanel.js, installed onto the page.
-const movieDetails = read('src/pages/movie-details/movie-details.js') + '\n' + read('src/pages/movie-details/UserRatingsPanel.js');
+const movieDetails = readMovieDetailsSource() + '\n' + read('src/pages/movie-details/UserRatingsPanel.js');
 
 assert.ok(service.includes("const COMMENT_REACTION_CONFIG_COLLECTION = 'settings';"));
 assert.ok(service.includes("const COMMENT_REACTION_CONFIG_ID = 'commentReactions';"));

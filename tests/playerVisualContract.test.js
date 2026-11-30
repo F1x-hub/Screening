@@ -1,5 +1,7 @@
 import assert from 'node:assert';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
+const { readMovieDetailsSource } = createRequire(import.meta.url)('./helpers/movieDetailsSource.cjs');
 
 console.log('🧪 Running player visual contract tests...');
 
@@ -7,7 +9,7 @@ const read = path => fs.readFileSync(new URL(path, import.meta.url), 'utf8');
 const css = read('../src/shared/styles/player.css');
 const backToTopCss = read('../src/shared/styles/back-to-top.css');
 const html = read('../src/pages/movie-details/movie-details.html');
-const movieDetails = read('../src/pages/movie-details/movie-details.js');
+const movieDetails = readMovieDetailsSource();
 const baseParser = read('../src/shared/services/parsers/BaseParserService.js');
 const seasonvar = read('../src/shared/services/parsers/SeasonvarParser.js');
 const cleaner = read('../content-scripts/player-cleaner.js');

@@ -1,6 +1,8 @@
 import assert from 'node:assert';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { createRequire } from 'node:module';
+const { readMovieDetailsFiles } = createRequire(import.meta.url)('./helpers/movieDetailsSource.cjs');
 
 console.log('🧪 Running player cleaner isolation tests...');
 
@@ -143,9 +145,8 @@ assert.strictEqual(
 assert.strictEqual(freshIframeRemoved, false, 'fresh UI iframe must survive cleaner cleanup');
 assert.strictEqual(staleCleanerIframeRemoved, true, 'explicitly stale cleaner-owned iframe may be removed');
 
-const movieDetailsSource = fs
-    .readFileSync(new URL('../src/pages/movie-details/movie-details.js', import.meta.url), 'utf8')
-    .replace(/^import .*;\r?$/gm, '');
+const movieDetailsSources = readMovieDetailsFiles()
+    .map(({ source }) => source.replace(/^import .*;\r?$/gm, ''));
 const detailsWindow = {
     location: {
         href: 'chrome-extension://test/src/pages/movie-details/movie-details.html',
@@ -161,7 +162,7 @@ const detailsContext = vm.createContext({
     setTimeout,
     clearTimeout
 });
-vm.runInContext(movieDetailsSource, detailsContext);
+for (const source of movieDetailsSources) vm.runInContext(source, detailsContext);
 
 const MovieDetailsManager = detailsWindow.MovieDetailsManager;
 const manager = Object.create(MovieDetailsManager.prototype);

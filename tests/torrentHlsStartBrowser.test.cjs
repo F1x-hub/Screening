@@ -116,7 +116,7 @@ function eventPlaylist() {
         assert.ok(afterRetry.retries >= 1, 'the first segment answered 503 and was retried');
         assert.ok(afterRetry.currentTime < 2, `a retry before the first frame keeps the start (${afterRetry.currentTime.toFixed(1)} s)`);
 
-        const playerSource = fs.readFileSync(path.join(root, 'src/pages/movie-details/movie-details.js'), 'utf8');
+        const playerSource = require('./helpers/movieDetailsSource.cjs').readMovieDetailsSource();
         assert.match(playerSource, /config:\s*isTorrentStream\s*\?\s*\{\s*startPosition:\s*0\s*\}/,
             'the torrent player asks hls.js to start at the beginning');
 

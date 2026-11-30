@@ -140,7 +140,7 @@ for (const script of scripts) {
 
 // ---------- Movie Details route ----------
 
-const movieDetailsSource = fs.readFileSync(path.join(root, 'src/pages/movie-details/movie-details.js'), 'utf8');
+const movieDetailsSource = require('./helpers/movieDetailsSource.cjs').readMovieDetailsFiles().map(item => item.source).join('\n');
 const torrentPanelSource = fs.readFileSync(path.join(root, 'src/pages/movie-details/TorrentSourcePanel.js'), 'utf8');
 const replaced = [];
 const location = { href: 'chrome-extension://id/src/pages/movie-details/movie-details.html' };

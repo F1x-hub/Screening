@@ -330,7 +330,7 @@ test('the three sources are registered, and their adapters say what the frames c
     // Its frame has season and episode menus of its own, so the viewer is sent there
     // instead of being told that the source searches by name.
     assert.equal(veoveo.hasOwnEpisodeList(), true);
-    assert.match(read('src/pages/movie-details/movie-details.js'), /activeAdapter\.hasOwnEpisodeList\(\)/);
+    assert.match(require('./helpers/movieDetailsSource.cjs').readMovieDetailsSource(), /activeAdapter\.hasOwnEpisodeList\(\)/);
     assert.throws(() => new KpBalancerAdapter('turbo'));
 
     for (const file of ['src/shared/services/player/PlayerDiagnostics.js', 'src/shared/services/player/PlayerMetrics.js',

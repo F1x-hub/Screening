@@ -2,16 +2,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { getMovieDetailsMethod } = require('./helpers/movieDetailsSource.cjs');
 
-const movieDetailsSource = fs.readFileSync(
-    path.join(__dirname, '../src/pages/movie-details/movie-details.js'),
-    'utf8'
-);
-const methodStart = movieDetailsSource.indexOf('    startProgressiveSourceDiscovery(movie, ');
-assert.notEqual(methodStart, -1, 'progressive discovery method must exist');
-const methodEnd = movieDetailsSource.indexOf('\n    saveSourcesToCache(', methodStart);
-assert.notEqual(methodEnd, -1, 'progressive discovery method boundary must remain stable');
-const methodSource = movieDetailsSource.slice(methodStart, methodEnd).trim();
+// Throws when the method is missing or defined twice.
+const methodSource = getMovieDetailsMethod('startProgressiveSourceDiscovery');
+assert.match(methodSource, /^startProgressiveSourceDiscovery\(movie, /, 'progressive discovery method must exist');
 const context = {};
 vm.createContext(context);
 new vm.Script(`class MovieDetailsManager { ${methodSource} }\nthis.startProgressiveSourceDiscovery = MovieDetailsManager.prototype.startProgressiveSourceDiscovery;`)

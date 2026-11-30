@@ -1,7 +1,9 @@
 import assert from 'node:assert';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
+const { readMovieDetailsSource, getMovieDetailsMethod } = createRequire(import.meta.url)('./helpers/movieDetailsSource.cjs');
 
-const source = fs.readFileSync(new URL('../src/pages/movie-details/movie-details.js', import.meta.url), 'utf8');
+const source = readMovieDetailsSource();
 const perfSource = fs.readFileSync(new URL('../src/pages/movie-details/movie-details-perf.js', import.meta.url), 'utf8');
 const aggregator = fs.readFileSync(new URL('../src/shared/services/MediaAggregatorService.js', import.meta.url), 'utf8');
 
@@ -31,9 +33,9 @@ assert(source.includes('this.preloadAllPlayers(movieId)'), 'player preload remai
 assert(source.includes("this.perf?.setScenarioHint(movie === localMovie ? 'instantLocalStorage' : 'movieCacheHit')"), 'trace scenario must identify actual cache source');
 assert(source.includes('shouldUpgradeSpeculativeMovie'), 'richer/newer cache DTO may upgrade local render');
 
-const speculativeStart = source.indexOf('async loadSpeculativeCachedMovie');
-const speculativeEnd = source.indexOf('shouldUpgradeSpeculativeMovie', speculativeStart);
-const speculativeBody = source.slice(speculativeStart, speculativeEnd);
+const speculativeMethod = getMovieDetailsMethod('loadSpeculativeCachedMovie');
+const speculativeEnd = speculativeMethod.indexOf('shouldUpgradeSpeculativeMovie');
+const speculativeBody = speculativeMethod.slice(0, speculativeEnd);
 assert(!speculativeBody.includes('getMovieDetails('), 'speculative path must not invoke provider aggregation');
 assert.equal((speculativeBody.match(/getCachedMovie\(/g) || []).length, 1, 'speculative path performs one public MovieCache read');
 

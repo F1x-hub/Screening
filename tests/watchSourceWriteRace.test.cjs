@@ -1,12 +1,8 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const source = fs.readFileSync('src/pages/movie-details/movie-details.js', 'utf8');
-const start = source.indexOf('    async changeVideoSource(');
-const nextMethod = source.indexOf('    async loadParserSource(', start);
-const end = source.lastIndexOf('\n    }', nextMethod);
-assert.ok(start > 0 && end > start);
-const method = source.slice(start, end + '\n    }'.length);
+const { getMovieDetailsMethod } = require('./helpers/movieDetailsSource.cjs');
+const method = getMovieDetailsMethod('changeVideoSource');
 
 (async () => {
     let releaseSave;

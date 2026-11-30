@@ -1,7 +1,10 @@
 import assert from 'node:assert';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { createRequire } from 'node:module';
 import { i18n } from '../src/shared/i18n/I18n.js';
+
+const { readMovieDetailsFiles, readMovieDetailsSource } = createRequire(import.meta.url)('./helpers/movieDetailsSource.cjs');
 
 i18n.currentLocale = 'ru';
 
@@ -151,9 +154,8 @@ const utilsStub = {
     linkify: (t) => t || ''
 };
 
-const source = fs
-    .readFileSync(new URL('../src/pages/movie-details/movie-details.js', import.meta.url), 'utf8')
-    .replace(/^import .*;\r?$/gm, '');
+const stripImports = text => text.replace(/^import .*;\r?$/gm, '');
+const source = stripImports(readMovieDetailsSource());
 
 assert(
     source.includes('(resolvedTmdbId && renderedTmdbId !== resolvedTmdbId)'),
@@ -192,7 +194,7 @@ const context = vm.createContext({
 vm.runInContext(fs.readFileSync(new URL('../src/pages/movie-details/PlayerSurface.js', import.meta.url), 'utf8'), context);
 vm.runInContext(fs.readFileSync(new URL('../src/pages/movie-details/MetaRenderer.js', import.meta.url), 'utf8'), context);
 vm.runInContext(fs.readFileSync(new URL('../src/pages/movie-details/UserRatingsPanel.js', import.meta.url), 'utf8'), context);
-vm.runInContext(source, context);
+for (const file of readMovieDetailsFiles()) vm.runInContext(stripImports(file.source), context);
 
 const MovieDetailsManager = context.window.MovieDetailsManager;
 

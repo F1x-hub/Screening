@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { chromium } = require('playwright');
 const { pageStyles } = require('./motionP0BrowserSmoke.cjs');
+const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
 async function main() {
     const browser = await chromium.launch({ headless: true });
     fs.mkdirSync('artifacts/franchise-recovery', { recursive: true });
@@ -10,7 +11,9 @@ async function main() {
             const page = await browser.newPage({ viewport: { width, height: 800 }, reducedMotion });
             await page.setContent(`<html class="${theme}"><style>${pageStyles('src/pages/movie-details/movie-details.html')}</style><body class="${theme}"><main class="movie-details-page-container"><h1>Человек-паук (2002)</h1><div class="movie-detail-description"><p>Описание фильма</p><div id="userRatingsSection">Отзывы</div></div></main></body></html>`);
             await page.addScriptTag({ content: fs.readFileSync('src/shared/i18n/locales.js', 'utf8').replace('export const locales', 'window.fixtureLocales') });
-            await page.addScriptTag({ content: fs.readFileSync('src/pages/movie-details/movie-details.js', 'utf8').replace(/^import .*;\r?$/gm, '') });
+            for (const { source } of readMovieDetailsFiles()) {
+                await page.addScriptTag({ content: source.replace(/^import .*;\r?$/gm, '') });
+            }
             await page.evaluate(async () => {
                 window.i18n = { currentLocale: 'ru', get: key => key.split('.').reduce((value, part) => value?.[part], fixtureLocales.ru) || key };
                 const poster = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="140" height="210"><rect width="140" height="210" fill="#555"/></svg>');

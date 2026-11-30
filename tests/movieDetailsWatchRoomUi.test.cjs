@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { readMovieDetailsSource } = require('./helpers/movieDetailsSource.cjs');
 
 function compileMethod(source, name, nextMethod) {
   const start = source.indexOf(`    ${name}(`);
@@ -15,7 +16,7 @@ function compileMethod(source, name, nextMethod) {
 }
 
 // Watch room UI methods are installed onto MovieDetails from WatchRoomPanel.js.
-const source = `${fs.readFileSync('src/pages/movie-details/movie-details.js', 'utf8')}
+const source = `${readMovieDetailsSource()}
 ${fs.readFileSync('src/pages/movie-details/WatchRoomPanel.js', 'utf8')}`;
 const markup = fs.readFileSync(path.join('src', 'pages', 'movie-details', 'movie-details.html'), 'utf8');
 assert.match(source, /onRoomUpdate:\s*\(room\)\s*=>\s*this\.renderWatchRoomMembers\(room\)/);

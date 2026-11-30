@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const { MANAGER_FILES, readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
 const baseline = process.argv.includes('--baseline');
 
 const context = vm.createContext({
@@ -10,9 +11,10 @@ const context = vm.createContext({
     isSeriesMedia: () => true,
     chrome: { storage: { local: { set: () => new Promise(() => {}) } } }
 });
-vm.runInContext((baseline ? require('node:child_process').execFileSync('git', ['show', 'HEAD:src/pages/movie-details/movie-details.js'], { encoding: 'utf8' })
-    : fs.readFileSync('src/pages/movie-details/movie-details.js', 'utf8'))
-    .replace(/^import .*;\r?$/gm, ''), context);
+const managerSources = baseline
+    ? MANAGER_FILES.map(file => require('node:child_process').execFileSync('git', ['show', `HEAD:src/pages/movie-details/${file}`], { encoding: 'utf8' }))
+    : readMovieDetailsFiles().map(file => file.source);
+for (const managerSource of managerSources) vm.runInContext(managerSource.replace(/^import .*;\r?$/gm, ''), context);
 const prototype = context.window.MovieDetailsManager.prototype;
 const deferred = () => {
     let resolve, reject;

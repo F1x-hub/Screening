@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
+const { readMovieDetailsSource } = createRequire(import.meta.url)('./helpers/movieDetailsSource.cjs');
 
 const cleaner = fs.readFileSync('content-scripts/player-cleaner.js', 'utf8');
 const hostMarkup = fs.readFileSync('src/pages/movie-details/movie-details.html', 'utf8');
-const hostController = fs.readFileSync('src/pages/movie-details/movie-details.js', 'utf8');
+const hostController = readMovieDetailsSource();
 
 assert.equal(
     cleaner.includes('__movieExtensionLegacyEpisodePicker'),

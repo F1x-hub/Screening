@@ -1,6 +1,9 @@
 import assert from 'node:assert';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
 
 console.log('🧪 Running player source contract tests...');
 
@@ -203,9 +206,9 @@ assert.match(iframeOnlyFallbackContainer.innerHTML, /^<iframe/);
 assert.match(iframeOnlyFallbackContainer.innerHTML, /https:\/\/exfs\.test\/iframe-only/);
 assert.doesNotMatch(iframeOnlyFallbackContainer.innerHTML, /video-placeholder/);
 
-const movieDetailsSource = fs
-    .readFileSync(new URL('../src/pages/movie-details/movie-details.js', import.meta.url), 'utf8')
-    .replace(/^import .*;\r?$/gm, '');
+const movieDetailsSource = readMovieDetailsFiles()
+    .map(file => file.source.replace(/^import .*;\r?$/gm, ''))
+    .join('\n');
 const movieDetailsContext = vm.createContext({
     console,
     document: { addEventListener() {} },

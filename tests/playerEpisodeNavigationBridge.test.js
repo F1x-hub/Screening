@@ -1,10 +1,9 @@
 const assert = require('assert');
-const fs = require('fs');
-const path = require('path');
 const vm = require('vm');
 
-const movieDetailsPath = path.join(__dirname, '../src/pages/movie-details/movie-details.js');
-const source = fs.readFileSync(movieDetailsPath, 'utf8');
+const { readMovieDetailsFiles, readMovieDetailsSource } = require('./helpers/movieDetailsSource.cjs');
+
+const source = readMovieDetailsSource();
 
 function loadMovieDetailsManager({ elements = {}, globals = {}, quiet = false } = {}) {
     const listeners = new Map();
@@ -46,9 +45,11 @@ function loadMovieDetailsManager({ elements = {}, globals = {}, quiet = false } 
     };
     context.globalThis = context;
 
-    const executableSource = source.replace(/^import .*;\r?\n/gm, '');
     vm.createContext(context);
-    new vm.Script(executableSource, { filename: movieDetailsPath }).runInContext(context);
+    for (const { path: filename, source } of readMovieDetailsFiles()) {
+        const executableSource = source.replace(/^import .*;\r?\n/gm, '');
+        new vm.Script(executableSource, { filename }).runInContext(context);
+    }
 
     return {
         MovieDetailsManager: window.MovieDetailsManager,

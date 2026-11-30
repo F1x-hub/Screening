@@ -17,6 +17,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
+const { getMovieDetailsMethod } = require('./helpers/movieDetailsSource.cjs');
 
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const CONFIDENCE = { exfs: 'PARTIAL', kinogo: 'PARTIAL', alloha: 'PARTIAL', collaps: 'PARTIAL', animego: 'RELIABLE', rutube: 'OPAQUE', veoveo: 'OPAQUE' };
@@ -234,13 +235,11 @@ test('nothing found: the empty screen names the kind of title or the network, an
 });
 
 test('the availability check asks both titles at once and tells failed searches from a missing title', async () => {
-    const md = read('src/pages/movie-details/movie-details.js');
-    const begin = md.indexOf('    probeSourceAvailability(movieId = ');
-    const end = md.indexOf('\n    /** A parser button is offered only', begin);
-    assert.ok(begin > 0 && end > begin, 'probeSourceAvailability boundary');
+    const method = getMovieDetailsMethod('probeSourceAvailability');
+    assert.match(method, /^probeSourceAvailability\(movieId = /, 'probeSourceAvailability signature');
     const context = { setTimeout, clearTimeout, Promise, Map, Set, String, Boolean };
     vm.createContext(context);
-    vm.runInContext(`class Page { ${md.slice(begin, end)} }\nthis.Page = Page;`, context);
+    vm.runInContext(`class Page { ${method} }\nthis.Page = Page;`, context);
     const make = parsers => Object.assign(new context.Page(), {
         selectedMovie: { kinopoiskId: 42, name: 'Фильм', alternativeName: 'Film', year: 2020, type: 'film' },
         parserRegistry: { get: id => parsers[id] }, getParserSelectorIds: () => new Set(Object.keys(parsers)),

@@ -1,11 +1,13 @@
 import assert from 'node:assert';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
+const { readMovieDetailsSource } = createRequire(import.meta.url)('./helpers/movieDetailsSource.cjs');
 
 console.log('🧪 Running rating menu contract & regression tests...');
 
 const read = path => fs.readFileSync(new URL(path, import.meta.url), 'utf8');
 // The ratings list and its menu live in UserRatingsPanel.js, installed onto MovieDetails.
-const movieDetailsJs = [read('../src/pages/movie-details/movie-details.js'), read('../src/pages/movie-details/UserRatingsPanel.js')].join('\n');
+const movieDetailsJs = [readMovieDetailsSource(), read('../src/pages/movie-details/UserRatingsPanel.js')].join('\n');
 const movieDetailsCss = read('../src/pages/movie-details/movie-details.css');
 const utilsJs = read('../src/shared/utils/Utils.js');
 

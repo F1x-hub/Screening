@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
 const { MovieDetailsTorrentPanelMethods: Panel } = require('../src/pages/movie-details/TorrentSourcePanel.js');
 // Movie Details loads Utils.js; the panel calls it as a global.
 globalThis.Utils ??= require('../src/shared/utils/Utils.js');
@@ -359,9 +360,9 @@ function audioSwitchFixture(paused = false) {
         assert.equal(tracks.calls.some(call => call[0] === 'status' && /не подписаны языки/.test(call[1])), explained);
     }
 
-    const movieDetailsSource = fs.readFileSync(path.join(__dirname, '../src/pages/movie-details/movie-details.js'), 'utf8');
+    const movieDetailsSource = readMovieDetailsFiles().map(file => file.source.replace(/^import .*?;\r?\n/gm, '')).join('\n');
     const movieContext = vm.createContext({ console, window: {}, document: { addEventListener() {} } });
-    vm.runInContext(`${movieDetailsSource.replace(/^import .*?;\r?\n/gm, '')}\nthis.Manager = MovieDetailsManager;`, movieContext);
+    vm.runInContext(`${movieDetailsSource}\nthis.Manager = MovieDetailsManager;`, movieContext);
     const changeVideoSource = movieContext.Manager.prototype.changeVideoSource;
     const sourceSwitch = audioSwitchFixture();
     Object.assign(sourceSwitch.manager, {

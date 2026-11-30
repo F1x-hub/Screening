@@ -4,7 +4,8 @@ const path = require('node:path');
 
 const read = relative => fs.readFileSync(path.join(__dirname, '..', relative), 'utf8');
 const service = read('src/shared/services/SeriesEpisodeRatingService.js');
-const details = read('src/pages/movie-details/movie-details.js');
+const { readMovieDetailsSource, getMovieDetailsMethod } = require('./helpers/movieDetailsSource.cjs');
+const details = readMovieDetailsSource();
 const detailsHtml = read('src/pages/movie-details/movie-details.html');
 const detailsCss = read('src/pages/movie-details/movie-details.css');
 const rules = read('rules/firestore.rules');
@@ -71,7 +72,7 @@ assert.match(details, /getDefaultSeasonEpisode/);
 assert.match(details, /navigateSeasonEpisode/);
 assert.match(details, /loadSelectedSeason/);
 assert.doesNotMatch(details, /toggleEpisodeRatingPopover|closeEpisodeRatingPopovers|toggleSeasonEpisodes/);
-const refresh = details.slice(details.indexOf('    async refreshSeasonsProgress('), details.indexOf('    initSelectionPopup('));
+const refresh = getMovieDetailsMethod('refreshSeasonsProgress');
 assert.match(refresh, /updateSeasonsBrowserState/);
 assert.doesNotMatch(refresh, /tabPane\.innerHTML\s*=/, 'progress refresh does not replace the seasons block');
 assert.match(tmdb, /tmdbEpisodeId: Number\.isInteger\(Number\(rawEp\.id\)\)/);

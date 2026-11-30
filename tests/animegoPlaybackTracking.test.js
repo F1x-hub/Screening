@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { readMovieDetailsSource } = require('./helpers/movieDetailsSource.cjs');
 const { PlaybackController } = require('../src/shared/services/player/PlaybackController');
 const { AnimeGoAdapter } = require('../src/shared/services/player/adapters/AnimeGoAdapter');
 
@@ -99,7 +100,7 @@ function createVideo() {
     assert.equal(controller.attachExternalVideo(createVideo(), { providerId: 'missing' }), false);
 
     // 6. Host wiring and player ownership of the position.
-    const movieDetails = fs.readFileSync('src/pages/movie-details/movie-details.js', 'utf8');
+    const movieDetails = readMovieDetailsSource();
     assert.match(movieDetails, /this\.refreshProviderDubSelector\?\.\(null\);\s*this\.playbackController\?\.detachExternalVideo\?\.\(\);/,
         'a source switch stops tracking the previous video');
     assert.match(movieDetails, /this\.bindProviderVideoTracking\?\.\(sourceChanged \? parserId : null\);/,

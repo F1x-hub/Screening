@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const serviceSource = fs.readFileSync(path.join(root, 'src/shared/services/RandomPoolService.js'), 'utf8');
-const movieDetailsSource = fs.readFileSync(path.join(root, 'src/pages/movie-details/movie-details.js'), 'utf8');
+const movieDetailsSource = createRequire(import.meta.url)('./helpers/movieDetailsSource.cjs').readMovieDetailsSource();
 const movieDetailsHtml = fs.readFileSync(path.join(root, 'src/pages/movie-details/movie-details.html'), 'utf8');
 const randomHtml = fs.readFileSync(path.join(root, 'src/pages/random/random.html'), 'utf8');
 

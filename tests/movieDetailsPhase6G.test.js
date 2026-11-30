@@ -1,7 +1,8 @@
 import assert from 'node:assert';
-import fs from 'node:fs';
+import { createRequire } from 'node:module';
 
-const source = fs.readFileSync(new URL('../src/pages/movie-details/movie-details.js', import.meta.url), 'utf8');
+const { readMovieDetailsSource, getMovieDetailsMethod } = createRequire(import.meta.url)('./helpers/movieDetailsSource.cjs');
+const source = readMovieDetailsSource();
 
 assert(source.includes('this.loadPersonalState(movieId);'), 'personal state must start after movie load');
 assert(source.includes('this.createDetailedMovieCard(movie, null, null)'), 'base render must use neutral personal state');
@@ -14,9 +15,11 @@ assert(source.includes('patchCollectionsMenu') && source.includes('patchAdminCon
 assert(!source.includes('await ratingService.getRating(this.currentUser.uid, movie.kinopoiskId);'), 'displayMovieDetails must not await personal rating');
 assert(!source.includes('await favoriteService.getBookmark(this.currentUser.uid, movie.kinopoiskId);'), 'displayMovieDetails must not await personal bookmark');
 
-const displayStart = source.indexOf('async displayMovieDetails(movie)');
-const displayEnd = source.indexOf('createDetailedMovieCard(movie', displayStart);
-const displayBody = source.slice(displayStart, displayEnd);
+const displayMethod = getMovieDetailsMethod('displayMovieDetails');
+assert(displayMethod.startsWith('async displayMovieDetails(movie)'), 'displayMovieDetails(movie) must stay async');
+const displayEnd = displayMethod.indexOf('createDetailedMovieCard(movie');
+assert(displayEnd > 0, 'displayMovieDetails must render the base card');
+const displayBody = displayMethod.slice(0, displayEnd);
 assert(!displayBody.includes('await '), 'base display must not await user-scoped reads');
 
 console.log('✅ MovieDetails Phase 6G base-first and personal-state orchestration contract passed');

@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
+const { readMovieDetailsSource } = require('./helpers/movieDetailsSource.cjs');
 
 const rootDir = path.resolve(__dirname, '..');
 const read = relativePath => fs.readFileSync(path.join(rootDir, relativePath), 'utf8');
@@ -95,10 +96,10 @@ async function run() {
     // The search cache key separates season years.
     assert.match(read('src/shared/services/parsers/BaseParserService.js'), /_\$\{seasonNumber\}_\$\{seasonYear\}_/);
     // Movie Details supplies season years.
-    assert.match(read('src/pages/movie-details/movie-details.js'), /airYear: Number\(String\(season\?\.airDate/);
+    assert.match(readMovieDetailsSource(), /airYear: Number\(String\(season\?\.airDate/);
 
     // --- Movie Details IMDb ----------------------------------------------------
-    const details = read('src/pages/movie-details/movie-details.js');
+    const details = readMovieDetailsSource();
     assert.match(details, /const needsVoteRepair = resultKpRating <= 0\s*\|\| \(\(resultImdbRating <= 0 \|\| !hasImdbId\) && !imdbRecentlyChecked\)/,
         'a missing IMDb rating loads the hidden Kinopoisk page, which shows it');
     // The main TV request also asks for every season's cast; both variants keep external_ids.

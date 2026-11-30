@@ -1,9 +1,9 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
 
-const source = fs.readFileSync('src/pages/movie-details/movie-details.js', 'utf8')
-    .replace(/^import .*;\r?$/gm, '');
+const stripImports = text => text.replace(/^import .*;\r?$/gm, '');
 
 const context = vm.createContext({
     window: {},
@@ -24,7 +24,7 @@ const context = vm.createContext({
 });
 
 vm.runInContext(fs.readFileSync('src/pages/movie-details/MetaRenderer.js', 'utf8'), context);
-vm.runInContext(source, context);
+for (const file of readMovieDetailsFiles()) vm.runInContext(stripImports(file.source), context);
 
 const MovieDetailsManager = context.window.MovieDetailsManager;
 const manager = Object.create(MovieDetailsManager.prototype);

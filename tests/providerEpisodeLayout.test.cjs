@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
+const { readMovieDetailsFiles, readMovieDetailsSource } = require('./helpers/movieDetailsSource.cjs');
 
 const root = path.join(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
@@ -28,7 +29,9 @@ function loadManager({ elements = {} } = {}) {
     vm.createContext(context);
     // The page loads the shared episode helpers (resolveAdjacentEpisode) before itself.
     new vm.Script(read('src/shared/services/player/PlaybackSelection.js'), { filename: 'PlaybackSelection.js' }).runInContext(context);
-    new vm.Script(read('src/pages/movie-details/movie-details.js').replace(/^import .*;\r?\n/gm, ''), { filename: 'movie-details.js' }).runInContext(context);
+    for (const { file, source } of readMovieDetailsFiles()) {
+        new vm.Script(source.replace(/^import .*;\r?\n/gm, ''), { filename: file }).runInContext(context);
+    }
     new vm.Script(read('src/pages/movie-details/WatchEntryPage.js'), { filename: 'WatchEntryPage.js' }).runInContext(context);
     const Manager = window.MovieDetailsManager;
     Object.assign(Manager.prototype, window.MovieDetailsWatchEntryMethods);
@@ -146,7 +149,7 @@ test('a source without the episode says so and is not replaced by another source
 });
 
 test('a picker choice declined in place opens the source again on it', () => {
-    const source = read('src/pages/movie-details/movie-details.js');
+    const source = readMovieDetailsSource();
     assert.match(source, /applyResult\.status === 'UNAVAILABLE' && adapter\.getSelectionMode\?\.\(\) === 'NATIVE_BRIDGE'\) \{[\s\S]{0,400}await this\.changeVideoSource\(`parser:\$\{activeProvider\}`\)/);
 });
 

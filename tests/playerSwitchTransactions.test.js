@@ -1,14 +1,15 @@
 import assert from 'node:assert';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { createRequire } from 'node:module';
+
+const { readMovieDetailsFiles } = createRequire(import.meta.url)('./helpers/movieDetailsSource.cjs');
 
 console.log('🧪 Running player switch transaction tests...');
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-const movieDetailsSource = fs
-    .readFileSync(new URL('../src/pages/movie-details/movie-details.js', import.meta.url), 'utf8')
-    .replace(/^import .*;\r?$/gm, '');
+const stripImports = text => text.replace(/^import .*;\r?$/gm, '');
 
 const movieDetailsContext = vm.createContext({
     console,
@@ -21,7 +22,7 @@ const movieDetailsContext = vm.createContext({
 });
 
 vm.runInContext(fs.readFileSync(new URL('../src/pages/movie-details/PlayerSurface.js', import.meta.url), 'utf8'), movieDetailsContext);
-vm.runInContext(movieDetailsSource, movieDetailsContext);
+for (const file of readMovieDetailsFiles()) vm.runInContext(stripImports(file.source), movieDetailsContext);
 const MovieDetailsManager = movieDetailsContext.window.MovieDetailsManager;
 const manager = Object.create(MovieDetailsManager.prototype);
 const renderedSources = [];

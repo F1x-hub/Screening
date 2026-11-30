@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { readMovieDetailsSource, getMovieDetailsMethod } = require('./helpers/movieDetailsSource.cjs');
 
 console.log('🧪 Running player minor audit fix tests...');
 
@@ -98,13 +101,13 @@ const { KinogoParser, ExFsParser, SeasonvarParser, BaseParserService } = context
 
 // 5. Source cache pruning drops expired/unreadable keys and caps live entries.
 {
-    const movieDetails = read('../src/pages/movie-details/movie-details.js');
-    const start = movieDetails.indexOf('    pruneSourceCache(');
-    const end = movieDetails.indexOf('\n    saveSourcesToCache(', start);
-    assert.ok(start > 0 && end > start, 'pruneSourceCache must exist before saveSourcesToCache');
+    const movieDetails = readMovieDetailsSource();
+    // Throws when either method is missing or defined twice.
+    const pruneSourceCache = getMovieDetailsMethod('pruneSourceCache');
+    assert.ok(getMovieDetailsMethod('saveSourcesToCache'), 'pruneSourceCache must exist next to saveSourcesToCache');
     const pruneStorage = createStorage();
     const pruneContext = vm.createContext({ localStorage: pruneStorage, JSON, Date, Number });
-    new vm.Script(`class M { ${movieDetails.slice(start, end)} }\nthis.prune = M.prototype.pruneSourceCache;`)
+    new vm.Script(`class M { ${pruneSourceCache} }\nthis.prune = M.prototype.pruneSourceCache;`)
         .runInContext(pruneContext);
     const now = 1_000_000_000;
     pruneStorage.setItem('movie_sources_expired', JSON.stringify({ timestamp: now - 20 * 60 * 1000, ttl: 15 * 60 * 1000 }));

@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
+const { getMovieDetailsMethod } = require('./helpers/movieDetailsSource.cjs');
 
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 function method(window, file, start, end, name) {
@@ -90,7 +91,7 @@ function method(window, file, start, end, name) {
         swapVideo.dispatchEvent(new w.Event('loadedmetadata'));
         assert.equal(swapVideo.currentTime, 25, 'metadata restoration runs once');
 
-        const render = method(w, 'src/pages/movie-details/movie-details.js', '    async renderCustomPlayer(', '    renderSimplePlayer(', 'renderCustomPlayer');
+        const render = w.eval(`({${getMovieDetailsMethod('renderCustomPlayer')}}).renderCustomPlayer`);
         const torrent = { sessionId: 'owned', preferHls: true, hlsUrl: sources[0].url };
         let pending;
         w.LazyLoader = { loadScript: () => new Promise(resolve => { pending = resolve; }) };

@@ -2,6 +2,9 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { readMovieDetailsSource, getMovieDetailsMethod } = require('./helpers/movieDetailsSource.cjs');
 
 console.log('🧪 Running Phase 2B MovieDetails Cast / Crew UI Hardening Tests...\n');
 
@@ -97,42 +100,21 @@ class MockMovieDetailsManager {
 // Read source files with platform-independent line endings.
 const readText = (path) => fs.readFileSync(path, 'utf8').replace(/\r\n?/g, '\n');
 
-// Read movie-details.js and attach our tested methods
-const movieDetailsSource = readText('src/pages/movie-details/movie-details.js');
+// Read the MovieDetailsManager source and attach our tested methods
+const movieDetailsSource = readMovieDetailsSource().replace(/\r\n?/g, '\n');
 
-// Extract getMovieCast, getMovieCrew, formatCrewCategory, renderActorCard, renderActorsTab
-const extractMethod = (src, methodName) => {
-    const regex = new RegExp(`\\n\\s*${methodName}\\s*\\(`);
-    const match = regex.exec(src);
-    if (!match) throw new Error(`Method ${methodName} definition not found in movie-details.js`);
-    const startIdx = match.index + match[0].indexOf(methodName);
-    let braceCount = 0;
-    let started = false;
-    let endIdx = startIdx;
-    for (let i = startIdx; i < src.length; i++) {
-        if (src[i] === '{') {
-            braceCount++;
-            started = true;
-        } else if (src[i] === '}') {
-            braceCount--;
-            if (started && braceCount === 0) {
-                endIdx = i + 1;
-                break;
-            }
-        }
-    }
-    return src.slice(startIdx, endIdx);
-};
+// One method's full text (`name(...) { ... }`, with `async` when it has it); throws when missing.
+const extractMethod = (methodName) => getMovieDetailsMethod(methodName).replace(/\r\n?/g, '\n');
 
-const castMethod = extractMethod(movieDetailsSource, 'getMovieCast');
-const crewMethod = extractMethod(movieDetailsSource, 'getMovieCrew');
-const formatCrewMethod = extractMethod(movieDetailsSource, 'formatCrewCategory');
-const actorCardMethod = extractMethod(movieDetailsSource, 'renderActorCard');
-const creditNotesMethod = extractMethod(movieDetailsSource, 'localizeCreditNotes');
-const actorsTabMethod = extractMethod(movieDetailsSource, 'renderActorsTab');
-const actorsColumnCountMethod = extractMethod(movieDetailsSource, 'getActorsGridColumnCount');
-const actorsVisibilityMethod = extractMethod(movieDetailsSource, 'applyActorsGridVisibility');
-const awardsRenderMethod = extractMethod(movieDetailsSource, 'renderAwardsTab');
+const castMethod = extractMethod('getMovieCast');
+const crewMethod = extractMethod('getMovieCrew');
+const formatCrewMethod = extractMethod('formatCrewCategory');
+const actorCardMethod = extractMethod('renderActorCard');
+const creditNotesMethod = extractMethod('localizeCreditNotes');
+const actorsTabMethod = extractMethod('renderActorsTab');
+const actorsColumnCountMethod = extractMethod('getActorsGridColumnCount');
+const actorsVisibilityMethod = extractMethod('applyActorsGridVisibility');
+const awardsRenderMethod = extractMethod('renderAwardsTab');
 
 const managerClassCode = `
 (${MockMovieDetailsManager.toString()});
@@ -730,12 +712,12 @@ console.log('\n--- Part 45: Awards Tab Tests ---');
     assert(movieDetailsSource.includes('isPageContextCurrent(pageContext)'), 'page-generation guard remains in awards loading path');
     assert(movieDetailsSource.includes('loadAwardsInBackground'), 'awards redesign keeps existing loading path');
     assert(movieDetailsSource.includes('MovieDetailsManager.awardsNeedRefresh(movie)'), 'awards kept before every ceremony was read are read again');
-    assert(/new IntersectionObserver\(/.test(extractMethod(movieDetailsSource, 'observeAwardGroups')), 'ceremony pages load only for cards in view');
+    assert(/new IntersectionObserver\(/.test(extractMethod('observeAwardGroups')), 'ceremony pages load only for cards in view');
 
     // Lazy category winners: a card asks for its ceremony page only once it is in view.
-    const observeMethod = extractMethod(movieDetailsSource, 'observeAwardGroups');
-    // extractMethod finds plain methods; this one is async.
-    const hydrateMethod = extractMethod(movieDetailsSource.replace('async hydrateAwardGroup(', 'hydrateAwardGroup('), 'hydrateAwardGroup');
+    const observeMethod = extractMethod('observeAwardGroups');
+    // This one is async; the text from '(' on is wrapped in an async function below.
+    const hydrateMethod = extractMethod('hydrateAwardGroup');
     const lazy = new MockMovieDetailsManager();
     lazy.observeAwardGroups = eval(`(function ${observeMethod.slice(observeMethod.indexOf('('))})`);
     lazy.hydrateAwardGroup = eval(`(async function ${hydrateMethod.slice(hydrateMethod.indexOf('('))})`);

@@ -2,8 +2,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
+
+const { readMovieDetailsSource } = createRequire(import.meta.url)('./helpers/movieDetailsSource.cjs');
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
@@ -11,7 +14,7 @@ const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 const manifest = JSON.parse(read('manifest.json'));
 const html = read('src/pages/movie-details/movie-details.html');
 // Torrent workspace methods are installed from TorrentSourcePanel.js.
-const movieDetails = `${read('src/pages/movie-details/movie-details.js')}
+const movieDetails = `${readMovieDetailsSource()}
 ${read('src/pages/movie-details/TorrentSourcePanel.js')}`;
 const serviceSource = read('src/shared/services/MediaPlayerService.js');
 

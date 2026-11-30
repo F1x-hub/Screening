@@ -1,7 +1,10 @@
 import assert from 'node:assert';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { createRequire } from 'node:module';
 import { i18n } from '../src/shared/i18n/I18n.js';
+
+const { readMovieDetailsFiles } = createRequire(import.meta.url)('./helpers/movieDetailsSource.cjs');
 
 const readText = (path) => fs.readFileSync(path, 'utf8').replace(/\r\n?/g, '\n');
 
@@ -128,8 +131,8 @@ const utilsStub = {
     linkify: (t) => t || ''
 };
 
-const source = readText(new URL('../src/pages/movie-details/movie-details.js', import.meta.url))
-    .replace(/^import .*;\r?$/gm, '');
+const managerSources = readMovieDetailsFiles().map(({ source }) => source.replace(/\r\n?/g, '\n')
+    .replace(/^import .*;\r?$/gm, ''));
 
 const context = vm.createContext({
     window: windowStub,
@@ -149,7 +152,7 @@ const context = vm.createContext({
 });
 
 vm.runInContext(fs.readFileSync(new URL('../src/pages/movie-details/MetaRenderer.js', import.meta.url), 'utf8'), context);
-vm.runInContext(source, context);
+for (const source of managerSources) vm.runInContext(source, context);
 
 const MovieDetailsManager = context.window.MovieDetailsManager;
 const manager = Object.create(MovieDetailsManager.prototype);

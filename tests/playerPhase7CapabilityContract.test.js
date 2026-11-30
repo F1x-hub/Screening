@@ -1,5 +1,6 @@
 const assert = require('assert');
 const fs = require('fs');
+const { readMovieDetailsSource } = require('./helpers/movieDetailsSource.cjs');
 const { SeasonvarAdapter } = require('../src/shared/services/player/adapters/SeasonvarAdapter');
 const { KinogoAdapter } = require('../src/shared/services/player/adapters/KinogoAdapter');
 const { ExFsAdapter } = require('../src/shared/services/player/adapters/ExFsAdapter');
@@ -41,10 +42,7 @@ assert.equal(canAutoNext({
     nextEpisode
 }), false, 'Opaque Rutube telemetry must not enable AutoNext');
 
-const movieDetailsSource = fs.readFileSync(
-    require.resolve('../src/pages/movie-details/movie-details.js'),
-    'utf8'
-);
+const movieDetailsSource = readMovieDetailsSource();
 const kinogoParserSource = fs.readFileSync(
     require.resolve('../src/shared/services/parsers/KinogoParser.js'),
     'utf8'

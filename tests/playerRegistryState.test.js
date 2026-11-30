@@ -1,12 +1,15 @@
 import assert from 'node:assert';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
 
 console.log('🧪 Running movie player registry state tests...');
 
-const source = fs
-    .readFileSync(new URL('../src/pages/movie-details/movie-details.js', import.meta.url), 'utf8')
-    .replace(/^import .*;\r?$/gm, '');
+const source = readMovieDetailsFiles()
+    .map(file => file.source.replace(/^import .*;\r?$/gm, ''))
+    .join('\n');
 
 const createdContainers = [];
 class BaseParserService {

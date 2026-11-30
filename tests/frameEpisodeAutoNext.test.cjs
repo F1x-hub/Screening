@@ -8,6 +8,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const { readMovieDetailsSource, getMovieDetailsMethod } = require('./helpers/movieDetailsSource.cjs');
 
 global.localStorage = {
     _data: {},
@@ -175,8 +176,9 @@ test('player-cleaner reports the end only for the host episode in canonical mode
         assert.ok(block.includes(guard), `missing guard ${guard}`);
     }
     assert.ok(cleaner.includes("type: 'PLAYER_EPISODE_RESUMED'"));
-    const page = fs.readFileSync(path.join(__dirname, '../src/pages/movie-details/movie-details.js'), 'utf8');
-    const trusted = page.slice(page.indexOf('isTrustedPlayerMessage(event) {'), page.indexOf('if (!playerMessageTypes.has'));
+    const page = readMovieDetailsSource();
+    const trustedMethod = getMovieDetailsMethod('isTrustedPlayerMessage');
+    const trusted = trustedMethod.slice(0, trustedMethod.indexOf('if (!playerMessageTypes.has'));
     assert.ok(trusted.includes("'PLAYER_EPISODE_ENDED'") && trusted.includes("'PLAYER_EPISODE_RESUMED'"));
     assert.ok(page.includes('handleFrameEpisodeEnded?.('));
 });

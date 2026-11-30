@@ -13,6 +13,9 @@ import { JSDOM } from 'jsdom';
 import TMDBService from '../src/shared/services/TMDBService.js';
 import FranchiseService from '../src/shared/services/FranchiseService.js';
 import IdMappingService from '../src/shared/services/IdMappingService.js';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
 
 console.log('🧪 Starting Franchise & Collection Pipeline Test Suite...\n');
 
@@ -359,9 +362,9 @@ console.log('  ✅ 6.1 Verified zero purple/indigo accents in franchise CSS and 
 // =========================================================================
 console.log('\n--- 7. Testing Franchise Navigation + Related Content Deduplication ---');
 
-const movieDetailsSource = fs
-    .readFileSync('src/pages/movie-details/movie-details.js', 'utf8')
-    .replace(/^import .*;\r?$/gm, '');
+const movieDetailsSource = readMovieDetailsFiles()
+    .map(file => file.source.replace(/^import .*;\r?$/gm, ''))
+    .join('\n');
 
 function createMovieDetailsHarness({ selectedMovie, franchiseParts, relations = [], deferredFranchise = null }) {
     const dom = new JSDOM(`<!doctype html><body>

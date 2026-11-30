@@ -1,8 +1,9 @@
 import assert from 'node:assert';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 
 const html = fs.readFileSync('src/pages/movie-details/movie-details.html', 'utf8');
-const js = fs.readFileSync('src/pages/movie-details/movie-details.js', 'utf8');
+const js = createRequire(import.meta.url)('./helpers/movieDetailsSource.cjs').readMovieDetailsSource();
 
 for (const id of ['videoPlayerModal', 'trailerModal', 'announceModal']) {
     const tag = html.match(new RegExp(`<div id="${id}"[^>]+>`))?.[0] || '';

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { JSDOM } from 'jsdom';
+import { createRequire } from 'node:module';
+const { readMovieDetailsSource } = createRequire(import.meta.url)('./helpers/movieDetailsSource.cjs');
 
 const read = file => fs.readFileSync(new URL(file, import.meta.url), 'utf8');
 const source = read('../src/pages/movie-details/PlayerSurface.js');
@@ -37,8 +39,11 @@ try {
         await parser.renderPlayer(target, [{ url: 'https://provider.test/embed', name: 'Test', type: 'iframe' }], { lifecycle: false });
         assert.equal(target.querySelector('iframe').getAttribute('sandbox'), policy, 'real parser mount applies shared policy');
     } finally { configured.window.close(); }
-    for (const file of ['../src/shared/services/parsers/BaseParserService.js', '../src/pages/movie-details/movie-details.js']) {
-        assert.ok(read(file).includes('getProviderSandbox'), `provider mount uses policy: ${file}`);
+    for (const [file, text] of [
+        ['../src/shared/services/parsers/BaseParserService.js', read('../src/shared/services/parsers/BaseParserService.js')],
+        ['MovieDetailsManager source', readMovieDetailsSource()]
+    ]) {
+        assert.ok(text.includes('getProviderSandbox'), `provider mount uses policy: ${file}`);
     }
     console.log('Provider sandbox infrastructure: explicit tokens, empty default, isolated allowlist, safe renderer and provider call sites passed.');
 } finally { dom.window.close(); }

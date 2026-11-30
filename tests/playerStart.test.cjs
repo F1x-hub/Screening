@@ -9,6 +9,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
+const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
 
 const root = path.join(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
@@ -261,7 +262,7 @@ test('a position read while preloading belongs to that episode, not the next one
     const window = { location: { search: '?movieId=404900', origin: 'chrome-extension://test' }, addEventListener() {} };
     const context = vm.createContext({ window, document: { addEventListener() {} }, URLSearchParams, setTimeout, clearTimeout, console: silent,
         firebaseManager: { isAuthReady: true, waitForAuthReady: async () => {} }, chrome: { storage: { local: { get: async () => ({}) } } } });
-    vm.runInContext(read('src/pages/movie-details/movie-details.js').replace(/^import .*;\r?$/gm, ''), context);
+    for (const { source } of readMovieDetailsFiles()) vm.runInContext(source.replace(/^import .*;\r?$/gm, ''), context);
     const manager = Object.create(window.MovieDetailsManager.prototype);
     const rendered = [];
     let selection = null;

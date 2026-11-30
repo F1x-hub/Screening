@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import {
     AIM_ROTATION_LIMIT,
     DEFAULT_ANNOUNCE_STAMP_SETTINGS,
@@ -286,7 +287,8 @@ assert.doesNotThrow(() => buildStampImagePayload('A'.repeat(4 * (STAMP_IMAGE_MAX
 assert.throws(() => buildStampImagePayload('A'.repeat(limitChars + 4)), RangeError);
 
 // Wiring: the page sends the stamped image in SCHEDULE_ANNOUNCE and registers the scene layer.
-const page = fs.readFileSync('src/pages/movie-details/movie-details.js', 'utf8');
+const { readMovieDetailsSource } = createRequire(import.meta.url)('./helpers/movieDetailsSource.cjs');
+const page = readMovieDetailsSource();
 assert.match(page, /from '\.\/announce-stamp\/AnnounceStampScene\.js'/);
 assert.match(page, /encodeImage: blobToStampImage/);
 assert.match(fs.readFileSync('src/pages/movie-details/announce-stamp/announceFlow.js', 'utf8'), /message\.stampImage = await encodeImage\(blob\)/);

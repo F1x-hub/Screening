@@ -9,6 +9,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const { readMovieDetailsSource } = require('./helpers/movieDetailsSource.cjs');
 
 let passedCount = 0;
 async function test(name, fn) {
@@ -1321,7 +1322,7 @@ async function runAllTests() {
     });
 
     await test('8.3 Auto-next playback is NOT implemented in Phase 3D (clean scope boundary)', () => {
-        const js = fs.readFileSync('src/pages/movie-details/movie-details.js', 'utf8');
+        const js = readMovieDetailsSource();
 
         assert.ok(!js.includes('autoplayNextEpisode'), 'Auto-play next episode must not be present prematurely');
     });

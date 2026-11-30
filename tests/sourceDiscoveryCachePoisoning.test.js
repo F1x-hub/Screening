@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { readMovieDetailsSource } = require('./helpers/movieDetailsSource.cjs');
 
 console.log('🧪 Running source discovery cache-poisoning tests...');
 
@@ -71,7 +74,7 @@ const parser = new context.window.SeasonvarParser();
     assert.equal(seasons.length, 1, 'seasons must be re-discovered after a transient failure');
 
     // 4. The Watch path mounts immediately: no HEAD preflight before a cached embed.
-    const movieDetails = read('../src/pages/movie-details/movie-details.js');
+    const movieDetails = readMovieDetailsSource();
     assert.doesNotMatch(movieDetails, /validateSourceUrl/, 'the HEAD preflight must stay removed');
     assert.doesNotMatch(movieDetails, /method:\s*'HEAD'/);
 

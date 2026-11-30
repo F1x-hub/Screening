@@ -4,7 +4,7 @@ const vm = require('vm');
 
 const source = fs.readFileSync('src/shared/services/UpdateService.js', 'utf8');
 const settingsSource = fs.readFileSync('src/pages/settings/settings.js', 'utf8');
-const movieDetailsSource = fs.readFileSync('src/pages/movie-details/movie-details.js', 'utf8');
+const movieDetailsSource = require('./helpers/movieDetailsSource.cjs').readMovieDetailsSource();
 const searchSource = fs.readFileSync('src/pages/search/search.js', 'utf8');
 const localesSource = fs.readFileSync('src/shared/i18n/locales.js', 'utf8');
 

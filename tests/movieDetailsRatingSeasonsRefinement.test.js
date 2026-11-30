@@ -4,6 +4,9 @@ import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
 import { i18n } from '../src/shared/i18n/I18n.js';
 import SeriesEpisodeRatingService from '../src/shared/services/SeriesEpisodeRatingService.js';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
 
 console.log('🧪 Running MovieDetails Rating + Seasons UX Refinement Tests...\n');
 
@@ -160,9 +163,9 @@ const utilsStub = {
     openAuthModal: () => {}
 };
 
-const source = fs
-    .readFileSync(new URL('../src/pages/movie-details/movie-details.js', import.meta.url), 'utf8')
-    .replace(/^import .*;\r?$/gm, '');
+const source = readMovieDetailsFiles()
+    .map(file => file.source.replace(/^import .*;\r?$/gm, ''))
+    .join('\n');
 
 const context = vm.createContext({
     window: windowStub,

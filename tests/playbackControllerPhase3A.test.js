@@ -466,8 +466,8 @@ async function runAllTests() {
     console.log('\n--- Part 48: Strict Scope Discipline ---');
 
     await test('48.1 Phase 3A-3D preserves scope boundaries: auto-next playback deferred to Phase 3E', () => {
-        const fs = require('fs');
-        const movieDetailsJs = fs.readFileSync('src/pages/movie-details/movie-details.js', 'utf8');
+        const { readMovieDetailsSource } = require('./helpers/movieDetailsSource.cjs');
+        const movieDetailsJs = readMovieDetailsSource();
 
         // Auto-next playback is deferred to Phase 3E
         assert.ok(!movieDetailsJs.includes('autoplayNextEpisode'), 'Auto-play next episode must not be present prematurely');

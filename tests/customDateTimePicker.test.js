@@ -1,6 +1,7 @@
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { 
+import { createRequire } from 'node:module';
+import {
     formatDateISO, 
     formatDateHuman,
     CustomDatePicker,
@@ -124,7 +125,8 @@ assert.ok(!timePicker.savedPresets.includes('19:45'), 'removePreset must remove 
 console.log('  4. Testing HTML, CSS & JS integration contracts...');
 const read = path => fs.readFileSync(new URL(path, import.meta.url), 'utf8');
 const movieDetailsHtml = read('../src/pages/movie-details/movie-details.html');
-const movieDetailsJs = read('../src/pages/movie-details/movie-details.js');
+const { readMovieDetailsSource } = createRequire(import.meta.url)('./helpers/movieDetailsSource.cjs');
+const movieDetailsJs = readMovieDetailsSource();
 const customPickerCss = read('../src/shared/styles/custom-picker.css');
 
 assert.match(movieDetailsHtml, /custom-picker\.css/, 'movie-details.html must include custom-picker.css');

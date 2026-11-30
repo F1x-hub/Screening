@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
+const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
 
 const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
@@ -43,7 +44,7 @@ function checkSameFilmKeepsTheView() {
         window: Object.assign(Object.create(null), { location: { search: '' }, scrollY: 640, scrolled: [], scrollTo(options) { this.scrolled.push(options.top); } }),
         document: { addEventListener() {} }, URLSearchParams, console
     });
-    vm.runInContext(read('src/pages/movie-details/movie-details.js').replace(/^import .*;\r?$/gm, ''), context);
+    for (const { source } of readMovieDetailsFiles()) vm.runInContext(source.replace(/^import .*;\r?$/gm, ''), context);
     const prototype = context.window.MovieDetailsManager.prototype;
     const container = window.document.getElementById('movieDetailsContainer');
     const page = Object.assign(Object.create(prototype), { elements: { movieDetailsContainer: container } });

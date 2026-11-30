@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
 
 const quiet = { log() {}, warn() {}, error() {}, info() {} };
 const context = vm.createContext({
@@ -20,8 +21,9 @@ context.Utils = {
 };
 vm.runInContext(fs.readFileSync('src/shared/components/RatingDialog.js', 'utf8'), context);
 vm.runInContext(fs.readFileSync('src/pages/movie-details/UserRatingsPanel.js', 'utf8'), context);
-vm.runInContext(fs.readFileSync('src/pages/movie-details/movie-details.js', 'utf8')
-    .replace(/^import .*;\r?$/gm, ''), context);
+for (const { source } of readMovieDetailsFiles()) {
+    vm.runInContext(source.replace(/^import .*;\r?$/gm, ''), context);
+}
 vm.runInContext(fs.readFileSync('src/shared/errors/ErrorPresentation.js', 'utf8'), context);
 const prototype = context.window.MovieDetailsManager.prototype;
 const deferred = () => {

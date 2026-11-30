@@ -7,6 +7,7 @@ const { PlaybackController } = require('../src/shared/services/player/PlaybackCo
 const { AutoNextCoordinator } = require('../src/shared/services/player/AutoNextCoordinator');
 const { SeasonvarAdapter } = require('../src/shared/services/player/adapters/SeasonvarAdapter');
 const { BasePlaybackAdapter } = require('../src/shared/services/player/adapters/BasePlaybackAdapter');
+const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
 
 const read = file => fs.readFileSync(file, 'utf8');
 const episode = { kinopoiskId: 101, mediaType: 'tv-series', seasonNumber: 2,
@@ -34,7 +35,7 @@ function managerHarness(extra = {}) {
     const context = vm.createContext({ window, document: { addEventListener() {} },
         URLSearchParams, setTimeout, clearTimeout, console: silentConsole, firebaseManager,
         chrome: { storage: { local: { get: async () => ({}) } } }, ...extra });
-    vm.runInContext(read('src/pages/movie-details/movie-details.js').replace(/^import .*;\r?$/gm, ''), context);
+    vm.runInContext(readMovieDetailsFiles().map(file => file.source.replace(/^import .*;\r?$/gm, '')).join('\n'), context);
     const manager = Object.create(window.MovieDetailsManager.prototype);
     return { manager, listeners, context, window };
 }

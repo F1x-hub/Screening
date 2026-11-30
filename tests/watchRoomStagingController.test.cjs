@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { readMovieDetailsSource } = require('./helpers/movieDetailsSource.cjs');
 const { WatchRoomStagingController } = require('../src/shared/services/WatchRoomStagingController');
 
 const listeners = new Map();
@@ -863,7 +864,7 @@ global.document = {
     'the owner seeds a new room with the episode it is watching');
   seedingOwner.disconnect(false);
 
-  const movieDetailsSource = fs.readFileSync('src/pages/movie-details/movie-details.js', 'utf8');
+  const movieDetailsSource = readMovieDetailsSource();
   const membersRenderer = movieDetailsSource.match(/renderWatchRoomMembers\([\s\S]*?\n    async setWatchRoomMemberRole\(/)?.[0] || '';
   assert.doesNotMatch(membersRenderer, /В комнате:/, 'the member counter is shown only on the participant button');
   console.log('watchRoomStagingController.test.cjs: member and presence updates remain RTDB-only');

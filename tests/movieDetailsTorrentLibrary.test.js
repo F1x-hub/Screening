@@ -4,9 +4,12 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { readMovieDetailsFiles, readMovieDetailsSource } = require('./helpers/movieDetailsSource.cjs');
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const movieDetailsSource = fs.readFileSync(path.join(root, 'src/pages/movie-details/movie-details.js'), 'utf8');
+const movieDetailsSource = readMovieDetailsSource();
 // Torrent workspace methods are installed onto MovieDetailsManager from TorrentSourcePanel.js.
 const torrentPanelSource = fs.readFileSync(path.join(root, 'src/pages/movie-details/TorrentSourcePanel.js'), 'utf8');
 const source = `${movieDetailsSource}\n${torrentPanelSource}`;
@@ -26,8 +29,9 @@ assert.equal(playbackStatus?.parentElement, panel);
 assert.equal(panel?.querySelectorAll('.torrent-playback-status').length, 1);
 assert.ok(panel?.querySelector('#torrentSourcesPane'));
 const executableSource = `${torrentPanelSource}
-${movieDetailsSource
-    .replace(/^import .*?;\r?\n/gm, '')}
+${readMovieDetailsFiles()
+    .map(file => file.source.replace(/^import .*?;\r?\n/gm, ''))
+    .join('\n')}
 this.__MovieDetailsManager = MovieDetailsManager;`;
 const context = vm.createContext({
     console,

@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
+const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
 const playbackSelection = require('../src/shared/services/player/PlaybackSelection.js');
 const { isSeriesMedia, resolveWatchTarget } = playbackSelection;
 
@@ -24,7 +25,7 @@ function createHarness(language = 'ru') {
     context.i18n = { get(key) {
         return key.split('.').reduce((value, part) => value?.[part], context.testLocales[language]) || key;
     } };
-    vm.runInContext(fs.readFileSync('src/pages/movie-details/movie-details.js', 'utf8').replace(/^import .*;\r?$/gm, ''), context);
+    for (const file of readMovieDetailsFiles()) vm.runInContext(file.source.replace(/^import .*;\r?$/gm, ''), context);
     const manager = Object.create(context.window.MovieDetailsManager.prototype);
     manager.pageGeneration = 1;
     manager.activePageContext = { generation: 1, kinopoiskId: '42' };

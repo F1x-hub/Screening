@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { chromium } = require('playwright');
 const { pageStyles } = require('./motionP0BrowserSmoke.cjs');
+const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
 
 (async () => {
     const browser = await chromium.launch({ headless: true });
@@ -18,7 +19,7 @@ const { pageStyles } = require('./motionP0BrowserSmoke.cjs');
                 await page.addScriptTag({ content: read('src/shared/i18n/locales.js').replace('export const locales', 'window.fixtureLocales') });
                 await page.addScriptTag({ content: read('src/shared/utils/Utils.js') });
                 await page.addScriptTag({ content: read('src/pages/movie-details/MetaRenderer.js') });
-                await page.addScriptTag({ content: read('src/pages/movie-details/movie-details.js').replace(/^import .*;\r?$/gm, '') });
+                for (const file of readMovieDetailsFiles()) await page.addScriptTag({ content: file.source.replace(/^import .*;\r?$/gm, '') });
                 await page.evaluate(() => {
                     window.i18n = { currentLocale: 'ru', get: key => key.split('.').reduce((v, k) => v?.[k], fixtureLocales.ru) || key };
                     window.isSeriesMedia = () => false;
