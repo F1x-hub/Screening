@@ -7282,31 +7282,9 @@ class MovieDetailsManager {
 MovieDetailsManager.HERO_RESUME_MIN_S = 60;
 MovieDetailsManager.RESUME_HINT_MS = 6000;
 
-// Torrent workspace methods live in TorrentSourcePanel.js (loaded before
-// this module); see that file for the ownership note.
-if (typeof installMovieDetailsTorrentPanel === 'function') {
-    installMovieDetailsTorrentPanel(MovieDetailsManager);
-} else if (typeof window !== 'undefined' && window.document) {
-    console.error('[MovieDetails] TorrentSourcePanel.js is not loaded; torrent sources are unavailable');
-}
-if (typeof installMovieDetailsWatchRoomPanel === 'function') {
-    installMovieDetailsWatchRoomPanel(MovieDetailsManager);
-} else if (typeof window !== 'undefined' && window.document) {
-    console.error('[MovieDetails] WatchRoomPanel.js is not loaded; watch rooms are unavailable');
-}
-if (typeof window.installMovieDetailsWatchEntry === 'function') {
-    window.installMovieDetailsWatchEntry(MovieDetailsManager);
-}
-if (typeof installMovieDetailsMetaRenderer === 'function') {
-    installMovieDetailsMetaRenderer(MovieDetailsManager);
-} else if (typeof window !== 'undefined' && window.document) {
-    console.error('[MovieDetails] MetaRenderer.js is not loaded; movie metadata cannot render');
-}
-if (typeof installMovieDetailsUserRatings === 'function') {
-    installMovieDetailsUserRatings(MovieDetailsManager, () => ({ getRatingIconMarkup, createAppError, getRatingTheme }));
-} else if (typeof window !== 'undefined' && window.document) {
-    console.error('[MovieDetails] UserRatingsPanel.js is not loaded; user ratings and reviews are unavailable');
-}
+// Method groups split out of this class (RelatedTitles.js and the rest, loaded before this
+// module) install before the companions below, so those see them as class methods:
+// WatchEntryPage.js wraps handleWatchClick, and the others refuse to redefine a name.
 if (typeof installMovieDetailsRelatedTitles === 'function') {
     installMovieDetailsRelatedTitles(MovieDetailsManager);
 } else if (typeof window !== 'undefined' && window.document) {
@@ -7331,6 +7309,32 @@ if (typeof installMovieDetailsWatchActions === 'function') {
     installMovieDetailsWatchActions(MovieDetailsManager, () => ({ createAppError, MEDIA_PLAYER_TORRENT_SOURCE }));
 } else if (typeof window !== 'undefined' && window.document) {
     console.error('[MovieDetails] WatchActions.js is not loaded; playback cannot start');
+}
+
+// Torrent workspace methods live in TorrentSourcePanel.js (loaded before
+// this module); see that file for the ownership note.
+if (typeof installMovieDetailsTorrentPanel === 'function') {
+    installMovieDetailsTorrentPanel(MovieDetailsManager);
+} else if (typeof window !== 'undefined' && window.document) {
+    console.error('[MovieDetails] TorrentSourcePanel.js is not loaded; torrent sources are unavailable');
+}
+if (typeof installMovieDetailsWatchRoomPanel === 'function') {
+    installMovieDetailsWatchRoomPanel(MovieDetailsManager);
+} else if (typeof window !== 'undefined' && window.document) {
+    console.error('[MovieDetails] WatchRoomPanel.js is not loaded; watch rooms are unavailable');
+}
+if (typeof window.installMovieDetailsWatchEntry === 'function') {
+    window.installMovieDetailsWatchEntry(MovieDetailsManager);
+}
+if (typeof installMovieDetailsMetaRenderer === 'function') {
+    installMovieDetailsMetaRenderer(MovieDetailsManager);
+} else if (typeof window !== 'undefined' && window.document) {
+    console.error('[MovieDetails] MetaRenderer.js is not loaded; movie metadata cannot render');
+}
+if (typeof installMovieDetailsUserRatings === 'function') {
+    installMovieDetailsUserRatings(MovieDetailsManager, () => ({ getRatingIconMarkup, createAppError, getRatingTheme }));
+} else if (typeof window !== 'undefined' && window.document) {
+    console.error('[MovieDetails] UserRatingsPanel.js is not loaded; user ratings and reviews are unavailable');
 }
 
 // Initialize when DOM is loaded in browser
