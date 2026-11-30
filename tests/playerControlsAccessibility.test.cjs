@@ -105,3 +105,26 @@ test('arrow keys keep changing the volume through the volume controller, not jus
     scope.dispose();
     h.dom.window.close();
 });
+test('arrow keys start from the viewer\'s volume while a provider keeps the film muted', () => {
+    const h = harness();
+    h.scope.dispose();
+    const scope = h.window.MovieExtension_PlayerCleaner._test.createListenerScope();
+    const storage = new Map([['movieExtension_videoVolume', '0.2']]);
+    const controller = new h.window.PlayerMediaControls.PlayerVolumeController({
+        getVideo: () => h.video,
+        storage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) }
+    });
+    h.video.addEventListener('volumechange', event => controller.enforce(h.video, event));
+    controller.restore();
+    h.video.muted = true; // Allplay without a click in its frame; the film is paused, so it stays muted.
+    h.window.MovieExtension_PlayerCleaner._test.bindPlayerAccessibility({
+        container: h.window.document.getElementById('root'), getVideo: () => h.video, scope,
+        setVolume: (value, muted) => controller.set(value, muted), getVolume: () => controller.current(),
+        toggleMute: () => controller.toggle()
+    });
+    h.key('ArrowDown');
+    assert.equal(storage.get('movieExtension_videoVolume'), '0.15', 'one step below 20 %, not the provider\'s 0');
+    assert.equal(h.video.muted, false);
+    scope.dispose();
+    h.dom.window.close();
+});

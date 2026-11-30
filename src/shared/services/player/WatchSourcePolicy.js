@@ -39,16 +39,50 @@
         return health;
     }
 
+    /**
+     * Best source first, per kind of title, from the live check of 2026-11-30/12-01
+     * (picture, start and seek speed, kept settings, episodes). Allplay frames (Alloha,
+     * KinoGo) give 1080p–4K; Collaps starts fastest and keeps every setting; AnimeGo follows
+     * anime seasons and dubs; Seasonvar is reliable for episodes but low-resolution. Veoveo
+     * plays its own adverts and needs a press in its frame, so it is always last.
+     * Providers not named here keep their registry order after the named ones.
+     */
+    const ORDER = Object.freeze({
+        film: Object.freeze(['alloha', 'collaps', 'kinogo', 'exfs', 'hdrezka', 'officialyt', 'seasonvar', 'animego', 'rutube', 'veoveo']),
+        series: Object.freeze(['alloha', 'collaps', 'kinogo', 'exfs', 'hdrezka', 'seasonvar', 'animego', 'officialyt', 'rutube', 'veoveo']),
+        anime: Object.freeze(['animego', 'alloha', 'kinogo', 'collaps', 'exfs', 'seasonvar', 'hdrezka', 'officialyt', 'rutube', 'veoveo'])
+    });
+
+    function kindOf({ anime = false, film = false } = {}) {
+        return anime ? 'anime' : film ? 'film' : 'series';
+    }
+
+    /** Position of a provider in the order for this kind of title; unknown ones go after. */
+    function orderIndex(providerId, options = {}) {
+        const index = ORDER[kindOf(options)].indexOf(String(providerId || ''));
+        return index < 0 ? ORDER.film.length : index;
+    }
+
+    /** Parser ids (or objects with `id`) in the best-first order for this kind of title. */
+    function orderProviders(items, options = {}) {
+        return items.map((item, index) => ({ item, index, order: orderIndex(typeof item === 'string' ? item : item?.id, options) }))
+            .sort((a, b) => a.order - b.order || a.index - b.index).map(entry => entry.item);
+    }
+
     function rank(values, { anime = false, film = false, health = null } = {}) {
         const unique = [...new Set(values.filter(value => typeof value === 'string' && value && value !== TORRENT))];
         const score = value => {
             const known = health ? health[providerOf(value)] : undefined;
             return Number.isFinite(known) ? known : NEUTRAL_HEALTH;
         };
+        // Veoveo stays last whatever its score. A source that keeps failing for this viewer
+        // drops behind the working ones; among the rest the measured order decides, then this
+        // viewer's own success rate.
         return unique.map((value, index) => ({ value, index, health: score(value),
-            // Veoveo plays its own adverts first and has no extension controls in its frame.
-            rank: value === 'parser:veoveo' ? 1 : anime && value === 'parser:animego' ? -1 : film && value === 'parser:rutube' ? 1 : 0
-        })).sort((a, b) => a.rank - b.rank || b.health - a.health || a.index - b.index).map(entry => entry.value);
+            last: providerOf(value) === 'veoveo' ? 1 : 0,
+            bad: isKnownBad(value, health) ? 1 : 0, order: orderIndex(providerOf(value), { anime, film })
+        })).sort((a, b) => a.last - b.last || a.bad - b.bad || a.order - b.order || b.health - a.health || a.index - b.index)
+            .map(entry => entry.value);
     }
     /** Started for this viewer too rarely to be tried first again (enough attempts, low score). */
     function isKnownBad(value, health) {
@@ -78,5 +112,5 @@
     function createRun(movieId, manual = false) {
         return { movieId: String(movieId), manual, attempted: new Set(), failed: new Set(), switching: false };
     }
-    global.WatchSourcePolicy = Object.freeze({ rank, select, read, save, createRun, healthFromReport, providerOf, isKnownBad, BAD_HEALTH });
+    global.WatchSourcePolicy = Object.freeze({ rank, select, read, save, createRun, healthFromReport, providerOf, isKnownBad, BAD_HEALTH, ORDER, kindOf, orderProviders });
 })(typeof window !== 'undefined' ? window : globalThis);

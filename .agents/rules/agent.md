@@ -378,7 +378,14 @@ checklist; `npm run test:visual-design` enforces much of it.
   episode first), close and destroy. Opaque mounts never overwrite progress with 0, and a report
   without an episode is saved under the canonical one, never with a null season or episode. A
   new episode starts at its selection's `initialTimestamp` (0 when it has none) once the old
-  position is flushed.
+  position is flushed; an explicit choice (picker, seasons tab, arrows, hero next, auto-next)
+  writes that start at once (`_saveSelectionStart`, not for `OPAQUE` sources or broadcasts). A
+  film's progress has no season or episode, even from a provider serving it in parts. Provider frames report every 30 s, and at once on pause, on a settled
+  seek (1 s) and on `pagehide`, but not before 5 s of playback (a pause there must not replace
+  the position being restored). `RESTORE_PROGRESS` carries the stored `timestamp` (films
+  too; 0 once completed) or, for an explicit selection, its `initialTimestamp`; the cleaner
+  seeks the content video once (−10 s), only on the named episode, within 45 s, before 20 s
+  were played and when the local resume is not already within 20 s.
 - Progress is shared with the Android TV app through `watchProgress/{uid}_{kpId}`: one document
   per title with only the current season, episode and seconds (no per-episode history),
   overwritten on an episode change. `ProgressService.saveProgress` sends it after the local
@@ -398,7 +405,9 @@ checklist; `npm run test:visual-design` enforces much of it.
   `supportsDirectSeasonEpisode()`, `getSelectionMode()`, `applySelection()`) decide whether it
   shows; Seasonvar is `DIRECT`, while KinoGo and Ex-FS use the host picker through
   the versioned `APPLY_PLAYBACK_SELECTION` bridge. In-place switches trust only the typed result
-  of `PlaybackController.applySelection()` and never assume an opaque provider switched.
+  of `PlaybackController.applySelection()` and never assume an opaque provider switched. A
+  catalogue Season 0 is listed as «Спецвыпуски», and not at all for a `NATIVE_BRIDGE` source
+  (the bridge takes seasons from 1).
 
 ### Native provider frames (KinoGo, Ex-FS, Allplay balancers)
 
@@ -408,14 +417,29 @@ checklist; `npm run test:visual-design` enforces much of it.
   a strict `true` after the provider DOM confirms it.
 - From the moment a source is chosen (`holdNativeProviderReports`) until
   `syncNativeProviderEpisode` has moved the frame to the selected episode, its reports of another
-  episode are ignored. A frame that cannot reach the episode ends `unavailable`, never playing
-  another episode under this one's name.
+  episode are ignored. A frame that cannot reach the episode ends `unavailable` (reason
+  `episode-unavailable`, which never moves to another source by itself), never playing another
+  episode under this one's name. Only a non-Allplay frame asked for S1E1 by `HERO_WATCH` or
+  `PROVIDER_SWITCH` may keep playing what it opened.
 - Allplay balancers attach the episode stream only from their own play control, so
   `player-cleaner` redirects `play()` to it, and `startProviderVideo` never resumes an element
   whose `mreLoadedMenuKey` differs from the menu. Their episode is known only from the
   `data-select` menus read when the media's metadata loads; the host sets aside reports of
   another episode. Auto-advance is reported (`noticeLoadedMenuEpisode`) only after the frame was
-  confirmed on the host's episode and with no host request in flight.
+  confirmed on the host's episode and with no host request in flight; a load of another episode
+  within 10 s of an `APPLIED` is the provider undoing it and is put back (twice at most).
+- Every Allplay frame (Ex-FS, KinoGo's stravers/allarknow/stloadi mirrors, Alloha) opens a series
+  on its last episode, and its menu drops to the first episode some time after a season change.
+  `BaseParserService.getFrameUrl` puts `season` and `episode` into its address; the Ex-FS and
+  KinoGo adapters decline an episode other than the address's (`_frameAddressNamesOtherEpisode`)
+  and the page opens the frame again (also when an in-place apply is declined with no frame).
+  The `data-select` bridge confirms an episode already open without pressing it, waits after a
+  season click for the rebuilt menu to settle, and answers `APPLIED` only once the episode has
+  held (1.5 s after a season change). The frame sends `PROVIDER_EPISODE_LAYOUT` (its seasons and
+  the loaded season's length); for the active native source the arrows and «Серии» follow it
+  (`applyProviderEpisodeLayout`), since its numbering can differ from the catalogue's. A film it
+  serves in parts (host navigation state `film: true`) opens on part 1 and the frame's own
+  arrows switch parts.
 - KinoGo: `KinogoParser.search(title, year, { mediaType })` gets a real year or `null`, never a KP
   ID. `mediaType`, and `seasonNumber` for season searches, are part of every search cache key;
   candidates are filtered by `isSearchResultCompatible()` before ranking, and Movie Details
@@ -424,20 +448,41 @@ checklist; `npm run test:visual-design` enforces much of it.
   explicit season remounts bypass cached embed tokens. Its pages can return an HTML 404 with a
   successful load event, which the cleaner reports as `PLAYER_SOURCE_STATE`; raw fallback URLs
   must not replace the canonical parser mount.
+- Ex-FS search: cards are `.srx-item` (`.srx-title a`, year in `.srx-meta a[href*="/year/"]`),
+  30 per page, newest first. `ExFsParser.search` reads further pages (DLE `search_start`) only
+  while no strong match (same title, year ±1) is found, at most `MAX_SEARCH_PAGES` (5); a
+  failed later page keeps the earlier matches, a failed first page throws. Films never take a
+  `/serials/` or `/tv-show/` page, series never a `/film/` one.
 - The header arrows publish `PLAYER_EPISODE_NAVIGATION_STATE`, and late frames ask with
   `PLAYER_EPISODE_NAVIGATION_REQUEST`; the answer also resends `SET_CANONICAL_PICKER_MODE`, which
   is otherwise sent only for 3 s after an update and missed by a slow KinoGo mount. Dock controls
   are `display: grid !important`, so an arrow is hidden only by an inline `!important`
   (`setEpisodeArrowVisible`).
-- `player-cleaner` keys local resume positions by the embed path in provider frames, by
+- `player-cleaner` keys local resume positions by the embed path in provider frames (without
+  Cinemar's `/+…` segment, a token that changes on every load), by
   `token_movie` in Allplay frames (they all sit at `/`) and by `<html data-player-progress-scope>`
-  on extension pages, never by the shared extension page path. The key includes season and
+  on extension pages, never by the shared extension page path. Venom's `/?kp=` frames (Ex-FS)
+  have no local key and resume only through the host's `RESTORE_PROGRESS`. The key includes season and
   episode and is fixed when the media's metadata loads. Videos marked
   `data-progress-owner="canonical"` (Seasonvar) are restored only by `ProgressService`.
+- Dubs in provider frames: Allplay's are the hidden `data-select` menus (`translationType1` for a
+  series, `translationMovie` for a film; `translationMovieType` holds a film's cuts, shown as
+  «Версия»), Venom's and PlayerJS's (Cinemar, `<button>`s) are found by dub vocabulary
+  (`VOICEOVER_WORDS`); names are whitespace-collapsed. The viewer's press is kept in the frame's
+  `localStorage` (`movieExtension_voiceover_<title scope>`, `/?kp=` frames by their KP ID) and
+  pressed again once per title and episode when the film plays and that dub exists; never in a
+  broadcast, never while a host episode request is in flight. The heuristics never run on
+  extension pages, whose players publish `[data-player-voiceover-source]`.
+- Providers mute a film started without a click in their frame (Allplay, Venom), although the
+  embedding page lets it play sound. `PlayerVolumeController` gives the saved volume back once
+  the film plays; when Chrome refuses (it pauses the unmuted film) it plays on muted until the
+  next click or key. Only the viewer mutes (`userMuted`): a provider's mute or 0 is never
+  written to `movieExtension_videoVolume`, arrow keys start from `current()`, and a live
+  broadcast keeps its muted start (`canRestoreSound`).
 
 ### Sources and lifecycle
 
-- `getPlayerType()` is a preference, not a filter. Sources stay in registry priority, deduplicated
+- `getPlayerType()` is a preference, not a filter. Sources stay in `WatchSourcePolicy` order, deduplicated
   by URL, with shared in-flight discovery. `getVideoSources()` accepts absolute HTTP(S) URLs only;
   title resolution happens earlier, in `parser.search()`.
 - Selection requests carry monotonic IDs and only the latest may commit. Movie Details keeps one
@@ -464,6 +509,13 @@ checklist; `npm run test:visual-design` enforces much of it.
   reports a region or country notice as `region-blocked`. `OPAQUE` frames keep their load
   event as the signal. `WatchSourcePolicy.select()` lets a remembered source (`preference`,
   `last`) win only while its health is not below 0.3; room and explicit choices always win.
+- Order of sources: `WatchSourcePolicy.ORDER` holds a best-first list per kind of title
+  (`film`, `series`, `anime`; an anime film counts as anime), taken from the live check of
+  2026-11-30. `rank()` sorts by it: Veoveo always last, then sources known bad for this viewer
+  (health below 0.3) behind the rest, then the list, then health. The source buttons use the
+  same list (`orderProviders()` in `populateSourceSelector`); the registry order in
+  `parser-init.js` only places providers the list does not name. Change the list, not the
+  registry, when a source gets better or worse.
 - Parser caches never store an empty source, episode or season list as a success. Do not add an
   HTTP preflight before mounting cached embeds: stale ones recover through the lifecycle and
   `forceResearchSources()`. `ParserRegistry.searchAll()` callback options (`onResult`) never
@@ -478,8 +530,16 @@ checklist; `npm run test:visual-design` enforces much of it.
   cover the `.ws` zone; outside it the rules are dynamic (IDs 5200-5299) and access is asked by a
   click. A domain named in the manifest must not be registered as well: the cleaner would run twice.
   The domain is also learned from where a site loads the script (`noteScript`) and from a printed
-  address (`adopt`, only when that page names its own host and VenomPlayer). Every balancer frame
-  greets the page (`PLAYER_FRAME_HELLO`); silence remounts it once, then the next source takes over.
+  address (`adopt`, only when that page names its own host and VenomPlayer). `actualize.js` can
+  name a domain that already answers 422 (corevia.ws on 2026-11-30, while nextembed.ws from its own
+  list played): its list is what it rewrites, not what is dead. A 422 marks the domain `failed`
+  (12 h, stored); `recover` (embed check, Collaps) reads the script again and, if it still names a
+  failed domain, asks the same path of at most five `.ws` domains, hosts the sites printed
+  (`noteHost`, `learned`) first; the first VenomPlayer page for its own host becomes current.
+  A failed domain is never taken back from the script, nothing is rewritten onto it, and while the
+  current one is failed a printed address on another known domain is kept and adopted. Every
+  balancer frame greets the page (`PLAYER_FRAME_HELLO`); silence remounts it once, then the next
+  source takes over.
 - Sources asked by Kinopoisk ID: `KpBalancerParser` registers `collaps` (the same Venom balancer,
   `/embed/kp/<id>`, no token), `alloha` and `veoveo`; `KpBalancerAdapter` serves all three. The ID
   reaches a parser as `options.kinopoiskId` from every Movie Details search, their search cache is
@@ -488,18 +548,19 @@ checklist; `npm run test:visual-design` enforces much of it.
   scripts and plays its own adverts (`OPAQUE`, ranked after the other sources). Alloha answers
   only a request that names a site, so its Referer rule (109) also covers the page's own
   `xmlhttprequest`, and its frame address is rebuilt around the film's `token_movie`, which the
-  cleaner keys resume positions by. Alloha's series frame opens on the last episode, and its menu
-  drops to the first one after a season change and reports that as the viewer's move, so the
-  episode goes into the address (`getFrameUrl`: `season`, `episode`) and the adapter declines any
-  other episode in place: the page opens the frame again. Alloha's and Veoveo's partner tokens
+  cleaner keys resume positions by. Like every Allplay frame it is opened on the episode by its
+  address (see «Native provider frames»), and its adapter declines any other episode in place,
+  even in a frame whose address names none. Alloha's and Veoveo's partner tokens
   are built in and kept in storage (`kpBalancerAccessV1`); `KpBalancerAccess.ask()` renews them
   from the aggregator's list (`p.linkpp.ink/api/players`) only after a balancer's 404, at most
   once a day, and takes only hosts the manifest already covers. That aggregator's network
   (kinopoisk.cx, troutcdn, linkpp) blocks an address for about half an hour after one request
   that does not look like a browser's: never reach it from a test, a script or a server.
 - Provider players never adapt: `provider-ad-guard.js` makes Venom start at its highest quality,
-  seeds Allplay's saved one, disables WebRTC, and lowers a step on stalls. A quality the viewer
-  pressed (Venom's own key, `movieExtension_qualityChosen`, `qualityChosen` in WatchPreferences) is
+  seeds Allplay's saved one, puts Cinemar's PlayerJS (page `Hls`, hooked on `attachMedia` above
+  the preview bridge's accessor) on its highest level, disables WebRTC, and lowers a step on
+  stalls. A quality the viewer pressed (Venom's own key, `movieExtension_qualityChosen` for
+  Allplay, `movieExtension_qualityHeight` for PlayerJS, `qualityChosen` in WatchPreferences) is
   never changed, and an automatic choice is never saved as one.
 - Venom names audio tracks from `source.audio.names` by position only, and some balancer lists
   belong to another release («Мстители», KP 263531). `alignAudioNamesWithTracks` reads the track
@@ -537,7 +598,10 @@ checklist; `npm run test:visual-design` enforces much of it.
   1.5 idle seconds, while tabs the user opened or focused are left alone.
 - There is one quality selector, in the `player-cleaner` settings menu: labels come from
   `level.height`, «Автоматически» restores adaptive bitrate, and quality never syncs through a
-  watch room. Rutube prefers its direct HLS; `RutubeWatchRoomBridge` is used only when the parser
+  watch room. In provider frames it lists Allplay's hidden `[data-allplay="quality"]` buttons
+  (no automatic mode), PlayerJS's levels through the guard's hidden `[data-player-quality-source]`
+  list, and Venom's DOM rungs renamed by the real heights the guard publishes in
+  `<html data-movie-extension-quality-heights>` (only when rungs and heights pair up). Rutube prefers its direct HLS; `RutubeWatchRoomBridge` is used only when the parser
   falls back to the iframe, and rooms store only the public `videoId`.
 - Movie Details marks the torrent `<video>` with `data-player-provider="torrent"` and exposes its
   hls.js as `_movieExtensionHls`; `player-cleaner` mounts one wrapper around that same element and

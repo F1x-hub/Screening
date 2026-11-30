@@ -611,6 +611,37 @@ keeps npm-compatible three-component semver metadata.
 
 ### Fixes
 
+- Sources are ranked best first, by kind of title, from the same live check, both for «Смотреть»
+  and in the source list. Films and series: Alloha, Collaps, KinoGo, Ex-FS, HDRezka, then the
+  rest. Anime: AnimeGo, Alloha, KinoGo, Collaps, Ex-FS. Veoveo is always last: it shows its own
+  adverts and needs a press in its frame. A source that keeps failing for this viewer still
+  drops behind the working ones, and a remembered or explicit choice still wins.
+- Sources, after a live check of KinoGo, Ex-FS, Alloha, Veoveo and Collaps in the owner's Chrome:
+  - Collaps works again. The Venom balancer's "actual" domain (`corevia.ws`) answers 422 to
+    everything, and the extension was rewriting working `nextembed.ws` addresses onto it.
+    `BalancerDomains` now marks a domain that answers 422 as failed for 12 hours, keeps the hosts
+    the sites print, and finds a working domain itself (`recover()`). This also fixes KinoGo and
+    Ex-FS links on the same balancer.
+  - Allplay frames (Alloha, and KinoGo and Ex-FS series): films get «Озвучка» and, where there
+    are several cuts, «Версия». The quality menu lists Allplay's real qualities, up to 2160p,
+    instead of only «Автоматически».
+  - Provider players no longer start muted. The saved volume is applied once the film plays, the
+    mute button restores the saved level instead of 100 %, and a mute the provider forces is
+    never saved as the viewer's volume.
+  - The chosen dub is remembered per title and comes back after a reload or a reopen.
+  - KinoGo's Cinemar frame starts at its highest quality instead of 240p, lists its dubs and
+    resumes where the viewer stopped.
+  - Series on Ex-FS and KinoGo open the chosen episode instead of the last one. A season change
+    no longer drops to episode 1, and the arrows follow the source's own seasons («Магическая
+    битва» on Alloha). A missing episode shows a notice instead of silently switching source.
+    Season 0 is labelled «Спецвыпуски» instead of «undefined сезон».
+  - Ex-FS finds titles past its first search page («Начало») and reads its new results markup.
+    Films resume from the saved position.
+  - Pause and seek save the current time at once, and a picked episode is saved right away, so a
+    quick reload no longer reopens the old episode or time. A film the provider splits in two
+    parts opens part 1.
+  - Quality labels follow the real height (540p, 720p) instead of «480p720», and dub names lose
+    stray line breaks.
 - Android TV app: the TV no longer goes to sleep in the middle of a film. Media3's Compose video
   frame does not keep the screen on, so the TV's 10-minute screen-off timeout put it to sleep
   while a video played. The player now keeps the screen on while a video plays or buffers, in

@@ -22,6 +22,10 @@ class ExFsParser extends BaseParserService {
 
     /**
      * Search for a movie by title and year.
+     * The site lists 30 results per page, newest first, so an older title with
+     * a common name («Начало», 2010) can sit several pages deep. Later pages are
+     * read only while no strong match (same title, year within one) is found,
+     * at most `ExFsParser.MAX_SEARCH_PAGES`.
      * @param {string} title - Movie title (Russian preferred)
      * @param {string|number|null} year - Movie year
      * @returns {Promise<SearchResult|null>}
@@ -29,36 +33,104 @@ class ExFsParser extends BaseParserService {
     async search(title, year, options = {}) {
         try {
             const targetYear = year ? year.toString() : null;
+            const mediaType = options?.mediaType || null;
+            const matches = [];
+            let best = null;
 
-            const formData = new FormData();
-            formData.append('do', 'search');
-            formData.append('subaction', 'search');
-            formData.append('story', title);
-
-            const searchUrl = `${this.baseUrl}/index.php?do=search`;
-            const perf = typeof window !== 'undefined' ? window.MovieDetailsPerf : null;
-            const request = () => this.fetchWithTimeout(searchUrl, {
-                method: 'POST',
-                body: formData
-            });
-            const response = perf ? await perf.trackRequest('EXFS_SEARCH', { purpose: 'search', url: searchUrl }, request) : await request();
-
-            if (!response.ok) {
-                throw new Error(`Search failed: ${response.status}`);
+            for (let page = 1; page <= ExFsParser.MAX_SEARCH_PAGES; page += 1) {
+                let html;
+                try {
+                    html = await this.fetchSearchPage(title, page);
+                } catch (error) {
+                    // The first page decides whether the site answers at all; a
+                    // failed later page keeps what the earlier ones found.
+                    if (page === 1) throw error;
+                    console.warn(`[${this.name}] Search page ${page} failed; keeping earlier results`);
+                    break;
+                }
+                const pageResult = this.parseSearchPage(html, title);
+                matches.push(...pageResult.matches);
+                best = this.pickSearchResult(matches, title, targetYear, mediaType);
+                if (best && this.isStrongSearchMatch(best, title, targetYear)) break;
+                if (!pageResult.hasNextPage) break;
             }
 
-            const html = await response.text();
-            const result = this.parseSearchResults(html, title, targetYear, options?.mediaType || null);
-
-            if (result) {
-                result.parserId = this.id;
+            if (best) {
+                best.parserId = this.id;
             }
-            return result;
+            return best;
 
         } catch (error) {
             console.error(`[${this.name}] Search error:`, error);
             throw error;
         }
+    }
+
+    /** Upper bound of search pages read for one title (30 results each). */
+    static get MAX_SEARCH_PAGES() {
+        return 5;
+    }
+
+    /**
+     * Fetch one page of the site search (DLE `search_start`, 1-based).
+     * @param {string} title
+     * @param {number} page
+     * @returns {Promise<string>}
+     */
+    async fetchSearchPage(title, page = 1) {
+        const formData = new FormData();
+        formData.append('do', 'search');
+        formData.append('subaction', 'search');
+        if (page > 1) {
+            formData.append('search_start', String(page));
+            formData.append('full_search', '0');
+            formData.append('result_from', String((page - 1) * 30 + 1));
+        }
+        formData.append('story', title);
+
+        const searchUrl = `${this.baseUrl}/index.php?do=search`;
+        const perf = typeof window !== 'undefined' ? window.MovieDetailsPerf : null;
+        const request = () => this.fetchWithTimeout(searchUrl, {
+            method: 'POST',
+            body: formData
+        });
+        const response = perf
+            ? await perf.trackRequest('EXFS_SEARCH', { purpose: page > 1 ? `search-page-${page}` : 'search', url: searchUrl }, request)
+            : await request();
+
+        if (!response.ok) {
+            throw new Error(`Search failed: ${response.status}`);
+        }
+        return response.text();
+    }
+
+    /**
+     * Same title (ignoring punctuation and case) and, when the year is known,
+     * a year within one: no later search page can do better.
+     */
+    isStrongSearchMatch(candidate, targetTitle, targetYear) {
+        if (!candidate) return false;
+        const target = BaseParserService.compactTitle(targetTitle);
+        const sameTitle = String(candidate.title || '').split(/\s+\/\s+/)
+            .some(part => BaseParserService.compactTitle(part) === target);
+        if (!sameTitle) return false;
+        const year = Number.parseInt(targetYear, 10);
+        if (!Number.isFinite(year)) return true;
+        const found = Number.parseInt(candidate.year, 10);
+        return Number.isFinite(found) && Math.abs(found - year) <= 1;
+    }
+
+    /**
+     * Whether a result's section fits the requested media type. Ex-FS keeps
+     * films under `/film/` and series under `/serials/` and `/tv-show/`;
+     * cartoons (`/multfilm/`) and anything else are accepted for every type.
+     */
+    isSearchResultCompatible(result, mediaType) {
+        const url = String(result?.url || '');
+        if (!mediaType || !url) return true;
+        if (this.isSeriesMediaType(mediaType)) return !/\/film\//.test(url);
+        if (/^(?:movie|film)$/i.test(String(mediaType))) return !/\/(?:serials|tv-show)\//.test(url);
+        return true;
     }
 
     /**
@@ -91,38 +163,77 @@ class ExFsParser extends BaseParserService {
      * Parse search results HTML to find the best matching movie
      */
     parseSearchResults(html, targetTitle, targetYear, mediaType = null) {
+        const { matches } = this.parseSearchPage(html, targetTitle);
+        return this.pickSearchResult(matches, targetTitle, targetYear, mediaType);
+    }
+
+    /**
+     * Rank title matches of the requested media type and drop a best match
+     * that is another film. A wrong-year best match is a different film (a
+     * remake or a namesake) even with an identical title; only series may
+     * differ by year.
+     */
+    pickSearchResult(matches, targetTitle, targetYear, mediaType = null) {
+        const compatible = matches.filter(match => this.isSearchResultCompatible(match, mediaType));
+        const best = this.rankTitleMatches(compatible, targetTitle, targetYear);
+        if (!best) return null;
+        if (BaseParserService.hasYearDivergence(best, targetYear)
+            && !(this.isSeriesMediaType(mediaType) && BaseParserService.compactTitle(best.title) === BaseParserService.compactTitle(targetTitle))) {
+            return null;
+        }
+        return { ...best };
+    }
+
+    /**
+     * Read one search page: its title matches (whole-word, shared
+     * `isTitleMatch`) and whether the site offers a next page.
+     * Current markup: `.srx-item` cards with `.srx-title a` and the year in
+     * `.srx-meta a[href*="/year/"]` or `.CardYear`. The older
+     * `.SeaRchresultPost` layout and a plain link scan remain as fallbacks.
+     * @returns {{ matches: Array<Object>, hasNextPage: boolean }}
+     */
+    parseSearchPage(html, targetTitle) {
         const parser = new DOMParser();
         const doc = parser.parseFromString(html, 'text/html');
-        
+
         const contentArea = doc.querySelector('#dle-content') || doc.body;
-        const searchResultPosts = contentArea.querySelectorAll('.SeaRchresultPost');
         const matches = [];
-        
-        if (searchResultPosts.length > 0) {
+        const seenUrls = new Set();
+        const pushMatch = (titleText, href, foundYear) => {
+            const url = this.resolveProviderUrl(href);
+            if (!url || seenUrls.has(url) || !this.isTitleMatch(titleText, targetTitle)) return;
+            seenUrls.add(url);
+            matches.push({
+                title: titleText,
+                url,
+                year: foundYear,
+                parserId: this.id,
+                source: this.id
+            });
+        };
+        const findYear = text => {
+            const yearMatch = String(text || '').match(/\b(19|20)\d{2}\b/);
+            return yearMatch ? yearMatch[0] : null;
+        };
+
+        const cards = contentArea.querySelectorAll('.srx-item');
+        const searchResultPosts = contentArea.querySelectorAll('.SeaRchresultPost');
+
+        if (cards.length > 0) {
+            for (const card of cards) {
+                const titleLink = card.querySelector('.srx-title a');
+                if (!titleLink) continue;
+                const yearText = card.querySelector('.srx-meta a[href*="/year/"]')?.textContent
+                    || card.querySelector('.CardYear')?.textContent
+                    || '';
+                pushMatch(titleLink.textContent.trim(), titleLink.getAttribute('href'), findYear(yearText));
+            }
+        } else if (searchResultPosts.length > 0) {
             for (const post of searchResultPosts) {
                 const titleLink = post.querySelector('.SeaRchresultPostTitle a');
                 if (!titleLink) continue;
-                
-                const titleText = titleLink.textContent.trim();
-                const url = this.resolveProviderUrl(titleLink.getAttribute('href'));
-                if (!url) continue;
-                
-                if (this.isTitleMatch(titleText, targetTitle)) {
-                    let foundYear = null;
-                    const infoDiv = post.querySelector('.SeaRchresultPostInfo');
-                    if (infoDiv) {
-                        const yearMatch = infoDiv.textContent.match(/\b(19|20)\d{2}\b/);
-                        foundYear = yearMatch ? yearMatch[0] : null;
-                    }
-                    
-                    matches.push({
-                        title: titleText,
-                        url: url,
-                        year: foundYear,
-                        parserId: this.id,
-                        source: this.id
-                    });
-                }
+                const infoDiv = post.querySelector('.SeaRchresultPostInfo');
+                pushMatch(titleLink.textContent.trim(), titleLink.getAttribute('href'), findYear(infoDiv?.textContent));
             }
         } else {
             const links = Array.from(contentArea.querySelectorAll('a'));
@@ -164,16 +275,18 @@ class ExFsParser extends BaseParserService {
             }
         }
 
-        // Whole-word title matching (shared isTitleMatch) plus year ranking.
-        // A wrong-year best match is a different film (a remake or a namesake)
-        // even with an identical title; only series may differ by year.
-        const best = this.rankTitleMatches(matches, targetTitle, targetYear);
-        if (!best) return null;
-        if (BaseParserService.hasYearDivergence(best, targetYear)
-            && !(this.isSeriesMediaType(mediaType) && BaseParserService.compactTitle(best.title) === BaseParserService.compactTitle(targetTitle))) {
-            return null;
-        }
-        return best;
+        return { matches, hasNextPage: ExFsParser.hasNextSearchPage(doc) };
+    }
+
+    /**
+     * Whether a search page links a following one: DLE's «Вперед» link
+     * (`#nextlink`), or a result count («найдено 95 … 1 - 30») past this page.
+     */
+    static hasNextSearchPage(doc) {
+        if (doc.querySelector('#nextlink, .nav-next a')) return true;
+        const countText = doc.querySelector('.srx-count')?.textContent || '';
+        const count = countText.match(/(\d+)\D+(\d+)\s*-\s*(\d+)/);
+        return Boolean(count && Number(count[3]) < Number(count[1]));
     }
 
     /**

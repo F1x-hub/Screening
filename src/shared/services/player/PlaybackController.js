@@ -253,13 +253,17 @@ class PlaybackController {
             this.currentSelection.episodeNumber !== normalized.episodeNumber ||
             this.currentSelection.kinopoiskId !== normalized.kinopoiskId
         ));
+        let flushed = null;
         if (changesEpisode) {
-            this.flushProgress({ force: true });
+            flushed = this.flushProgress({ force: true });
             this._notifyCancelAutoNext();
         }
 
         this.selectionVersion += 1;
         this.currentSelection = normalized;
+        // A frame reports its time every 30 s and never its pause, so a viewer who picked
+        // another episode and closed the page soon after came back to the old one.
+        if (changesEpisode) this._saveSelectionStart(normalized, flushed);
         if (normalized.initialTimestamp) {
             this.currentTimestamp = normalized.initialTimestamp;
         }
@@ -322,6 +326,36 @@ class PlaybackController {
             && Number(patch[key]) !== Number(this.currentSelection[key]));
         if (movesEpisode && patch.initialTimestamp == null) merged.initialTimestamp = 0;
         this.setSelection(merged);
+    }
+
+    /**
+     * Writes an explicitly chosen episode's start once the old episode's position has
+     * been flushed, so progress names the viewer's choice at once. Opaque sources and
+     * broadcasts never write a position they cannot see.
+     * @private
+     */
+    _saveSelectionStart(selection, flushed) {
+        const explicit = ['SEASONS_TAB', 'PLAYER_PROVIDER_PICKER', 'PLAYER_NAVIGATION', 'NEXT_EPISODE_HERO', 'AUTO_NEXT'];
+        if (!this.progressService || this.broadcastMode || !explicit.includes(selection?.source)
+            || selection.mediaType === 'movie' || selection.seasonNumber == null || selection.episodeNumber == null
+            || !selection.kinopoiskId) return;
+        const adapter = this.getAdapter?.(selection.providerId || this.activeProviderId);
+        if (!adapter || adapter.getProgressConfidence?.() === 'OPAQUE') return;
+        Promise.resolve(flushed).catch(() => undefined).then(() => {
+            // Another episode chosen meanwhile writes its own start.
+            const current = this.currentSelection;
+            if (!current || String(current.kinopoiskId) !== String(selection.kinopoiskId)
+                || current.seasonNumber !== selection.seasonNumber || current.episodeNumber !== selection.episodeNumber) return;
+            return this.progressService.saveProgress(selection.kinopoiskId, {
+                season: `${selection.seasonNumber} сезон`,
+                episode: `${selection.episodeNumber} серия`,
+                timestamp: Math.max(0, Math.floor(Number(selection.initialTimestamp) || 0)),
+                movieId: selection.kinopoiskId,
+                movieTitle: selection.title || '',
+                completed: false,
+                providerId: adapter.id || null
+            });
+        }).catch(error => console.warn('[PlaybackController] Failed to save the chosen episode:', error));
     }
 
     /** The runtime position of media that has not reported its own yet. */
@@ -1409,8 +1443,13 @@ class PlaybackController {
         const isSeriesSelection = Boolean(currentSelection && currentSelection.mediaType !== 'movie');
         const selectionSeasonNum = isSeriesSelection ? currentSelection.seasonNumber : null;
         const selectionEpisodeNum = isSeriesSelection ? currentSelection.episodeNumber : null;
-        const effectiveSeasonNum = seasonNum ?? this.runtimeState.mediaIdentity.seasonNumber ?? selectionSeasonNum ?? null;
-        const effectiveEpisodeNum = episodeNum ?? this.runtimeState.mediaIdentity.episodeNumber ?? selectionEpisodeNum ?? null;
+        // A film has no episodes, even when its provider serves it in parts («Москва
+        // слезам не верит» as S1E1-2): its position is the film's.
+        const isMovieSelection = currentSelection?.mediaType === 'movie';
+        const effectiveSeasonNum = isMovieSelection ? null
+            : seasonNum ?? this.runtimeState.mediaIdentity.seasonNumber ?? selectionSeasonNum ?? null;
+        const effectiveEpisodeNum = isMovieSelection ? null
+            : episodeNum ?? this.runtimeState.mediaIdentity.episodeNumber ?? selectionEpisodeNum ?? null;
 
         const incomingIdentity = {
             kinopoiskId: incomingMovieId,
@@ -1450,8 +1489,8 @@ class PlaybackController {
         const targetMovieId = data.movieId || (this.currentSelection ? this.currentSelection.kinopoiskId : null);
         if (this.progressService && targetMovieId) {
             const progressPayload = {
-                season: effectiveSeasonNum != null ? `${effectiveSeasonNum} сезон` : (data.season ?? null),
-                episode: effectiveEpisodeNum != null ? `${effectiveEpisodeNum} серия` : (data.episode ?? null),
+                season: effectiveSeasonNum != null ? `${effectiveSeasonNum} сезон` : (isMovieSelection ? null : data.season ?? null),
+                episode: effectiveEpisodeNum != null ? `${effectiveEpisodeNum} серия` : (isMovieSelection ? null : data.episode ?? null),
                 timestamp,
                 movieId: targetMovieId,
                 movieTitle: this.currentSelection?.title || ''

@@ -124,16 +124,20 @@
             if (selection?.seasonNumber == null || selection?.episodeNumber == null) return false;
             const adapter = this.playbackController?.getAdapter?.(parserId);
             if (adapter?.getSelectionMode?.() !== 'NATIVE_BRIDGE') return false;
-            // Where a frame usually opens by itself: one that cannot be moved there
-            // plays what it opened and reports it, as before, instead of failing.
-            const opensThereUsually = Number(selection.seasonNumber) === 1 && Number(selection.episodeNumber) === 1
-                && ['HERO_WATCH', 'PROVIDER_SWITCH'].includes(selection.source);
             const container = this.elements?.videoContainer;
             const frame = container?.querySelector?.('iframe[data-player-source-active="true"]') || container?.querySelector?.('iframe');
             if (!frame) {
                 if (this.nativeEpisodeSync?.requestId === requestId) this.nativeEpisodeSync = null;
                 return false;
             }
+            // Where a frame usually opens by itself: one that cannot be moved there
+            // plays what it opened and reports it, as before, instead of failing. An
+            // Allplay frame does not: it opens on the series' last episode and never
+            // reports it (its episode is only in its menus), so it would play that one
+            // under S1E1's name.
+            const opensThereUsually = Number(selection.seasonNumber) === 1 && Number(selection.episodeNumber) === 1
+                && ['HERO_WATCH', 'PROVIDER_SWITCH'].includes(selection.source)
+                && !global.AllplayFrames?.isFrameUrl?.(frame.src || frame.getAttribute?.('src'));
 
             const sync = { requestId, seasonNumber: Number(selection.seasonNumber), episodeNumber: Number(selection.episodeNumber) };
             this.nativeEpisodeSync = sync;
@@ -166,6 +170,8 @@
             // Better an honest error than another episode under this one's name.
             this.unmountActivePlayer?.();
             this.setPlayerSourceState('unavailable', {
+                // The source plays, only not this episode: no automatic move to another source.
+                reason: 'episode-unavailable',
                 message: global.PlayerLocale?.t?.('episode_unavailable', {}, 'Источник не смог открыть эту серию.') || 'Источник не смог открыть эту серию.',
                 onRetry: () => this.changeVideoSource(`parser:${parserId}`)
             });
@@ -279,6 +285,61 @@
             if (this.playerStartRequestId === this.sourceSwitchRequestId) return;
             this.playerStartRequestId = this.sourceSwitchRequestId;
             this.startPlayerFrame(iframe);
+        },
+        /**
+         * A native frame's own season list and the length of the season it loaded
+         * (PROVIDER_EPISODE_LAYOUT). Its numbering can differ from the catalogue's:
+         * Alloha has «Магическая битва» as 24/23/12 while the catalogue says 59 in one
+         * season, so arrows and the picker follow the source that plays.
+         */
+        noteProviderEpisodeLayout(data) {
+            const providerId = this.playbackController?.getActiveProvider?.() || this.activePlayerId;
+            const movieId = String(this.selectedMovie?.kinopoiskId || '');
+            const seasons = Array.isArray(data?.seasons)
+                ? [...new Set(data.seasons.map(Number).filter(n => Number.isInteger(n) && n > 0 && n < 1000))].sort((a, b) => a - b)
+                : [];
+            const seasonNumber = Number(data?.seasonNumber);
+            const episodeCount = Number(data?.episodeCount);
+            if (!providerId || !movieId || !seasons.length || !seasons.includes(seasonNumber)
+                || !Number.isInteger(episodeCount) || episodeCount < 1 || episodeCount > 5000) return false;
+            if (this.playbackController?.getAdapter?.(providerId)?.getSelectionMode?.() !== 'NATIVE_BRIDGE') return false;
+            const previous = this.providerEpisodeLayout;
+            const sameSource = previous?.providerId === providerId && previous.movieId === movieId;
+            this.providerEpisodeLayout = {
+                providerId, movieId, seasons,
+                episodeCounts: { ...(sameSource ? previous.episodeCounts : {}), [seasonNumber]: episodeCount }
+            };
+            return true;
+        },
+        /** The active native source's layout for this film, or null. */
+        getActiveProviderEpisodeLayout() {
+            const layout = this.providerEpisodeLayout;
+            const providerId = this.playbackController?.getActiveProvider?.() || this.activePlayerId;
+            if (!layout || layout.providerId !== providerId || layout.movieId !== String(this.selectedMovie?.kinopoiskId || '')) return null;
+            return layout;
+        },
+        /**
+         * The film's seasons as the active source numbers them: its own seasons, with
+         * the lengths it has shown, else the catalogue's, else the picker's.
+         */
+        applyProviderEpisodeLayout(movie, { pickerSeasons = [] } = {}) {
+            const layout = this.getActiveProviderEpisodeLayout();
+            if (!layout || !movie) return movie;
+            const catalogue = Array.isArray(movie.seasons) ? movie.seasons : [];
+            const numberOf = season => Number(season?.season_number ?? season?.seasonNumber ?? season?.number);
+            const countOf = season => Number(season?.episode_count ?? season?.episodeCount ?? season?.episodesCount ?? season?.episodes?.length ?? 0);
+            const seasons = layout.seasons.map(number => {
+                const known = catalogue.find(season => numberOf(season) === number);
+                const picker = pickerSeasons.find(season => numberOf(season) === number);
+                const count = layout.episodeCounts[number] ?? (countOf(picker) || countOf(known) || 0);
+                // Catalogue episodes (titles, air dates) hold only where the lengths agree.
+                const episodes = known?.episodes?.length === count ? known.episodes : undefined;
+                // A season the source lists has at least its first episode, even before its length is known.
+                return { number, episodeCount: count, providerListed: true, ...(episodes ? { episodes } : {}) };
+            });
+            // Specials stay the catalogue's own.
+            const specials = catalogue.filter(season => numberOf(season) === 0);
+            return { ...movie, seasons: [...specials, ...seasons] };
         },
         /** While a frame is being moved to an episode, its reports of another one are stale. */
         isStaleNativeProviderReport(seasonNumber, episodeNumber) {

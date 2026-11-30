@@ -37,6 +37,16 @@ class KinogoAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? BasePl
         return true;
     }
 
+    /**
+     * An Allplay frame is opened on an episode by its address, and its menu drops to
+     * the first episode after a season change, so another episode is declined here and
+     * the page opens the frame again on it. A frame without one is moved by the bridge.
+     */
+    async applySelection(selection, context = {}) {
+        if (this._frameAddressNamesOtherEpisode(selection)) return false;
+        return super.applySelection(selection, context);
+    }
+
     supportsPrevNext() {
         // KinoGo exposes exact season/episode controls in the provider DOM;
         // the native bridge can reuse them for canonical adjacent navigation.
@@ -221,6 +231,9 @@ class KinogoAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? BasePl
         const renderOptions = {
             movieId: selection.kinopoiskId,
             mediaType: selection.mediaType,
+            // An Allplay frame opens on the episode its address names (getFrameUrl).
+            season: selection.seasonNumber ?? null,
+            episode: selection.episodeNumber ?? null,
             initialTimestamp: selection.initialTimestamp || 0,
             onReady: context.onReady,
             onError: context.onError

@@ -159,10 +159,10 @@ function start(instance, manual = false) {
 
     const activation = deferred(); let calls = 0;
     // A title-only provider opens on its own first episode: it has to be told.
-    const episodeSync = ({ seasonNumber = 1, episodeNumber = 2, source = 'PLAYER_NAVIGATION', mode = 'NATIVE_BRIDGE', applyResult = true, bridgeSupportsFrame } = {}) => {
+    const episodeSync = ({ seasonNumber = 1, episodeNumber = 2, source = 'PLAYER_NAVIGATION', mode = 'NATIVE_BRIDGE', applyResult = true, bridgeSupportsFrame, frameUrl = 'https://balancer.test/embed/1' } = {}) => {
         const container = w.document.createElement('div');
         const frame = w.document.createElement('iframe');
-        frame.src = 'https://balancer.test/embed/1';
+        frame.src = frameUrl;
         container.append(frame);
         w.document.body.append(container);
         const selection = { kinopoiskId: 42, seasonNumber, episodeNumber, source };
@@ -273,6 +273,25 @@ function start(instance, manual = false) {
         assert.equal(refused.unmounted(), 1, 'another episode must not keep playing under this one\'s name');
         assert.equal(refused.states[0].state, 'unavailable');
         assert.match(refused.states[0].message, /не смог открыть эту серию/);
+        assert.equal(refused.states[0].reason, 'episode-unavailable', 'a missing episode is not a reason to switch the source by itself');
+    }
+    {
+        // In the owner's Chrome on 2026-11-30 Ex-FS's Allplay frame opened «Игра престолов» on
+        // S8E6 under a S1E1 header: that frame never reports its episode, so S1E1 is no excuse.
+        w.AllplayFrames = { isFrameUrl: url => /\.stloadi\.live\//.test(String(url)) };
+        for (const source of ['HERO_WATCH', 'PROVIDER_SWITCH']) {
+            const allplay = episodeSync({ episodeNumber: 1, source, applyResult: false,
+                frameUrl: 'https://harald-as.stloadi.live/?kp=464963&token=abc&season=1&episode=1' });
+            assert.equal(await sync(allplay), false);
+            assert.equal(allplay.unmounted(), 1, `${source}: an Allplay frame that cannot reach S1E1 does not play another episode`);
+            assert.equal(allplay.states[0]?.state, 'unavailable');
+            assert.equal(allplay.states[0]?.reason, 'episode-unavailable');
+        }
+        const other = episodeSync({ episodeNumber: 1, source: 'HERO_WATCH', applyResult: false });
+        other.instance.updatePlayerNavigationControls = () => {};
+        assert.equal(await sync(other), false);
+        assert.deepEqual(other.states, [], 'a frame that reports its own episode still plays its first one');
+        delete w.AllplayFrames;
     }
     {
         const noBridge = episodeSync({ bridgeSupportsFrame: false });

@@ -26,13 +26,27 @@ test('health scores come from this user\'s real start rate, with too-few attempt
     assert.equal(health.rutube, undefined, 'one attempt is not evidence');
 });
 
-test('ranking tries the healthiest source first and keeps the old order without data', () => {
+test('ranking follows the measured order and moves a source that keeps failing behind', () => {
     const values = ['parser:exfs', 'parser:kinogo', 'parser:seasonvar'];
     const health = policy.healthFromReport(report);
     assert.deepEqual([...policy.rank(values, { health })], ['parser:kinogo', 'parser:seasonvar', 'parser:exfs']);
-    assert.deepEqual([...policy.rank(values, {})], values, 'no metrics: existing button order');
+    assert.deepEqual([...policy.rank(values, {})], ['parser:kinogo', 'parser:exfs', 'parser:seasonvar'], 'no metrics: measured order');
     // Anime preference still beats health.
     assert.equal(policy.rank(['parser:kinogo', 'parser:animego'], { anime: true, health })[0], 'parser:animego');
+});
+
+test('each kind of title gets its own best-first order', () => {
+    const values = ['parser:veoveo', 'parser:rutube', 'parser:seasonvar', 'parser:exfs', 'parser:kinogo', 'parser:alloha', 'parser:collaps', 'parser:animego', 'parser:hdrezka'];
+    assert.deepEqual([...policy.rank(values, { film: true })].slice(0, 3), ['parser:alloha', 'parser:collaps', 'parser:kinogo']);
+    assert.deepEqual([...policy.rank(values, {})].slice(0, 3), ['parser:alloha', 'parser:collaps', 'parser:kinogo'], 'series');
+    assert.deepEqual([...policy.rank(values, { anime: true })].slice(0, 3), ['parser:animego', 'parser:alloha', 'parser:kinogo']);
+    for (const options of [{ film: true }, {}, { anime: true }]) {
+        assert.equal([...policy.rank(values, options)].at(-1), 'parser:veoveo', 'Veoveo is last');
+    }
+    // The button list uses the same order, and keeps the registry order for unknown providers.
+    const parsers = ['kinogo', 'exfs', 'mystery', 'alloha', 'veoveo'].map(id => ({ id }));
+    assert.deepEqual(policy.orderProviders(parsers, { film: true }).map(parser => parser.id), ['alloha', 'kinogo', 'exfs', 'veoveo', 'mystery']);
+    assert.equal(policy.kindOf({ anime: true, film: true }), 'anime', 'an anime film is ranked as anime');
 });
 
 test('a remembered source that keeps failing here gives way to the healthiest one', () => {

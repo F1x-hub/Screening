@@ -68,8 +68,9 @@ for (const file of ['src/pages/movie-details/WatchEntryController.js', 'src/shar
     const policy = w.WatchSourcePolicy;
     const values = ['parser:rutube', 'parser:exfs', 'parser:animego', 'mediaplayer:torrent', value];
     const plain = object => JSON.parse(JSON.stringify(object));
-    assert.deepEqual(plain(policy.rank(values, { anime: true })), ['parser:animego', 'parser:rutube', 'parser:exfs', value]);
-    assert.deepEqual(plain(policy.rank(values, { film: true })), ['parser:exfs', 'parser:animego', value, 'parser:rutube']);
+    // Measured best-first order per kind of title; an address of no known provider goes last.
+    assert.deepEqual(plain(policy.rank(values, { anime: true })), ['parser:animego', 'parser:exfs', 'parser:rutube', value]);
+    assert.deepEqual(plain(policy.rank(values, { film: true })), ['parser:exfs', 'parser:animego', 'parser:rutube', value]);
     assert.equal(policy.select(values, { room: value, explicit: 'parser:exfs', preference: 'parser:animego', last: 'parser:rutube' }), value);
     assert.equal(policy.select(values, { explicit: 'parser:exfs', preference: 'parser:animego', last: 'parser:rutube' }), 'parser:exfs');
     assert.equal(policy.select(values, { preference: 'parser:animego', last: 'parser:rutube' }), 'parser:animego');

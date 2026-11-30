@@ -19,6 +19,96 @@ test('media stays controllable with blocked storage; replacement and disposal re
     assert.equal(PlaybackRate.set(video, Infinity), false); assert.equal(PlaybackRate.set(video, 10), false);
     assert.equal(PlaybackRate.set(video, 1.5), true); assert.equal(video.playbackRate, 1.5);
 });
+/** A media element whose `muted`/`volume` writes fire volumechange, like the real one. */
+function media(controlRef, { paused = true } = {}) {
+    const listeners = new Map();
+    const state = { volume: 1, muted: false, paused, plays: 0 };
+    const video = {
+        addEventListener(type, handler, options) {
+            const list = listeners.get(type) || [];
+            list.push({ handler, once: options?.once });
+            listeners.set(type, list);
+        },
+        removeEventListener(type, handler) {
+            listeners.set(type, (listeners.get(type) || []).filter(item => item.handler !== handler));
+        },
+        emit(type) {
+            const list = listeners.get(type) || [];
+            listeners.set(type, list.filter(item => !item.once));
+            list.forEach(item => item.handler({ type, stopImmediatePropagation() {} }));
+        },
+        play() { state.plays += 1; state.paused = false; return Promise.resolve(); },
+        get paused() { return state.paused; },
+        get volume() { return state.volume; },
+        set volume(value) { state.volume = value; controlRef.current?.enforce(video); },
+        get muted() { return state.muted; },
+        set muted(value) { const changed = state.muted !== value; state.muted = value; if (changed) controlRef.current?.enforce(video); }
+    };
+    return { video, state };
+}
+test('a provider\'s mute is undone once the film plays and never saved as the viewer\'s volume', async () => {
+    const saved = new Map([['movieExtension_videoVolume', '0.2027']]);
+    const storage = { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) };
+    const ref = {};
+    const { video, state } = media(ref);
+    const control = ref.current = new PlayerVolumeController({ getVideo: () => video, storage });
+    control.restore();
+    assert.equal(video.volume, .2027); assert.equal(video.muted, false);
+    // Allplay mutes itself: its frame was never clicked.
+    video.muted = true;
+    assert.equal(video.muted, true, 'a paused film keeps the mute until it plays');
+    state.paused = false; video.emit('playing');
+    assert.equal(video.muted, false, 'sound comes back once it plays');
+    assert.equal(saved.get('movieExtension_videoVolume'), '0.2027');
+    assert.equal(control.current(), .2027);
+    // Muted again while playing (the next episode's element, a provider reload).
+    video.muted = true;
+    assert.equal(video.muted, false);
+    control.destroy();
+    // Chrome refuses sound there: it pauses the film, which plays on muted until a click.
+    const ref2 = {};
+    const refused = media(ref2);
+    const control2 = ref2.current = new PlayerVolumeController({ getVideo: () => refused.video, storage });
+    control2.set(.5, false);
+    await new Promise(resolve => setTimeout(resolve, 60));
+    refused.state.paused = false;
+    refused.video.muted = true; // provider mute while playing → unmuted at once
+    assert.equal(refused.video.muted, false);
+    refused.state.paused = true; refused.video.emit('pause'); // the browser's answer to the unmute
+    assert.equal(refused.video.muted, true, 'muted again so the film keeps playing');
+    assert.equal(refused.state.paused, false, 'and played on');
+    assert.equal(saved.get('movieExtension_videoVolume'), '0.5', 'the refusal is not the viewer\'s volume');
+    control2.destroy();
+});
+test('the viewer\'s mute stays, and the mute button gives back the volume a provider muted', async () => {
+    const saved = new Map([['movieExtension_videoVolume', '0.35']]);
+    const storage = { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) };
+    const ref = {};
+    const { video, state } = media(ref, { paused: false });
+    const control = ref.current = new PlayerVolumeController({ getVideo: () => video, storage });
+    control.restore();
+    control.toggle();
+    assert.equal(video.muted, true); assert.equal(control.current(), 0);
+    video.emit('playing');
+    assert.equal(video.muted, true, 'a mute the viewer chose is kept');
+    control.toggle();
+    assert.equal(video.muted, false); assert.equal(video.volume, .35);
+    await new Promise(resolve => setTimeout(resolve, 60));
+    // A provider mute the browser refused to undo: one press of the button brings .35 back, not 100 %.
+    state.paused = true;
+    video.muted = true;
+    control.toggle();
+    assert.equal(video.muted, false); assert.equal(video.volume, .35);
+    assert.equal(saved.get('movieExtension_videoVolume'), '0.35');
+    // No sound restore while it is not wanted (a live broadcast's muted start).
+    const quiet = {};
+    const second = media(quiet, { paused: false });
+    const off = quiet.current = new PlayerVolumeController({ getVideo: () => second.video, storage, canRestoreSound: () => false });
+    off.restore();
+    second.video.muted = true;
+    assert.equal(second.video.muted, true);
+    control.destroy(); off.destroy();
+});
 test('subtitle appearance rejects style injection and preserves bounded versioned values', () => {
     const normalized = SubtitleAppearance.normalize({ color: '#fff;url(SECRET)', fontSizePercent: 500, offsetPercent: -10, backgroundOpacity: 9, textShadow: 'url(SECRET)', position: 'fixed' });
     assert.equal(normalized.color, '#ffffff'); assert.equal(normalized.fontSizePercent, 200);

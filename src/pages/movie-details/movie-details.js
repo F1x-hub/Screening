@@ -5983,6 +5983,16 @@ class MovieDetailsManager {
         if (!Number.isInteger(currentSeasonNum) || currentSeasonNum < 0) return null;
         if (!Number.isInteger(currentEpNum) || currentEpNum <= 0) return null;
 
+        // A native source numbers the seasons itself; its arrows must not ask it for an
+        // episode it does not have (S1E25 of a 24-episode season).
+        const providerLayout = this.getActiveProviderEpisodeLayout?.();
+        if (providerLayout && typeof this.applyProviderEpisodeLayout === 'function') {
+            movie = this.applyProviderEpisodeLayout(movie, {
+                pickerSeasons: this.currentSeasonvarPlaybackState?.seasons || this.playerRegistry?.seasonvar?.renderOptions?.seasons || []
+            });
+            if (providerLayout.episodeCounts[currentSeasonNum] != null) options = { ...options, loadedEpisodes: null };
+        }
+
         const playabilityCheck = options.isEpisodePlayableByDate || ((ep) => this.isEpisodePlayableByDate(ep));
         const seasons = Array.isArray(movie.seasons) ? movie.seasons : [];
 
@@ -6148,7 +6158,7 @@ class MovieDetailsManager {
                 const nextSeasonObj = nextSeasons[0];
                 const nextSeasonNum = getSeasonNum(nextSeasonObj);
                 const nextSeasonEpCount = getEpCount(nextSeasonObj);
-                if (nextSeasonEpCount <= 0) return null;
+                if (nextSeasonEpCount <= 0 && !nextSeasonObj.providerListed) return null;
 
                 let epObj = null;
                 if (nextSeasonObj.episodes) {
@@ -6335,7 +6345,9 @@ class MovieDetailsManager {
             || (!supportsPrevNext && !supportsPicker)) {
             navControls.style.display = 'none';
             hideEpisodePickerButton();
-            this.publishPlayerEpisodeNavigation({ enabled: false });
+            // A film served in parts («Москва слезам не верит» as two episodes) is switched
+            // inside its frame: the frame opens the first part and shows its own arrows.
+            this.publishPlayerEpisodeNavigation(!isSeries && selection?.mediaType === 'movie' ? { enabled: false, film: true } : { enabled: false });
             return;
         }
 
@@ -6420,7 +6432,8 @@ class MovieDetailsManager {
             hasPrevious: state.enabled === true && state.hasPrevious === true,
             hasNext: state.enabled === true && state.hasNext === true
         };
-        const key = `${message.enabled}:${message.hasPrevious}:${message.hasNext}`;
+        if (state.enabled !== true && state.film === true) message.film = true;
+        const key = `${message.enabled}:${message.hasPrevious}:${message.hasNext}:${message.film === true}`;
         if (!force && key === this.playerEpisodeNavigationKey) return;
         this.playerEpisodeNavigation = message;
         this.playerEpisodeNavigationKey = key;
@@ -6544,18 +6557,29 @@ class MovieDetailsManager {
         });
 
         // 1. Render Seasons
+        // A native source that has shown its own seasons is listed as it numbers them.
+        const providerLayout = this.getActiveProviderEpisodeLayout?.() || null;
         let seasons = [];
-        if (seasonvarSeasons.length) {
+        if (providerLayout) {
+            seasons = providerLayout.seasons.map(seasonNumber => ({ seasonNumber, name: `${seasonNumber} сезон`, url: null }));
+        } else if (seasonvarSeasons.length) {
             seasons = seasonvarSeasons;
         } else if (
             this.selectedMovie?.seasons?.length
             && !seasonvarSeasons.some(s => Number(s.seasonNumber) === Number(browsingSeason) && s.url)
         ) {
-            seasons = this.selectedMovie.seasons.map(s => ({
-                seasonNumber: s.number || s.seasonNumber,
-                name: `${s.number || s.seasonNumber} сезон`,
-                url: null
-            }));
+            // `number || seasonNumber` turned Season 0 (specials) into «undefined сезон».
+            // A provider moved through its own menus has no Season 0 to open.
+            const nativeBridge = this.playbackController?.getAdapter?.(activeProvider)?.getSelectionMode?.() === 'NATIVE_BRIDGE';
+            seasons = this.selectedMovie.seasons
+                .map(s => Number(s.number ?? s.seasonNumber ?? s.season_number))
+                .filter((seasonNumber, index, list) => Number.isInteger(seasonNumber) && seasonNumber >= 0
+                    && list.indexOf(seasonNumber) === index && !(nativeBridge && seasonNumber === 0))
+                .map(seasonNumber => ({
+                    seasonNumber,
+                    name: seasonNumber === 0 ? 'Спецвыпуски' : `${seasonNumber} сезон`,
+                    url: null
+                }));
         }
 
         if (seasonsList && seasonsSection) {
@@ -6592,7 +6616,16 @@ class MovieDetailsManager {
 
         // 2. Render Episodes for browsingSeason
         let episodes = [];
-        if (browsingSeason === (this.currentSeasonvarPlaybackState?.activeSeasonNumber || activePlayingSeason) && this.currentSeasonvarPlaybackState?.episodes?.length) {
+        const providerSeasonLength = Number(providerLayout?.episodeCounts?.[browsingSeason]) || 0;
+        if (providerSeasonLength > 0) {
+            const known = this.selectedMovie?.seasons?.find?.(s => Number(s.number ?? s.seasonNumber ?? s.season_number) === browsingSeason);
+            const titled = known?.episodes?.length === providerSeasonLength ? known.episodes : null;
+            episodes = Array.from({ length: providerSeasonLength }, (_, i) => ({
+                episodeNumber: i + 1,
+                name: titled?.[i]?.nameRu || titled?.[i]?.name || `${i + 1} серия`,
+                url: null
+            }));
+        } else if (browsingSeason === (this.currentSeasonvarPlaybackState?.activeSeasonNumber || activePlayingSeason) && this.currentSeasonvarPlaybackState?.episodes?.length) {
             episodes = this.currentSeasonvarPlaybackState.episodes;
         } else if (useLoadedEpisodeSources
             && this.currentEpisodes?.length
@@ -6606,7 +6639,7 @@ class MovieDetailsManager {
             this.selectedMovie?.seasons?.length
             && !seasonvarSeasons.some(s => Number(s.seasonNumber) === Number(browsingSeason) && s.url)
         ) {
-            const matchedSeason = this.selectedMovie.seasons.find(s => (s.number || s.seasonNumber) === browsingSeason);
+            const matchedSeason = this.selectedMovie.seasons.find(s => Number(s.number ?? s.seasonNumber ?? s.season_number) === browsingSeason);
             if (matchedSeason) {
                 if (matchedSeason.episodes?.length) {
                     episodes = matchedSeason.episodes.map((ep, i) => ({
@@ -7287,6 +7320,11 @@ class MovieDetailsManager {
                 if (!['APPLIED', 'PENDING_NATIVE_UI'].includes(applyResult.status)
                     && adapter.supportsDirectSeasonEpisode()) {
                     await this.playbackController.switchProvider(activeProvider, { isSwitch: true });
+                } else if (applyResult.status === 'UNAVAILABLE' && adapter.getSelectionMode?.() === 'NATIVE_BRIDGE') {
+                    // The frame declined in place (it was opened on another episode by its
+                    // address, or a failed episode left no frame): open the source again on
+                    // this one instead of leaving the last notice over a choice that did nothing.
+                    await this.changeVideoSource(`parser:${activeProvider}`);
                 }
             }
             this.updateSourceGuidance(activeProvider);
@@ -7613,7 +7651,21 @@ class MovieDetailsManager {
         if (!iframe?.contentWindow || movieId == null || !this.progressService) return;
 
         const selectionContext = this.getPlaybackSelectionContext();
-        if (this.isExplicitPlaybackSelection(selectionContext.selection)) return;
+        if (this.isExplicitPlaybackSelection(selectionContext.selection)) {
+            // An explicit choice brings its own start (a resume, or the position a
+            // provider switch carries); the frame seeks once its media shows that episode.
+            const selection = selectionContext.selection;
+            const timestamp = Math.floor(Number(selection?.initialTimestamp) || 0);
+            if (timestamp > 0) {
+                this.postToPlayerFrame(iframe, {
+                    type: 'RESTORE_PROGRESS',
+                    seasonNumber: selection.seasonNumber ?? null,
+                    episodeNumber: selection.episodeNumber ?? null,
+                    timestamp
+                });
+            }
+            return;
+        }
 
         const restoreContext = {
             movieId: String(movieId),
@@ -7645,12 +7697,22 @@ class MovieDetailsManager {
                 && currentSelectionContext.selectionVersion === restoreContext.selectionVersion
                 && currentSelectionContext.signature === restoreContext.selectionSignature
                 && !this.isExplicitPlaybackSelection(currentSelectionContext.selection);
-            if (!isCurrent || !progress?.season || !progress?.episode) return;
+            if (!isCurrent || !progress) return;
+            const hasEpisode = Boolean(progress.season && progress.episode);
+            // The canonical position (cloud-synced, flushed on pause) is the frame's
+            // resume point: frames whose address names no title (Venom's `/?kp=`) keep
+            // no local position, and a cleared frame storage forgets it. A finished
+            // title starts over.
+            const timestamp = progress.completed ? 0 : Math.floor(Number(progress.timestamp) || 0);
+            if (!hasEpisode && timestamp <= 0) return;
 
             this.postToPlayerFrame(restoreContext.iframe, {
                 type: 'RESTORE_PROGRESS',
                 season: progress.season,
-                episode: progress.episode
+                episode: progress.episode,
+                seasonNumber: hasEpisode ? progress.season : null,
+                episodeNumber: hasEpisode ? progress.episode : null,
+                timestamp
             });
 
             const episodeNumber = this.parsePlaybackNumber(progress.episodeNumber ?? progress.episode);
@@ -7742,6 +7804,11 @@ class MovieDetailsManager {
                 // next episode never reached the header. The recompute sends it again.
                 this.updatePlayerNavigationControls();
                 if (this.playerEpisodeNavigation) this.publishPlayerEpisodeNavigation(this.playerEpisodeNavigation, { force: true });
+            } else if (event.data.type === 'PROVIDER_EPISODE_LAYOUT') {
+                if (!this.broadcastEpisode && this.noteProviderEpisodeLayout?.(event.data)) {
+                    this.updatePlayerNavigationControls();
+                    if (this.isEpisodePickerOpen) void this.renderEpisodePickerContent?.();
+                }
             } else if (event.data.type === 'PLAYER_EPISODE_NAVIGATE') {
                 await this.requestPlayerEpisodeNavigation(event.data.direction);
             } else if (event.data.type === 'UPDATE_WATCHING_PROGRESS') {
@@ -8991,7 +9058,12 @@ class MovieDetailsManager {
         // resolved by renderPlayer instead of sending a direct-video URL to an iframe.
         const movieType = this.selectedMovie?.type;
         const parserSelectorIds = this.getParserSelectorIds(movieType);
-        this.parserRegistry.getAll().forEach(parser => {
+        // Best source first for this kind of title (film, series, anime), as «Смотреть» ranks them.
+        const rankOptions = typeof this.getWatchRankOptions === 'function' ? this.getWatchRankOptions() : {};
+        const orderedParsers = window.WatchSourcePolicy?.orderProviders
+            ? window.WatchSourcePolicy.orderProviders(this.parserRegistry.getAll(), rankOptions)
+            : this.parserRegistry.getAll();
+        orderedParsers.forEach(parser => {
             if (parserSelectorIds.has(parser.id) && this.isParserSourceOffered(parser.id)) {
 
                 const btn = document.createElement('button');
@@ -9368,7 +9440,11 @@ class MovieDetailsManager {
             parserId: this.getSourceButtonProviderKey(this.activeSourceValue), reason: options.reason || state });
         if (this.proPlayerEnabled && !this.watchRoomController?.room && options.reason !== 'access-required' && ['error', 'unavailable'].includes(state)) {
             options = { ...options, onTryOther: () => this.tryOtherWatchSource() };
-            void this.handleWatchSourceFailure(this.activeSourceValue, this.sourceSwitchRequestId, options.reason || state);
+            // A source without this one episode still plays the title: the viewer picks
+            // another episode or presses «Другой источник», never a silent switch.
+            if (options.reason !== 'episode-unavailable') {
+                void this.handleWatchSourceFailure(this.activeSourceValue, this.sourceSwitchRequestId, options.reason || state);
+            }
         }
         lifecycle.setState(this.elements.videoContainer, state, options);
     }

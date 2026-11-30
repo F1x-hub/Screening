@@ -366,14 +366,17 @@ class BaseParserService {
     }
 
     /**
-     * The address a source's frame is opened at. A parser whose balancer takes the
-     * season and episode in the address overrides this (`options.season`, `options.episode`).
+     * The address a source's frame is opened at. An Allplay frame (the player behind
+     * Ex-FS, KinoGo's stravers/allarknow mirrors and Alloha) opens a series on its last
+     * episode, and its menu drops to the first episode after a season change, so it
+     * takes the season and episode in its address instead (`options.season`,
+     * `options.episode`). Other frames open at the source's own address.
      * @param {VideoSource} source
-     * @param {Object} [_options] The render options
+     * @param {Object} [options] The render options
      * @returns {string}
      */
-    getFrameUrl(source, _options = {}) {
-        return source.url;
+    getFrameUrl(source, options = {}) {
+        return allplayEpisodeFrameUrl(source?.url, options?.season, options?.episode);
     }
 
     /**
@@ -843,12 +846,15 @@ class BaseParserService {
     }
 
     async checkEmbedAvailable(sourceUrl) {
-        if (BalancerDomains.isUnknownEmbed(sourceUrl)) await BalancerDomains.adopt(sourceUrl);
+        BalancerDomains.noteHost(sourceUrl);
+        if (BalancerDomains.isUnknownEmbed(sourceUrl) || BalancerDomains.mayReplaceActual(sourceUrl)) {
+            await BalancerDomains.adopt(sourceUrl);
+        }
         return this._checkKnownEmbed(sourceUrl);
     }
 
     /** @private */
-    _checkKnownEmbed(sourceUrl) {
+    _checkKnownEmbed(sourceUrl, attempt = 0) {
         const url = BalancerDomains.actualize(sourceUrl);
         if (!BaseParserService.isCheckableEmbedUrl(url)) return Promise.resolve(true);
         const cached = this._embedChecks.get(url);
@@ -863,9 +869,12 @@ class BaseParserService {
                 const perf = typeof window !== 'undefined' ? window.MovieDetailsPerf : null;
                 const response = perf ? await perf.trackRequest('EMBED_CHECK', { purpose: this.getPerfCategory('EMBED_CHECK') }, request) : await request();
                 try { await response.body?.cancel?.(); } catch { /* ignore */ }
-                // What a domain the balancer has left answers.
+                // What a domain the balancer has left answers: the same film from the
+                // domain that answers now, when one is found.
                 if (response.status === 422) {
-                    await BalancerDomains.refresh({ force: true });
+                    if (attempt < 2 && await BalancerDomains.recover(url) && BalancerDomains.actualize(sourceUrl) !== url) {
+                        return this._checkKnownEmbed(sourceUrl, attempt + 1);
+                    }
                     return false;
                 }
                 if (response.status === 404 || response.status === 410) {
@@ -956,7 +965,8 @@ class BaseParserService {
      */
     static isActualBalancerUrl(sourceUrl) {
         try {
-            return BalancerDomains.domainOf(new URL(sourceUrl).hostname) === BalancerDomains.domainOf(BalancerDomains.actualHost);
+            const actualDomain = BalancerDomains.domainOf(BalancerDomains.actualHost);
+            return BalancerDomains.domainOf(new URL(sourceUrl).hostname) === actualDomain && !BalancerDomains.isFailed(actualDomain);
         } catch {
             return false;
         }
@@ -1002,6 +1012,12 @@ const BALANCER_ZONE = 'ws';
 const BALANCER_DYNAMIC_RULE_BASE = 5200;
 // A balancer address: the same shape the balancer's own script looks for.
 const BALANCER_HOST_PATTERN = /^(?:mm|app?i\w*)\.((?:[a-z0-9-]+\.)+[a-z]{2,})$/;
+// A domain that answered 422 is not taken back from actualize.js for this long.
+const BALANCER_FAILED_TTL_MS = 12 * 60 * 60 * 1000;
+// Other domains asked at once when the current one answers 422.
+const BALANCER_PROBE_LIMIT = 5;
+// Hosts the sites' own pages printed lately, tried first.
+const BALANCER_LEARNED_LIMIT = 4;
 
 /**
  * The balancer behind KinoGo and Ex-FS keeps moving to new domains. A domain it has
@@ -1015,6 +1031,13 @@ const BALANCER_HOST_PATTERN = /^(?:mm|app?i\w*)\.((?:[a-z0-9-]+\.)+[a-z]{2,})$/;
  * elsewhere the player asks the viewer once. The next domain is learned from the
  * balancer's script, wherever the sites load it from, or from an address a film page
  * already prints.
+ *
+ * actualize.js can name a domain that already answers 422 (corevia.ws on 2026-11-30,
+ * while nextembed.ws, on its own list, played). Its list is what it rewrites, not what
+ * is dead: on the sites a frame keeps its printed address when the rewrite fails. So a
+ * domain that answered 422 is remembered (`failed`), is not taken back from the script,
+ * and nothing is rewritten onto it; `recover` then looks for a domain that answers,
+ * first among the hosts the sites printed (`learned`), then among the listed ones.
  */
 const BalancerDomains = {
     // As published by actualize.js on 2026-11-25.
@@ -1030,10 +1053,16 @@ const BalancerDomains = {
     ]),
     // Where the sites themselves load that script from, once a page has shown another place.
     scriptUrl: BALANCER_SCRIPT_URL,
+    // Domain -> when it last answered 422.
+    failed: new Map(),
+    // Balancer hosts the sites' pages printed, newest first.
+    learned: [],
     checkedAt: 0,
     lastForcedAt: 0,
+    lastRecoveryAt: 0,
     loading: null,
     refreshing: null,
+    recovering: null,
 
     domainOf(host) {
         return BALANCER_HOST_PATTERN.exec(String(host || '').toLowerCase())?.[1] || null;
@@ -1056,11 +1085,30 @@ const BalancerDomains = {
         return { actualHost, retired };
     },
 
-    apply({ actualHost, retired = [], checkedAt = 0, scriptUrl = null } = {}) {
+    /**
+     * @param {object} state What actualize.js, storage or a checked page says.
+     * @param {boolean} [state.verified] The host has just answered as the balancer.
+     * @returns {boolean} Whether the current host changed.
+     */
+    apply({ actualHost, retired = [], checkedAt = 0, scriptUrl = null, failed = null, learned = null, verified = false } = {}) {
         if (BALANCER_SCRIPT_PATTERN.test(scriptUrl || '')) this.scriptUrl = scriptUrl;
+        if (failed && typeof failed === 'object') {
+            for (const [domain, at] of Object.entries(failed)) {
+                if (this.domainOf(`api.${domain}`) && Number(at) > (this.failed.get(domain) || 0)) this.failed.set(domain, Number(at));
+            }
+        }
+        if (Array.isArray(learned)) learned.forEach(host => this._learn(host, { last: true }));
         const nextDomain = this.domainOf(actualHost);
         if (!nextDomain) return false;
         const previousDomain = this.domainOf(this.actualHost);
+        if (verified) this.failed.delete(nextDomain);
+        else if (nextDomain !== previousDomain && this.isFailed(nextDomain)) {
+            // A stale script or page names a domain that already refused: keep the one in use.
+            retired.forEach(domain => this.retired.add(domain));
+            this.retired.delete(previousDomain);
+            this.checkedAt = Math.max(this.checkedAt, Number(checkedAt) || 0);
+            return false;
+        }
         const moved = actualHost !== this.actualHost;
         if (moved && previousDomain && previousDomain !== nextDomain) this.retired.add(previousDomain);
         retired.forEach(domain => this.retired.add(domain));
@@ -1125,8 +1173,119 @@ const BalancerDomains = {
 
     async save() {
         await globalThis.chrome?.storage?.local?.set?.({ [BALANCER_STORAGE_KEY]: {
-            actualHost: this.actualHost, retired: [...this.retired], checkedAt: this.checkedAt, scriptUrl: this.scriptUrl
+            actualHost: this.actualHost, retired: [...this.retired], checkedAt: this.checkedAt, scriptUrl: this.scriptUrl,
+            failed: Object.fromEntries([...this.failed].filter(([domain]) => this.isFailed(domain))),
+            learned: [...this.learned]
         } });
+    },
+
+    /** Whether a domain answered 422 lately. */
+    isFailed(domain) {
+        const at = this.failed.get(domain);
+        return Boolean(at) && Date.now() - at < BALANCER_FAILED_TTL_MS;
+    },
+
+    /** @private */
+    _learn(host, { last = false } = {}) {
+        const name = String(host || '').toLowerCase();
+        if (!this.domainOf(name)) return;
+        const others = this.learned.filter(known => known !== name);
+        this.learned = (last ? [...others, name] : [name, ...others]).slice(0, BALANCER_LEARNED_LIMIT);
+    },
+
+    /** Remembers a balancer host a site's page printed: where the sites point today. */
+    noteHost(sourceUrl) {
+        try {
+            const url = new URL(sourceUrl, 'https://relative.invalid');
+            if (url.hostname === 'relative.invalid' || !BALANCER_EMBED_PATH.test(url.pathname)) return;
+            const domain = this.domainOf(url.hostname);
+            if (domain && (this.retired.has(domain) || isVenomProviderUrl(url))) this._learn(url.hostname);
+        } catch { /* not an address */ }
+    },
+
+    /**
+     * A known balancer address on another domain while the current one refuses: the
+     * page that prints it may be where the balancer answers.
+     */
+    mayReplaceActual(sourceUrl) {
+        try {
+            const url = new URL(sourceUrl, 'https://relative.invalid');
+            const domain = this.domainOf(url.hostname);
+            const actualDomain = this.domainOf(this.actualHost);
+            return Boolean(domain) && domain !== actualDomain && BALANCER_EMBED_PATH.test(url.pathname)
+                && this.isFailed(actualDomain) && !this.isFailed(domain)
+                && (this.retired.has(domain) || isVenomProviderUrl(url));
+        } catch {
+            return false;
+        }
+    },
+
+    /** @private The balancer's own player page for that very host, or nothing. */
+    async _answersAsBalancer(href) {
+        const url = new URL(href);
+        const response = await fetch(url.href, { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout?.(BALANCER_SCRIPT_TIMEOUT_MS) });
+        if (!response.ok || response.status !== 200) {
+            try { await response.body?.cancel?.(); } catch { /* ignore */ }
+            const domain = this.domainOf(url.hostname);
+            if (response.status === 422 && domain) this.failed.set(domain, Date.now());
+            return false;
+        }
+        const page = await response.text();
+        const host = /\bembedHost\s*=\s*["']([a-z0-9.-]+)["']/i.exec(page)?.[1]?.toLowerCase();
+        return host === url.hostname.toLowerCase() && /\bVenomPlayer\b/.test(page);
+    },
+
+    /**
+     * The address answered 422. Its domain is remembered as refusing, actualize.js is read
+     * again, and when it still names a refusing domain the same address is asked of the
+     * other domains (the sites' printed hosts first, then the newest listed ones in the
+     * zone the manifest covers). The first that answers as the balancer becomes current.
+     * @param {string} failedUrl
+     * @returns {Promise<boolean>} Whether a domain that answers is now current.
+     */
+    recover(failedUrl) {
+        let url;
+        try { url = new URL(failedUrl); } catch { return Promise.resolve(false); }
+        const domain = this.domainOf(url.hostname);
+        if (!domain) return Promise.resolve(false);
+        this.failed.set(domain, Date.now());
+        // Another source of the same page already found the way.
+        if (!this.isFailed(this.domainOf(this.actualHost))) return Promise.resolve(true);
+        if (this.recovering) return this.recovering;
+        if (Date.now() - this.lastRecoveryAt < BALANCER_FORCED_REFRESH_GAP_MS) return Promise.resolve(false);
+        this.lastRecoveryAt = Date.now();
+        this.recovering = (async () => {
+            try {
+                await this.refresh({ force: true });
+                if (!this.isFailed(this.domainOf(this.actualHost))) return true;
+                const path = `${url.pathname}${url.search}`;
+                const candidates = [...this.learned, ...[...this.retired].reverse().map(name => `api.${name}`)]
+                    .filter((host, index, all) => {
+                        const candidate = this.domainOf(host);
+                        return candidate && candidate.endsWith(`.${BALANCER_ZONE}`) && !this.isFailed(candidate)
+                            && all.findIndex(other => this.domainOf(other) === candidate) === index;
+                    })
+                    .slice(0, BALANCER_PROBE_LIMIT);
+                const answers = await Promise.all(candidates.map(host =>
+                    this._answersAsBalancer(`https://${host}${path}`).catch(() => false)));
+                const found = candidates.find((_host, index) => answers[index]);
+                if (!found) {
+                    console.warn('[BalancerDomains] No balancer domain answers', { tried: candidates.length });
+                    await this.save();
+                    return false;
+                }
+                this.apply({ actualHost: found, verified: true });
+                console.info('[BalancerDomains] The balancer answers from another domain', { actualHost: this.actualHost });
+                await this.attachFrameScripts();
+                await this.save();
+                return true;
+            } catch {
+                return false;
+            } finally {
+                this.recovering = null;
+            }
+        })();
+        return this.recovering;
     },
 
     /** Remembers where a site's page loads the balancer's script from. */
@@ -1143,7 +1302,7 @@ const BalancerDomains = {
             const url = new URL(sourceUrl, 'https://relative.invalid');
             const domain = this.domainOf(url.hostname);
             return Boolean(domain) && BALANCER_EMBED_PATH.test(url.pathname)
-                && !this.retired.has(domain) && !isVenomProviderUrl(url);
+                && !this.retired.has(domain) && !this.isFailed(domain) && !isVenomProviderUrl(url);
         } catch {
             return false;
         }
@@ -1157,12 +1316,8 @@ const BalancerDomains = {
         const url = new URL(sourceUrl, 'https://relative.invalid');
         url.protocol = 'https:';
         try {
-            const response = await fetch(url.href, { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(BALANCER_SCRIPT_TIMEOUT_MS) });
-            if (!response.ok) return false;
-            const page = await response.text();
-            const host = /\bembedHost\s*=\s*["']([a-z0-9.-]+)["']/i.exec(page)?.[1]?.toLowerCase();
-            if (host !== url.hostname.toLowerCase() || !/\bVenomPlayer\b/.test(page)) return false;
-            const moved = this.apply({ actualHost: host });
+            if (!await this._answersAsBalancer(url.href)) return false;
+            const moved = this.apply({ actualHost: url.hostname.toLowerCase(), verified: true });
             await this.attachFrameScripts();
             await this.save();
             if (moved) console.info('[BalancerDomains] The balancer moved', { actualHost: this.actualHost });
@@ -1254,7 +1409,11 @@ const BalancerDomains = {
         if (typeof sourceUrl !== 'string' || !sourceUrl) return sourceUrl;
         try {
             const parsed = new URL(sourceUrl, 'https://relative.invalid');
-            if (!this.retired.has(this.domainOf(parsed.hostname))) return sourceUrl;
+            const domain = this.domainOf(parsed.hostname);
+            if (!domain || domain === this.domainOf(this.actualHost)) return sourceUrl;
+            if (!this.retired.has(domain) && !this.isFailed(domain)) return sourceUrl;
+            // Onto a domain that refuses, a printed address is better kept: it may answer.
+            if (this.isFailed(this.domainOf(this.actualHost))) return sourceUrl;
             parsed.protocol = 'https:';
             parsed.host = this.actualHost;
             return parsed.href;
@@ -1319,6 +1478,32 @@ function withVenomAdFreeParam(sourceUrl, sourceSite) {
     }
 }
 
+// The Allplay player's hosts. Its frames are addressed by a partner token (`token`,
+// `token_movie`) or a Kinopoisk ID, and take `season` and `episode` in the address.
+const ALLPLAY_FRAME_HOST = /(?:^|\.)(?:stravers\.live|allarknow\.online|stloadi\.live)$/i;
+
+function isAllplayFrameUrl(sourceUrl) {
+    try {
+        const parsed = new URL(String(sourceUrl || ''));
+        return parsed.protocol === 'https:' && ALLPLAY_FRAME_HOST.test(parsed.hostname)
+            && ['token', 'token_movie', 'kp'].some(name => parsed.searchParams.has(name));
+    } catch {
+        return false;
+    }
+}
+
+/** An Allplay frame's address opened on one episode; any other address unchanged. */
+function allplayEpisodeFrameUrl(sourceUrl, season, episode) {
+    const seasonNumber = typeof season === 'string' && !/^\d+$/.test(season) ? NaN : Number(season);
+    const episodeNumber = typeof episode === 'string' && !/^\d+$/.test(episode) ? NaN : Number(episode);
+    if (season == null || episode == null || !Number.isInteger(seasonNumber) || seasonNumber < 1
+        || !Number.isInteger(episodeNumber) || episodeNumber < 1 || !isAllplayFrameUrl(sourceUrl)) return sourceUrl;
+    const url = new URL(sourceUrl);
+    url.searchParams.set('season', String(seasonNumber));
+    url.searchParams.set('episode', String(episodeNumber));
+    return url.href;
+}
+
 function isVenomProviderUrl(sourceUrl) {
     try {
         const parsed = sourceUrl instanceof URL
@@ -1354,6 +1539,7 @@ function isVenomProviderUrl(sourceUrl) {
 if (typeof window !== 'undefined') {
     window.BaseParserService = BaseParserService;
     window.BalancerDomains = BalancerDomains;
+    window.AllplayFrames = { isFrameUrl: isAllplayFrameUrl, episodeUrl: allplayEpisodeFrameUrl };
 }
 
 if (typeof module !== 'undefined' && module.exports) {

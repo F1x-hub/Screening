@@ -102,6 +102,25 @@ test('an error is not remembered as "no such title"', async t => {
     assert.equal(requests.length, 2);
 });
 
+// 2026-11-30: actualize.js named corevia.ws, which answered 422 for every ID, while
+// nextembed.ws played «Джокер». Collaps was not offered for any film.
+test('Collaps asks the domain that answers when the current one refuses with 422', async t => {
+    const venomPage = host => `<title>Джокер</title><script>var embedHost= "${host}";</script><script>VenomPlayer.make(o)</script>`;
+    const { dom, w, requests, parser } = environment({ fetch: async url => {
+        if (url.includes('actualize.js')) return answer(200, 'var actual = "https://api.corevia.ws"\n\t,re=/^x\\.((?:nextembed|datavex)\\.ws)/');
+        const host = new URL(url).host;
+        return host === 'api.nextembed.ws' ? answer(200, venomPage(host)) : answer(422);
+    } });
+    t.after(() => dom.window.close());
+    w.console.warn = () => {};
+    w.console.info = () => {};
+    w.BalancerDomains.noteHost('https://api.nextembed.ws/embed/kp/1048334');
+    const result = await parser('collaps').cachedSearch('Джокер', 2019, { kinopoiskId: 1048334, mediaType: 'movie' });
+    assert.equal(result?.url, 'https://api.nextembed.ws/embed/kp/1048334');
+    assert.equal(w.BalancerDomains.actualHost, 'api.nextembed.ws');
+    assert.ok(!requests.some(url => /linkpp|kinopoisk\.cx|trout/.test(url)));
+});
+
 test('Alloha is asked in the name of a site, and its frame address carries the film token', async t => {
     const page = "var u='https://x/?token_movie\\u003D6105d09d3758c8e402e39dba06e24e\\u0026id\\u003D842156';";
     const { dom, requests, parser } = environment({ fetch: async () => answer(200, page) });
@@ -232,7 +251,7 @@ test('Alloha opens on the episode by its address, and is opened again for anothe
         assert.equal(parser('alloha').getFrameUrl(source, options), source.url, JSON.stringify(options));
     }
     const venom = { url: 'https://api.corevia.ws/embed/kp/464963' };
-    assert.equal(parser('collaps').getFrameUrl(venom, { season: 1, episode: 2 }), venom.url, 'Collaps is moved through its bridge, as with Ex-FS');
+    assert.equal(parser('collaps').getFrameUrl(venom, { season: 1, episode: 2 }), venom.url, 'Collaps (Venom) is moved through its bridge');
 
     // The renderer puts that address into the frame.
     const host = w.document.getElementById('host');

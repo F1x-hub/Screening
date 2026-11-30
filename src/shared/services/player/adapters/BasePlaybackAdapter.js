@@ -145,6 +145,35 @@ class BasePlaybackAdapter {
     }
 
     /**
+     * The season and episode the active frame's address names (an Allplay frame opened
+     * on one episode), or null for a frame without them.
+     * @returns {{seasonNumber: number, episodeNumber: number}|null}
+     */
+    _frameAddressEpisode() {
+        const iframe = this.activeContainer?.querySelector?.('iframe[data-player-source-active="true"]')
+            || this.activeContainer?.querySelector?.('iframe');
+        try {
+            const params = new URL(iframe.src || iframe.getAttribute('src')).searchParams;
+            const seasonNumber = Number(params.get('season'));
+            const episodeNumber = Number(params.get('episode'));
+            return params.has('season') && params.has('episode')
+                && Number.isInteger(seasonNumber) && seasonNumber > 0
+                && Number.isInteger(episodeNumber) && episodeNumber > 0
+                ? { seasonNumber, episodeNumber }
+                : null;
+        } catch {
+            return null;
+        }
+    }
+
+    /** Whether the active frame was opened on another episode than this selection's. */
+    _frameAddressNamesOtherEpisode(selection) {
+        const opened = this._frameAddressEpisode();
+        return Boolean(opened && (opened.seasonNumber !== Number(selection?.seasonNumber)
+            || opened.episodeNumber !== Number(selection?.episodeNumber)));
+    }
+
+    /**
      * Applies a new canonical selection to the active player without full unmount when supported.
      * @param {Object} selection Canonical PlaybackSelection
      * @param {Object} context

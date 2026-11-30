@@ -1,10 +1,21 @@
 /** Media state independent of the settings DOM; each wrapper owns one instance. */
 (function(global) {
     'use strict';
+    // A provider player that starts without a click in its own frame mutes itself (Allplay,
+    // Venom), although the page that embeds it was clicked and lets it play sound. The
+    // viewer's volume comes back once the film plays; a mute that is not the viewer's is
+    // never saved as their volume.
+    const SOUND_TRIES = 6;
+    const SOUND_REFUSED_MS = 1000;
     class PlayerVolumeController {
-        constructor({ getVideo, storage, storageKey = 'movieExtension_videoVolume', onChange = () => {} }) {
+        constructor({ getVideo, storage, storageKey = 'movieExtension_videoVolume', onChange = () => {}, canRestoreSound = () => true }) {
             this.getVideo = getVideo; this.storage = storage; this.storageKey = storageKey; this.onChange = onChange;
+            this.canRestoreSound = canRestoreSound;
             this.intended = 1; this.last = 1; this.enforcing = false; this.timer = null; this.disposed = false;
+            // Only the viewer mutes: set(…, true), the mute button, a saved 0.
+            this.userMuted = false;
+            this.sound = new WeakMap();
+            this.gesture = null;
         }
         restore() {
             if (this.disposed) return;
@@ -13,13 +24,32 @@
             const value = saved == null ? NaN : Number.parseFloat(saved);
             const video = this.getVideo();
             if (video && Number.isFinite(value) && value >= 0 && value <= 1) {
-                video.volume = this.intended = value; video.muted = value === 0;
+                video.volume = this.intended = value;
+                this.userMuted = value === 0;
+                if (value > 0) this.last = value;
+                if (this.userMuted) video.muted = true;
+                else if (video.muted) this.keepSound(video);
             }
+            this.onChange();
+        }
+        /** The volume the viewer chose: 0 while they muted it, whatever the provider did. */
+        current() { return this.userMuted ? 0 : this.intended; }
+        /** A new element (the next episode, a provider swap) takes the viewer's volume. */
+        adopt(video) {
+            if (this.disposed || !video) return;
+            this.enforcing = true;
+            video.volume = this.intended;
+            if (this.userMuted || this.intended === 0) video.muted = true;
+            global.clearTimeout(this.timer);
+            this.timer = global.setTimeout(() => { this.enforcing = false; this.timer = null; }, 50);
+            if (video.muted) this.keepSound(video);
             this.onChange();
         }
         set(value, muted = value === 0) {
             if (this.disposed || !Number.isFinite(value)) return;
             this.enforcing = true; this.intended = Math.max(0, Math.min(1, value));
+            this.userMuted = Boolean(muted);
+            if (!this.userMuted && this.intended > 0) this.last = this.intended;
             const video = this.getVideo();
             if (video) { video.volume = this.intended; video.muted = Boolean(muted); }
             try { this.storage?.setItem(this.storageKey, String(this.intended)); } catch { /* Optional local preference. */ }
@@ -30,17 +60,79 @@
         toggle() {
             const video = this.getVideo();
             if (!video || this.disposed) return;
-            if (video.muted || video.volume === 0) this.set(this.last || 1, false);
-            else { this.last = video.volume > 0 ? video.volume : 1; this.set(0, true); }
+            if (this.userMuted || this.intended === 0) this.set(this.last || 1, false);
+            // Muted by the provider: the press asks for the sound the viewer had.
+            else if (video.muted || video.volume === 0) this.set(this.intended, false);
+            else { this.last = this.intended; this.set(0, true); }
         }
         enforce(video, event) {
             if (this.disposed) return;
-            if (!this.enforcing && Math.abs(video.volume - this.intended) > .01) {
-                video.volume = this.intended; video.muted = this.intended === 0;
+            if (!this.enforcing) {
+                if (Math.abs(video.volume - this.intended) > .01) {
+                    video.volume = this.intended; video.muted = this.intended === 0;
+                }
+                if (video.muted && !this.userMuted && this.intended > 0) this.keepSound(video);
             }
             this.onChange(); event?.stopImmediatePropagation();
         }
-        destroy() { this.disposed = true; global.clearTimeout(this.timer); this.timer = null; }
+        /** Unmutes a film the provider muted, once it plays; a refusal waits for a click or key. */
+        keepSound(video) {
+            if (this.disposed || typeof video?.addEventListener !== 'function' || this.userMuted || !(this.intended > 0)) return;
+            let state = this.sound.get(video);
+            if (!state) { state = { tries: 0, waiting: false, refused: false }; this.sound.set(video, state); }
+            if (state.waiting) return;
+            const wanted = () => !this.disposed && !this.userMuted && this.intended > 0 && video.muted
+                && this.getVideo() === video && this.canRestoreSound();
+            const unmute = () => {
+                state.waiting = false;
+                if (!wanted() || state.tries >= SOUND_TRIES) return;
+                if (video.paused) {
+                    state.waiting = true;
+                    video.addEventListener('playing', unmute, { once: true });
+                    return;
+                }
+                state.tries += 1;
+                const startedAt = Date.now();
+                // Chrome pauses a film unmuted where sound is not allowed: it plays on muted.
+                const onPause = () => {
+                    global.clearTimeout(forget);
+                    if (Date.now() - startedAt > SOUND_REFUSED_MS || global.navigator?.userActivation?.isActive) return;
+                    state.refused = true;
+                    video.muted = true;
+                    try { Promise.resolve(video.play()).catch(() => {}); } catch { /* The play button stays. */ }
+                    this.waitForGesture(video);
+                };
+                const forget = global.setTimeout(() => video.removeEventListener?.('pause', onPause), SOUND_REFUSED_MS);
+                video.addEventListener('pause', onPause, { once: true });
+                video.muted = false;
+                if (Math.abs(video.volume - this.intended) > .01) video.volume = this.intended;
+            };
+            state.unmute = unmute;
+            if (state.refused) this.waitForGesture(video);
+            else unmute();
+        }
+        waitForGesture(video) {
+            if (this.gesture || this.disposed || typeof global.addEventListener !== 'function') return;
+            // After the press's own handlers: the volume button may be giving the sound back itself.
+            const onGesture = () => global.setTimeout(() => {
+                this.stopGesture();
+                const state = this.sound.get(video);
+                if (!state || this.disposed) return;
+                state.refused = false;
+                state.tries = Math.min(state.tries, SOUND_TRIES - 1);
+                state.unmute?.();
+            }, 0);
+            this.gesture = onGesture;
+            global.addEventListener('click', onGesture, true);
+            global.addEventListener('keydown', onGesture, true);
+        }
+        stopGesture() {
+            if (!this.gesture) return;
+            global.removeEventListener?.('click', this.gesture, true);
+            global.removeEventListener?.('keydown', this.gesture, true);
+            this.gesture = null;
+        }
+        destroy() { this.disposed = true; global.clearTimeout(this.timer); this.timer = null; this.stopGesture(); }
     }
     const PlaybackRate = Object.freeze({
         rates: Object.freeze([.5, .75, 1, 1.25, 1.5, 2]),

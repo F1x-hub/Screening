@@ -144,3 +144,100 @@ test('nothing changes in the same player on an ordinary site', () => {
     env.window.VenomPlayer = library;
     assert.equal(env.window.VenomPlayer, library);
 });
+
+/** The guard in a real DOM (jsdom), embedded by the extension, at `url`. */
+function domFrame(url, { previewBridge = false } = {}) {
+    const { JSDOM, VirtualConsole } = require('jsdom');
+    const dom = new JSDOM('<!doctype html><body></body>', { url: `${url}${url.includes('?') ? '&' : '?'}santabarbaranoads=1`, virtualConsole: new VirtualConsole() });
+    const w = dom.window;
+    const context = vm.createContext({
+        window: w, document: w.document, URL, Date, Math, Number, Object, JSON, Array, Set, Map, WeakMap, String, Promise,
+        self: {}, top: {}, console: { info() {}, warn() {}, debug() {} }, setTimeout, clearTimeout
+    });
+    // In the manifest provider-preview-bridge runs first and owns the Hls accessor.
+    if (previewBridge) vm.runInContext(fs.readFileSync(path.join(root, 'content-scripts/provider-preview-bridge.js'), 'utf8'), context);
+    vm.runInContext(guard, context);
+    return { w, dom };
+}
+
+test('Venom\'s rungs get the stream\'s real heights for the extension\'s menu', () => {
+    const { w, dom } = domFrame('https://api.nextembed.ws/embed/kp/452838');
+    const listeners = [];
+    const settings = { qualities: [720, 480], currentQuality: 720, changeQuality() {} };
+    const facade = { cp: { settings }, on: (type, handler) => listeners.push([type, handler]), once() {} };
+    w.VenomPlayer = { make: () => facade };
+    w.VenomPlayer.make({ container: w.document.body });
+    const internal = { source: { hls: { levels: [{ height: 720 }, { height: 720 }, { height: 414 }] } } };
+    const tick = () => listeners.filter(([type]) => type === 'timeupdate').forEach(([, handler]) => handler.call(internal));
+    tick();
+    assert.deepEqual(JSON.parse(w.document.documentElement.dataset.movieExtensionQualityHeights), { 720: 720, 480: 414 });
+    // Rungs that already are the heights, or that do not pair up, publish nothing.
+    internal.source.hls.levels = [{ height: 720 }, { height: 480 }];
+    tick();
+    assert.equal(w.document.documentElement.dataset.movieExtensionQualityHeights, undefined);
+    internal.source.hls.levels = [{ height: 1080 }, { height: 720 }, { height: 414 }];
+    tick();
+    assert.equal(w.document.documentElement.dataset.movieExtensionQualityHeights, undefined);
+    dom.window.close();
+});
+
+test('Cinemar\'s PlayerJS starts at its best quality, lists its qualities and keeps only a pressed one', async () => {
+    const make = (url, options) => {
+        const { w, dom } = domFrame(url, options);
+        class Hls {
+            constructor() { this.handlers = {}; this.levels = []; this.autoLevelEnabled = true; this.loadLevel = 0; this.media = null; }
+            on(type, handler) { (this.handlers[type] ||= []).push(handler); }
+            emit(type) { (this.handlers[type] || []).forEach(handler => handler(type, {})); }
+            attachMedia(media) { this.media = media; }
+            loadSource() {}
+            set currentLevel(value) { this.autoLevelEnabled = value === -1; if (value >= 0) this.loadLevel = value; this.switches = (this.switches || 0) + 1; }
+            get currentLevel() { return this.autoLevelEnabled ? -1 : this.loadLevel; }
+        }
+        Hls.Events = { MANIFEST_PARSED: 'hlsManifestParsed', LEVEL_SWITCHING: 'hlsLevelSwitching', LEVEL_SWITCHED: 'hlsLevelSwitched', DESTROYING: 'hlsDestroying' };
+        w.Hls = Hls;
+        const start = () => {
+            const hls = new w.Hls();
+            hls.levels = [240, 360, 480, 720, 1080].map(height => ({ height, bitrate: height * 1000 }));
+            hls.attachMedia(w.document.createElement('video'));
+            // PlayerJS locks its lowest rung right after the manifest.
+            hls.on('hlsManifestParsed', () => { hls.currentLevel = 0; });
+            hls.emit('hlsManifestParsed');
+            return hls;
+        };
+        return { w, dom, start };
+    };
+    const tick = () => new Promise(resolve => setTimeout(resolve, 5));
+
+    const env = make('https://cinemar.cc/embed/28717/+token');
+    const hls = env.start();
+    await tick();
+    assert.equal(hls.loadLevel, 4, 'the highest rung, 1080p');
+    const bridge = env.w.document.querySelector('[data-player-quality-source]');
+    const options = () => [...bridge.querySelectorAll('[data-quality-option]')];
+    assert.deepEqual(options().map(item => item.textContent), ['Автоматически', '1080p', '720p', '480p', '360p', '240p']);
+    assert.equal(options().find(item => item.classList.contains('active')).textContent, '1080p');
+    options().find(item => item.textContent === '720p').click();
+    assert.equal(hls.loadLevel, 3);
+    assert.equal(env.w.localStorage.getItem('movieExtension_qualityHeight'), '720');
+    // The next load (another dub, a reload) takes the pressed one.
+    const again = env.start();
+    await tick();
+    assert.equal(again.loadLevel, 3);
+    options().find(item => item.textContent === 'Автоматически').click();
+    assert.equal(again.autoLevelEnabled, true);
+    assert.equal(env.w.localStorage.getItem('movieExtension_qualityHeight'), null, 'an automatic choice is not saved');
+    env.dom.window.close();
+
+    const bridged = make('https://cinemar.cc/embed/28717/+token', { previewBridge: true });
+    const behindBridge = bridged.start();
+    await tick();
+    assert.equal(behindBridge.loadLevel, 4, 'also behind the Hls accessor of the preview bridge');
+    bridged.dom.window.close();
+
+    const other = make('https://kinogomy.stravers.live/?token_movie=a');
+    const untouched = other.start();
+    await tick();
+    assert.equal(untouched.loadLevel, 0, 'other providers keep their own hls.js levels');
+    assert.equal(other.w.document.querySelector('[data-player-quality-source]'), null);
+    other.dom.window.close();
+});

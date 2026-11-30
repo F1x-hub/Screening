@@ -200,27 +200,6 @@ class KpBalancerParser extends BaseParserService {
         this._misses.clear();
     }
 
-    /**
-     * Alloha's frame for a series opens on its last episode, and its own menu drops to
-     * the first episode when the season is changed under it. It takes the season and
-     * episode in the address instead, so the frame opens on the viewer's episode.
-     */
-    getFrameUrl(source, options = {}) {
-        const season = Number(options?.season);
-        const episode = Number(options?.episode);
-        if (this.id !== 'alloha' || !Number.isInteger(season) || season < 1 || !Number.isInteger(episode) || episode < 1) {
-            return source.url;
-        }
-        try {
-            const url = new URL(source.url);
-            url.searchParams.set('season', String(season));
-            url.searchParams.set('episode', String(episode));
-            return url.href;
-        } catch {
-            return source.url;
-        }
-    }
-
     /** Whether an address is this balancer's frame, on a host the extension knows. */
     ownsEmbed(sourceUrl) {
         try {
@@ -252,7 +231,7 @@ class KpBalancerParser extends BaseParserService {
     /** @private */
     async _resolveCollaps(id) {
         await BalancerDomains.load();
-        for (let attempt = 0; attempt < 2; attempt += 1) {
+        for (let attempt = 0; ; attempt += 1) {
             const url = `https://${BalancerDomains.actualHost}/embed/kp/${id}`;
             const response = await this._answer(url);
             try { await response.body?.cancel?.(); } catch { /* ignore */ }
@@ -262,11 +241,11 @@ class KpBalancerParser extends BaseParserService {
                 return url;
             }
             if (response.status === 404 || response.status === 410) return null;
-            // What a domain the balancer has left answers.
-            if (response.status === 422 && attempt === 0 && await BalancerDomains.refresh({ force: true })) continue;
+            // What a domain the balancer has left answers: ask the domain that answers now.
+            if (response.status === 422 && attempt < 2 && await BalancerDomains.recover(url)
+                && BalancerDomains.actualHost !== new URL(url).host) continue;
             throw new Error(`${this.name} answered ${response.status}`);
         }
-        return null;
     }
 
     /** @private */

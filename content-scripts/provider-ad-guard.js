@@ -61,6 +61,7 @@
         disablePeerToPeer();
         installVenomFactoryGuard();
         preferBestAllplayQuality();
+        controlPlayerJsQuality();
         console.info('[ProviderAdGuard] Venom no-ad mode enabled', {
             host: providerUrl.hostname,
             embeddedBy: origins.find(origin => extensionOrigin.test(origin)) || 'santabarbaranoads'
@@ -427,6 +428,201 @@
         }).catch(() => { /* Venom keeps the balancer's names. */ });
     }
 
+    // Venom names its quality rungs (720, 480) whatever height the stream has: Collaps'
+    // «Стальной алхимик» plays 1280×720 and 720×414 under «720p» and «480p». The real
+    // height of each rung goes to `<html data-movie-extension-quality-heights>`, which the
+    // extension's quality menu reads; only when the rungs and the stream's heights pair up.
+    function levelHeights(engine) {
+        const lists = [];
+        try { lists.push(engine?.hls?.levels); } catch { /* No HLS engine. */ }
+        for (const owner of [engine?.dash, engine?.player, engine]) {
+            try { if (typeof owner?.getBitrateInfoListFor === 'function') lists.push(owner.getBitrateInfoListFor('video')); }
+            catch { /* Not a dash.js player. */ }
+        }
+        const list = lists.find(item => Array.isArray(item) && item.length);
+        if (!list) return [];
+        return [...new Set(list.map(level => Math.round(Number(level?.height))).filter(height => height > 0))]
+            .sort((a, b) => b - a);
+    }
+
+    function venomQualityHeights(rungs, heights) {
+        const steps = [...new Set((rungs || []).map(Number).filter(value => value > 0 && value < BEST_QUALITY))]
+            .sort((a, b) => b - a);
+        if (!steps.length || steps.length !== heights.length || steps.every((step, index) => step === heights[index])) return null;
+        return Object.fromEntries(steps.map((step, index) => [String(step), heights[index]]));
+    }
+
+    function labelVenomQualities(facade) {
+        if (typeof facade?.on !== 'function') return;
+        let published = '';
+        facade.on('timeupdate', function publishHeights() {
+            let map = null;
+            try {
+                const settings = facade.cp?.settings || this?.cp?.settings;
+                map = venomQualityHeights(settings?.qualities, levelHeights(this?.source));
+            } catch { /* The menu keeps Venom's labels. */ }
+            const text = map ? JSON.stringify(map) : '';
+            if (text === published) return;
+            published = text;
+            const root = document.documentElement;
+            if (text) root.dataset.movieExtensionQualityHeights = text;
+            else delete root.dataset.movieExtensionQualityHeights;
+        });
+    }
+
+    // Cinemar's PlayerJS plays HLS through the page's hls.js and stayed on its lowest rung
+    // (240p of 240…1080 for a whole film). It starts at the highest one, a viewer's choice
+    // (`movieExtension_qualityHeight`, kept only for a press, never for «Автоматически»)
+    // wins, and a connection that cannot keep up steps down once. Its qualities reach the
+    // extension's menu through the hidden `[data-player-quality-source]` list.
+    function controlPlayerJsQuality() {
+        // Called while the guard starts, before the constants further down are set.
+        const QUALITY_HEIGHT_KEY = 'movieExtension_qualityHeight';
+        const LEVEL_HOLD_MS = 10000;
+        if (!/(?:^|\.)cinemar\.cc$/.test(window.location.hostname)) return;
+        let active = null;
+        const savedHeight = () => {
+            try {
+                const value = Number.parseInt(window.localStorage.getItem(QUALITY_HEIGHT_KEY), 10);
+                return value > 0 ? value : null;
+            } catch { return null; }
+        };
+        // One entry per height, the richest variant of it, best first.
+        const rungs = hls => {
+            const byHeight = new Map();
+            (Array.isArray(hls?.levels) ? hls.levels : []).forEach((level, index) => {
+                const height = Math.round(Number(level?.height));
+                if (!(height > 0)) return;
+                const known = byHeight.get(height);
+                if (!known || Number(level?.bitrate || 0) > Number(hls.levels[known.index]?.bitrate || 0)) byHeight.set(height, { height, index });
+            });
+            return [...byHeight.values()].sort((a, b) => b.height - a.height);
+        };
+        const wantedIndex = hls => {
+            const list = rungs(hls);
+            if (!list.length) return -1;
+            const height = savedHeight();
+            if (!height) return list[0].index;
+            return (list.find(item => item.height <= height) || list.at(-1)).index;
+        };
+        const state = new WeakMap();
+        const stateOf = hls => {
+            if (!state.has(hls)) state.set(hls, { holdUntil: 0, auto: false, steppedDown: false });
+            return state.get(hls);
+        };
+        const apply = hls => {
+            const own = stateOf(hls);
+            if (own.auto || own.steppedDown) return;
+            const index = wantedIndex(hls);
+            if (index < 0) return;
+            if (hls.autoLevelEnabled || hls.loadLevel !== index) hls.currentLevel = index;
+        };
+
+        const render = () => {
+            const hls = active;
+            let root = document.querySelector('[data-player-quality-source][data-movie-extension-owner="provider-ad-guard"]');
+            const list = hls ? rungs(hls) : [];
+            if (list.length < 2) { root?.remove(); return; }
+            if (!root) {
+                root = document.createElement('div');
+                root.hidden = true;
+                root.dataset.playerQualitySource = 'playerjs';
+                root.dataset.movieExtensionOwner = 'provider-ad-guard';
+                document.documentElement.appendChild(root);
+            }
+            const own = stateOf(hls);
+            const item = (label, isActive, choose) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.dataset.qualityOption = '';
+                button.textContent = label;
+                if (isActive) button.classList.add('active');
+                button.addEventListener('click', choose);
+                return button;
+            };
+            root.replaceChildren(
+                item('Автоматически', hls.autoLevelEnabled, () => {
+                    own.auto = true;
+                    try { window.localStorage.removeItem(QUALITY_HEIGHT_KEY); } catch { /* Not kept. */ }
+                    hls.currentLevel = -1;
+                    render();
+                }),
+                ...list.map(({ height, index }) => item(`${height}p`, !hls.autoLevelEnabled && hls.loadLevel === index, () => {
+                    own.auto = false;
+                    own.steppedDown = false;
+                    try { window.localStorage.setItem(QUALITY_HEIGHT_KEY, String(height)); } catch { /* Not kept. */ }
+                    hls.currentLevel = index;
+                    render();
+                }))
+            );
+        };
+
+        const adopt = (hls, library) => {
+            if (state.has(hls) && active === hls) return;
+            active = hls;
+            const own = stateOf(hls);
+            const events = library?.Events || {};
+            const on = (name, fallback, handler) => { try { hls.on(events[name] || fallback, handler); } catch { /* Old hls.js. */ } };
+            on('MANIFEST_PARSED', 'hlsManifestParsed', () => {
+                own.holdUntil = Date.now() + LEVEL_HOLD_MS;
+                apply(hls);
+                // PlayerJS sets its own level from the same event, after this listener.
+                setTimeout(() => { apply(hls); render(); }, 0);
+                render();
+            });
+            // In the first seconds PlayerJS may still put its default level back.
+            on('LEVEL_SWITCHING', 'hlsLevelSwitching', () => {
+                if (Date.now() < own.holdUntil) setTimeout(() => apply(hls), 0);
+            });
+            on('LEVEL_SWITCHED', 'hlsLevelSwitched', render);
+            on('DESTROYING', 'hlsDestroying', () => { if (active === hls) { active = null; render(); } });
+        };
+
+        const hook = library => {
+            const prototype = library?.prototype;
+            if (typeof prototype?.attachMedia !== 'function' || prototype._movieExtensionQuality) return library;
+            try {
+                const attachMedia = prototype.attachMedia;
+                prototype.attachMedia = function(media) {
+                    const result = attachMedia.call(this, media);
+                    try { adopt(this, library); } catch { /* PlayerJS keeps its level. */ }
+                    return result;
+                };
+                Object.defineProperty(prototype, '_movieExtensionQuality', { value: true });
+            } catch { /* A read-only library keeps its behaviour. */ }
+            return library;
+        };
+        // provider-preview-bridge may already own the accessor; this one sits on top of it.
+        const descriptor = Object.getOwnPropertyDescriptor(window, 'Hls');
+        if (descriptor?.set && descriptor.configurable) {
+            Object.defineProperty(window, 'Hls', {
+                configurable: true, enumerable: true,
+                get: descriptor.get,
+                set(value) { descriptor.set.call(window, value); hook(descriptor.get.call(window)); }
+            });
+            hook(descriptor.get?.call(window));
+        } else if (!descriptor || (descriptor.configurable && 'value' in descriptor)) {
+            let library = hook(window.Hls);
+            Object.defineProperty(window, 'Hls', {
+                configurable: true, enumerable: true,
+                get() { return library; }, set(value) { library = hook(value); }
+            });
+        } else hook(window.Hls);
+
+        watchStalls(document, video => Boolean(active?.media) && video === active.media, () => {
+            const hls = active;
+            const own = hls && stateOf(hls);
+            if (!hls || !own || savedHeight() || own.auto || hls.autoLevelEnabled) return;
+            const list = rungs(hls);
+            const current = list.findIndex(item => item.index === hls.loadLevel);
+            const lower = current >= 0 ? list[current + 1] : null;
+            if (!lower) return;
+            own.steppedDown = true;
+            hls.currentLevel = lower.index;
+            render();
+        });
+    }
+
     function installVenomFactoryGuard() {
         let library;
         Object.defineProperty(window, 'VenomPlayer', {
@@ -452,6 +648,8 @@
                         catch { /* The chosen quality stays. */ }
                         try { alignAudioNamesWithTracks(player, prepared); }
                         catch { /* Venom keeps the balancer's names. */ }
+                        try { labelVenomQualities(player); }
+                        catch { /* The menu keeps Venom's labels. */ }
                         try { window.MovieExtensionPreviewBridge?.trackVenom(player, prepared); }
                         catch { /* Preview discovery must not interrupt provider playback. */ }
                         return player;

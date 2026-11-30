@@ -38,6 +38,7 @@
     let attempts = 0;
     const MAX_ATTEMPTS = 100; // Increased attempts
     let currentVoiceoverOptions = []; // Shared state for voiceovers
+    let currentEditionOptions = []; // Allplay's cuts of a film (translationMovieType)
     let permanentVideo = null; // Our single persistent video element
     let activePlaybackRetry = null;
     let activeRequestGuard = () => true;
@@ -68,6 +69,10 @@
     // The provider has been on the host's episode since the host last named one: it
     // applied the host's request or loaded that episode (noticeLoadedMenuEpisode).
     let canonicalSelectionConfirmed = false;
+    // When the provider last applied the host's episode, and how many times since then a
+    // load of another episode has been undone (noticeLoadedMenuEpisode).
+    let canonicalSelectionAppliedAt = 0;
+    let canonicalSelectionReapplies = 0;
     let lastNativeSelectionKey = null;
     let roomSyncSubscriptionId = null;
     let roomSyncTelemetryVideo = null;
@@ -397,6 +402,43 @@
         else button.style.setProperty('display', 'none', 'important');
     };
 
+    // A film the provider serves in parts (Allplay lists «Москва слезам не верит» as
+    // Сезон 1, Серии 1-2 and opens the last one). The host has no episodes for a film,
+    // so the frame opens the first part once and its arrows move between the parts.
+    let filmFirstPartOpened = false;
+    const readFilmParts = () => {
+        if (broadcastState || hostEpisodeNavigation?.film !== true) return null;
+        const layout = readAllplayLayout();
+        if (!layout || layout.seasons.length !== 1 || layout.episodeCount < 2) return null;
+        const active = document.querySelector('[data-select="episodeType1"] .select__drop-item.active');
+        const current = Number(active?.getAttribute('data-id')) || readNativeSelectionNumber(active?.textContent);
+        return current ? { seasonNumber: layout.seasonNumber, current, count: layout.episodeCount } : null;
+    };
+    const moveFilmPart = targetPart => {
+        const parts = readFilmParts();
+        const apply = window.movieExtension_applySelection;
+        if (!parts || typeof apply !== 'function' || targetPart < 1 || targetPart > parts.count || targetPart === parts.current) return false;
+        const generation = ++selectionOperationGeneration;
+        void Promise.resolve(apply(parts.seasonNumber, targetPart, null, () => generation === selectionOperationGeneration))
+            .catch(() => false)
+            .finally(() => refreshEpisodeNavigation());
+        return true;
+    };
+    const openFirstFilmPart = () => {
+        if (filmFirstPartOpened) return;
+        const parts = readFilmParts();
+        if (!parts) return;
+        if (parts.current === 1) {
+            filmFirstPartOpened = true;
+            return;
+        }
+        // Before the player's bridge exists this waits for the next load.
+        if (moveFilmPart(1)) {
+            filmFirstPartOpened = true;
+            console.info('[ExFsBridgeTrace] film opened on a later part; opening part 1', { part: parts.current, parts: parts.count });
+        }
+    };
+
     const applyCanonicalPickerVisibility = () => {
         const legacyButtons = document.querySelectorAll('.episode-list-btn');
         const nativeNavigationButtons = document.querySelectorAll('.provider-native-episode-nav');
@@ -417,7 +459,7 @@
             // The host's own word wins: hidden for a film or a source it cannot
             // move between episodes, shown where its header arrows are.
             if (hostEpisodeNavigation) {
-                setEpisodeArrowVisible(button, hostEpisodeNavigation.enabled);
+                setEpisodeArrowVisible(button, hostEpisodeNavigation.enabled || Boolean(readFilmParts()));
                 return;
             }
             // The host picker owns episode selection, but these arrows are still
@@ -1110,6 +1152,8 @@
             canonicalSelectionReady = false;
             canonicalSelectionStabilizingUntil = 0;
             canonicalSelectionConfirmed = false;
+            canonicalSelectionAppliedAt = 0;
+            canonicalSelectionReapplies = 0;
             lastNativeSelectionKey = null;
         } else if (event.data?.type === 'SEASONVAR_PLAYBACK_STATE') {
             structuredPlaybackState = event.data;
@@ -1119,8 +1163,10 @@
                 hasPrevious: event.data.hasPrevious === true,
                 hasNext: event.data.hasNext === true
             };
+            if (event.data.enabled !== true && event.data.film === true) hostEpisodeNavigation.film = true;
             applyCanonicalPickerVisibility();
             refreshEpisodeNavigation();
+            openFirstFilmPart();
         } else if (event.data?.type === 'SET_CANONICAL_PICKER_MODE') {
             const activeStabilizationUntil = canonicalSelectionStabilizingUntil > Date.now()
                 ? canonicalSelectionStabilizingUntil
@@ -1143,7 +1189,11 @@
                 : null;
             canonicalSelectionReady = !canonicalPickerRequested || !canonicalSelectionContext;
             // The host repeats its episode often; only another one needs confirming again.
-            if (selectionKey(canonicalSelectionContext) !== previousHostKey) canonicalSelectionConfirmed = false;
+            if (selectionKey(canonicalSelectionContext) !== previousHostKey) {
+                canonicalSelectionConfirmed = false;
+                canonicalSelectionAppliedAt = 0;
+                canonicalSelectionReapplies = 0;
+            }
             // Initial canonical-mode messages describe host intent; they do
             // not prove that the provider DOM has applied it yet. Only an
             // acknowledged APPLY_PLAYBACK_SELECTION starts the short
@@ -1237,6 +1287,8 @@
                     canonicalSelectionReady = true;
                     canonicalSelectionStabilizingUntil = Date.now() + 2500;
                     canonicalSelectionConfirmed = true;
+                    canonicalSelectionAppliedAt = Date.now();
+                    canonicalSelectionReapplies = 0;
                 }
                 if (ownsOperation) {
                     nativeSelectionOperation = null;
@@ -1314,6 +1366,7 @@
                     // to be reflected in its DOM before resolving. This is an
                     // applied selection, not merely a click dispatch.
                     acknowledge('APPLIED', 'provider-native-selector');
+                    reportProviderEpisodeLayout();
                     return;
                 }
                 if (!isCurrentOperation()) {
@@ -1533,7 +1586,7 @@
         });
     }
 
-    function bindPlayerAccessibility({ container, getVideo, scope, slider, toggleFullscreen, toggleSubtitles, onSeek, onVolume, setVolume, toggleMute }) {
+    function bindPlayerAccessibility({ container, getVideo, scope, slider, toggleFullscreen, toggleSubtitles, onSeek, onVolume, setVolume, getVolume, toggleMute }) {
         // Text fields, menus and dialogs keep their own keys. Player buttons do not
         // swallow shortcuts: arrows and letters always reach the player, and only a
         // keyboard-focused (Tab) control keeps Space/Enter as its own activation.
@@ -1565,7 +1618,8 @@
             else if (key === 'arrowup' || key === 'arrowdown') {
                 // Through the volume controller: it re-applies its own intended volume
                 // on every volumechange, so a direct write would be reverted.
-                const base = media.muted ? 0 : media.volume;
+                // The viewer's level, not the provider's mute: a press must not save its 0.
+                const base = getVolume ? getVolume() : (media.muted ? 0 : media.volume);
                 const next = Math.round(Math.max(0, Math.min(1, base + (key === 'arrowup' ? .05 : -.05))) * 100) / 100;
                 if (setVolume) setVolume(next, next === 0); else media.volume = next;
                 onVolume?.(next * 100);
@@ -3523,10 +3577,7 @@
                 || document.documentElement?.dataset?.playerProgressScope !== undefined;
             const readProgressScope = () => {
                 if (isExtensionPage) return String(document.documentElement?.dataset?.playerProgressScope || '');
-                const { pathname, search } = window.location;
-                const token = new URLSearchParams(search).get('token_movie');
-                if (token) return `${pathname}${token}`;
-                return pathname === '/' ? '' : pathname;
+                return readFrameTitleScope();
             };
             const progressScope = readProgressScope();
             const localProgressEnabled = Boolean(progressScope)
@@ -4134,8 +4185,24 @@
                     canonicalSelectionConfirmed = true;
                     return;
                 }
-                if (!canonicalSelectionConfirmed || nativeSelectionOperation
-                    || canonicalSelectionStabilizingUntil > Date.now()) return;
+                if (nativeSelectionOperation) return;
+                if (Date.now() - canonicalSelectionAppliedAt < 10000) {
+                    // Just after the host's episode was applied the provider loaded another
+                    // one by itself (Allplay drops to a season's first episode late). That is
+                    // not the viewer's move: put the host's episode back, a bounded number of
+                    // times, rather than play this one under the host's name.
+                    if (canonicalSelectionReapplies >= 2 || typeof window.movieExtension_applySelection !== 'function') return;
+                    canonicalSelectionReapplies += 1;
+                    const target = { ...canonicalSelectionContext };
+                    const generation = selectionOperationGeneration;
+                    console.info('[ExFsBridgeTrace] provider left the applied episode; applying it again', { loaded: key, host: hostKey });
+                    void Promise.resolve(window.movieExtension_applySelection(target.seasonNumber, target.episodeNumber,
+                        target.providerId || null,
+                        () => generation === selectionOperationGeneration
+                            && selectionKey(canonicalSelectionContext) === selectionKey(target))).catch(() => false);
+                    return;
+                }
+                if (!canonicalSelectionConfirmed || canonicalSelectionStabilizingUntil > Date.now()) return;
                 lastNativeSelectionKey = key;
                 canonicalSelectionContext = { ...canonicalSelectionContext, seasonNumber, episodeNumber };
                 console.info('[ExFsBridgeTrace] provider moved to another episode', { seasonNumber, episodeNumber, from: hostKey });
@@ -4164,30 +4231,57 @@
                     // startProviderVideo tells the episode being left by this key.
                     media.mreLoadedMenuKey = readAllplayMenuKey();
                     noticeLoadedMenuEpisode(loadedMenuEpisode);
+                    reportProviderEpisodeLayout();
+                    openFirstFilmPart();
+                    refreshEpisodeNavigation();
+                    applyCanonicalPickerVisibility();
                 };
                 media.addEventListener('loadedmetadata', rememberMenuEpisode);
                 if (media.readyState >= 1) rememberMenuEpisode();
 
-                media.addEventListener('timeupdate', () => {
-                    const now = Date.now();
-                    if (now - lastProgressUpdate >= PROGRESS_UPDATE_INTERVAL) {
-                        lastProgressUpdate = now;
+                const sendProgress = () => {
+                    lastProgressUpdate = Date.now();
+                    const timestamp = Math.floor(media.currentTime);
+                    const info = getActiveSeriesInfo();
 
-                        const timestamp = Math.floor(media.currentTime);
-                        const info = getActiveSeriesInfo();
+                    // Send progress to parent window
+                    if (window.parent && media.currentTime > 0 && !isNaN(media.duration)) {
+                        const progressData = {
+                            type: 'UPDATE_WATCHING_PROGRESS',
+                            timestamp: timestamp,
+                            season: info.season || loadedMenuEpisode?.season || null,
+                            episode: info.episode || loadedMenuEpisode?.episode || null
+                        };
 
-                        // Send progress to parent window
-                        if (window.parent && media.currentTime > 0 && !isNaN(media.duration)) {
-                            const progressData = {
-                                type: 'UPDATE_WATCHING_PROGRESS',
-                                timestamp: timestamp,
-                                season: info.season || loadedMenuEpisode?.season || null,
-                                episode: info.episode || loadedMenuEpisode?.episode || null
-                            };
-
-                            postToHost(progressData);
-                        }
+                        postToHost(progressData);
                     }
+                };
+
+                media.addEventListener('timeupdate', () => {
+                    if (Date.now() - lastProgressUpdate >= PROGRESS_UPDATE_INTERVAL) sendProgress();
+                });
+
+                // The periodic report is 30 s apart, so a pause or a seek must report at
+                // once: after «seek to 5:00 + pause» the host kept the time from before the
+                // seek (Allplay 780 instead of 300), and «Продолжить» and the TV app got it.
+                // The first seconds of a start are left to the periodic report: a pause
+                // there must not replace a saved position the host is still restoring.
+                let seekReportTimer = null;
+                const reportNow = () => {
+                    clearTimeout(seekReportTimer);
+                    seekReportTimer = null;
+                    if (media.currentTime > 5) sendProgress();
+                };
+                media.addEventListener('pause', reportNow);
+                // Scrubbing fires several seeks; the place it settles on is reported.
+                media.addEventListener('seeked', () => {
+                    clearTimeout(seekReportTimer);
+                    seekReportTimer = setTimeout(reportNow, 1000);
+                });
+                window.addEventListener('pagehide', reportNow);
+                listenerScope.addDisposer(() => {
+                    clearTimeout(seekReportTimer);
+                    window.removeEventListener('pagehide', reportNow);
                 });
             };
             reportProgressToHost(video);
@@ -4251,6 +4345,16 @@
                 updateNavButtons = () => {
                     // The host knows the episode list and its ends; the arrows mirror
                     // its header arrows, so «back» on the first episode is disabled.
+                    const filmParts = readFilmParts();
+                    if (filmParts) {
+                        setEpisodeArrowVisible(prevEpisodeBtn, true);
+                        setEpisodeArrowVisible(nextEpisodeBtn, true);
+                        prevEpisodeBtn.disabled = filmParts.current <= 1;
+                        nextEpisodeBtn.disabled = filmParts.current >= filmParts.count;
+                        prevTooltip.textContent = prevEpisodeBtn.disabled ? '' : pt('previous_part', `Часть ${filmParts.current - 1}`, { part: filmParts.current - 1 });
+                        nextTooltip.textContent = nextEpisodeBtn.disabled ? '' : pt('next_part', `Часть ${filmParts.current + 1}`, { part: filmParts.current + 1 });
+                        return;
+                    }
                     if (hostEpisodeNavigation) {
                         const { enabled, hasPrevious, hasNext } = hostEpisodeNavigation;
                         if (!broadcastState) {
@@ -4306,6 +4410,11 @@
                 prevEpisodeBtn.onclick = (e) => {
                     e.stopPropagation();
                     if (broadcastState) return;
+                    const filmParts = readFilmParts();
+                    if (filmParts) {
+                        moveFilmPart(filmParts.current - 1);
+                        return;
+                    }
                     if (usesHostEpisodeNavigation()) {
                         postToHost({
                             type: 'PLAYER_EPISODE_NAVIGATE',
@@ -4322,6 +4431,11 @@
                 nextEpisodeBtn.onclick = (e) => {
                     e.stopPropagation();
                     if (broadcastState) return;
+                    const filmParts = readFilmParts();
+                    if (filmParts) {
+                        moveFilmPart(filmParts.current + 1);
+                        return;
+                    }
                     if (usesHostEpisodeNavigation()) {
                         postToHost({
                             type: 'PLAYER_EPISODE_NAVIGATE',
@@ -4428,9 +4542,33 @@
                     return false;
                 }
 
+                const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+                const episodeMenuSignature = () => describeItems(getSelect('episodeType1'))
+                    .map(item => `${item.id}${item.active ? '*' : ''}`).join(',');
+                const holdsTarget = () => Number(getActiveId(getSelect('seasonType1'))) === seasonNumber
+                    && Number(getActiveId(getSelect('episodeType1'))) === episodeNumber;
+                // The menu has to keep the episode for a while: Allplay marks the first
+                // episode of a new season some time after the season itself, and that undoes
+                // an episode pressed before it.
+                const holdsTargetFor = async durationMs => {
+                    const until = Date.now() + durationMs;
+                    while (Date.now() < until) {
+                        if (!isCurrentOperation() || !holdsTarget()) return false;
+                        await sleep(100);
+                    }
+                    return isCurrentOperation() && holdsTarget();
+                };
+
                 const seasonChanged = Number(getActiveId(seasonSelect)) !== seasonNumber;
+                // Pressing the episode already open would only restart its stream.
+                if (!seasonChanged && Number(getActiveId(episodeSelect)) === episodeNumber) {
+                    console.info('[KinoGoBridgeTrace] provider already on the selection', { seasonNumber, episodeNumber });
+                    return true;
+                }
                 if (seasonChanged) {
                     if (!isCurrentOperation()) return false;
+                    const menuBefore = episodeMenuSignature();
+                    const menuNodeBefore = getSelect('episodeType1');
                     seasonItem.click();
                     console.info('[KinoGoBridgeTrace] season item clicked', {
                         seasonNumber,
@@ -4450,45 +4588,65 @@
                         });
                         return false;
                     }
+                    // The old season's menu still lists an episode with the same number: an
+                    // episode pressed there is the old season's, and the rebuilt menu drops
+                    // back to the first episode. Wait for the new menu, then for it to settle.
+                    await waitFor(() => getSelect('episodeType1') !== menuNodeBefore
+                        || episodeMenuSignature() !== menuBefore, 20, 100);
+                    let lastSignature = episodeMenuSignature();
+                    let stableSince = Date.now();
+                    const settleUntil = Date.now() + 3000;
+                    while (Date.now() < settleUntil && Date.now() - stableSince < 400) {
+                        if (!isCurrentOperation()) return false;
+                        await sleep(100);
+                        const signature = episodeMenuSignature();
+                        if (signature !== lastSignature) {
+                            lastSignature = signature;
+                            stableSince = Date.now();
+                        }
+                    }
                 }
 
                 // KinoGo rebuilds the episode menu after a season click. Poll
                 // for the exact data-id instead of reusing the old episode list.
-                const episodeItem = await waitFor(() => {
-                    const currentEpisodeSelect = getSelect('episodeType1');
-                    return getItem(currentEpisodeSelect, episodeNumber);
-                }, 24, 150);
-                if (episodeItem) {
+                for (let attempt = 1; attempt <= 3; attempt += 1) {
+                    const episodeItem = await waitFor(() => {
+                        const currentEpisodeSelect = getSelect('episodeType1');
+                        return getItem(currentEpisodeSelect, episodeNumber);
+                    }, 24, 150);
+                    if (!episodeItem) {
+                        console.warn('[KinoGoBridgeTrace] episode item not found after season update', {
+                            seasonNumber,
+                            episodeNumber,
+                            episodeItems: describeItems(document.querySelector('[data-select="episodeType1"]'))
+                        });
+                        return false;
+                    }
                     if (!isCurrentOperation()) return false;
-                    episodeItem.click();
-                    console.info('[KinoGoBridgeTrace] episode item clicked', {
-                        seasonNumber,
-                        episodeNumber,
-                        label: String(episodeItem.textContent || '').trim(),
-                        seasonChanged
-                    });
+                    if (Number(getActiveId(getSelect('episodeType1'))) !== episodeNumber) {
+                        episodeItem.click();
+                        console.info('[KinoGoBridgeTrace] episode item clicked', {
+                            seasonNumber,
+                            episodeNumber,
+                            label: String(episodeItem.textContent || '').trim(),
+                            seasonChanged,
+                            attempt
+                        });
+                    }
 
-                    const episodeApplied = await waitFor(
-                        () => Number(getActiveId(getSelect('episodeType1'))) === episodeNumber,
-                        20,
-                        100
-                    );
+                    const episodeApplied = await waitFor(holdsTarget, 20, 100);
+                    const held = Boolean(episodeApplied) && await holdsTargetFor(seasonChanged ? 1500 : 600);
                     console.info('[KinoGoBridgeTrace] selection confirmation', {
                         seasonNumber,
                         episodeNumber,
                         activeSeason: getActiveId(getSelect('seasonType1')),
                         activeEpisode: getActiveId(getSelect('episodeType1')),
-                        confirmed: Boolean(episodeApplied)
+                        confirmed: held,
+                        attempt
                     });
-                    return Boolean(episodeApplied)
-                        && Number(getActiveId(getSelect('seasonType1'))) === seasonNumber;
+                    if (held) return true;
+                    if (!isCurrentOperation()) return false;
                 }
-
-                console.warn('[KinoGoBridgeTrace] episode item not found after season update', {
-                    seasonNumber,
-                    episodeNumber,
-                    episodeItems: describeItems(document.querySelector('[data-select="episodeType1"]'))
-                });
                 return false;
             };
 
@@ -4823,7 +4981,9 @@
                 getVideo: () => permanentVideo,
                 storage: localStorage,
                 storageKey: VOLUME_STORAGE_KEY,
-                onChange: () => updateVolumeUI()
+                onChange: () => updateVolumeUI(),
+                // A live broadcast keeps its own muted start (BROADCAST_MUTED).
+                canRestoreSound: () => !broadcastState
             });
             listenerScope.addDisposer(() => volumeController.destroy());
             const setVolumeSafe = (vol, isMuted) => volumeController.set(vol, isMuted);
@@ -4968,6 +5128,7 @@
             // Expose for swap logic
             window._movieExtension_setupListeners = (videoEl) => {
                 setupVideoListeners(videoEl);
+                volumeController.adopt(videoEl);
                 syncPendingMediaState(videoEl);
                 trackLocalProgress(videoEl);
                 reportProgressToHost(videoEl);
@@ -5603,7 +5764,8 @@
                 let text = rawText.trim();
                 text = text.replace(/^(?:Качество|Quality|Разрешение|Resolution|Video Quality)\s*:?\s*/gi, '').trim();
 
-                const tokenRegex = /(2160p\d*|1440p\d*|1080p\d*|720p\d*|480p\d*|360p\d*|240p\d*|4k|ultra\s*hd|full\s*hd|auto|авто)/gi;
+                // A number after «p» is a frame rate (1080p60), never a second height (Venom's «480p720»).
+                const tokenRegex = /((?:2160|1440|1080|720|480|360|240)p(?:24|25|30|48|50|60)?(?!\d)|4k|ultra\s*hd|full\s*hd|auto|авто)/gi;
                 const allMatches = [...text.matchAll(tokenRegex)];
                 if (allMatches.length > 0) {
                     const lastToken = allMatches[allMatches.length - 1][0];
@@ -5683,17 +5845,61 @@
                 }));
             };
 
+            // Allplay keeps its qualities as hidden buttons (`data-allplay="quality"`, value
+            // 2160…360) and has no automatic mode. Their press is the viewer's choice, which
+            // provider-ad-guard keeps (`movieExtension_qualityChosen`).
+            const getAllplayQualityOptions = () => {
+                const seen = new Set();
+                const buttons = Array.from(document.querySelectorAll('[data-allplay="quality"][value]'))
+                    .filter(button => !newContainer.contains(button))
+                    .map(button => ({ button, height: Number.parseInt(button.getAttribute('value'), 10) }))
+                    .filter(({ height }) => height > 0 && !seen.has(height) && seen.add(height))
+                    .sort((left, right) => right.height - left.height);
+                if (buttons.length < 2) return [];
+                const isPressed = button => button.getAttribute('aria-checked') === 'true'
+                    || button.classList.contains('allplay__control--pressed');
+                let active = buttons.find(({ button }) => isPressed(button));
+                if (!active) {
+                    // Wide films are shorter than their rung (3840×1606 is 2160p): compare widths too.
+                    const media = permanentVideo || video;
+                    const playing = Math.max(Number(media?.videoHeight) || 0, Math.round((Number(media?.videoWidth) || 0) * 9 / 16));
+                    if (playing > 0) active = buttons.reduce((best, item) => (Math.abs(item.height - playing) < Math.abs(best.height - playing) ? item : best));
+                }
+                return buttons.map(item => ({
+                    label: `${item.height}p`,
+                    isActive: item === active,
+                    action: () => item.button.click()
+                }));
+            };
+
+            // Venom names its rungs (720, 480) whatever the stream's real height is (414);
+            // provider-ad-guard publishes the real height of each rung.
+            const readProviderQualityHeights = () => {
+                try {
+                    const map = JSON.parse(document.documentElement?.dataset?.movieExtensionQualityHeights || 'null');
+                    return map && typeof map === 'object' ? map : null;
+                } catch { return null; }
+            };
+            const providerQualityLabel = (raw, fallback) => {
+                const heights = readProviderQualityHeights();
+                const rung = String(raw || '').match(/(\d{3,4})\s*p/i)?.[1];
+                const height = rung && Number(heights?.[rung]);
+                return height > 0 ? `${Math.round(height)}p` : fallback;
+            };
+
             const getQualityOptions = () => {
                 const bridgeOptions = getBridgeQualityOptions();
                 if (bridgeOptions.length > 0) return bridgeOptions;
                 const nativeHlsOptions = getNativeHlsQualityOptions();
                 if (nativeHlsOptions.length > 0) return nativeHlsOptions;
                 if (permanentVideo?.dataset?.playerProvider === 'torrent') return [];
+                const allplayOptions = getAllplayQualityOptions();
+                if (allplayOptions.length > 0) return allplayOptions;
                 const keywords = ['2160p', '1440p', '1080p', '720p', '480p', '360p', 'Auto', '4k', 'Ultra'];
                 const rawOptions = findControlOptions(keywords);
                 return rawOptions.map(opt => ({
                     ...opt,
-                    label: cleanQualityLabel(opt.label)
+                    label: providerQualityLabel(opt.label, cleanQualityLabel(opt.label))
                 }));
             };
 
@@ -5751,57 +5957,10 @@
                 }
                 const items = currentVoiceoverOptions.map(opt => ({
                     label: opt.name,
-                    isActive: opt.isActive || false, 
+                    isActive: opt.isActive || false,
                     action: () => {
-                         let targetEl = opt.element;
-                         
-                         // Lazy Re-bind: Check if element is still in DOM
-                         if (!targetEl || !document.body.contains(targetEl)) {
-                             // Try to find a new element with the same text
-                             // We re-run the heuristic search on the whole document (excluding our UI)
-                             const allDivs = Array.from(document.querySelectorAll('div, span, li, a, button, b, i'));
-                             const match = allDivs.find(el => {
-                                 // Check for exact text match or very close
-                                 return el.textContent.trim() === opt.name && !newContainer.contains(el);
-                             });
-                             
-                             if (match) {
-                                 targetEl = match;
-                                 // Update reference for future
-                                 opt.element = match;
-                             }
-                         }
-
-                         if (targetEl && document.body.contains(targetEl)) {
-                             const resumeVideo = getRoomSyncVideo();
-                             const wasPlaying = Boolean(resumeVideo && !resumeVideo.paused);
-                             targetEl.click();
-                             // Allplay reloads the stream for another voiceover and
-                             // stops; continue only what the viewer was watching.
-                             if (wasPlaying && resumeVideo.classList.contains('allplay__video')) {
-                                 let attempts = 0;
-                                 const resumeAt = resumeVideo.currentTime;
-                                 const resume = () => {
-                                     // The provider may replace the media element.
-                                     const current = document.querySelector('video.allplay__video');
-                                     if (!current || ++attempts > 8) return;
-                                     if (!current.paused) {
-                                         // The new voiceover starts from zero; keep the viewer's place.
-                                         if (resumeAt > 5 && current.duration > resumeAt
-                                             && Math.abs(current.currentTime - resumeAt) > 5) current.currentTime = resumeAt;
-                                         return;
-                                     }
-                                     bridgeProviderPlayStart(current);
-                                     current.play().catch(() => {});
-                                     setTimeout(resume, 1500);
-                                 };
-                                 setTimeout(resume, 1500);
-                             }
-                             // Update active state locally
-                             currentVoiceoverOptions.forEach(o => o.isActive = false);
-                             opt.isActive = true;
-                             
-                         }
+                        // The viewer's own choice is what the next load of this title presses again.
+                        if (activateVoiceoverOption(opt, newContainer)) rememberVoiceover(opt.name);
                     },
                     refreshFn: () => {
                         renderVoiceoverView();
@@ -5812,6 +5971,22 @@
                     }
                 }));
                 renderSubMenuView(pt('voiceover', 'Озвучка'), items);
+            };
+
+            // Allplay's cuts of a film («Театральная версия», «Режиссерская версия»).
+            const renderEditionView = () => {
+                renderSubMenuView(pt('edition', 'Версия'), currentEditionOptions.map(opt => ({
+                    label: opt.name,
+                    isActive: opt.isActive || false,
+                    action: () => { activateVoiceoverOption(opt, newContainer, currentEditionOptions); },
+                    refreshFn: () => {
+                        renderEditionView();
+                        refreshCurrentSettingsView(() => {
+                            findAndRenderVoiceovers(controlsOverlay, newContainer);
+                            renderEditionView();
+                        });
+                    }
+                })));
             };
 
 
@@ -5858,6 +6033,12 @@
                     const voiceItem = createMenuItem(pt('voiceover', 'Озвучка'), voiceLabel);
                     voiceItem.onclick = (e) => { e.stopPropagation(); renderVoiceoverView(); };
                     settingsMenu.appendChild(voiceItem);
+                }
+                if (currentEditionOptions.length > 1 && currentVid.dataset?.playerProvider !== 'torrent') {
+                    const edition = currentEditionOptions.find(o => o.isActive) || currentEditionOptions[0];
+                    const editionItem = createMenuItem(pt('edition', 'Версия'), edition.name);
+                    editionItem.onclick = (e) => { e.stopPropagation(); renderEditionView(); };
+                    settingsMenu.appendChild(editionItem);
                 }
 
                 // Speed Item
@@ -6009,6 +6190,7 @@
                 onSeek: direction => showSeekIndicator(direction === 'left' ? leftSeekIndicator : rightSeekIndicator, direction),
                 onVolume: showVolumeIndicator,
                 setVolume: (value, muted) => volumeController.set(value, muted),
+                getVolume: () => volumeController.current(),
                 toggleMute: () => volumeController.toggle() });
 
             // === Anime Opening Skip Button ===
@@ -6194,60 +6376,65 @@
     }
 
 
+    // Dub names carry the provider's layout whitespace (Venom, Allplay: "LostFilm\n\t\t\t4K").
+    function cleanVoiceoverName(text) {
+        return String(text || '').replace(/\s+/g, ' ').trim()
+            .replace(/^(?:Озвучка|Перевод|Аудиодорожка|Voiceover)\s*:?\s*/i, '').trim();
+    }
+    // The same dub on another episode, with or without the stream's quality badge.
+    function voiceoverIdentity(name) {
+        return cleanVoiceoverName(name).replace(/\s+(?:4K|2K|UHD|FHD|HD|SD)$/i, '').toLowerCase();
+    }
+    // Words that name a dub rather than a subtitle, quality or speed entry.
+    const VOICEOVER_WORDS = /дубл|многоголос|двухголос|одноголос|закадров|авторск|оригинал|original|dubbing|lostfilm|newstudio|hdrezka|tvshows|red head|кубик в кубе|студия|studio/i;
+
     function findAndRenderVoiceovers(container, exclusionContainer) {
-        
+        const outside = el => !exclusionContainer || !exclusionContainer.contains(el);
+
+        // Allplay films can come in several cuts (театральная / режиссёрская версия).
+        const editions = document.querySelectorAll('[data-select="translationMovieType"] .select__drop-item');
+        currentEditionOptions = editions.length > 1 ? collectVoiceoverOptions(editions) : [];
+
         // Strategy 0: Explicit parser bridge (Seasonvar, AnimeGo native Kodik)
         const bridgeContainer = document.querySelector('[data-player-voiceover-source], #seasonvar-voiceover-source');
         if (bridgeContainer) {
-            extractAndRender(bridgeContainer.querySelectorAll('[data-voiceover-option], .seasonvar-voiceover-item'), container);
+            extractAndRender(bridgeContainer.querySelectorAll('[data-voiceover-option], .seasonvar-voiceover-item'), exclusionContainer);
             return;
         }
+        // Extension pages list their dubs through the bridge above; the guesses below read
+        // a provider frame's own menus and would take a film page's text for dubs.
+        if (isExtensionPageContext()) return;
 
-        // Strategy 0b: Allplay balancers (Ex-FS, KinoGo) keep a hidden
-        // data-select menu, the same contract as their season/episode selects.
-        const allplayTranslations = document.querySelectorAll('[data-select^="translationType"] .select__drop-item');
+        // Strategy 0b: Allplay balancers (Ex-FS, KinoGo, Alloha) keep hidden data-select
+        // menus, the same contract as their season/episode selects: `translationType1` for
+        // a series, `translationMovie` for a film.
+        const allplayTranslations = document.querySelectorAll('[data-select^="translationType"] .select__drop-item, [data-select="translationMovie"] .select__drop-item');
         if (allplayTranslations.length > 0) {
-            extractAndRender(allplayTranslations);
+            extractAndRender(allplayTranslations, exclusionContainer);
             return;
         }
 
-        // Strategy 1: Look for the specific structure user provided
-        // <div class="menu_..."><div class="item_...">Name</div></div>
-        
-        // Find potential menu containers by partial class or structure
-
-        
-        // Look for items with "item_" class prefix which is common in provided snippet
+        // Strategy 1: Venom's menus, <div class="menu_…"><div class="item_…">Name</div></div>
         const items = document.querySelectorAll('[class*="item_"]');
-        
         if (items.length > 0) {
-            
-            // Group by parent
             const parentMap = new Map();
             items.forEach(el => {
-                const text = el.textContent.trim();
+                if (!outside(el)) return;
+                const text = cleanVoiceoverName(el.textContent);
                 // Filter out irrelevant items (too short/long or empty)
                 if (text.length > 2 && text.length < 50) {
-                     const parent = el.parentElement;
-                     if (parent) {
-                         // Check if parent looks like a menu (has multiple children)
-                         if (!parentMap.has(parent)) parentMap.set(parent, []);
-                         parentMap.get(parent).push(el);
-                     }
+                    const parent = el.parentElement;
+                    if (parent) {
+                        if (!parentMap.has(parent)) parentMap.set(parent, []);
+                        parentMap.get(parent).push(el);
+                    }
                 }
             });
 
-            // Find best parent
             let bestParent = null;
             let maxCount = 0;
-            
             for (const [parent, children] of parentMap.entries()) {
-                // Check if children contain known keywords
-                const hasKeywords = children.some(child => {
-                     const t = child.textContent;
-                     return t.includes('Original') || t.includes('Dubbing') || t.includes('Дублированный') || t.includes('Red Head') || t.includes('TVShows');
-                });
-                
+                const hasKeywords = children.some(child => VOICEOVER_WORDS.test(child.textContent));
                 if (hasKeywords && children.length > maxCount) {
                     maxCount = children.length;
                     bestParent = parent;
@@ -6255,32 +6442,25 @@
             }
 
             if (bestParent) {
-                extractAndRender(bestParent.children);
+                extractAndRender(bestParent.children, exclusionContainer);
                 return;
             }
         }
-        
-        // Strategy 2: Fallback to keyword search in all divs if class search fails
-        // Heuristic: Find elements with text matching common voiceover names
-        const keywords = ['TVShows', 'Dubbing', 'Original', 'Red Head', 'Дубляж', 'LostFilm', 'NewStudio', 'HDRezka', 'Кубик в Кубе', 'Eng.Original'];
-        const textCandidates = [];
-        
-        const hasKeyword = (text) => keywords.some(k => text.includes(k));
 
-        document.querySelectorAll('div, span, li').forEach(el => {
-            if (exclusionContainer && exclusionContainer.contains(el)) return;
-            if (el.textContent && el.textContent.length < 50 && hasKeyword(el.textContent)) {
+        // Strategy 2: elements named like dubs, grouped by their list. PlayerJS (Cinemar)
+        // keeps its dubs as buttons in its playlist; its `playlist-title` repeats the active one.
+        const textCandidates = [];
+        document.querySelectorAll('div, span, li, button').forEach(el => {
+            if (!outside(el) || el.classList.contains('playlist-title')) return;
+            if (el.textContent && el.textContent.length < 50 && VOICEOVER_WORDS.test(el.textContent)) {
                 textCandidates.push(el);
             }
         });
 
-        // Group by parent
         const textParentMap = new Map();
         textCandidates.forEach(el => {
             const parent = el.parentElement;
-            if (parent) {
-                textParentMap.set(parent, (textParentMap.get(parent) || 0) + 1);
-            }
+            if (parent) textParentMap.set(parent, (textParentMap.get(parent) || 0) + 1);
         });
 
         let bestTextParent = null;
@@ -6293,42 +6473,170 @@
         });
 
         if (bestTextParent && maxTextCount >= 2) {
-             extractAndRender(bestTextParent.children);
-        } else {
-            // No voiceover found
+            extractAndRender(Array.from(bestTextParent.children)
+                .filter(child => !child.classList.contains('playlist-title')), exclusionContainer);
         }
     }
 
-    function extractAndRender(childrenCollection) {
-        const voiceoverOptions = [];
+    function collectVoiceoverOptions(childrenCollection) {
+        const options = [];
         Array.from(childrenCollection).forEach(child => {
-            let text = child.textContent.trim();
-            text = text.replace(/^(?:Озвучка|Перевод|Аудиодорожка|Voiceover)\s*:?\s*/gi, '').trim();
-            if (text) {
-                voiceoverOptions.push({
-                    name: text,
-                    element: child
-                });
-            }
-        });
-
-        if (voiceoverOptions.length > 0) {
-            // Update global state
-            currentVoiceoverOptions = voiceoverOptions;
-            
-            // Try to detect active one (heuristic: "active" class or color)
-            currentVoiceoverOptions.forEach(opt => {
-                if (opt.element.classList.contains('active') || 
-                    opt.element.classList.contains('selected') || 
-                    opt.element.className.includes('active')) {
-                    opt.isActive = true;
-                }
+            const name = cleanVoiceoverName(child.textContent);
+            if (!name) return;
+            const className = String(child.className || '');
+            options.push({
+                name,
+                element: child,
+                // An "active"/"selected" class: Allplay, Venom, PlayerJS's is-active.
+                isActive: child.classList.contains('active') || child.classList.contains('selected')
+                    || className.includes('active')
             });
-            // If none active, assume first? Or leave as is.
-            if (!currentVoiceoverOptions.some(o => o.isActive)) {
-                if(currentVoiceoverOptions.length > 0) currentVoiceoverOptions[0].isActive = true;
+        });
+        if (options.length && !options.some(option => option.isActive)) options[0].isActive = true;
+        return options;
+    }
+
+    function extractAndRender(childrenCollection, exclusionContainer) {
+        const voiceoverOptions = collectVoiceoverOptions(childrenCollection);
+        if (voiceoverOptions.length === 0) return;
+        currentVoiceoverOptions = voiceoverOptions;
+        restoreRememberedVoiceover(exclusionContainer);
+    }
+
+    /** Presses a provider's dub (or cut) entry and keeps Allplay playing where it was. */
+    function activateVoiceoverOption(opt, exclusionContainer, options = currentVoiceoverOptions) {
+        let targetEl = opt.element;
+        // The provider may have rebuilt its list: find the entry by its name again.
+        if (!targetEl || !document.body.contains(targetEl)) {
+            const match = Array.from(document.querySelectorAll('div, span, li, a, button, b, i'))
+                .find(el => cleanVoiceoverName(el.textContent) === opt.name
+                    && (!exclusionContainer || !exclusionContainer.contains(el)));
+            if (match) {
+                targetEl = match;
+                opt.element = match;
             }
         }
+        if (!targetEl || !document.body.contains(targetEl)) return false;
+        const resumeVideo = getRoomSyncVideo();
+        const wasPlaying = Boolean(resumeVideo && !resumeVideo.paused);
+        targetEl.click();
+        // Allplay reloads the stream for another voiceover and stops; continue only what
+        // the viewer was watching.
+        if (wasPlaying && resumeVideo.classList.contains('allplay__video')) {
+            let attempts = 0;
+            const resumeAt = resumeVideo.currentTime;
+            const resume = () => {
+                // The provider may replace the media element.
+                const current = document.querySelector('video.allplay__video');
+                if (!current || ++attempts > 8) return;
+                if (!current.paused) {
+                    // The new voiceover starts from zero; keep the viewer's place.
+                    if (resumeAt > 5 && current.duration > resumeAt
+                        && Math.abs(current.currentTime - resumeAt) > 5) current.currentTime = resumeAt;
+                    return;
+                }
+                bridgeProviderPlayStart(current);
+                current.play().catch(() => {});
+                setTimeout(resume, 1500);
+            };
+            setTimeout(resume, 1500);
+        }
+        options.forEach(o => { o.isActive = false; });
+        opt.isActive = true;
+        return true;
+    }
+
+    // ─── The viewer's dub, kept per title in the frame ─────────────────────
+    // Providers start every load on their default dub. The frame's own storage keeps the
+    // viewer's choice by the title its address names (as the local resume does; Venom's
+    // `/?kp=` frames by the KP ID), and the next load presses it again once the film plays
+    // and when that dub exists. Never during a live broadcast.
+    const VOICEOVER_MEMORY_PREFIX = 'movieExtension_voiceover_';
+    const voiceoverRestoreAttempts = new Set();
+    let voiceoverRestoreTimer = null;
+    let voiceoverRestoreMedia = null;
+
+    function voiceoverMemoryKey() {
+        if (isExtensionPageContext()) return null;
+        let scope = readFrameTitleScope();
+        if (!scope) {
+            const kp = new URLSearchParams(window.location.search).get('kp');
+            scope = /^\d{1,12}$/.test(kp || '') ? `${window.location.pathname}kp${kp}` : '';
+        }
+        return scope ? VOICEOVER_MEMORY_PREFIX + scope.replace(/\W/g, '_') : null;
+    }
+
+    function readRememberedVoiceover() {
+        const key = voiceoverMemoryKey();
+        if (!key) return null;
+        try { return localStorage.getItem(key) || null; } catch { return null; }
+    }
+
+    function rememberVoiceover(name) {
+        const key = voiceoverMemoryKey();
+        const clean = cleanVoiceoverName(name);
+        if (!key || !clean || broadcastState) return;
+        try { localStorage.setItem(key, clean); } catch { /* The choice is not kept. */ }
+    }
+
+    function restoreRememberedVoiceover(exclusionContainer) {
+        if (broadcastState || currentVoiceoverOptions.length < 2) return;
+        const saved = readRememberedVoiceover();
+        if (!saved) return;
+        const wanted = voiceoverIdentity(saved);
+        const find = () => currentVoiceoverOptions.find(opt => voiceoverIdentity(opt.name) === wanted);
+        const option = find();
+        if (!option || option.isActive) return;
+        // Once per title and episode in this frame: a viewer who picks another dub afterwards keeps it.
+        const attempt = `${voiceoverMemoryKey()}|${readAllplayMenuKey() || ''}`;
+        if (voiceoverRestoreAttempts.has(attempt)) return;
+        const media = permanentVideo || findContentVideo();
+        if (!media) return;
+        const apply = () => {
+            clearTimeout(voiceoverRestoreTimer);
+            voiceoverRestoreTimer = null;
+            if (broadcastState || voiceoverRestoreAttempts.has(attempt)) return;
+            // The host is still moving the frame to its episode: press the dub after that.
+            if (nativeSelectionOperation) {
+                voiceoverRestoreTimer = setTimeout(apply, 2000);
+                return;
+            }
+            const current = find();
+            if (!current || current.isActive) return;
+            voiceoverRestoreAttempts.add(attempt);
+            if (activateVoiceoverOption(current, exclusionContainer)) {
+                console.info('[MovieExtension] Restored the chosen voiceover', { name: current.name });
+            }
+        };
+        if (!media.paused && media.readyState >= 2) {
+            apply();
+            return;
+        }
+        if (voiceoverRestoreMedia === media) return;
+        voiceoverRestoreMedia = media;
+        media.addEventListener('playing', () => {
+            if (voiceoverRestoreMedia === media) voiceoverRestoreMedia = null;
+            // The provider may have rebuilt its list by now.
+            findAndRenderVoiceovers(null, exclusionContainer);
+        }, { once: true });
+    }
+
+    // A provider can build its dub menu after the film starts.
+    document.addEventListener('playing', event => {
+        const media = permanentVideo || findContentVideo();
+        if (!media || event.target !== media || !readRememberedVoiceover()) return;
+        setTimeout(() => findAndRenderVoiceovers(null, activeWrapper), 500);
+    }, true);
+
+    // Inside provider frames the embed path names the title, except in Allplay frames: they
+    // all sit at "/" and name it in token_movie. Cinemar (PlayerJS) adds a token that
+    // changes on every load (/embed/28717/+Njc0…), which is left out. Empty: no safe key.
+    function readFrameTitleScope() {
+        const { pathname, search } = window.location;
+        const token = new URLSearchParams(search).get('token_movie');
+        if (token) return `${pathname}${token}`;
+        const path = pathname.replace(/\/\+[^/]*/g, '');
+        return !path || path === '/' ? '' : path;
     }
 
     // REMOVED renderInternalVoiceoverSelector
@@ -6434,13 +6742,124 @@
         } else if (event.data.type === 'PLAYER_START') {
             resetPlaybackStartReport();
             startProviderVideo();
+        } else if (event.data.type === 'RESTORE_PROGRESS') {
+            requestHostResume(event.data);
         }
+    });
+
+    // ─── Canonical resume (RESTORE_PROGRESS) ──────────────────────────────
+    // The host's position (ProgressService, cloud-synced) for this title. Frames whose
+    // address names no title (Venom's `/?kp=` for Ex-FS) keep no local position, so this
+    // is their only resume. It seeks the content video once, only while its media shows
+    // the requested episode, before the viewer has watched 20 s of it, and when the local
+    // resume has not already put it within 20 s of the place.
+    const HOST_RESUME_WINDOW_MS = 45000;
+    const HOST_RESUME_REWIND_S = 10;
+    let hostResumeRequest = null;
+
+    const readFrameEpisode = () => {
+        const native = readNativeProviderSelection();
+        if (native) return native;
+        const [seasonNumber, episodeNumber] = String(readAllplayMenuKey() || '').split(':').map(Number);
+        return seasonNumber > 0 && episodeNumber > 0 ? { seasonNumber, episodeNumber } : null;
+    };
+    const playedSeconds = media => {
+        let total = 0;
+        try {
+            for (let index = 0; index < media.played.length; index += 1) {
+                total += media.played.end(index) - media.played.start(index);
+            }
+        } catch { /* no played ranges yet */ }
+        return total;
+    };
+
+    function applyHostResume(media = permanentVideo || findContentVideo()) {
+        const request = hostResumeRequest;
+        if (!request || !media || broadcastState) return false;
+        if (Date.now() > request.expiresAt) {
+            hostResumeRequest = null;
+            return false;
+        }
+        const duration = Number(media.duration);
+        // Adverts are short; the content video's metadata is awaited.
+        if (media.readyState < 1 || !Number.isFinite(duration) || duration < 90) return false;
+        if (request.seasonNumber != null && request.episodeNumber != null) {
+            const shown = readFrameEpisode();
+            if (!shown || shown.seasonNumber !== request.seasonNumber
+                || shown.episodeNumber !== request.episodeNumber) return false;
+        }
+        hostResumeRequest = null;
+        const target = Math.max(0, request.timestamp - HOST_RESUME_REWIND_S);
+        if (target >= duration - 30 || playedSeconds(media) > 20
+            || Math.abs((Number(media.currentTime) || 0) - target) <= 20) return false;
+        try {
+            media.currentTime = target;
+        } catch {
+            return false;
+        }
+        console.info('[MovieExtension] Resumed at the saved position', { target: Math.floor(target) });
+        return true;
+    }
+
+    function requestHostResume(data) {
+        const timestamp = Math.floor(Number(data?.timestamp) || 0);
+        if (timestamp <= 0) return;
+        const number = value => {
+            const parsed = readNativeSelectionNumber(value);
+            return parsed > 0 ? parsed : null;
+        };
+        hostResumeRequest = {
+            timestamp,
+            seasonNumber: number(data.seasonNumber ?? data.season),
+            episodeNumber: number(data.episodeNumber ?? data.episode),
+            expiresAt: Date.now() + HOST_RESUME_WINDOW_MS
+        };
+        applyHostResume();
+    }
+
+    // A provider (Venom, Allplay) can build the content media after the request
+    // arrived, or load the requested episode's media only after the host moved it.
+    const onHostResumeMedia = event => {
+        if (!hostResumeRequest || event.target?.tagName !== 'VIDEO') return;
+        const media = permanentVideo || findContentVideo();
+        if (event.target === media) applyHostResume(media);
+    };
+    ['loadedmetadata', 'durationchange', 'playing'].forEach(type => {
+        document.addEventListener(type, onHostResumeMedia, true);
     });
 
     // Tells the host page that the extension's player is in this frame (BaseParserService).
     if (!isExtensionPageContext()) postToHost({ type: 'PLAYER_FRAME_HELLO' });
 
     let cancelProviderStart = null;
+
+    /**
+     * The seasons Allplay's menus list, with the active one and its episodes, or null
+     * outside Allplay. Its numbering is its own: «Магическая битва» has 3 seasons here
+     * while the catalogue puts 59 episodes in one.
+     */
+    function readAllplayLayout() {
+        const numbers = type => Array.from(document.querySelectorAll(`[data-select="${type}"] .select__drop-item`))
+            .map(item => Number(item.getAttribute('data-id')) || readNativeSelectionNumber(item.textContent))
+            .filter((number, index, list) => Number.isInteger(number) && number > 0 && list.indexOf(number) === index);
+        const seasons = numbers('seasonType1');
+        const episodes = numbers('episodeType1');
+        const active = document.querySelector('[data-select="seasonType1"] .select__drop-item.active');
+        const seasonNumber = Number(active?.getAttribute('data-id')) || readNativeSelectionNumber(active?.textContent);
+        if (!seasons.length || !episodes.length || !seasons.includes(seasonNumber)) return null;
+        return { seasons: seasons.sort((a, b) => a - b), seasonNumber, episodeCount: Math.max(...episodes) };
+    }
+
+    let lastProviderLayoutSignature = null;
+    /** Tells the host the provider's own season list and the loaded season's length. */
+    function reportProviderEpisodeLayout() {
+        if (broadcastState) return;
+        const layout = readAllplayLayout();
+        const signature = layout ? JSON.stringify(layout) : null;
+        if (!layout || signature === lastProviderLayoutSignature) return;
+        lastProviderLayoutSignature = signature;
+        postToHost({ type: 'PROVIDER_EPISODE_LAYOUT', ...layout });
+    }
 
     /** The episode Allplay's menus mark now, as `season:episode`, or null outside Allplay. */
     function readAllplayMenuKey() {

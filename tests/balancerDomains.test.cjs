@@ -411,3 +411,83 @@ test('without access to the new domain the viewer is asked by a click, not left 
     assert.deepEqual([...env.asked[0].origins], ['https://*.corevia.ws/*']);
     assert.ok(env.frame());
 });
+
+/**
+ * 2026-11-30: actualize.js still named corevia.ws, which answered every embed with 422,
+ * while nextembed.ws (on the script's own list) played and Ex-FS printed it.
+ */
+const staleScriptBalancer = ({ answering = ['api.nextembed.ws'] } = {}) => async url => {
+    if (url.includes('actualize.js')) return { ok: true, status: 200, text: async () => script('https://api.corevia.ws') };
+    const host = new URL(url).host;
+    return answering.includes(host)
+        ? { ok: true, status: 200, text: async () => embedPage(host) }
+        : { ok: false, status: 422, text: async () => '' };
+};
+
+test('a current domain that answers 422 gives way to one that answers, and the stale script does not take it back', async t => {
+    const { dom, w, domains, writes, requests } = environment({ fetch: staleScriptBalancer() });
+    t.after(() => dom.window.close());
+    w.console.warn = () => {};
+    w.console.info = () => {};
+    assert.equal(await new w.FrameParser().checkEmbedAvailable('https://api.corevia.ws/embed/movie/7105'), true);
+    assert.equal(domains.actualHost, 'api.nextembed.ws');
+    assert.ok(!domains.retired.has('nextembed.ws'), 'the domain that answers is not counted as left');
+    assert.equal(domains.actualize('https://api.corevia.ws/embed/movie/7105'), 'https://api.nextembed.ws/embed/movie/7105');
+    assert.ok(writes.at(-1).failed['corevia.ws'], 'the next page knows corevia refuses');
+    const probes = new Set(requests.filter(url => !url.includes('actualize.js') && !url.includes('corevia')));
+    assert.ok(probes.size <= 5, `a bounded number of domains asked: ${[...probes].join()}`);
+
+    domains.checkedAt = 0;
+    assert.equal(await domains.refresh(), false);
+    assert.equal(domains.actualHost, 'api.nextembed.ws', 'actualize.js still names corevia');
+    assert.ok(!domains.retired.has('nextembed.ws'));
+});
+
+test('the host a site printed is asked first, and is remembered for the next page', async t => {
+    const { dom, w, domains, writes } = environment({ fetch: staleScriptBalancer({ answering: ['api.nextembed.ws', 'api.datavex.ws'] }) });
+    t.after(() => dom.window.close());
+    w.console.info = () => {};
+    domains.noteHost('https://api.nextembed.ws/embed/kp/1048334');
+    domains.noteHost('https://example.com/embed/kp/1');
+    assert.deepEqual([...domains.learned], ['api.nextembed.ws']);
+    assert.equal(await domains.recover('https://api.corevia.ws/embed/kp/1048334'), true);
+    assert.equal(domains.actualHost, 'api.nextembed.ws', 'not datavex, which the script lists last');
+    assert.deepEqual([...writes.at(-1).learned], ['api.nextembed.ws']);
+});
+
+test('while the current domain refuses, a printed address is kept and its domain taken on once it answers', async t => {
+    const { dom, w, domains } = environment({
+        stored: { actualHost: 'api.corevia.ws', retired: [], failed: { 'corevia.ws': Date.now() - 1000 }, checkedAt: Date.now() },
+        fetch: staleScriptBalancer()
+    });
+    t.after(() => dom.window.close());
+    w.console.info = () => {};
+    await domains.load();
+    assert.equal(domains.actualize('https://api.nextembed.ws/embed/kp/1048334'), 'https://api.nextembed.ws/embed/kp/1048334');
+    assert.equal(await new w.FrameParser().checkEmbedAvailable('https://api.nextembed.ws/embed/kp/1048334'), true);
+    assert.equal(domains.actualHost, 'api.nextembed.ws');
+});
+
+test('a page starts from the domain that answered, even when the script still names the refusing one', async t => {
+    const { dom, w, domains } = environment({
+        stored: { actualHost: 'api.nextembed.ws', retired: ['corevia.ws'], failed: { 'corevia.ws': Date.now() - 1000 }, checkedAt: 0 },
+        fetch: staleScriptBalancer()
+    });
+    t.after(() => dom.window.close());
+    w.console.info = () => {};
+    await domains.load();
+    await settle();
+    assert.equal(domains.actualHost, 'api.nextembed.ws');
+    assert.equal(domains.actualize('https://api.corevia.ws/embed/movie/1'), 'https://api.nextembed.ws/embed/movie/1');
+});
+
+test('when no domain answers the source fails, and the domains are not asked again at once', async t => {
+    const { dom, w, domains, requests } = environment({ fetch: staleScriptBalancer({ answering: [] }) });
+    t.after(() => dom.window.close());
+    w.console.warn = () => {};
+    assert.equal(await new w.FrameParser().checkEmbedAvailable('https://api.corevia.ws/embed/movie/7105'), false);
+    assert.equal(domains.actualHost, 'api.corevia.ws');
+    const asked = requests.length;
+    assert.equal(await domains.recover('https://api.corevia.ws/embed/movie/8'), false);
+    assert.equal(requests.length, asked, 'rate limited');
+});

@@ -252,6 +252,56 @@ function testControllerSelectionVersionAndProgressGuard() {
     );
 }
 
+async function testMovieRestoreCarriesTheSavedPosition() {
+    // Ex-FS «Олдбой»: 1548 s stored, the Venom frame (`/?kp=`) keeps no local
+    // position, so the host's RESTORE_PROGRESS is the only resume it gets.
+    const harness = createMovieDetailsHarness();
+    harness.iframe.contentWindow.postMessage = message => harness.sent.push(message);
+    harness.manager.progressService.getProgress = () => Promise.resolve({
+        season: null, episode: null, timestamp: 1548, completed: false
+    });
+    harness.manager.restoreProgressForReadyIframe(harness.iframe);
+    await flushMicrotasks();
+    const [movieRestore] = harness.sent.filter(message => message.type === 'RESTORE_PROGRESS');
+    assert.ok(movieRestore, 'a film without season and episode is restored too');
+    assert.strictEqual(movieRestore.timestamp, 1548);
+    assert.strictEqual(movieRestore.seasonNumber, null);
+    assert.strictEqual(movieRestore.episodeNumber, null);
+
+    const finished = createMovieDetailsHarness();
+    finished.iframe.contentWindow.postMessage = message => finished.sent.push(message);
+    finished.manager.progressService.getProgress = () => Promise.resolve({
+        season: null, episode: null, timestamp: 6900, completed: true
+    });
+    finished.manager.restoreProgressForReadyIframe(finished.iframe);
+    await flushMicrotasks();
+    assert.strictEqual(finished.sent.filter(message => message.type === 'RESTORE_PROGRESS').length, 0,
+        'a finished film starts over');
+
+    const series = createMovieDetailsHarness();
+    series.iframe.contentWindow.postMessage = message => series.sent.push(message);
+    series.manager.progressService.getProgress = () => Promise.resolve({ season: 2, episode: 3, timestamp: 640 });
+    series.manager.restoreProgressForReadyIframe(series.iframe);
+    await flushMicrotasks();
+    const [episodeRestore] = series.sent.filter(message => message.type === 'RESTORE_PROGRESS');
+    assert.deepStrictEqual(
+        [episodeRestore.seasonNumber, episodeRestore.episodeNumber, episodeRestore.timestamp],
+        [2, 3, 640],
+        'an episode restore names the episode the position belongs to'
+    );
+
+    const resumed = createMovieDetailsHarness();
+    resumed.iframe.contentWindow.postMessage = message => resumed.sent.push(message);
+    resumed.selection = { kinopoiskId: 42, mediaType: 'tv-series', seasonNumber: 1, episodeNumber: 5, initialTimestamp: 312.7, source: 'RESUME' };
+    resumed.manager.restoreProgressForReadyIframe(resumed.iframe);
+    const [explicitRestore] = resumed.sent.filter(message => message.type === 'RESTORE_PROGRESS');
+    assert.deepStrictEqual(
+        [explicitRestore.seasonNumber, explicitRestore.episodeNumber, explicitRestore.timestamp],
+        [1, 5, 312],
+        'an explicit resume sends its own start without reading stored progress'
+    );
+}
+
 async function testNavigationDiscardedAfterSelectionChanges() {
     const { Manager } = loadManager(movieDetailsPath, 'MovieDetailsManager');
     const manager = Object.create(Manager.prototype);
@@ -373,6 +423,8 @@ async function testLegacyNativeProgressCannotRegressCanonicalSelection() {
     console.log('  ✅ MovieDetails discards late stored E4 after explicit E8');
     await testMovieDetailsValidRestoreIsOneShot();
     console.log('  ✅ MovieDetails keeps valid resume one-shot');
+    await testMovieRestoreCarriesTheSavedPosition();
+    console.log('  ✅ RESTORE_PROGRESS carries the saved position, films included');
     testControllerSelectionVersionAndProgressGuard();
     console.log('  ✅ PlaybackController versions selection and rejects stale telemetry');
     await testNavigationDiscardedAfterSelectionChanges();
