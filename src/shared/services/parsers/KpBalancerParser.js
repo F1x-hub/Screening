@@ -116,7 +116,8 @@ const KpBalancerAccess = {
 
     /**
      * Asks the aggregator which tokens it uses today. Only a balancer's "no such title"
-     * leads here, and the gap holds whatever the answer was.
+     * (or Veoveo's empty page for a refused token) leads here, and the gap holds
+     * whatever the answer was.
      * @returns {Promise<boolean>} Whether an address or a token changed.
      */
     ask(kinopoiskId) {
@@ -157,6 +158,19 @@ class KpBalancerParser extends BaseParserService {
 
     static get IDS() {
         return Object.keys(KP_BALANCERS);
+    }
+
+    /**
+     * A page with nothing in it: no body content once the doctype, comments, `<head>`
+     * and the html/body tags are gone (`<!DOCTYPE html><html><head></head><body></body></html>`).
+     */
+    static isEmptyPage(html) {
+        return !String(html || '')
+            .replace(/<!doctype[^>]*>/gi, '')
+            .replace(/<!--[\s\S]*?-->/g, '')
+            .replace(/<head\b[^>]*>[\s\S]*?<\/head>/gi, '')
+            .replace(/<\/?(?:html|head|body)\b[^>]*>/gi, '')
+            .trim();
     }
 
     /** @returns {string|null} A real Kinopoisk ID, or null: a name must never stand in for one. */
@@ -262,6 +276,13 @@ class KpBalancerParser extends BaseParserService {
 
             const response = await this._answer(probe.href);
             if (response.ok) {
+                if (this.id === 'veoveo') {
+                    // Veoveo answers a token it no longer takes with 200 and an empty
+                    // page (2026-11-30), not 404: that is a refused token, not a frame.
+                    if (!KpBalancerParser.isEmptyPage(await response.text())) return embed.href;
+                    if (attempt === 0 && await KpBalancerAccess.ask(id)) continue;
+                    throw BaseParserService.searchFailure('token', `${this.name} did not take its token`);
+                }
                 if (this.id !== 'alloha') {
                     try { await response.body?.cancel?.(); } catch { /* ignore */ }
                     return embed.href;

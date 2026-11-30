@@ -95,8 +95,8 @@ function start(instance, manual = false) {
     const mount = exhausted.changeVideoSource;
     exhausted.changeVideoSource = async function(value) { await mount.call(this, value); return false; };
     assert.equal(await exhausted.handleWatchSourceFailure('parser:exfs', 1), false);
-    assert.equal(exhausted.changes.length, 4, 'each remaining non-torrent candidate attempted once');
-    assert.equal(new Set(exhausted.changes).size, 4);
+    // A plain address source cannot say whether it plays: it is offered on the summary, not switched to.
+    assert.deepEqual(exhausted.changes, ['parser:animego', 'parser:rutube', 'parser:veoveo'], 'each remaining reporting candidate attempted once');
     assert.equal(exhausted.watchSourceRun.switching, false);
 
     const superseded = manager(); start(superseded);

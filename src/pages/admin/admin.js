@@ -1954,6 +1954,7 @@ class AdminPanelManager {
         if (refreshFirestoreUsageBtn) {
             refreshFirestoreUsageBtn.addEventListener('click', () => {
                 this.loadFirestoreUsage(true).catch(() => {});
+                this.loadSourceHealth?.(true).catch(() => {});
             });
         }
 

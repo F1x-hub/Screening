@@ -209,6 +209,13 @@
         align-items: center;
         gap: 24px;
     }
+
+    /* Centred, the column took its widest child's width and spilled past both edges
+       of the card: at 400px the title lost its start («се тяжкие»). It spans the card. */
+    .movie-detail-header > .movie-detail-info-container {
+        align-self: stretch;
+        width: 100%;
+    }
 }
 
 .movie-detail-hero-backdrop--poster .movie-detail-hero-backdrop-img {
@@ -1314,6 +1321,23 @@
 /* Movie action buttons stay one step above body text, not above the page hierarchy. */
 .movie-actions-container .btn-lg {
     font-size: var(--font-size-base);
+}
+
+/* «Продолжить · S2E3» / «Продолжить с 1:12:30» may be long: it shortens, never wraps. */
+.movie-actions-container .watch-movie-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* «С начала»: the quiet companion of a resuming watch button. */
+.movie-actions-container .watch-restart-btn {
+    padding-block: var(--space-xs);
+    font-size: var(--font-size-sm);
+}
+
+.movie-actions-container .watch-restart-btn[hidden] {
+    display: none;
 }
 
 /* Telegram Announce Button */

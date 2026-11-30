@@ -184,6 +184,7 @@ class MovieDetailsManager {
                 lifecycle: window.PlayerSourceLifecycle,
                 progressService: this.progressService,
                 episodeHistoryService: this.episodeHistoryService,
+                onTimestampResume: (timestamp) => this.showPlayerResumeHint(timestamp),
                 onSelectionChange: (selection) => {
                     if (selection && selection.episodeNumber != null) {
                         // Compatibility mirror for Aniskip and legacy scripts
@@ -246,6 +247,8 @@ class MovieDetailsManager {
             });
             this.playbackController.subscribeCancelAutoNext(() => {
                 this.autoNextCoordinator?.cancel();
+                // Another episode, source or a closed player: the resume hint is stale.
+                this.hidePlayerResumeHint?.();
             });
             this.playbackController.subscribeCompletion(() => {
                 this.refreshSeasonsProgress();
@@ -417,6 +420,7 @@ class MovieDetailsManager {
             playerAutoNextTargetTitle: document.getElementById('playerAutoNextTargetTitle'),
             playerAutoNextPlayBtn: document.getElementById('playerAutoNextPlayBtn'),
             playerAutoNextCancelBtn: document.getElementById('playerAutoNextCancelBtn'),
+            playerResumeHint: document.getElementById('playerResumeHint'),
 
             // Trailer Modal (Independent)
             trailerModal: document.getElementById('trailerModal'),
@@ -761,6 +765,10 @@ class MovieDetailsManager {
                 this.handleEpisodePlay(seasonNumber, episodeNumber, episodeTitle, timestamp);
             } else if (action === 'continue-watch-progress') {
                 this.handleContinueWatching();
+            } else if (action === 'watch-from-start') {
+                this.handleWatchFromStart();
+            } else if (action === 'player-resume-restart') {
+                this.restartPlaybackFromBeginning();
             } else if (action === 'retry-franchise') {
                 void this.loadFranchiseAsync(this.selectedMovie);
             } else if (action === 'toggle-episode-watched') {
@@ -2738,6 +2746,9 @@ class MovieDetailsManager {
         this.loadTheNumbersInBackground(movie, pageContext);
         
         const isSeries = Boolean(movie.isSeries || (movie.type && ['tv-series', 'mini-series', 'animated-series', 'tv'].includes(movie.type)));
+        if (!isSeries) {
+            void this.loadFilmResumeState(movie, pageContext);
+        }
         if (isSeries) {
             this.renderEnrichmentSnapshot.seasonsRequested = true;
             this.resolveAndRenderSeasons(movie);
@@ -3484,10 +3495,7 @@ class MovieDetailsManager {
                         </div>
                         
                         <div class="movie-actions-container">
-                            <button class="btn btn-primary btn-lg watch-movie-btn" data-movie-id="${movie.kinopoiskId}">
-                                <span class="btn-icon"><svg data-icon="PLAY" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3.9C5 2.9 5.9 2.3 6.7 2.9L16.2 8.9C17 9.5 17 10.5 16.2 11.1L6.7 17.1C5.9 17.7 5 17.1 5 16.1Z"/></svg></span>
-                                ${i18n.get('movie_details.watch_movie')}
-                            </button>
+                            ${this.renderHeroWatchButtons(movie)}
                             <button class="btn btn-secondary btn-lg rate-movie-btn" data-movie-id="${movie.kinopoiskId}"${typeof isSeriesMedia === 'function' && isSeriesMedia(movie) && !(Number(movie.kinopoiskId) > 0) ? ` disabled aria-disabled="true" title="${this.escapeHtml(i18n.get('movie_details.series_rating_disabled_hint'))}"` : ''}>
                                 <span class="btn-icon"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg></span>
                                 <span class="rate-movie-label">${i18n.get('movie_details.rate_title')}</span>
@@ -7460,7 +7468,19 @@ class MovieDetailsManager {
                         // known; slower parsers continue enriching the selector in
                         // the background and are finalized into the cache.
                         const discovery = this.startProgressiveSourceDiscovery(this.selectedMovie);
-                        try {
+                        const probeMovieId = String(this.selectedMovie.kinopoiskId);
+                        if (this.proPlayerEnabled && this.sourceProbePromise && this.sourceProbeMovieId === probeMovieId) {
+                            // The availability check already searches every source and
+                            // resolveWatchSource follows it: its answers fill the list as they come.
+                            void discovery.firstSources.then(firstSources => {
+                                if (!firstSources.length || String(this.selectedMovie?.kinopoiskId) !== probeMovieId || this.currentSources?.length) return;
+                                this.currentSources = this.normalizeVideoSources(firstSources);
+                                this.populateSourceSelector();
+                            }).catch(() => {});
+                            void discovery.finalize?.catch?.(error => {
+                                console.warn('[MovieDetails] Progressive source finalization failed:', error);
+                            });
+                        } else try {
                             const firstSources = await discovery.firstSources;
                             if (firstSources.length > 0) {
                                 this.currentSources = this.normalizeVideoSources(firstSources);
@@ -7648,7 +7668,19 @@ class MovieDetailsManager {
     restoreProgressForReadyIframe(iframe) {
         if (this.broadcastLock) return;
         const movieId = this.selectedMovie?.kinopoiskId;
-        if (!iframe?.contentWindow || movieId == null || !this.progressService) return;
+        if (!iframe?.contentWindow || movieId == null) return;
+        // «С начала»: the frame starts at 0 and skips its own saved position, before
+        // PLAYER_START lets it load anything.
+        if (this.takePendingPlaybackRestart()) {
+            const selection = this.playbackController?.getSelection?.();
+            this.postToPlayerFrame(iframe, {
+                type: 'PLAYER_RESTART',
+                seasonNumber: selection?.seasonNumber ?? null,
+                episodeNumber: selection?.episodeNumber ?? null
+            });
+            return;
+        }
+        if (!this.progressService) return;
 
         const selectionContext = this.getPlaybackSelectionContext();
         if (this.isExplicitPlaybackSelection(selectionContext.selection)) {
@@ -7755,7 +7787,12 @@ class MovieDetailsManager {
                      this.restoreProgressForReadyIframe(iframe);
                      this.sendAnimeSkipTimes(iframe);
                      this.startReadyPlayerFrame?.(iframe);
+                 } else if (this.elements.videoContainer.querySelector('video') && this.takePendingPlaybackRestart()) {
+                     // «С начала» for an extension video: the cleaner on this page skips its resume.
+                     this.restartPlaybackFromBeginning();
                  }
+            } else if (event.data.type === 'PLAYER_RESUMED') {
+                this.showPlayerResumeHint(event.data.timestamp);
             } else if (event.data.type === 'PLAYER_SOURCE_STATE') {
                 const { state, url } = event.data;
                 if (this.broadcastEpisode && state === 'ready' && !await this.confirmBroadcastNativeSelection()) return;
@@ -7797,6 +7834,31 @@ class MovieDetailsManager {
                 }
             } else if (event.data.type === 'PLAYER_PLAYBACK_STARTED') {
                 this.confirmFramePlayback?.();
+            } else if (event.data.type === 'PLAYER_PLAYBACK_FAILED') {
+                // Only a frame whose film this request confirmed (handleFramePlaybackFailure);
+                // its reason and position are checked there, never shown.
+                this.handleFramePlaybackFailure?.({ reason: event.data.reason, position: event.data.position });
+            } else if (event.data.type === 'PLAYER_START_PROGRESS') {
+                this.notePlaybackStartProgress?.();
+            } else if (event.data.type === 'PLAYER_PLAYBACK_QUALITY') {
+                // The height the active frame's film settled on: SourceQualityMemory.
+                this.noteSourceQuality?.(this.playbackController?.getActiveProvider?.() || this.activePlayerId, event.data.height);
+            } else if (event.data.type === 'PLAYER_EPISODE_ENDED') {
+                // A native-bridge frame saw the confirmed episode end: the same countdown
+                // as a reliable source's `ended` (subscribeEnded → AutoNextCoordinator).
+                // Never in a broadcast or a watch room, never for a report the frame
+                // makes while it is being moved to another episode.
+                if (this.broadcastEpisode || this.broadcastLock || this.watchRoomController?.room) return;
+                const endedSeason = this.parsePlaybackNumber(event.data.seasonNumber);
+                const endedEpisode = this.parsePlaybackNumber(event.data.episodeNumber);
+                if (this.isStaleNativeProviderReport?.(endedSeason, endedEpisode)) return;
+                this.playbackController?.handleFrameEpisodeEnded?.({
+                    ...event.data,
+                    seasonNumber: endedSeason,
+                    episodeNumber: endedEpisode
+                });
+            } else if (event.data.type === 'PLAYER_EPISODE_RESUMED') {
+                this.playbackController?.handleFrameEpisodeResumed?.();
             } else if (event.data.type === 'PLAYER_EPISODE_NAVIGATION_REQUEST') {
                 // The frame has just built its player. The canonical picker mode is sent
                 // only for 3 s after a navigation update, and a source that took longer to
@@ -8035,6 +8097,12 @@ class MovieDetailsManager {
             'PLAYER_READY',
             'PLAYER_SOURCE_STATE',
             'PLAYER_PLAYBACK_STARTED',
+            'PLAYER_PLAYBACK_FAILED',
+            'PLAYER_START_PROGRESS',
+            'PLAYER_PLAYBACK_QUALITY',
+            'PLAYER_EPISODE_ENDED',
+            'PLAYER_EPISODE_RESUMED',
+            'PLAYER_RESUMED',
             'PLAYER_EPISODE_NAVIGATE',
             'PLAYER_EPISODE_NAVIGATION_REQUEST',
             'UPDATE_WATCHING_PROGRESS',
@@ -8429,9 +8497,18 @@ class MovieDetailsManager {
             try {
                 const name = this.selectedMovie.name || this.selectedMovie.alternativeName;
                 const requestedMediaType = this.selectedMovie.type || (this.selectedMovie.isSeries ? 'tv-series' : null);
-                const searchResult = await parser.cachedSearch(name, this.selectedMovie.year, {
-                    mediaType: requestedMediaType
-                });
+                // The same options as probeSourceAvailability() and the source click, so
+                // all of them share one cache entry and the provider is searched once.
+                const selection = this.playbackController?.getSelection?.();
+                const altName = this.selectedMovie.alternativeName || null;
+                const searchResult = parser.searchBestMatch
+                    ? await parser.searchBestMatch(name, altName, this.selectedMovie.year, { mediaType: requestedMediaType })
+                    : await parser.cachedSearch(name, this.selectedMovie.year, {
+                        mediaType: requestedMediaType,
+                        kinopoiskId: this.selectedMovie.kinopoiskId,
+                        seasonNumber: selection?.seasonNumber ?? null,
+                        altName
+                    });
                 
                 if (!searchResult) return;
                 
@@ -8904,13 +8981,16 @@ class MovieDetailsManager {
                 result = await parser.searchBestMatch(name, altName, movie.year, { mediaType: requestedMediaType });
             } else {
                 const titles = [...new Set([name, altName].map(value => (typeof value === 'string' ? value.trim() : '')).filter(Boolean))];
-                for (const title of titles) {
-                    result = await parser.cachedSearch(title, movie.year, {
-                        mediaType: requestedMediaType,
-                        kinopoiskId: movie.kinopoiskId,
-                        seasonNumber: selection?.seasonNumber ?? null,
-                        altName
-                    });
+                // Both titles are asked at once; the first one's answer still wins.
+                const searches = titles.map(title => Promise.resolve(parser.cachedSearch(title, movie.year, {
+                    mediaType: requestedMediaType,
+                    kinopoiskId: movie.kinopoiskId,
+                    seasonNumber: selection?.seasonNumber ?? null,
+                    altName
+                })));
+                searches.forEach(search => search.catch(() => {}));
+                for (const search of searches) {
+                    result = await search;
                     if (result) break;
                 }
             }
@@ -8919,6 +8999,10 @@ class MovieDetailsManager {
         };
 
         const ids = [...this.getParserSelectorIds(movie.type)];
+        // Searches that threw or ran out of time: when every one did, the network (not
+        // the catalogue) is the likely cause, and the empty screen says so.
+        let failedProbes = 0;
+        this.sourceProbeAllFailed = false;
         this.sourceProbePromise = Promise.allSettled(ids.map(async id => {
             const parser = this.parserRegistry.get(id);
             if (!parser) return;
@@ -8926,14 +9010,17 @@ class MovieDetailsManager {
             try {
                 found = await Promise.race([
                     probeOne(parser),
-                    new Promise(resolve => setTimeout(() => resolve(false), PROBE_TIMEOUT_MS))
+                    new Promise(resolve => setTimeout(() => resolve(null), PROBE_TIMEOUT_MS))
                 ]);
-            } catch { found = false; }
+            } catch { found = null; }
+            if (found === null) failedProbes += 1;
+            found = found === true;
             if (!isCurrent()) return;
             this.sourceAvailability.set(id, found ? 'found' : parser.id === 'hdrezka' && parser.accessRequired ? 'access-required' : 'missing');
             repaint();
         })).then(() => {
             if (!isCurrent()) return;
+            this.sourceProbeAllFailed = ids.length > 0 && failedProbes >= ids.length;
             this.sourceProbeDone = true;
             repaint();
         });
@@ -9443,7 +9530,11 @@ class MovieDetailsManager {
             // A source without this one episode still plays the title: the viewer picks
             // another episode or presses «Другой источник», never a silent switch.
             if (options.reason !== 'episode-unavailable') {
-                void this.handleWatchSourceFailure(this.activeSourceValue, this.sourceSwitchRequestId, options.reason || state);
+                const requestId = this.sourceSwitchRequestId;
+                void this.handleWatchSourceFailure(this.activeSourceValue, requestId, options.reason || state);
+                // The run has moved on by itself (the next source is loading) or has ended
+                // in its summary: this source's own card would cover either.
+                if (this.sourceSwitchRequestId !== requestId || this.watchRunSummaryRequestId === requestId) return;
             }
         }
         lifecycle.setState(this.elements.videoContainer, state, options);
@@ -9618,8 +9709,9 @@ class MovieDetailsManager {
             providerKey = url.replace('parser:', '');
         }
         this.playerMetricsDispose?.();
+        // value/movieId: what becomes lastSource once this attempt really starts.
         this.playerMetricsAttempt = { requestId, providerId: providerKey, startAt: globalThis.performance?.now?.() ?? Date.now(), complete: false, attached: false,
-            awaitPlayback: Boolean(this.isPlaybackConfirmable?.(providerKey)) };
+            awaitPlayback: Boolean(this.isPlaybackConfirmable?.(providerKey)), value: url, movieId };
 
         this.unavailableProviderIds?.delete?.(providerKey);
 
@@ -9648,7 +9740,9 @@ class MovieDetailsManager {
         // for the iframe's native player to finish loading.
         this.updatePlayerNavigationControls();
 
-        if (movieId) {
+        // An automatic attempt is remembered only once it starts (rememberStartedWatchSource):
+        // one that fails, or is left half-way, must not be the next «Смотреть».
+        if (movieId && userInitiated) {
             await this.saveLastSource(movieId, url);
         }
 
@@ -10248,7 +10342,8 @@ class MovieDetailsManager {
         this.getPlayerSurface().mountElement(wrapper);
         this.playerMetricsDispose?.();
         this.playerMetricsAttempt = { requestId: this.sourceSwitchRequestId,
-            providerId: isTorrentStream ? 'torrent' : 'unknown', startAt: globalThis.performance?.now?.() ?? Date.now(), complete: false, attached: false };
+            providerId: isTorrentStream ? 'torrent' : 'unknown', startAt: globalThis.performance?.now?.() ?? Date.now(), complete: false, attached: false,
+            value: isTorrentStream ? null : url, movieId: String(this.selectedMovie?.kinopoiskId ?? '') };
         this.observePlayerMetrics?.('loading', { requestId: this.sourceSwitchRequestId, parserId: isTorrentStream ? 'torrent' : 'unknown' });
         if (this.torrentPlaybackSession) {
             this.attachTorrentPlaybackVideo(video);
@@ -11137,6 +11232,212 @@ class MovieDetailsManager {
         return airTimestamp <= now.getTime();
     }
 
+    /** «1:12:30» or «12:30»: the watch button's and the player's resume time. */
+    formatResumeTime(seconds) {
+        const total = Math.max(0, Math.floor(Number(seconds) || 0));
+        const hours = Math.floor(total / 3600);
+        const minutes = Math.floor((total % 3600) / 60);
+        const pad = value => String(value).padStart(2, '0');
+        return hours > 0 ? `${hours}:${pad(minutes)}:${pad(total % 60)}` : `${minutes}:${pad(total % 60)}`;
+    }
+
+    /**
+     * What the hero's main button starts, from the stored progress: «Смотреть», or
+     * «Продолжить · S2E3» for a series (the episode in progress, or the one after a
+     * finished episode), or «Продолжить с 1:12:30» for a film. `restart` offers the
+     * quieter «С начала» beside it when there is a position worth leaving
+     * (MovieDetailsManager.HERO_RESUME_MIN_S); a series restarts that episode.
+     */
+    getHeroWatchState(movie = this.selectedMovie, progress = this.currentProgressRecord) {
+        const watch = { kind: 'watch', label: i18n.get('movie_details.watch_movie'), restart: false, timestamp: 0 };
+        if (!movie || !progress) return watch;
+        const minimum = MovieDetailsManager.HERO_RESUME_MIN_S;
+        const isSeries = typeof isSeriesMedia === 'function'
+            ? isSeriesMedia(movie)
+            : Boolean(movie.isSeries || ['tv-series', 'mini-series', 'animated-series', 'tv'].includes(movie.type));
+        if (isSeries) {
+            const action = this.getContinueWatchingAction(movie, progress);
+            if (!action) return watch;
+            return {
+                kind: action.kind === 'resume' ? 'resume-episode' : 'next-episode',
+                label: `${i18n.get('movie_details.continue_action')} · S${action.seasonNumber}E${action.episodeNumber}`,
+                restart: action.kind === 'resume' && action.timestamp >= minimum,
+                seasonNumber: action.seasonNumber,
+                episodeNumber: action.episodeNumber,
+                episodeTitle: action.episodeTitle || null,
+                timestamp: action.kind === 'resume' ? action.timestamp : 0
+            };
+        }
+        if (progress.completed || progress.season != null || progress.episode != null) return watch;
+        const timestamp = Math.floor(Number(progress.timestamp) || 0);
+        const duration = Number(progress.duration) || 0;
+        // Near the end is finished: the next «Смотреть» starts over.
+        if (timestamp < minimum || (duration > 0 && timestamp >= duration - minimum)) return watch;
+        return {
+            kind: 'resume-film',
+            label: i18n.get('movie_details.continue_from').replace('{time}', this.formatResumeTime(timestamp)),
+            restart: true,
+            timestamp
+        };
+    }
+
+    /** The hero's main watch button and, with a position to leave, «С начала» under it. */
+    renderHeroWatchButtons(movie) {
+        const state = this.getHeroWatchState(movie);
+        const title = movie?.nameRu || movie?.name || '';
+        const mainAria = state.kind === 'resume-film'
+            ? i18n.get('movie_details.continue_from_aria').replace('{title}', title).replace('{time}', this.formatResumeTime(state.timestamp))
+            : state.kind === 'watch' ? '' : i18n.get('movie_details.continue_episode_aria').replace('{episode}', `S${state.seasonNumber}E${state.episodeNumber}`);
+        const restartLabel = state.kind === 'resume-episode'
+            ? i18n.get('movie_details.episode_from_start')
+            : i18n.get('movie_details.watch_from_start');
+        return `<button class="btn btn-primary btn-lg watch-movie-btn" data-movie-id="${movie?.kinopoiskId ?? ''}" data-watch-kind="${state.kind}"${mainAria ? ` aria-label="${this.escapeHtml(mainAria)}"` : ''}>
+                                <span class="btn-icon"><svg data-icon="PLAY" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3.9C5 2.9 5.9 2.3 6.7 2.9L16.2 8.9C17 9.5 17 10.5 16.2 11.1L6.7 17.1C5.9 17.7 5 17.1 5 16.1Z"/></svg></span>
+                                <span class="watch-movie-label">${this.escapeHtml(state.label)}</span>
+                            </button>
+                            <button type="button" class="btn btn-ghost watch-restart-btn" data-action="watch-from-start" aria-label="${this.escapeHtml(i18n.get('movie_details.watch_from_start_aria').replace('{title}', title))}"${state.restart ? '' : ' hidden'}>
+                                <span class="btn-icon"><svg data-icon="RESET" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.2 11.6A7 7 0 1 0 5 5.1L3 7M3 3V7H7"/></svg></span>
+                                <span class="watch-restart-label">${this.escapeHtml(restartLabel)}</span>
+                            </button>`;
+    }
+
+    /** Puts the stored progress into the rendered watch buttons without rebuilding them (focus stays). */
+    patchHeroWatchButtons(movie = this.selectedMovie) {
+        const root = this.elements?.movieDetailsContainer || document;
+        const main = root.querySelector?.('.watch-movie-btn');
+        if (!main || !movie) return;
+        const template = document.createElement('div');
+        template.innerHTML = this.renderHeroWatchButtons(movie);
+        const [nextMain, nextRestart] = template.querySelectorAll('button');
+        const label = main.querySelector('.watch-movie-label');
+        if (label) label.textContent = nextMain.querySelector('.watch-movie-label').textContent;
+        main.dataset.watchKind = nextMain.dataset.watchKind;
+        if (nextMain.hasAttribute('aria-label')) main.setAttribute('aria-label', nextMain.getAttribute('aria-label'));
+        else main.removeAttribute('aria-label');
+        const restart = root.querySelector?.('.watch-restart-btn');
+        if (restart) {
+            restart.hidden = nextRestart.hidden;
+            restart.setAttribute('aria-label', nextRestart.getAttribute('aria-label'));
+            restart.querySelector('.watch-restart-label').textContent = nextRestart.querySelector('.watch-restart-label').textContent;
+        }
+    }
+
+    /** A film's resume position for the hero button (series read theirs with the seasons). */
+    async loadFilmResumeState(movie, pageContext = this.capturePageContext(movie)) {
+        if (!movie?.kinopoiskId || !this.progressService) return;
+        this.bindProgressUpdates(movie);
+        try {
+            const progress = await this.progressService.getProgress(movie.kinopoiskId);
+            if (!this.isPageContextCurrent(pageContext)) return;
+            this.currentProgressRecord = progress || null;
+            this.patchHeroWatchButtons(this.selectedMovie || movie);
+        } catch (error) {
+            console.warn('[MovieDetails] Failed to load the film position:', error);
+        }
+    }
+
+    /**
+     * «С начала» beside the watch button: the series episode in progress, or the film,
+     * from 0. The frame is told to skip its own resume as well (PLAYER_RESTART); a
+     * player already showing this title starts over in place.
+     */
+    handleWatchFromStart() {
+        const movie = this.selectedMovie;
+        if (!movie) return;
+        const state = this.getHeroWatchState(movie);
+        this.pendingPlaybackRestart = {
+            kinopoiskId: String(movie.kinopoiskId),
+            seasonNumber: state.seasonNumber ?? null,
+            episodeNumber: state.episodeNumber ?? null,
+            expiresAt: Date.now() + 60000
+        };
+        if (state.kind === 'resume-episode') {
+            this.handleEpisodePlay(state.seasonNumber, state.episodeNumber, state.episodeTitle, 0);
+            if (this.hasMountedPlayerFor(movie)) this.restartPlaybackFromBeginning();
+            return;
+        }
+        const wasMounted = this.hasMountedPlayerFor(movie);
+        void this.handleWatchClick();
+        if (wasMounted) this.restartPlaybackFromBeginning();
+    }
+
+    hasMountedPlayerFor(movie) {
+        const container = this.elements?.videoContainer;
+        return Boolean(movie && this.videoModalMovie
+            && String(this.videoModalMovie.kinopoiskId) === String(movie.kinopoiskId)
+            && container?.querySelector?.('iframe, video'));
+    }
+
+    /** The «С начала» request still waiting for this selection's player, consumed once. */
+    takePendingPlaybackRestart() {
+        const pending = this.pendingPlaybackRestart;
+        if (!pending) return null;
+        const selection = this.playbackController?.getSelection?.();
+        if (Date.now() > pending.expiresAt || String(this.selectedMovie?.kinopoiskId) !== pending.kinopoiskId) {
+            this.pendingPlaybackRestart = null;
+            return null;
+        }
+        if (pending.episodeNumber != null && (Number(selection?.seasonNumber) !== Number(pending.seasonNumber)
+            || Number(selection?.episodeNumber) !== Number(pending.episodeNumber))) return null;
+        this.pendingPlaybackRestart = null;
+        return pending;
+    }
+
+    /**
+     * Starts what plays now from 0: the frame (or the cleaner on this page) seeks its
+     * content video there, forgets its own saved position and skips a resume still to
+     * come; an extension-owned video is seeked here too.
+     */
+    restartPlaybackFromBeginning() {
+        this.hidePlayerResumeHint();
+        const container = this.elements?.videoContainer;
+        const iframe = container?.querySelector?.('iframe[data-player-source-active="true"]') || container?.querySelector?.('iframe');
+        const selection = this.playbackController?.getSelection?.();
+        const message = {
+            type: 'PLAYER_RESTART',
+            seasonNumber: selection?.seasonNumber ?? null,
+            episodeNumber: selection?.episodeNumber ?? null
+        };
+        if (iframe?.contentWindow) {
+            this.postToPlayerFrame(iframe, message);
+        } else {
+            const video = container?.querySelector?.('video');
+            if (video) {
+                window.postMessage(message, window.location.origin);
+                try { if ((Number(video.currentTime) || 0) > 1) video.currentTime = 0; } catch { /* not seekable yet */ }
+            }
+        }
+        // The position the frame reports next is the new one; until then nothing
+        // carries the old start into a provider switch.
+        if (this.playbackController?.currentSelection) {
+            this.playbackController.currentSelection.initialTimestamp = 0;
+            this.playbackController.currentTimestamp = 0;
+        }
+    }
+
+    /**
+     * «Продолжаем с 1:12:30 · [С начала]» over the player for a few seconds after the
+     * player resumed a saved position (PLAYER_RESUMED from player-cleaner, or the
+     * controller's own resume of an extension video). Never in a broadcast or a room.
+     */
+    showPlayerResumeHint(timestamp) {
+        const hint = this.elements?.playerResumeHint;
+        const seconds = Math.floor(Number(timestamp) || 0);
+        if (!hint || seconds < MovieDetailsManager.HERO_RESUME_MIN_S || this.broadcastLock || this.watchRoomController?.room) return;
+        const text = hint.querySelector('.player-resume-hint__text');
+        if (text) text.textContent = i18n.get('movie_details.resuming_from').replace('{time}', this.formatResumeTime(seconds));
+        hint.hidden = false;
+        clearTimeout(this.playerResumeHintTimer);
+        this.playerResumeHintTimer = setTimeout(() => this.hidePlayerResumeHint(), MovieDetailsManager.RESUME_HINT_MS);
+    }
+
+    hidePlayerResumeHint() {
+        clearTimeout(this.playerResumeHintTimer);
+        this.playerResumeHintTimer = null;
+        const hint = this.elements?.playerResumeHint;
+        if (hint) hint.hidden = true;
+    }
+
     /**
      * Render compact Hero Next Episode block for TV series.
      * @param {Object} movie 
@@ -11144,13 +11445,10 @@ class MovieDetailsManager {
      */
     renderHeroNextEpisode(movie) {
         if (!movie) return '';
-        const action = this.getContinueWatchingAction(movie);
-        const continueRow = action ? `
-            <button type="button" class="btn btn-ghost hero-continue-button" data-action="continue-watch-progress"
-                    data-kind="${action.kind}" data-timestamp="${action.timestamp}" aria-label="${this.escapeHtml(i18n.get('movie_details.continue_episode_aria').replace('{episode}', `S${action.seasonNumber}E${action.episodeNumber}`))}">
-                <span aria-hidden="true">▶</span> ${this.escapeHtml(i18n.get('movie_details.continue_action'))} · S${action.seasonNumber}E${action.episodeNumber}${action.episodeTitle ? ` ${this.escapeHtml(action.episodeTitle)}` : ''}
-            </button>` : '';
-        const continueOnly = continueRow ? `<div class="hero-next-episode-card hero-next-episode-card--continue-only" id="heroNextEpisode">${continueRow}</div>` : '';
+        // Resuming is the main watch button's job (renderHeroWatchButtons): this card
+        // only announces an upcoming episode.
+        const continueRow = '';
+        const continueOnly = '';
         const isSeries = Boolean(movie.isSeries || (movie.type && ['tv-series', 'mini-series', 'animated-series', 'tv'].includes(movie.type)));
         if (!isSeries) return '';
 
@@ -11315,6 +11613,7 @@ class MovieDetailsManager {
     }
 
     patchHeroEpisodeCard(movie = this.selectedMovie) {
+        this.patchHeroWatchButtons(movie);
         // 1. Patch Hero next episode block
         const currentHeroEl = document.getElementById('heroNextEpisode');
         const newHeroHTML = this.renderHeroNextEpisode(movie);
@@ -12306,6 +12605,10 @@ class MovieDetailsManager {
 
     async refreshSeasonsProgress() {
         const movie = this.selectedMovie;
+        if (movie && typeof isSeriesMedia === 'function' && !isSeriesMedia(movie)) {
+            // A film has no seasons, only the hero's «Продолжить с …».
+            return this.loadFilmResumeState(movie);
+        }
         if (!movie || typeof isSeriesMedia !== 'function' || !isSeriesMedia(movie)) return;
         const pageContext = this.capturePageContext(movie);
         if (movie.kinopoiskId) {
@@ -12329,6 +12632,11 @@ class MovieDetailsManager {
     }
 
 }
+
+// A position under a minute is a start, not a place to come back to: the hero keeps
+// «Смотреть» for a film and offers no «С начала»; the player's resume hint shows it as long.
+MovieDetailsManager.HERO_RESUME_MIN_S = 60;
+MovieDetailsManager.RESUME_HINT_MS = 6000;
 
 // Torrent workspace methods live in TorrentSourcePanel.js (loaded before
 // this module); see that file for the ownership note.

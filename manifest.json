@@ -170,6 +170,7 @@
         "src/shared/services/player/PlayerGhostPreview.js",
         "src/shared/services/player/PlayerMediaControls.js",
         "src/shared/services/player/PlayerSettingsMenu.js",
+        "src/shared/lib/hls.min.js",
         "content-scripts/*.js"
       ],
       "matches": [
@@ -255,7 +256,6 @@
         "https://rutube.ru/play/embed/*"
       ],
       "js": [
-        "src/shared/lib/hls.min.js",
         "src/shared/services/PlayerSourceLifecycle.js",
         "src/shared/services/player/PlayerGhostPreview.js",
         "src/shared/services/player/PlayerMediaControls.js",

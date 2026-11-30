@@ -655,6 +655,28 @@
                                 <div class="firestore-usage-footnote" id="firestoreUsageFootnote">
                                     Данные поступают из Cloud Monitoring и могут обновляться с задержкой до нескольких минут.
                                 </div>
+                                <section class="admin-panel-card source-health" id="sourceHealthCard" aria-labelledby="sourceHealthTitle">
+                                    <div class="admin-panel-card-head">
+                                        <h3 id="sourceHealthTitle">Здоровье источников за 7 дней</h3>
+                                        <span class="admin-panel-card-meta" id="sourceHealthMeta" aria-live="polite">Ещё не загружено</span>
+                                    </div>
+                                    <div class="users-table-container">
+                                        <table class="users-table source-health-table">
+                                            <thead>
+                                                <tr>
+                                                    <th scope="col">Источник</th>
+                                                    <th scope="col">Запуски</th>
+                                                    <th scope="col">Отказы</th>
+                                                    <th scope="col">Сломанный поиск</th>
+                                                    <th scope="col">Переходы</th>
+                                                    <th scope="col">Частая причина</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="sourceHealthRows"></tbody>
+                                        </table>
+                                    </div>
+                                    <p class="admin-panel-card-meta">Анонимные суточные сводки расширений: без пользователей и фильмов.</p>
+                                </section>
                             </div>
                         </div>
 
@@ -1009,6 +1031,7 @@
     <script src="../../shared/components/SortControl.js"></script>
     <script src="LiveSchedulePlanner.js"></script>
     <script src="LiveSeriesEditor.js"></script>
+    <script src="../../shared/services/player/SourceHealthReport.js"></script>
     <script src="admin.js"></script>
     <script src="AdminWorkspace.js"></script>
     <script src="admin-live.js"></script>

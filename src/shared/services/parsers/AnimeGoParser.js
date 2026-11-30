@@ -17,7 +17,9 @@ class AnimeGoParser extends BaseParserService {
         super({
             id: 'animego',
             name: 'AnimeGo',
-            baseUrl: 'https://animego.me'
+            baseUrl: 'https://animego.me',
+            // The film's page on the site, kept across page loads (never its streams).
+            persistentSearchTTL: 12 * 60 * 60 * 1000
         });
         // Titles are matched by this parser's own rules; the shared check keeps only the year gate.
         this.ownTitleMatching = true;
@@ -133,6 +135,13 @@ class AnimeGoParser extends BaseParserService {
             queryYear: remembered.queryYear
         });
         return remembered;
+    }
+
+    /** A result kept from an earlier page load brings back the query behind it. */
+    fromStoredSearchResult(stored) {
+        const result = super.fromStoredSearchResult(stored);
+        if (!result || typeof result.query !== 'string' || !result.query) return null;
+        return this.rememberResult(result, result.query, result.queryYear ?? null);
     }
 
     /**
@@ -749,15 +758,28 @@ class AnimeGoParser extends BaseParserService {
      * A quality the viewer chose stays.
      * @private
      */
-    _watchNativeStalls(container, state, video, isCurrent) {
+    _watchNativeStalls(container, state, video, isCurrent, { started = false } = {}) {
+        // This ladder replaces the shared mount's plain watcher on the same element.
+        video._movieExtensionStopStallWatch?.();
+        video._movieExtensionStopStallWatch = null;
         video._animegoStopStallWatch?.();
         video._animegoStopStallWatch = window.HlsPlaybackFactory?.watchStalls?.(video, () => {
             const lower = state.streams[state.streams.indexOf(state.stream) + 1];
-            if (this._preferredHeight || !lower || !isCurrent()) return;
+            if (this._preferredHeight || !lower || !isCurrent()) return false;
             state.stream = lower;
             state.mountSources = this.buildMountSources(state);
             this.swapNativeStream(container, state);
             this.mountNativeBridge(container, state);
+            return true;
+        }, {
+            started,
+            // The lowest quality still does not play: the next source (this parser's own
+            // embed, else the page's next one at the same moment).
+            onStuck: () => {
+                if (!isCurrent()) return;
+                this._handleStreamFailure({ container, video, failedSource: state.mountSources?.[0],
+                    sources: state.mountSources, options: state.mountOptions, reason: 'playback-stalled' });
+            }
         }) || null;
     }
 
@@ -815,7 +837,8 @@ class AnimeGoParser extends BaseParserService {
             return false;
         }
 
-        this._watchNativeStalls(container, state, video, isCurrent);
+        // A lower quality or another dub of the same film continues it; a new episode starts.
+        this._watchNativeStalls(container, state, video, isCurrent, { started: startAt == null && resumeAt > 0 && wasPlaying });
 
         const restore = () => {
             video.removeEventListener('loadedmetadata', restore);

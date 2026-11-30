@@ -29,7 +29,7 @@
         'tmdb-fallbacks': 'tmdb кинопоиск imdb связь маппинг',
         ratings: 'фильмы кэш каталог',
         'live-channel': 'программа передача трансляция',
-        usage: 'чтения записи лимит квота хранилище',
+        usage: 'чтения записи лимит квота хранилище здоровье источников',
         'provider-keys': 'ключ квота кинопоиск tmdb'
     };
     const TONE_ORDER = { danger: 0, warning: 1, error: 2, neutral: 3 };
@@ -129,7 +129,11 @@
 
     proto.ensureSectionLoaded = function ensureSectionLoaded(section) {
         // These three cache their own data and redraw from it.
-        if (section === 'usage') { this.loadFirestoreUsage().catch(() => {}); return; }
+        if (section === 'usage') {
+            this.loadFirestoreUsage().catch(() => {});
+            this.loadSourceHealth().catch(() => {});
+            return;
+        }
         if (section === 'provider-keys') { this.loadProviderKeys().catch(() => {}); return; }
         if (section === 'reaction-settings') { this.loadCommentReactionConfig().catch(() => {}); return; }
 
@@ -140,6 +144,59 @@
         else if (section === 'approvals') this.loadApprovals();
         else if (section === 'ratings') this.loadMovies();
         else if (section === 'tmdb-fallbacks') this.loadTmdbFallbacks();
+    };
+
+    const SOURCE_NAMES = {
+        animego: 'AnimeGo', seasonvar: 'Seasonvar', exfs: 'Ex-FS', kinogo: 'KinoGo', rutube: 'Rutube',
+        officialyt: 'YouTube', hdrezka: 'HDRezka', collaps: 'Collaps', alloha: 'Alloha', veoveo: 'Veoveo',
+        kodik: 'Kodik', torrent: 'Торрент'
+    };
+    const SOURCE_REASONS = {
+        http: 'ошибка HTTP', timeout: 'таймаут', network: 'сеть', markup: 'разметка', parse: 'разбор',
+        token: 'токен', 'no-playback': 'не запустился', 'region-blocked': 'регион'
+    };
+    const topKey = counts => Object.entries(counts || {}).sort((left, right) => right[1] - left[1])[0]?.[0] || null;
+
+    // «Здоровье источников за 7 дней»: anonymous daily summaries (SourceHealthReport.js).
+    proto.loadSourceHealth = async function loadSourceHealth(force = false) {
+        if (this.sourceHealthRequest) return this.sourceHealthRequest;
+        if (this.sourceHealthLoaded && !force) return null;
+        const meta = $('sourceHealthMeta');
+        const rows = $('sourceHealthRows');
+        const db = window.firebaseManager?.db;
+        if (!meta || !rows || !db || !window.SourceHealthReport) return null;
+        meta.textContent = 'Загрузка…';
+        this.sourceHealthRequest = window.SourceHealthReport.loadSummary(db, { days: 7 })
+            .then(summary => {
+                this.sourceHealthLoaded = true;
+                const entries = Object.entries(summary.providers).map(([id, total]) => {
+                    const attempts = total.ok + total.fail + total.searchFail;
+                    return { id, total, failShare: attempts ? (total.fail + total.searchFail) / attempts : 0 };
+                }).sort((left, right) => right.failShare - left.failShare);
+                rows.replaceChildren(...entries.map(({ id, total, failShare }) => {
+                    const row = document.createElement('tr');
+                    const reason = topKey(total.searchReasons) && total.searchFail >= total.fail
+                        ? topKey(total.searchReasons) : topKey(total.failReasons) || topKey(total.searchReasons);
+                    const cells = [SOURCE_NAMES[id] || id, total.ok, total.fail, total.searchFail, total.fallback,
+                        reason ? (SOURCE_REASONS[reason] || reason) : '—'];
+                    for (const value of cells) {
+                        const cell = document.createElement('td');
+                        cell.textContent = String(value);
+                        row.append(cell);
+                    }
+                    if (failShare >= 0.5 && total.ok + total.fail + total.searchFail >= 5) row.classList.add('source-health-row--bad');
+                    return row;
+                }));
+                meta.textContent = summary.reports
+                    ? `Сводок: ${summary.reports}`
+                    : 'Сводок пока нет';
+            })
+            .catch(error => {
+                meta.textContent = 'Не удалось загрузить';
+                throw error;
+            })
+            .finally(() => { this.sourceHealthRequest = null; });
+        return this.sourceHealthRequest;
     };
 
     proto.loadOverview = async function loadOverview(force = false) {

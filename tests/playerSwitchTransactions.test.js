@@ -47,8 +47,10 @@ manager.saveLastSource = async (_movieId, url) => {
     await delay(latency);
 };
 
+// Viewer clicks: only these save the last source before mounting (automatic attempts save it
+// once they start), so they are the switches that can overtake one another.
 const sourceRequests = ['first', 'second', 'third', 'fourth', 'fifth']
-    .map(url => manager.changeVideoSource(url));
+    .map(url => manager.changeVideoSource(url, { userInitiated: true }));
 const sourceResults = await Promise.all(sourceRequests);
 
 assert.deepStrictEqual(renderedSources, ['fifth'], 'only the last selected source may render');

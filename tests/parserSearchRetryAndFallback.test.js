@@ -31,16 +31,29 @@ class ScriptedParser extends BaseParserService {
 }
 
 (async () => {
-    // 1. A miss (a parser's swallowed network failure) is not cached, so a
-    //    retry searches again instead of replaying "not found" for an hour.
-    const flaky = new ScriptedParser('flaky', (_title, attempt) => (
-        attempt === 1 ? null : { url: 'https://provider.test/film', title: 'Фильм' }
-    ));
+    // 1. A failed search (the parser throws) is not cached, so a retry searches
+    //    again; an honest miss (null) is kept only briefly (PARSER_SEARCH_MISS_TTL_MS).
+    const quietError = console.error;
+    console.error = () => {};
+    const flaky = new ScriptedParser('flaky', (_title, attempt) => {
+        if (attempt === 1) throw new Error('Search failed: 503');
+        return { url: 'https://provider.test/film', title: 'Фильм' };
+    });
     assert.equal(await flaky.cachedSearch('Фильм', 2020), null);
+    console.error = quietError;
     const retried = await flaky.cachedSearch('Фильм', 2020);
-    assert.equal(retried?.url, 'https://provider.test/film', 'retry after a miss must search again');
+    assert.equal(retried?.url, 'https://provider.test/film', 'retry after a failure must search again');
     await flaky.cachedSearch('Фильм', 2020);
     assert.equal(flaky.calls.length, 2, 'a found result is still cached');
+
+    const missing = new ScriptedParser('missing', (_title, attempt) => (
+        attempt === 1 ? null : { url: 'https://provider.test/later', title: 'Фильм' }
+    ));
+    assert.equal(await missing.cachedSearch('Фильм', 2020), null);
+    assert.equal(await missing.cachedSearch('Фильм', 2020), null, 'an honest miss is not asked again at once');
+    assert.equal(missing.calls.length, 1);
+    missing.searchMissTTL = 0;
+    assert.equal((await missing.cachedSearch('Фильм', 2020))?.url, 'https://provider.test/later', 'an expired miss is asked again');
 
     // 2. searchAll tries the fallback title only when the primary title misses.
     const originalOnly = new ScriptedParser('original', title => (

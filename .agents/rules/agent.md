@@ -397,8 +397,29 @@ checklist; `npm run test:visual-design` enforces much of it.
   KinoGo and Ex-FS `PARTIAL`, Rutube `OPAQUE`. Completion needs `RELIABLE`: 90% for
   content over 120 s, a real `ended` below that. Auto-next also needs direct season/episode
   support, `supportsEnded` and a real `ended`, and any lifecycle change cancels its countdown.
+  The one `PARTIAL` path: a native-bridge frame (Alloha, Collaps, KinoGo, Ex-FS; not Veoveo)
+  whose cleaner, in canonical mode and with no host request in flight, sees the host's
+  confirmed episode end (`ended`, or the last 3 s of more than 120 s) posts
+  `PLAYER_EPISODE_ENDED` once per loaded episode; `PlaybackController.handleFrameEpisodeEnded`
+  takes it only for the active bridge source and the canonical episode (never a film, a
+  broadcast or a watch room) and marks the runtime `endedSignal: 'FRAME_CONFIRMED'`, which
+  `canAutoNext` accepts in place of `RELIABLE` + direct support. A seek back
+  (`PLAYER_EPISODE_RESUMED`) or any episode change undoes it, and the provider's own move to
+  the next episode (`EPISODE_CHANGED`) cancels the countdown, so nothing switches twice. A
+  frame-reported end is not a completion: no `completed`, no EpisodeHistory. Tests:
+  `tests/frameEpisodeAutoNext.test.cjs`, `tests/playerFrameEndAndRestart.test.cjs`.
   Only reliable completion writes `EpisodeHistoryService` by itself; the others need the manual
   toggle.
+- Resume on Movie Details: the hero's main button says where it starts
+  (`getHeroWatchState`: «Продолжить · S2E3», «Продолжить с 1:12:30» for a film's position of
+  at least `HERO_RESUME_MIN_S` (60 s) not within a minute of its end, else «Смотреть»), and
+  «С начала» / «Серию с начала» under it restarts the film or that episode. A restart waits in
+  `pendingPlaybackRestart` and reaches the player as `PLAYER_RESTART` instead of
+  `RESTORE_PROGRESS` (before `PLAYER_START`), or in place when the title already plays; the
+  cleaner then seeks to 0, drops its local position and skips every resume for 45 s. A
+  resumed position comes back as `PLAYER_RESUMED` (or the controller's `onTimestampResume`)
+  and shows «Продолжаем с … · С начала» over the player for 6 s (`#playerResumeHint`), never in
+  a broadcast or room. Test: `tests/movieDetailsHeroContinue.test.cjs`.
 - The episode picker («Серии», `#playerEpisodesListBtn`) and dialog toggles react to `click` only:
   with `mousedown` the press opens and the following `click` closes. Picker clicks go through
   `playSelection()` with error handling. Capability methods (`supportsEpisodePicker()`,
@@ -489,31 +510,61 @@ checklist; `npm run test:visual-design` enforces much of it.
   parser-player registry per film and disposes it when the film changes; one player is active in
   the DOM, and orphan `player-preload-*` containers are purged.
 - `PlayerSourceLifecycle` owns the loading, ready, error and unavailable UI for every flow. After
-  its timeout (5 s) a late load still reports `ready`, so the 12 s grace fallback never replaces
-  a source that plays. Chrome loads no media for a hidden page that has played nothing, so the
-  lifecycle timeouts do not run while the page is hidden.
+  its timeout (5 s) a late load still reports `ready`, so the 5 s grace fallback
+  (`scheduleTimeoutFallback`, which then counts `resolveFail` `stalled`) never replaces a source
+  that plays; during the grace an automatic run shows «Источник не отвечает. Пробуем «X»…»
+  (`busy`, no buttons) instead of the error card. Chrome loads no media for a hidden page that
+  has played nothing, so the lifecycle timeouts do not run while the page is hidden.
 - Watch start: `resolveWatchSource` starts as soon as no pending source could outrank the best one
-  found (at most 10 s). No source ends in `showNoWatchSource`, never in a spinner. VidSrc was
-  removed on 2026-11-27; a `vidsrc:` source saved before that starts nothing. A cold
-  `handleWatchClick` (`startProgressiveSourceDiscovery()`) releases the first source that is safe
-  by parser priority and lets slower providers finish in the background; a
-  lower-priority result never overrides an explicit choice. Provider frames fetch nothing until
-  the host sends `PLAYER_START` (on `PLAYER_READY`, outside broadcasts and watch rooms).
+  found, at most 2.5 s after the first source is found and 10 s in all. With the availability
+  check already running, a cold `handleWatchClick` does not also wait for
+  `startProgressiveSourceDiscovery().firstSources` (it fills the list in the background), and
+  `probeOne` asks both titles at once. No source ends in `showNoWatchSource`, never in a
+  spinner: film or series text, or «Источники не ответили…» when `navigator.onLine` is false or
+  every probe threw or timed out (`sourceProbeAllFailed`); its «Повторить» is
+  `restartWatchSearch()` (caches, probe and failed set cleared). VidSrc was removed on
+  2026-11-27; a `vidsrc:` source saved before that starts nothing. A cold `handleWatchClick`
+  releases the first source that is safe by parser priority and lets slower providers finish in
+  the background; a lower-priority result never overrides an explicit choice. Provider frames
+  fetch nothing until the host sends `PLAYER_START` (on `PLAYER_READY`, outside broadcasts and
+  watch rooms).
 - A loaded frame is not a working source. For `PARTIAL` adapters (KinoGo, Ex-FS, Collaps,
   Alloha) `PlayerMetrics` counts `resolveOk` only on the frame's `PLAYER_PLAYBACK_STARTED`
   (the content video advanced 1 s, duration not under 90 s), and `armPlaybackConfirmation`
-  gives up a source with `no-playback` 30 s after the frame's load or, restarting the clock,
-  `PLAYER_START`: a frame showing only a notice builds no video and never sends
-  `PLAYER_READY`, so the start alone would leave it unwatched (paused while hidden, at least
-  25 s after a click in the frame); a later start puts it back to `ready`. The cleaner also
-  reports a region or country notice as `region-blocked`. `OPAQUE` frames keep their load
-  event as the signal. `WatchSourcePolicy.select()` lets a remembered source (`preference`,
-  `last`) win only while its health is not below 0.3; room and explicit choices always win.
+  gives up a source with `no-playback` after the provider's own limit
+  (`WatchSourcePolicy.startLimitFor`: p95 of its start ×1.5 within 12–20 s, 15 s without three
+  measured starts; frames record their start as approximate TTFF) from the frame's load or,
+  restarting the clock, `PLAYER_START`: a frame showing only a notice builds no video and never
+  sends `PLAYER_READY`, so the start alone would leave it unwatched (paused while hidden, at
+  least 15 s after a click in the frame; `PLAYER_START_PROGRESS`, an advert or the film
+  buffering while it tries to play, keeps 10 s left up to 120 s); a later start puts it back to
+  `ready`. The watch is keyed by `season:episode`: another episode in the same frame is
+  confirmed afresh, and failing that the run moves on with the same episode. After a confirmed
+  start the frame reports `PLAYER_PLAYBACK_FAILED` (`media-error`, `source-emptied` from the
+  cleaner; `playback-stalled`, see below), accepted once per start; the page puts its position
+  into `initialTimestamp` and the run moves on. The cleaner also reports a region or country
+  notice as `region-blocked`. `OPAQUE` frames keep their load event as the signal.
+  `WatchSourcePolicy.select()` lets a remembered source (`preference`, `last`) win only while
+  its health is not below 0.3; room and explicit choices always win. `lastSource` is saved only
+  for a viewer's pick or a confirmed start (`rememberStartedWatchSource`), never per attempt.
+- The automatic run (`handleWatchSourceFailure`) switches only to sources that report their
+  start (`isReportingWatchSource`: `PARTIAL`, `RELIABLE`); when only silent ones are left
+  (Veoveo, Rutube, YouTube, address sources) it ends in one summary, «Ни один источник не
+  запустился», offering them by name, the torrent where it plays, and `restartWatchSearch()`;
+  `setPlayerSourceState` then draws no card of its own over it or over a switch in progress. A
+  failure reported while the run is switching is queued (`run.pendingFailure`) and handled
+  after the switch. Failures are kept per title for the page session (`watchFailedSources`):
+  «Попробовать другой источник» skips them, a later confirmed start clears one.
 - Order of sources: `WatchSourcePolicy.ORDER` holds a best-first list per kind of title
   (`film`, `series`, `anime`; an anime film counts as anime), taken from the live check of
   2026-11-30. `rank()` sorts by it: Veoveo always last, then sources known bad for this viewer
-  (health below 0.3) behind the rest, then the list, then health. The source buttons use the
-  same list (`orderProviders()` in `populateSourceSelector`); the registry order in
+  (health below 0.3) behind the rest, then the list, then health. Then picture: a source that
+  played a clearly better picture of this title (`SourceQualityMemory`, see «HLS and native
+  video»; ≥700p and ≥1.4× the other, both capped at 1080p) moves just ahead of the first worse
+  one, never past Veoveo or into the known-bad group; an unmeasured source keeps its place. In
+  `select()` the automatic `last` source gives way to such a source; `preference`, room and
+  explicit choices do not. The source buttons use the
+  same list (`orderProviders()` in `populateSourceSelector`, without the picture rule); the registry order in
   `parser-init.js` only places providers the list does not name. Change the list, not the
   registry, when a source gets better or worse.
 - Parser caches never store an empty source, episode or season list as a success. Do not add an
@@ -523,6 +574,22 @@ checklist; `npm run test:visual-design` enforces much of it.
   caches, so overlapping work makes one physical request; it resolves the page of the selected
   season (`effectiveSeasonUrl`) and publishes `SEASONVAR_PLAYBACK_STATE` instead of the cleaner
   reading its DOM. KinoGo must not substitute a trailer for a missing film.
+- Search outcomes (`cachedSearch`): `null` from `search()` is "no such title" and is cached
+  3 min (`PARSER_SEARCH_MISS_TTL_MS`, not while `accessRequired`); a thrown error is a broken
+  provider, never cached, and written to `PlayerMetrics` as `searchFail` with a reason
+  (`classifySearchFailure`: http/timeout/network/markup/parse/token; access checks are not
+  failures), at most once per parser per 10 min. Parsers must throw, not return `null`, on a
+  failed request or a page they no longer read (Seasonvar rethrows, KinoGo throws when every
+  mirror failed, Ex-FS throws `markup` on a first page without DLE markup). `WatchSourcePolicy`
+  health counts `searchFail` as a failed attempt. Every Movie Details caller passes the same
+  search options (`mediaType`, `kinopoiskId`, `seasonNumber`, `altName`; `searchBestMatch` where
+  a parser has it) so they share one entry.
+- Parsers with `persistentSearchTTL` (Ex-FS, AnimeGo, Seasonvar, HDRezka: 12 h) keep found pages
+  in `chrome.storage.local` `parserSearchCacheV1:<id>` (newest 150, keyed by the search cache
+  key), only plain labels and the page address (`toStoredSearchResult`: no token, signature or
+  expiry parameters); a stored result is used only before `clearCache()` on that page, and a
+  miss after it forgets the entry. KinoGo and the Kinopoisk-ID balancers never persist (mirror
+  and token addresses).
 - Balancer domains: the Venom balancer behind KinoGo and Ex-FS moves between domains, and a domain
   it left answers 422. `BalancerDomains` rewrites addresses, follows its `actualize.js` and
   registers the manifest's frame scripts for a domain the manifest does not name
@@ -552,14 +619,19 @@ checklist; `npm run test:visual-design` enforces much of it.
   address (see «Native provider frames»), and its adapter declines any other episode in place,
   even in a frame whose address names none. Alloha's and Veoveo's partner tokens
   are built in and kept in storage (`kpBalancerAccessV1`); `KpBalancerAccess.ask()` renews them
-  from the aggregator's list (`p.linkpp.ink/api/players`) only after a balancer's 404, at most
-  once a day, and takes only hosts the manifest already covers. That aggregator's network
+  from the aggregator's list (`p.linkpp.ink/api/players`) only after a balancer's 404 (Veoveo:
+  200 with an empty page, its answer to a refused token; still refused → `searchFail: token`),
+  at most once a day, and takes only hosts the manifest already covers. That aggregator's network
   (kinopoisk.cx, troutcdn, linkpp) blocks an address for about half an hour after one request
   that does not look like a browser's: never reach it from a test, a script or a server.
 - Provider players never adapt: `provider-ad-guard.js` makes Venom start at its highest quality,
   seeds Allplay's saved one, puts Cinemar's PlayerJS (page `Hls`, hooked on `attachMedia` above
   the preview bridge's accessor) on its highest level, disables WebRTC, and lowers a step on
-  stalls. A quality the viewer pressed (Venom's own key, `movieExtension_qualityChosen` for
+  stalls (its `watchStalls`, the same ladder as `HlsPlaybackFactory.watchStalls`; Venom's film
+  counts also inside the cleaner's `.native-player-wrapper`, outside Venom's container). At the
+  lowest or a chosen quality a lasting stall dispatches `movie-extension-playback-stalled` on the
+  document; `player-cleaner` answers it with `PLAYER_PLAYBACK_FAILED` (`playback-stalled`, once
+  per start), and the page continues on the next source. A quality the viewer pressed (Venom's own key, `movieExtension_qualityChosen` for
   Allplay, `movieExtension_qualityHeight` for PlayerJS, `qualityChosen` in WatchPreferences) is
   never changed, and an automatic choice is never saved as one.
 - Venom names audio tracks from `source.audio.names` by position only, and some balancer lists
@@ -585,6 +657,19 @@ checklist; `npm run test:visual-design` enforces much of it.
 - Extension-owned `<video>` elements create hls.js only through `HlsPlaybackFactory`, whose
   `DEFAULT_HLS_CONFIG` holds the quality and buffer defaults; do not set them per call site. Quality
   is not capped to the player's size; `watchStalls` steps down where qualities are separate streams.
+  It is a ladder after the first frame: a step down (`onPersistent`) on two 2.5 s stops in 2 min,
+  one 8 s stop or 15 s stopped in the window; once that returns `false` (lowest or chosen quality,
+  or no ladder: the shared HLS mount, Seasonvar), one stop of 20 s from its start or the last step
+  or 20 s stopped in 2 min calls `onStuck` once, and the parser fails the stream
+  (`_handleStreamFailure`, HDRezka `HDREZKA_PLAYBACK_STALLED`) so the page moves on at the same
+  moment. The viewer's pause, seeks and a hidden page never count. A watcher rebuilt for a lower
+  quality of the same film passes `started: true`; AnimeGo's ladder replaces the shared mount's
+  watcher (`_movieExtensionStopStallWatch`).
+- `SourceQualityMemory` (`chrome.storage.local` `sourceQualityV1`, at most 200 entries, 30 days)
+  keeps per title (Kinopoisk ID; a series as a whole) and provider the highest height that played
+  after 20 s of plain watching (width × 9/16 for wide films). Provider frames report it with
+  `PLAYER_PLAYBACK_QUALITY { height }` from `player-cleaner`; extension-owned videos are watched in
+  `observePlayerMetrics`. It never leaves the computer.
   Redirects are refused except for pieces inside a host in `UrlPolicy.REDIRECTING_HOSTS`.
   Provider streams use the `bounded` policy (expired 401/403/404/410 manifests fail at once and
   `BaseParserService` swaps in the next compatible source); torrents use `persistent`. A handled
@@ -632,6 +717,15 @@ checklist; `npm run test:visual-design` enforces much of it.
 - Hover previews (`GhostPlayer`) never show a frame of another moment in place of the one asked
   for; keyed frames persist in IndexedDB `movieExtensionPreviewFrames` on extension pages and stay
   in memory in provider frames. Check with `node tests/playerHoverPreview.test.cjs`.
+  Provider frames get no hls.js at load: `player-cleaner` passes `loadHls`, which imports the
+  web-accessible `src/shared/lib/hls.min.js` into the isolated world the first time an HLS
+  preview is asked for (hover or background fill); only the request still current then opens it.
+- `SourceHealthReport.js` (Movie Details) sends once a day, signed in, yesterday's
+  `PlayerMetrics.dayCounters()` summarized per provider (`ok`, `fail`, `searchFail`, `fallback`,
+  top reasons) and the version to `sourceHealthReports/{day}_{random}`: no user, film, title or
+  address. The rules accept only that shape from approved users, nothing can be updated, and
+  only admins read it (admin «Firestore» pane, «Здоровье источников за 7 дней»). Keep the
+  provider list in the rules and `SourceHealthReport.PROVIDERS` the same.
 - Subtitle appearance (`movieExtensionSubtitleAppearanceV1`) is local only and never changes track
   selection or room state. YouTube trailers play through the HTTPS wrapper
   `public/player/embed.html` on Firebase Hosting, which avoids embed errors 150/153.

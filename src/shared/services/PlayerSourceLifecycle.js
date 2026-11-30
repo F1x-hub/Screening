@@ -73,16 +73,19 @@
         }
 
         const isLoading = state === STATES.LOADING;
+        // `busy`: the page is already moving on by itself (an automatic switch to the
+        // next source), so the viewer gets a spinner and no buttons to press.
+        const showIndicator = isLoading || options.busy === true;
         const defaultMessage = isLoading
             ? 'Загрузка источника…'
             : state === STATES.UNAVAILABLE
                 ? 'Источник недоступен или не ответил вовремя.'
                 : 'Не удалось загрузить источник.';
-        overlay.setAttribute('role', isLoading ? 'status' : 'alert');
+        overlay.setAttribute('role', showIndicator ? 'status' : 'alert');
         overlay.setAttribute('aria-live', 'polite');
         overlay.innerHTML = `
             <div class="player-source-lifecycle__content">
-                ${isLoading ? '<div class="player-source-lifecycle__indicator" aria-hidden="true"></div>' : ''}
+                ${showIndicator ? '<div class="player-source-lifecycle__indicator" aria-hidden="true"></div>' : ''}
                 <div class="player-source-lifecycle__message"></div>
                 <div class="player-source-lifecycle__actions"></div>
             </div>
@@ -95,20 +98,27 @@
         }
         const actions = overlay.querySelector('.player-source-lifecycle__actions');
 
-        const addAction = (label, handler, action) => {
+        const addAction = (label, handler, action, localized = true) => {
             if (!actions || typeof handler !== 'function') return;
             const button = doc.createElement('button');
             button.type = 'button';
             button.className = 'player-source-lifecycle__action';
             button.dataset.action = action;
-            button.dataset.playerLocaleKey = { retry: 'retry', research: 'research', 'try-other': 'try_other_source' }[action];
-            button.dataset.playerLocaleFallback = label;
+            if (localized) {
+                button.dataset.playerLocaleKey = { retry: 'retry', research: 'research', 'try-other': 'try_other_source' }[action];
+                button.dataset.playerLocaleFallback = label;
+            }
             button.textContent = label;
             button.addEventListener('click', handler);
             actions.appendChild(button);
         };
 
-        if (!isLoading) {
+        if (!showIndicator) {
+            // Named choices first (another source, the torrent): their labels are
+            // already in the viewer's language.
+            for (const extra of Array.isArray(options.actions) ? options.actions : []) {
+                if (extra?.label) addAction(String(extra.label), extra.onClick, String(extra.action || 'choose'), false);
+            }
             addAction('Повторить', options.onRetry, 'retry');
             addAction('Искать источники заново', options.onResearch, 'research');
             addAction('Попробовать другой источник', options.onTryOther, 'try-other');

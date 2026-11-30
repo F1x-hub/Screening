@@ -10,7 +10,9 @@ class SeasonvarParser extends (typeof BaseParserService !== 'undefined' ? BasePa
         super({
             id: 'seasonvar',
             name: 'Seasonvar',
-            baseUrl: 'http://seasonvar.ru'
+            baseUrl: 'http://seasonvar.ru',
+            // The film's page on the site, kept across page loads (never its streams).
+            persistentSearchTTL: 12 * 60 * 60 * 1000
         });
         // Titles are matched by this parser's own rules; the shared check keeps only the year gate.
         this.ownTitleMatching = true;
@@ -175,6 +177,8 @@ class SeasonvarParser extends (typeof BaseParserService !== 'undefined' ? BasePa
             }
 
             const html = await response.text();
+            // An answer with no page at all is a broken site, not "no such series".
+            if (!html.trim()) throw BaseParserService.searchFailure('markup', 'Seasonvar answered an empty search page');
             const results = this.parseSearchResults(html);
 
             if (!results || results.length === 0) return null;
@@ -188,7 +192,8 @@ class SeasonvarParser extends (typeof BaseParserService !== 'undefined' ? BasePa
 
         } catch (error) {
             console.error(`[${this.name}] Search error:`, error);
-            return null;
+            // cachedSearch() turns it into "not found" and records the failure.
+            throw error;
         }
     }
 
@@ -565,6 +570,20 @@ class SeasonvarParser extends (typeof BaseParserService !== 'undefined' ? BasePa
             : (container?.querySelector ? container.querySelector('video') : null);
 
         this._updateVideoSubtitles(videoElement, firstEp.subtitle);
+
+        // One stream and no lower quality: a film that stops for good in plain view (20 s,
+        // HlsPlaybackFactory.watchStalls) goes to the page's next source at the same moment.
+        container._seasonvarStopStallWatch?.();
+        container._seasonvarStopStallWatch = (videoElement && globalThis.HlsPlaybackFactory?.watchStalls?.(videoElement, () => false, {
+            onStuck: () => {
+                if ((options.isRequestCurrent && !options.isRequestCurrent()) || !videoElement.isConnected) return;
+                lifecycle?.setState(container, 'error', {
+                    message: 'Видео остановилось и не продолжается.',
+                    onRetry: () => this.renderPlayer(container, sources, options)
+                });
+                options.onLifecycleState?.('error', { reason: 'playback-stalled', parserId: this.id });
+            }
+        })) || null;
 
         if (options.movieId && !options.broadcastSelection) {
             this.handleProgressRestoration(videoElement, options.movieId, episodes, options);

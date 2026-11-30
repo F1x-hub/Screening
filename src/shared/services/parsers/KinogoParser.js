@@ -299,7 +299,7 @@ class KinogoParser extends BaseParserService {
         this.debugLog(`[DEBUG KinogoParser] search() called. title: "${title}", year: ${targetYear}, mediaType: ${mediaType || 'unknown'}`);
         const mirrors = this.getMirrors({ mediaType });
 
-        const { value: result, mirror: matchedMirror, lastError } = await this._raceMirrors(mirrors, async (mirror, signal) => {
+        const { value: result, mirror: matchedMirror, lastError, failures } = await this._raceMirrors(mirrors, async (mirror, signal) => {
             try {
                 this.debugLog(`[DEBUG KinogoParser] Trying mirror: ${mirror}`);
                 const mirrorResult = await this._searchMirror(mirror, title, targetYear, mediaType, seasonNumber, signal);
@@ -341,7 +341,8 @@ class KinogoParser extends BaseParserService {
             return result;
         }
 
-        if (lastError && mirrors.length === 1) {
+        // Every mirror failed to answer: KinoGo is broken, which is not "no such film".
+        if (lastError && (mirrors.length === 1 || failures >= mirrors.length)) {
             throw lastError;
         }
 
@@ -360,6 +361,9 @@ class KinogoParser extends BaseParserService {
      */
     async _searchMirror(mirror, title, targetYear, mediaType = null, seasonNumber = null, signal = undefined) {
         this._logSearchTrace('mirror search started', { mirror, title, targetYear, mediaType, seasonNumber });
+        // Whether the mirror answered either strategy; a mirror that answered neither failed.
+        let answered = false;
+        let failure = null;
         // Strategy 1: GET /search/{query}
         try {
             const getUrl = `${mirror}/search/${encodeURIComponent(title)}`;
@@ -373,7 +377,9 @@ class KinogoParser extends BaseParserService {
             const response = perf ? await perf.trackRequest('KINOGO_SEARCH', { purpose: 'search-get', url: getUrl }, request) : await request();
 
             this._logSearchTrace('GET search response', { mirror, url: getUrl, status: response.status, ok: response.ok });
+            if (!response.ok) failure = new Error(`${this.name} mirror answered ${response.status}`);
             if (response.ok) {
+                answered = true;
                 const html = await response.text();
                 this._logSearchTrace('GET search HTML received', { mirror, url: getUrl, htmlLength: html.length });
                 const result = this.parseSearchResults(html, title, targetYear, mirror, mediaType, { seasonNumber });
@@ -384,6 +390,7 @@ class KinogoParser extends BaseParserService {
                 if (result) return result;
             }
         } catch (error) {
+            failure = error;
             this._logSearchTrace('GET search failed, falling back to POST', { mirror, message: error.message });
             // Ignore and fallback to POST
         }
@@ -413,7 +420,9 @@ class KinogoParser extends BaseParserService {
             const postRes = perf ? await perf.trackRequest('KINOGO_SEARCH', { purpose: 'search-post', url: postUrl }, request) : await request();
 
             this._logSearchTrace('POST search response', { mirror, url: postUrl, status: postRes.status, ok: postRes.ok });
+            if (!postRes.ok) failure = new Error(`${this.name} mirror answered ${postRes.status}`);
             if (postRes.ok) {
+                answered = true;
                 const postHtml = await postRes.text();
                 this._logSearchTrace('POST search HTML received', { mirror, url: postUrl, htmlLength: postHtml.length });
                 const result = this.parseSearchResults(postHtml, title, targetYear, mirror, mediaType, { seasonNumber });
@@ -424,9 +433,11 @@ class KinogoParser extends BaseParserService {
                 if (result) return result;
             }
         } catch (error) {
+            failure = error;
             this._logSearchTrace('POST search failed', { mirror, message: error.message });
             // Strategy failed on this mirror
         }
+        if (!answered && failure && !signal?.aborted) throw failure;
 
         this._logSearchTrace('mirror search finished without result', { mirror, title, mediaType });
         return null;
@@ -538,6 +549,7 @@ class KinogoParser extends BaseParserService {
             let pending = 0;
             let settled = false;
             let lastError = null;
+            let failures = 0;
             let hedgeTimer = null;
             let graceTimer = null;
             /** @type {{value: any, mirror: string, index: number}|null} */
@@ -554,7 +566,7 @@ class KinogoParser extends BaseParserService {
                 if (graceTimer !== null) clearTimeout(graceTimer);
                 graceTimer = null;
                 controller?.abort(new Error('KinoGo mirror race already decided'));
-                resolve({ value, mirror, lastError });
+                resolve({ value, mirror, lastError, failures });
             };
             const finishWithFallback = () => finish(fallback?.value ?? null, fallback?.mirror ?? null);
             const launchNext = () => {
@@ -586,6 +598,7 @@ class KinogoParser extends BaseParserService {
                     }, error => {
                         pending -= 1;
                         lastError = error;
+                        failures += 1;
                         launchNext();
                     });
                 if (canHedge && nextIndex < mirrors.length) {

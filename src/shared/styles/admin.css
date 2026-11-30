@@ -5141,3 +5141,13 @@ body.admin-page-body {
     font-size: var(--font-size-3xs);
     font-variant-numeric: tabular-nums;
 }
+
+/* «Здоровье источников за 7 дней» (pane-usage) */
+.source-health-table td:not(:first-child) {
+    font-variant-numeric: tabular-nums;
+}
+
+.source-health-row--bad td:first-child {
+    color: var(--danger, #ef4444);
+    font-weight: 600;
+}

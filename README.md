@@ -616,6 +616,40 @@ keeps npm-compatible three-component semver metadata.
   now switches between two drawings of the icon set: the outline `SUBTITLES` when off and the new
   `SUBTITLES_FILLED` (a solid frame with the lines punched out) when on, and reports the state
   with `aria-pressed`.
+- Watching, after five audits of the watch path:
+  - The automatic switch to another source now also covers an episode that never starts in the
+    same frame (KinoGo, Ex-FS, Collaps) and a film that stops mid-way (a video error, a lost
+    stream, or buffering that lowering the quality does not cure): the next source continues
+    from the same second. Sources that cannot report a start (Veoveo, Rutube, YouTube) are no
+    longer tried silently; when only they are left, «Ни один источник не запустился» offers
+    them as buttons.
+  - The last source is remembered only after it really started, «Попробовать другой источник»
+    skips the sources that already failed, a frame that never loads counts as a failure, and a
+    failure that arrives during a switch is no longer lost.
+  - Shorter waits: a source that loads but does not play is given 12–20 s (from its own start
+    times, 15 s without data) instead of 30 s, extended while an advert or the provider's
+    loader is playing; a frame that does not load at all, 10 s instead of 17. «Смотреть» waits
+    for a better-ranked source at most 2.5 s once one is found.
+  - Waiting says «Пробуем „X“…» instead of «Источник недоступен» with three buttons. The final
+    screen says «Ни один источник не запустился», tells a missing connection apart from a
+    title no source has, says «сериала» for series, and its «Повторить» searches again.
+  - Alloha, Collaps, KinoGo and Ex-FS get the «Следующая серия через 10 сек» countdown at the
+    end of an episode, like Seasonvar and AnimeGo.
+  - The main button says «Продолжить · S2E3» or «Продолжить с 1:12:30» when there is a saved
+    position, with «С начала» next to it, and the player briefly says where it resumes. The
+    series title is no longer cut off at phone width.
+  - The real picture height each source played is remembered per title, and a source with a
+    clearly better picture for that title moves ahead of worse ones.
+  - Buffering steps the quality down first and, at the lowest quality, moves to another source
+    after about 20 s of stalling.
+  - A provider that breaks while searching (an HTTP error, a parse failure, a timeout) is
+    recorded as a failure instead of looking like a missing title, Veoveo's token is renewed
+    when it answers with an empty page, and an anonymous daily per-provider summary of
+    failures (no user or title data) goes to Firestore (`sourceHealthReports`), shown on the
+    admin page.
+  - Faster start: `hls.min.js` is loaded into a provider frame only when the progress bar is
+    first hovered, HDRezka, AnimeGo and Seasonvar no longer search twice per page, misses are
+    cached for a few minutes, and search results survive reopening the page.
 - Sources are ranked best first, by kind of title, from the same live check, both for «Смотреть»
   and in the source list. Films and series: Alloha, Collaps, KinoGo, Ex-FS, HDRezka, then the
   rest. Anime: AnimeGo, Alloha, KinoGo, Collaps, Ex-FS. Veoveo is always last: it shows its own

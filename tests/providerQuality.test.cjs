@@ -56,14 +56,15 @@ function venom({ qualities = ['480', '720', '1080'], current = 1080, storage } =
     const settings = { qualities, currentQuality: current, changeQuality: value => changes.push(value) };
     env.window.VenomPlayer = { make: options => { made = options; return { cp: { settings }, updateQuality() {} }; } };
     env.window.VenomPlayer.make({ container, ads: { vast: 1 }, stats: ['wss://stats.example'], p2p: { packetSize: 1 } });
-    const emit = (type, target) => listeners.filter(item => item[0] === type).forEach(item => item[1]({ type, target }));
-    return { ...env, made, changes, settings, emit };
+    // Media events are watched on the whole frame: the cleaner moves the film out of Venom's container.
+    return { ...env, made, changes, settings, listeners };
 }
 
 const stall = env => {
     const video = film();
     env.emit('waiting', video);
-    const timer = env.timers.at(-1);
+    // The 2.5 s check of a long stall (the 8 s one would step down by itself).
+    const timer = env.timers.filter(item => item.delay === 2500).at(-1);
     if (!timer.cleared) timer.handler();
     env.emit('playing', video);
 };
@@ -240,4 +241,92 @@ test('Cinemar\'s PlayerJS starts at its best quality, lists its qualities and ke
     assert.equal(untouched.loadLevel, 0, 'other providers keep their own hls.js levels');
     assert.equal(other.w.document.querySelector('[data-player-quality-source]'), null);
     other.dom.window.close();
+});
+
+/** A Venom frame on a fake clock: the ladder from a step down to giving the source up. */
+function clockedVenom({ qualities = ['480', '720', '1080'], current = 1080, storage = {} } = {}) {
+    let now = 0; let seq = 0;
+    const timers = new Map();
+    const advance = ms => {
+        const end = now + ms;
+        for (;;) {
+            let next = null;
+            for (const [id, timer] of timers) if (timer.at <= end && (!next || timer.at < next[1].at)) next = [id, timer];
+            if (!next) break;
+            timers.delete(next[0]); now = next[1].at; next[1].fn();
+        }
+        now = end;
+    };
+    const handlers = [];
+    const dispatched = [];
+    const document = {
+        referrer: '', body: null, hidden: false,
+        addEventListener: (type, handler) => handlers.push([type, handler]),
+        dispatchEvent: event => { dispatched.push([now, event.type]); return true; }
+    };
+    const location = Object.assign(new URL('https://api.corevia.ws/embed/movie/1?santabarbaranoads=1'), { ancestorOrigins: [] });
+    const saved = new Map(Object.entries(storage));
+    const localStorage = { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, String(value)) };
+    for (const key of saved.keys()) Object.defineProperty(localStorage, key, { enumerable: true, configurable: true, value: saved.get(key) });
+    const window = { location, localStorage, document, history: { replaceState() {} }, RTCPeerConnection: class {}, webkitRTCPeerConnection: class {} };
+    const context = vm.createContext({
+        window, document, URL, Math, Number, Object, JSON, Array, Event, self: {}, top: {},
+        Date: { now: () => now }, console: { info() {}, warn() {}, debug() {} },
+        setTimeout: (fn, ms) => { const id = ++seq; timers.set(id, { at: now + (ms || 0), fn }); return id; },
+        clearTimeout: id => timers.delete(id)
+    });
+    vm.runInContext(guard, context);
+    const changes = [];
+    const settings = { qualities, currentQuality: current, changeQuality: value => changes.push([now, value]) };
+    window.VenomPlayer = { make: () => ({ cp: { settings }, updateQuality() {} }) };
+    // Venom's container no longer holds the film: player-cleaner wrapped it.
+    window.VenomPlayer.make({ container: { contains: () => false } });
+    const video = film({ readyState: 4, ended: false, closest: selector => (selector === '.native-player-wrapper' ? {} : null) });
+    const emit = type => handlers.filter(item => item[0] === type).forEach(item => item[1]({ type, target: video }));
+    return { video, emit, advance, changes, dispatched, document, settings, at: () => now };
+}
+
+test('in a frame an endless stall steps down, then gives the source up at the lowest quality', () => {
+    const env = clockedVenom();
+    env.emit('play'); env.emit('playing'); env.advance(30_000);
+    env.video.readyState = 2; env.emit('waiting');
+    env.advance(300_000);
+    assert.deepEqual(env.changes, [[38_000, 720], [46_000, 480]], 'the film in the cleaner\'s wrapper steps down every 8 s');
+    assert.deepEqual(env.dispatched, [[66_000, 'movie-extension-playback-stalled']], 'then 20 s at the lowest one, once');
+});
+
+test('in a frame a quality the viewer chose is not changed, and the same stall gives up after 20 s', () => {
+    const env = clockedVenom({ storage: { 'venom.quality': '1080' } });
+    env.emit('playing'); env.advance(5000);
+    env.video.readyState = 2; env.emit('waiting');
+    env.advance(60_000);
+    assert.deepEqual(env.changes, []);
+    assert.deepEqual(env.dispatched.map(([time]) => time), [25_000]);
+});
+
+test('in a frame a pause, a seek or a hidden page never gives the source up', () => {
+    const paused = clockedVenom({ current: 480 });
+    paused.emit('playing'); paused.video.readyState = 2; paused.emit('waiting'); paused.advance(5000);
+    paused.video.paused = true; paused.emit('pause'); paused.advance(120_000);
+    assert.deepEqual(paused.dispatched, []);
+
+    const seeking = clockedVenom({ current: 480 });
+    seeking.emit('playing'); seeking.video.readyState = 2; seeking.video.seeking = true; seeking.emit('seeking'); seeking.emit('waiting');
+    seeking.advance(120_000);
+    assert.deepEqual(seeking.dispatched, []);
+
+    const hidden = clockedVenom({ current: 480 });
+    hidden.emit('playing'); hidden.document.hidden = true; hidden.video.readyState = 2; hidden.emit('waiting');
+    hidden.advance(120_000);
+    assert.deepEqual(hidden.dispatched, []);
+});
+
+test('in a frame many short stalls at the lowest quality give the source up', () => {
+    const env = clockedVenom({ current: 480 });
+    env.emit('playing');
+    for (let i = 0; i < 30 && !env.dispatched.length; i += 1) {
+        env.advance(8000); env.video.readyState = 2; env.emit('waiting'); env.advance(2000); env.video.readyState = 4; env.emit('playing');
+    }
+    assert.equal(env.dispatched.length, 1);
+    assert.ok(env.at() <= 120_000, `2 s of every 10 s stopped (${env.at()} ms)`);
 });

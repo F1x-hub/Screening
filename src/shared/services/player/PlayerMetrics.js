@@ -6,8 +6,14 @@
     const MAX_TIME_MS = 300000;
     const TTFF_BUCKETS_MS = Object.freeze([250, 500, 1000, 2000, 4000, 8000, 15000, 30000, 60000, 120000, MAX_TIME_MS]);
     const SOURCES = new Set(['animego', 'seasonvar', 'exfs', 'kinogo', 'rutube', 'officialyt', 'hdrezka', 'collaps', 'alloha', 'veoveo', 'kodik', 'torrent', 'unknown']);
-    const TYPES = new Set(['resolveOk', 'resolveFail', 'fallback', 'decodeFailed']);
-    const REASONS = new Set(['policy', 'decode', 'aborted', 'timeout', 'network', 'http', 'no-playback', 'region-blocked', 'unknown']);
+    // `searchFail`: the provider broke while looking the title up (HTTP error, timeout,
+    // network, changed markup, refused token), which is not the same as "no such title".
+    const TYPES = new Set(['resolveOk', 'resolveFail', 'fallback', 'decodeFailed', 'searchFail']);
+    const REASONS = new Set(['policy', 'decode', 'aborted', 'timeout', 'network', 'http', 'no-playback', 'region-blocked', 'markup', 'parse', 'token',
+        // Why a source was left (handleWatchSourceFailure): a frame that never loaded, one that
+        // stopped mid-film, the provider's own empty or missing page, the viewer's «другой».
+        'stalled', 'playback-stalled', 'media-error', 'source-emptied', 'unavailable', 'error', 'provider-unavailable',
+        'provider-empty-page', 'provider-content-not-found', 'explicit-alternative', 'unknown']);
     let queue = Promise.resolve();
     const own = (value, key) => {
         try { return Object.getOwnPropertyDescriptor(value || {}, key)?.value; } catch { return undefined; }
@@ -144,6 +150,20 @@
                 qoe: [...qoe].map(([key, value]) => ({ providerId: key.split(':')[0], ...value })) };
         });
     }
+    /**
+     * Counters of one day (epoch day, UTC) as `{ 'provider:type:reason': count }`, from
+     * the sanitized store: the day's source health summary is built from this.
+     */
+    function dayCounters(dayIndex) {
+        return serial(async () => {
+            const entries = (await read()).days[dayIndex] || {};
+            const result = {};
+            for (const [key, value] of Object.entries(entries)) {
+                if (typeof value === 'number' && key.split(':').length === 3 && !key.includes(':ttff:')) result[key] = value;
+            }
+            return result;
+        });
+    }
     function reset() {
         return serial(async () => {
             try {
@@ -234,5 +254,5 @@
         armFrame();
         return dispose;
     }
-    global.PlayerMetrics = Object.freeze({ KEY, TTFF_BUCKETS_MS, record, report, reset, attach });
+    global.PlayerMetrics = Object.freeze({ KEY, TTFF_BUCKETS_MS, record, report, dayCounters, reset, attach });
 })(typeof window === 'undefined' ? globalThis : window);

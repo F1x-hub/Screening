@@ -50,6 +50,8 @@ const listed = (allohaToken, veoveoToken) => JSON.stringify({ data: [
     { type: 'Turbo', iframeUrl: null, translations: [] }
 ] });
 const JWT = 'aaaaaaaaaaaa.bbbbbbbbbbbbbbbb.cccccccccccc';
+// What Veoveo's frame page looks like with a token it takes: not empty.
+const VEOVEO_PLAYER = '<!DOCTYPE html><html><head><title>Плеер</title></head><body><div id="player"></div><script src="/player.js"></script></body></html>';
 
 test('Collaps is asked by the Kinopoisk ID alone, on the balancer domain of the day', async t => {
     const { dom, requests, parser } = environment({ fetch: async () => answer(200, '<title>Мстители</title>') });
@@ -215,12 +217,47 @@ test('a challenge page instead of the list changes nothing', async t => {
 test('Veoveo is asked by ID with its token; stored tokens win over the built-in ones', async t => {
     const { dom, requests, parser } = environment({
         stored: { veoveo: { host: 'player.shortener2.link', token: JWT } },
-        fetch: async () => answer(200)
+        fetch: async () => answer(200, VEOVEO_PLAYER)
     });
     t.after(() => dom.window.close());
     const result = await parser('veoveo').cachedSearch('Мстители', 2012, { kinopoiskId: 263531 });
     assert.equal(result.url, `https://player.shortener2.link/balancer-api/iframe?kp=263531&token=${JWT}`);
     assert.deepEqual(requests, [result.url]);
+});
+
+// Checked with curl on 2026-11-30: a token Veoveo no longer takes gets 200 and this page.
+const VEOVEO_EMPTY = '<!DOCTYPE html><html><head></head><body></body></html>';
+
+test("Veoveo's empty page is a refused token: the list is asked once, and the new token is tried", async t => {
+    const fresh = 'dddddddddddd.eeeeeeeeeeeeeeee.ffffffffffff';
+    const { dom, requests, access, parser } = environment({ fetch: async url => {
+        if (url.startsWith(LIST_URL)) return answer(200, listed('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', fresh));
+        return answer(200, url.includes(`token=${fresh}`) ? VEOVEO_PLAYER : VEOVEO_EMPTY);
+    } });
+    t.after(() => dom.window.close());
+    const result = await parser('veoveo').cachedSearch('Мстители', 2012, { kinopoiskId: 263531 });
+    assert.equal(new URL(result.url).searchParams.get('token'), fresh);
+    assert.equal(access.veoveo.token, fresh);
+    assert.equal(requests.filter(url => url.startsWith(LIST_URL)).length, 1, 'the aggregator is asked once (a stub here)');
+});
+
+test("a refused Veoveo token with the day's question spent is a search failure, not a found frame", async t => {
+    const { dom, w, requests, parser } = environment({
+        stored: { askedAt: Date.now() - 60 * 60 * 1000 },
+        fetch: async () => answer(200, VEOVEO_EMPTY)
+    });
+    t.after(() => dom.window.close());
+    const recorded = [];
+    w.PlayerMetrics = { record: async (type, options) => { recorded.push([type, options.providerId, options.reason]); return true; } };
+    const quiet = w.console.error;
+    w.console.error = () => {};
+    assert.equal(await parser('veoveo').cachedSearch('Мстители', 2012, { kinopoiskId: 263531 }), null);
+    w.console.error = quiet;
+    assert.ok(!requests.some(url => url.startsWith(LIST_URL)), 'no second question the same day');
+    assert.deepEqual(recorded, [['searchFail', 'veoveo', 'token']]);
+    assert.equal(w.KpBalancerParser.isEmptyPage(VEOVEO_EMPTY), true);
+    assert.equal(w.KpBalancerParser.isEmptyPage('<html><head><title>x</title></head><body> <!-- --> </body></html>'), true);
+    assert.equal(w.KpBalancerParser.isEmptyPage(VEOVEO_PLAYER), false);
 });
 
 test('each parser hands out only its own balancer frames', async t => {

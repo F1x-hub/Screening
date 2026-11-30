@@ -51,6 +51,16 @@
     const STALL_MS = 2500;
     const STALL_WINDOW_MS = 120_000;
     const START_LIMIT_MS = 12_000;
+    // One stop this long steps down without waiting for a second one.
+    const LONG_STALL_MS = 8_000;
+    // Stopped this long in all within STALL_WINDOW_MS, short stops included: step down.
+    const STALL_SHARE_MS = 15_000;
+    // At the lowest quality, one stop this long (from the last step down) or this much
+    // stopped time in the window gives the source up, so the page can try another one.
+    const STUCK_MS = 20_000;
+    const STUCK_SHARE_MS = 20_000;
+    // Shorter stops are the player's own hiccups, not lost time.
+    const MIN_COUNTED_STALL_MS = 250;
     const BANDWIDTH_STORAGE_KEY = 'movieExtension.hlsBandwidthEstimate';
     const BANDWIDTH_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
     const BANDWIDTH_MIN_BPS = 150_000;
@@ -392,54 +402,159 @@
     }
 
     /**
-     * For qualities that are separate streams, which hls.js cannot switch between: says when
-     * the connection does not keep the one playing (two long stalls in two minutes, or a
-     * start that takes too long).
+     * Buffering after the start, as a ladder: a step down first, and giving the source up
+     * once the quality is already the lowest and the film still does not play.
+     *
+     * `onPersistent()` is asked for one step down when the connection does not keep the
+     * quality playing: two stops of STALL_MS within STALL_WINDOW_MS, one stop of
+     * LONG_STALL_MS, STALL_SHARE_MS stopped in all within the window (many short stops),
+     * or a start slower than START_LIMIT_MS. It returns `false` when it cannot step down
+     * (lowest quality, or one the viewer chose); anything else counts as a step.
+     *
+     * `onStuck({ reason })` is called once, only after a `false`: when one stop lasts
+     * STUCK_MS from its start or the last step down (`reason: 'stall'`), or the window
+     * holds STUCK_SHARE_MS stopped (`'share'`). Time paused by the viewer, spent seeking or
+     * with the page hidden never counts; neither does anything before the film first plays.
+     *
      * @param {HTMLVideoElement} video
-     * @param {() => void} onPersistent
+     * @param {() => boolean|void} onPersistent
+     * @param {{onStuck?: (info: {reason: 'stall'|'share'}) => void, started?: boolean}} [options]
+     *   `started: true` for a watcher built mid-film (a new quality of the same film): a stop
+     *   already under way counts from now.
      * @returns {() => void} stop watching
      */
-    function watchStalls(video, onPersistent) {
+    function watchStalls(video, onPersistent, options = {}) {
+        const onStuck = typeof options?.onStuck === 'function' ? options.onStuck : null;
         const stalls = [];
-        let started = false;
-        let stallTimer = null;
+        const spans = [];
+        const doc = global.document;
+        let started = options?.started === true;
+        let stallSince = null;
+        let lastStepAt = 0;
+        let floor = false;
+        let gaveUp = false;
+        let shortTimer = null;
+        let checkTimer = null;
         let startTimer = null;
-        const clear = () => {
-            clearTimeout(stallTimer);
-            clearTimeout(startTimer);
-            stallTimer = startTimer = null;
+        const hidden = () => Boolean(doc?.hidden);
+        const stalled = () => !video.paused && !video.seeking && !video.ended && video.readyState <= 2;
+        const clearStallTimers = () => {
+            clearTimeout(shortTimer);
+            clearTimeout(checkTimer);
+            shortTimer = checkTimer = null;
         };
-        const report = () => {
-            clear();
+        const giveUp = reason => {
+            if (gaveUp || !onStuck) return;
+            gaveUp = true;
+            clearStallTimers();
+            stallSince = null;
+            try { onStuck({ reason }); } catch { /* The page keeps this source. */ }
+        };
+        const stepDown = () => {
             stalls.length = 0;
-            onPersistent();
+            let result;
+            try { result = onPersistent(); } catch { result = false; }
+            if (result === false) {
+                floor = true;
+                return false;
+            }
+            spans.length = 0;
+            lastStepAt = Date.now();
+            return true;
+        };
+        // Only the part of each stop inside the last STALL_WINDOW_MS counts.
+        const stoppedInWindow = now => {
+            const from = now - STALL_WINDOW_MS;
+            while (spans.length && spans[0].end <= from) spans.shift();
+            return spans.reduce((sum, span) => sum + span.end - Math.max(span.end - span.ms, from), 0);
+        };
+        const judgeShare = now => {
+            const total = stoppedInWindow(now);
+            if (floor) {
+                if (total >= STUCK_SHARE_MS) giveUp('share');
+                return;
+            }
+            if (total >= STALL_SHARE_MS && !stepDown() && total >= STUCK_SHARE_MS) giveUp('share');
+        };
+        const scheduleCheck = () => {
+            clearTimeout(checkTimer);
+            checkTimer = floor
+                ? setTimeout(onStuckCheck, Math.max(0, Math.max(stallSince, lastStepAt) + STUCK_MS - Date.now()))
+                : setTimeout(onLongCheck, LONG_STALL_MS);
+        };
+        function onLongCheck() {
+            checkTimer = null;
+            if (stallSince === null || !stalled() || hidden()) return;
+            stepDown();
+            scheduleCheck();
+        }
+        function onStuckCheck() {
+            checkTimer = null;
+            if (stallSince === null || !stalled() || hidden()) return;
+            giveUp('stall');
+        }
+        const onShortCheck = () => {
+            shortTimer = null;
+            if (stallSince === null || !stalled()) return;
+            const now = Date.now();
+            stalls.push(now);
+            while (now - stalls[0] > STALL_WINDOW_MS) stalls.shift();
+            if (stalls.length >= 2) stepDown();
+        };
+        const beginStall = () => {
+            if (!started || gaveUp || stallSince !== null || hidden() || video.paused || video.seeking) return;
+            stallSince = Date.now();
+            shortTimer = setTimeout(onShortCheck, STALL_MS);
+            scheduleCheck();
+        };
+        // `keep` false: the stop was the viewer's (pause, seek) or unseen (hidden page).
+        const endStall = (keep = true) => {
+            if (stallSince === null) return;
+            const now = Date.now();
+            const ms = now - stallSince;
+            stallSince = null;
+            clearStallTimers();
+            if (!keep || ms < MIN_COUNTED_STALL_MS) return;
+            spans.push({ end: now, ms });
+            judgeShare(now);
         };
         const handlers = {
-            play: () => { if (!started && !startTimer) startTimer = setTimeout(report, START_LIMIT_MS); },
-            playing: () => { started = true; clear(); },
-            pause: clear,
-            seeking: clear,
-            waiting: () => {
-                if (!started || video.seeking || stallTimer) return;
-                stallTimer = setTimeout(() => {
-                    stallTimer = null;
-                    if (video.paused || video.seeking || video.readyState > 2) return;
-                    const now = Date.now();
-                    stalls.push(now);
-                    while (now - stalls[0] > STALL_WINDOW_MS) stalls.shift();
-                    if (stalls.length >= 2) report();
-                }, STALL_MS);
-            }
+            play: () => {
+                if (started || startTimer) return;
+                startTimer = setTimeout(() => { startTimer = null; stepDown(); }, START_LIMIT_MS);
+            },
+            playing: () => {
+                started = true;
+                clearTimeout(startTimer);
+                startTimer = null;
+                endStall();
+            },
+            pause: () => {
+                clearTimeout(startTimer);
+                startTimer = null;
+                endStall(false);
+            },
+            seeking: () => endStall(false),
+            waiting: () => { if (!video.seeking) beginStall(); }
+        };
+        const onVisibility = () => {
+            if (hidden()) endStall(false);
+            else if (stalled()) beginStall();
         };
         for (const [type, handler] of Object.entries(handlers)) video.addEventListener(type, handler);
+        doc?.addEventListener?.('visibilitychange', onVisibility);
+        if (started && stalled()) beginStall();
         return () => {
-            clear();
+            clearStallTimers();
+            clearTimeout(startTimer);
             for (const [type, handler] of Object.entries(handlers)) video.removeEventListener(type, handler);
+            doc?.removeEventListener?.('visibilitychange', onVisibility);
         };
     }
 
     global.HlsPlaybackFactory = {
         watchStalls,
+        STALL_LIMITS: Object.freeze({ STALL_MS, STALL_WINDOW_MS, START_LIMIT_MS, LONG_STALL_MS, STALL_SHARE_MS, STUCK_MS, STUCK_SHARE_MS }),
         HLS_FATAL_EVENT,
         HLS_RETRY_EVENT,
         DEFAULTS,

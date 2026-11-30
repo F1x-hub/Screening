@@ -14,6 +14,13 @@
     const STALL_MS = 2500;
     const STALL_WINDOW_MS = 120000;
     const START_LIMIT_MS = 12000;
+    const LONG_STALL_MS = 8000;
+    const STALL_SHARE_MS = 15000;
+    const STUCK_MS = 20000;
+    const STUCK_SHARE_MS = 20000;
+    const MIN_COUNTED_STALL_MS = 250;
+    // Heard by player-cleaner, which owns the messages to the page.
+    const PLAYBACK_STALLED_EVENT = 'movie-extension-playback-stalled';
 
     const extensionOrigin = /^chrome-extension:\/\/[a-p]{32}(?:\/|$)/i;
     const origins = [];
@@ -106,68 +113,176 @@
         watchStalls(document, video => video.classList.contains('allplay__video'), () => {
             const player = window.player;
             const lower = Math.max(...(player?.options?.quality || []).map(Number).filter(value => value < Number(player.quality)));
-            if (chosen() || !Number.isFinite(lower)) return;
+            if (chosen() || !Number.isFinite(lower)) return false;
             player.quality = lower;
             // The next episode starts from the best one again.
             setTimeout(remember, 0);
+            return true;
         });
     }
 
-    // One step down when the connection cannot keep the best quality: two long stalls in
-    // two minutes, or a start that takes too long. A quality the viewer chose stays.
+    // One step down when the connection cannot keep the best quality (see watchStalls).
+    // A quality the viewer chose stays.
     function keepPlaybackSmooth(player, options) {
         const container = options?.container || document.body;
-        watchStalls(container, video => container.contains(video), () => {
+        // player-cleaner moves the film into its own wrapper, out of Venom's container;
+        // Venom's adverts never go there.
+        const owns = video => Boolean(container?.contains?.(video) || video.closest?.('.native-player-wrapper'));
+        watchStalls(document, owns, () => {
             const settings = player?.cp?.settings;
-            if (hasSavedQuality() || !Array.isArray(settings?.qualities) || typeof settings.changeQuality !== 'function') return;
+            if (hasSavedQuality() || !Array.isArray(settings?.qualities) || typeof settings.changeQuality !== 'function') return false;
             const current = Number(settings.currentQuality);
             const lower = Math.max(...settings.qualities.map(Number).filter(value => value < current));
-            if (!Number.isFinite(lower)) return;
+            if (!Number.isFinite(lower)) return false;
             settings.changeQuality(lower);
             player.updateQuality?.(lower);
             settings.currentQuality = lower;
+            return true;
         });
     }
 
+    // Buffering after the start, as a ladder (the same rules as HlsPlaybackFactory.watchStalls
+    // on extension pages): `onPersistent()` steps one quality down on two stops of STALL_MS
+    // within STALL_WINDOW_MS, one stop of LONG_STALL_MS, STALL_SHARE_MS stopped in all within
+    // the window, or a slow start; it returns false when it cannot (lowest quality, a quality
+    // the viewer chose). After a false, one stop of STUCK_MS (from its start or the last
+    // step down) or STUCK_SHARE_MS stopped in the window gives the source up once
+    // (`reportPlaybackStalled`): player-cleaner tells the page, which continues on another
+    // source at the same moment. The viewer's pause, seeks, a hidden page and anything
+    // before the film first plays never count; adverts are other elements (`owns`).
     function watchStalls(root, owns, onPersistent) {
         const stalls = [];
-        let stallTimer = null;
+        const spans = [];
+        let film = null;
+        let started = false;
+        let stallSince = null;
+        let lastStepAt = 0;
+        let floor = false;
+        let gaveUp = false;
+        let shortTimer = null;
+        let checkTimer = null;
         let startTimer = null;
-        let startedAt = 0;
+        const stalled = () => Boolean(film) && !film.paused && !film.seeking && !film.ended && film.readyState <= 2;
+        const clearStallTimers = () => {
+            clearTimeout(shortTimer);
+            clearTimeout(checkTimer);
+            shortTimer = checkTimer = null;
+        };
+        const giveUp = () => {
+            if (gaveUp) return;
+            gaveUp = true;
+            clearStallTimers();
+            stallSince = null;
+            reportPlaybackStalled();
+        };
         const stepDown = () => {
             stalls.length = 0;
-            try { onPersistent(); } catch { /* The quality stays. */ }
+            let result;
+            try { result = onPersistent(); } catch { result = false; }
+            if (result === false) {
+                floor = true;
+                return false;
+            }
+            spans.length = 0;
+            lastStepAt = Date.now();
+            return true;
         };
-        const clear = () => {
-            clearTimeout(stallTimer);
-            clearTimeout(startTimer);
-            stallTimer = startTimer = null;
+        // Only the part of each stop inside the last STALL_WINDOW_MS counts.
+        const stoppedInWindow = now => {
+            const from = now - STALL_WINDOW_MS;
+            while (spans.length && spans[0].end <= from) spans.shift();
+            return spans.reduce((sum, span) => sum + span.end - Math.max(span.end - span.ms, from), 0);
+        };
+        const judgeShare = now => {
+            const total = stoppedInWindow(now);
+            if (floor) {
+                if (total >= STUCK_SHARE_MS) giveUp();
+                return;
+            }
+            if (total >= STALL_SHARE_MS && !stepDown() && total >= STUCK_SHARE_MS) giveUp();
+        };
+        const scheduleCheck = () => {
+            clearTimeout(checkTimer);
+            checkTimer = floor
+                ? setTimeout(onStuckCheck, Math.max(0, Math.max(stallSince, lastStepAt) + STUCK_MS - Date.now()))
+                : setTimeout(onLongCheck, LONG_STALL_MS);
+        };
+        function onLongCheck() {
+            checkTimer = null;
+            if (stallSince === null || !stalled() || document.hidden) return;
+            stepDown();
+            scheduleCheck();
+        }
+        function onStuckCheck() {
+            checkTimer = null;
+            if (stallSince === null || !stalled() || document.hidden) return;
+            giveUp();
+        }
+        const onShortCheck = () => {
+            shortTimer = null;
+            if (stallSince === null || !stalled()) return;
+            const now = Date.now();
+            stalls.push(now);
+            while (stalls.length && now - stalls[0] > STALL_WINDOW_MS) stalls.shift();
+            if (stalls.length >= 2) stepDown();
+        };
+        const beginStall = () => {
+            if (!started || gaveUp || stallSince !== null || document.hidden || !film || film.paused || film.seeking) return;
+            stallSince = Date.now();
+            shortTimer = setTimeout(onShortCheck, STALL_MS);
+            scheduleCheck();
+        };
+        // `keep` false: the stop was the viewer's (pause, seek) or unseen (hidden page).
+        const endStall = (keep = true) => {
+            if (stallSince === null) return;
+            const now = Date.now();
+            const ms = now - stallSince;
+            stallSince = null;
+            clearStallTimers();
+            if (!keep || ms < MIN_COUNTED_STALL_MS) return;
+            spans.push({ end: now, ms });
+            judgeShare(now);
         };
         const isFilm = video => video?.tagName === 'VIDEO' && video.dataset.ghost !== 'true' && owns(video);
-        root.addEventListener('play', event => {
-            if (!isFilm(event.target) || startedAt || startTimer) return;
-            startTimer = setTimeout(stepDown, START_LIMIT_MS);
+        const on = (type, handler) => root.addEventListener(type, event => {
+            if (isFilm(event.target)) handler(event.target);
         }, true);
-        root.addEventListener('playing', event => {
-            if (!isFilm(event.target)) return;
-            startedAt ||= Date.now();
-            clear();
-        }, true);
-        for (const type of ['seeking', 'pause']) {
-            root.addEventListener(type, event => { if (isFilm(event.target)) clear(); }, true);
-        }
-        root.addEventListener('waiting', event => {
-            const video = event.target;
-            if (!isFilm(video) || video.seeking || !startedAt || stallTimer) return;
-            stallTimer = setTimeout(() => {
-                stallTimer = null;
-                if (video.paused || video.readyState > 2) return;
-                const now = Date.now();
-                stalls.push(now);
-                while (stalls.length && now - stalls[0] > STALL_WINDOW_MS) stalls.shift();
-                if (stalls.length >= 2) stepDown();
-            }, STALL_MS);
-        }, true);
+        on('play', () => {
+            if (started || startTimer) return;
+            startTimer = setTimeout(() => { startTimer = null; stepDown(); }, START_LIMIT_MS);
+        });
+        on('playing', video => {
+            film = video;
+            started = true;
+            // Playing again (a retry in the same frame): a later stall may give it up anew.
+            gaveUp = false;
+            clearTimeout(startTimer);
+            startTimer = null;
+            endStall();
+        });
+        on('pause', () => {
+            clearTimeout(startTimer);
+            startTimer = null;
+            endStall(false);
+        });
+        on('seeking', () => endStall(false));
+        on('waiting', video => {
+            if (video.seeking) return;
+            // Venom's engine switch builds a new element for the same film.
+            if (video !== film) endStall(false);
+            film = video;
+            beginStall();
+        });
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) endStall(false);
+            else if (stalled()) beginStall();
+        });
+    }
+
+    // Once per frame load and film start: player-cleaner (isolated world) hears the event
+    // on the shared document and reports PLAYER_PLAYBACK_FAILED to the page.
+    function reportPlaybackStalled() {
+        try { document.dispatchEvent(new Event(PLAYBACK_STALLED_EVENT)); } catch { /* The page keeps this source. */ }
     }
 
     // Venom plays DASH (`dash`, or `dasha` for AV1) before HLS. Its DASH engine, dash.js
@@ -612,14 +727,15 @@
         watchStalls(document, video => Boolean(active?.media) && video === active.media, () => {
             const hls = active;
             const own = hls && stateOf(hls);
-            if (!hls || !own || savedHeight() || own.auto || hls.autoLevelEnabled) return;
+            if (!hls || !own || savedHeight() || own.auto || hls.autoLevelEnabled) return false;
             const list = rungs(hls);
             const current = list.findIndex(item => item.index === hls.loadLevel);
             const lower = current >= 0 ? list[current + 1] : null;
-            if (!lower) return;
+            if (!lower) return false;
             own.steppedDown = true;
             hls.currentLevel = lower.index;
             render();
+            return true;
         });
     }
 

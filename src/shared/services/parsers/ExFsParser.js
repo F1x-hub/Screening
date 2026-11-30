@@ -10,7 +10,9 @@ class ExFsParser extends BaseParserService {
         super({
             id: 'exfs',
             name: 'Ex-FS',
-            baseUrl: 'https://ex-fs.net'
+            baseUrl: 'https://ex-fs.net',
+            // The film's page on the site, kept across page loads (never its streams).
+            persistentSearchTTL: 12 * 60 * 60 * 1000
         });
     }
 
@@ -48,6 +50,11 @@ class ExFsParser extends BaseParserService {
                     console.warn(`[${this.name}] Search page ${page} failed; keeping earlier results`);
                     break;
                 }
+                // A page with none of the site's search markup (a challenge, a stub, a
+                // redesign) means the parser no longer reads the site, not "no such film".
+                if (page === 1 && !ExFsParser.looksLikeSearchPage(html)) {
+                    throw BaseParserService.searchFailure('markup', `${this.name} answered a page without its search markup`);
+                }
                 const pageResult = this.parseSearchPage(html, title);
                 matches.push(...pageResult.matches);
                 best = this.pickSearchResult(matches, title, targetYear, mediaType);
@@ -64,6 +71,11 @@ class ExFsParser extends BaseParserService {
             console.error(`[${this.name}] Search error:`, error);
             throw error;
         }
+    }
+
+    /** Whether an answer is the site's own DLE page: result cards, the content block or its search form. */
+    static looksLikeSearchPage(html) {
+        return /dle-content|srx-|SeaRchresult|do=search|name=["']?story/i.test(String(html || ''));
     }
 
     /** Upper bound of search pages read for one title (30 results each). */

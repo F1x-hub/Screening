@@ -1,7 +1,9 @@
 /** Movie-only, session-backed HDRezka source. Never cache signed stream URLs. */
 class HdrezkaParser extends BaseParserService {
     constructor({ service } = {}) {
-        super({ id: 'hdrezka', name: 'HDRezka', baseUrl: 'https://hdrezka.co', cacheTTL: 60000 });
+        super({ id: 'hdrezka', name: 'HDRezka', baseUrl: 'https://hdrezka.co', cacheTTL: 60000,
+            // The film's public page, kept across page loads; signed streams never are.
+            persistentSearchTTL: 12 * 60 * 60 * 1000 });
         this.service = service || new HdrezkaSessionService();
         this.accessRequired = false;
         this.preferredTranslations = new Map();
@@ -117,6 +119,7 @@ class HdrezkaParser extends BaseParserService {
                 HDREZKA_INVALID_RESPONSE: 'HDRezka вернула неожиданный ответ вместо данных потока.',
                 HDREZKA_HLS_UNAVAILABLE: 'Не удалось загрузить HLS-плеер HDRezka в этом браузере.',
                 HDREZKA_HLS_FAILED: 'Браузер не смог воспроизвести HLS-поток HDRezka. Повторите запуск или выберите другой источник.',
+                HDREZKA_PLAYBACK_STALLED: 'Видео HDRezka остановилось и не продолжается даже в низком качестве. Выберите другой источник.',
                 HDREZKA_RESOLVER_SETUP_FAILED: 'Не удалось подготовить обработчик потока HDRezka.',
                 HDREZKA_RESOLVE_FAILED: 'Видеосервер HDRezka не ответил вовремя. Повторите запуск.',
                 HDREZKA_RESOLVER_RESPONSE_FAILED: 'Не удалось получить HLS-поток с видеосервера HDRezka. Повторите запуск позже.',
@@ -186,6 +189,8 @@ class HdrezkaParser extends BaseParserService {
                 }, { once: true });
             };
             let stopStallWatch = () => {};
+            let filmPlayed = false;
+            video.addEventListener('playing', () => { filmPlayed = true; }, { once: true });
             const load = async (height, position, paused) => {
                 const request = ++version;
                 phase = 'streams';
@@ -256,9 +261,22 @@ class HdrezkaParser extends BaseParserService {
                 video.dataset.previewFramesKey = `hdrezka:${details.movieId}:${details.activeTranslationId}`;
                 stopStallWatch();
                 stopStallWatch = window.HlsPlaybackFactory.watchStalls?.(video, () => {
+                    // A newer load (this step, a dub, a press) is already under way.
+                    if (!active() || request !== version) return true;
                     const lower = variants[variants.indexOf(chosen) - 1];
-                    if (qualityChosen || !lower || !active() || request !== version) return;
+                    if (qualityChosen || !lower) return false;
                     void load(lower.height, video.currentTime, video.paused).catch(fail);
+                    return true;
+                }, {
+                    // A lower quality or another dub of a film that has played continues it.
+                    started: filmPlayed,
+                    // The lowest quality still does not play: the page moves to the next
+                    // source at the same moment (onLifecycleState → handleWatchSourceFailure).
+                    onStuck: () => {
+                        if (!active() || request !== version) return;
+                        transport?.destroy();
+                        fail({ code: 'HDREZKA_PLAYBACK_STALLED' });
+                    }
                 }) || (() => {});
                 offerPreview(variants, chosen, request);
                 persist(chosen.height);

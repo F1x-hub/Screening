@@ -7,6 +7,18 @@
         : (typeof chrome !== 'undefined' && chrome.runtime?.getURL
             ? import(chrome.runtime.getURL('src/shared/services/player/PlayerLocale.js')).then(() => window.PlayerLocale?.init()).catch(() => false)
             : Promise.resolve(false));
+    // hls.js (≈0.5 MB) serves only the hover preview: it is no longer injected into
+    // every provider frame but loaded once, the first time a preview needs it.
+    let frameHlsLoad = null;
+    const loadFrameHls = () => {
+        if (typeof Hls !== 'undefined') return Promise.resolve(Hls);
+        frameHlsLoad ||= typeof chrome !== 'undefined' && chrome.runtime?.getURL
+            ? import(chrome.runtime.getURL('src/shared/lib/hls.min.js'))
+                .then(() => (typeof Hls !== 'undefined' ? Hls : null))
+                .catch(() => null)
+            : Promise.resolve(null);
+        return frameHlsLoad;
+    };
 
     // The product's icon set, 20px = 1:1. Drawings are written here by
     // scripts/icon-set/build.cjs; sizes come from the styles below.
@@ -75,6 +87,9 @@
     let nativeSelectionReportTimer = null;
     let nativeSelectionListenerInstalled = false;
     let nativeSelectionOperation = null;
+    // «С начала» from the host page (PLAYER_RESTART): { seasonNumber, episodeNumber,
+    // expiresAt, applied }. While it lasts no saved position is restored.
+    let hostRestartRequest = null;
     let canonicalSelectionContext = null;
     let canonicalSelectionReady = false;
     let canonicalSelectionStabilizingUntil = 0;
@@ -377,10 +392,126 @@
         postToHost({ type: 'PLAYER_PLAYBACK_STARTED' });
     };
     document.addEventListener('timeupdate', onPlaybackProgress, true);
+    // After the film has started, a frame whose video fails for good or loses its stream
+    // tells the host (PLAYER_PLAYBACK_FAILED), which moves to the next source at the same
+    // moment. A stall with the stream still there is provider-ad-guard's to judge (it steps
+    // the quality down first) and goes out through reportPlaybackStalled. Each failure is
+    // looked at again after a while: Venom rebuilds its element after a decode error, and a
+    // provider moving to the next episode empties the element before it loads the next.
+    // Reported once per start; the host's PLAYER_START begins a new one.
+    const PLAYBACK_ERROR_RECHECK_MS = 8000;
+    const PLAYBACK_EMPTIED_RECHECK_MS = 15000;
+    let playbackFailureReported = false;
+    let playbackFailureCheck = null;
+    let lastPlaybackPosition = 0;
+    const reportPlaybackFailure = reason => {
+        if (playbackFailureReported || !playbackStartReported || !isProviderFrame()) return false;
+        playbackFailureReported = true;
+        postToHost({ type: 'PLAYER_PLAYBACK_FAILED', reason, position: Math.max(0, Math.floor(lastPlaybackPosition)) });
+        return true;
+    };
+    const contentVideoNow = () => permanentVideo || findContentVideo();
+    const schedulePlaybackFailureCheck = (reason, delayMs, stillFailed) => {
+        if (playbackFailureReported || !playbackStartReported || playbackFailureCheck) return;
+        playbackFailureCheck = setTimeout(() => {
+            playbackFailureCheck = null;
+            // Hidden: Chrome holds media back, nothing can be judged until it is seen again.
+            if (document.hidden) { schedulePlaybackFailureCheck(reason, delayMs, stillFailed); return; }
+            if (stillFailed(contentVideoNow())) reportPlaybackFailure(reason);
+        }, delayMs);
+    };
+    document.addEventListener('timeupdate', event => {
+        const video = event.target;
+        if (!playbackStartReported || video?.tagName !== 'VIDEO' || !isContentVideo(video) || video.seeking) return;
+        lastPlaybackPosition = Number(video.currentTime) || lastPlaybackPosition;
+    }, true);
+    document.addEventListener('error', event => {
+        if (event.target?.tagName !== 'VIDEO' || !isContentVideo(event.target)) return;
+        schedulePlaybackFailureCheck('media-error', PLAYBACK_ERROR_RECHECK_MS,
+            video => !video || (Boolean(video.error) && video.error.code !== 1 && !(video.readyState > 2 && !video.paused)));
+    }, true);
+    document.addEventListener('emptied', event => {
+        if (event.target?.tagName !== 'VIDEO' || !isContentVideo(event.target)) return;
+        // Still nothing to load: no address, or the element gave up finding one
+        // (NETWORK_NO_SOURCE). A stream that loads slowly is a stall, not this.
+        schedulePlaybackFailureCheck('source-emptied', PLAYBACK_EMPTIED_RECHECK_MS,
+            video => !video || (video.readyState === 0 && (!video.currentSrc || video.networkState === 3)));
+    }, true);
+    // provider-ad-guard (MAIN world) gives a stalled film up on the shared document once its
+    // quality is the lowest (its watchStalls: 20 s stopped in one go or in two minutes).
+    const reportPlaybackStalled = () => reportPlaybackFailure('playback-stalled');
+    document.addEventListener('movie-extension-playback-stalled', reportPlaybackStalled);
+    window.addEventListener('message', event => {
+        if (event.data?.type !== 'PLAYER_START' || !isTrustedHostMessage(event)) return;
+        clearTimeout(playbackFailureCheck);
+        playbackFailureCheck = null;
+        playbackFailureReported = false;
+        lastPlaybackPosition = 0;
+        playbackStartProgressAt = 0;
+        playbackStartBuffered = 0;
+    });
+    // Until the film starts, the host's limit is short. An advert playing in its own
+    // element, or the film's own stream still loading while it tries to play, is
+    // progress (PLAYER_START_PROGRESS) and moves that limit on, at most every few seconds.
+    const PLAYBACK_START_PROGRESS_GAP_MS = 3000;
+    let playbackStartProgressAt = 0;
+    let playbackStartBuffered = 0;
+    const reportPlaybackStartProgress = () => {
+        const now = Date.now();
+        if (playbackStartReported || !isProviderFrame() || now - playbackStartProgressAt < PLAYBACK_START_PROGRESS_GAP_MS) return;
+        playbackStartProgressAt = now;
+        postToHost({ type: 'PLAYER_START_PROGRESS' });
+    };
+    const isGhostVideo = video => video.dataset?.ghost === 'true' || video.classList?.contains('ghost-video');
+    document.addEventListener('timeupdate', event => {
+        const video = event.target;
+        if (playbackStartReported || video?.tagName !== 'VIDEO' || isGhostVideo(video) || video.paused) return;
+        const duration = Number(video.duration);
+        const shortClip = Number.isFinite(duration) && duration > 0 && duration < MIN_CONTENT_DURATION_S;
+        if (!isContentVideo(video) || shortClip) reportPlaybackStartProgress();
+    }, true);
+    document.addEventListener('progress', event => {
+        const video = event.target;
+        if (playbackStartReported || video?.tagName !== 'VIDEO' || video.paused || !isContentVideo(video)) return;
+        let end = 0;
+        try { if (video.buffered.length) end = video.buffered.end(video.buffered.length - 1); } catch { /* Nothing buffered yet. */ }
+        if (!(end > playbackStartBuffered)) return;
+        playbackStartBuffered = end;
+        reportPlaybackStartProgress();
+    }, true);
+    // The picture the film really plays, for the host's choice of the best source for this
+    // title (SourceQualityMemory): the content video's height after 20 s of plain watching
+    // (adaptive players start low), and again whenever it plays higher. Numbers only.
+    const PLAYBACK_QUALITY_SETTLE_S = 20;
+    const freshPlaybackQuality = () => ({ video: null, played: 0, lastTime: null, best: 0 });
+    let playbackQuality = freshPlaybackQuality();
+    const onPlaybackQualityProgress = event => {
+        const video = event.target;
+        if (!playbackStartReported || video?.tagName !== 'VIDEO' || video.dataset?.ghost === 'true'
+            || !isProviderFrame() || !isContentVideo(video)) return;
+        // Venom's engine switch builds a new element: the watching time carries over.
+        if (playbackQuality.video !== video) Object.assign(playbackQuality, { video, lastTime: null });
+        const time = Number(video.currentTime) || 0;
+        const step = playbackQuality.lastTime === null ? 0 : time - playbackQuality.lastTime;
+        playbackQuality.lastTime = time;
+        if (video.paused || video.seeking || document.hidden || step <= 0 || step > 2) return;
+        playbackQuality.played += step;
+        if (playbackQuality.played < PLAYBACK_QUALITY_SETTLE_S) return;
+        // Wide films are shorter than their rung (3840×1606 is 2160p): compare widths too.
+        const height = Math.max(Number(video.videoHeight) || 0, Math.round((Number(video.videoWidth) || 0) * 9 / 16));
+        if (!(height >= 100 && height <= 4320) || height <= playbackQuality.best) return;
+        playbackQuality.best = height;
+        postToHost({ type: 'PLAYER_PLAYBACK_QUALITY', height });
+    };
+    document.addEventListener('timeupdate', onPlaybackQualityProgress, true);
+    document.addEventListener('seeking', event => {
+        if (event.target === playbackQuality.video) playbackQuality.lastTime = null;
+    }, true);
     // Every start the host asks for is confirmed afresh by its own progress.
     const resetPlaybackStartReport = () => {
         playbackStartReported = false;
         playbackStartBaseline = null;
+        playbackQuality = freshPlaybackQuality();
         scheduleRegionBlockCheck([3000, 8000, 15000]);
     };
 
@@ -3638,12 +3769,20 @@
                     if (!isProgressScopeCurrent()) return;
                     const key = getProgressKey();
                     loadedProgressKey = key;
+                    // The viewer asked to start over: the saved place is dropped, not used.
+                    if (hostRestartRequest && Date.now() <= hostRestartRequest.expiresAt) {
+                        localStorage.removeItem(key);
+                        return;
+                    }
                     const savedTime = parseFloat(localStorage.getItem(key));
                     if (savedTime && !isNaN(savedTime) && media.duration) {
                         // Sanity check
                         if (savedTime < media.duration - 5) {
                             // Restore with -10 seconds rewind for context
-                            media.currentTime = Math.max(0, savedTime - 10);
+                            const target = Math.max(0, savedTime - 10);
+                            media.currentTime = target;
+                            // The page shows «Продолжаем с … · С начала» for a film's own media.
+                            if (media.duration >= MIN_CONTENT_DURATION_S) postToHost({ type: 'PLAYER_RESUMED', timestamp: Math.floor(target) });
                         }
                     }
                 };
@@ -4291,6 +4430,62 @@
                     clearTimeout(seekReportTimer);
                     window.removeEventListener('pagehide', reportNow);
                 });
+
+                // The end of the host's episode, for its «Следующая серия через 10 сек»: a
+                // real `ended` of the content video, or its position in the last
+                // EPISODE_END_MARGIN_S of more than two minutes (Venom and Allplay do not
+                // always fire `ended`). Only in canonical mode, for the episode the host
+                // asked for and this frame confirmed playing, never during a host request or
+                // a broadcast. Reported once per loaded episode; a seek back undoes it.
+                const EPISODE_END_MARGIN_S = 3;
+                let episodeEndReported = false;
+                const playingEpisodeKey = () => {
+                    const seasonNumber = readNativeSelectionNumber(loadedMenuEpisode?.season);
+                    const episodeNumber = readNativeSelectionNumber(loadedMenuEpisode?.episode);
+                    if (seasonNumber && episodeNumber) return selectionKey({ seasonNumber, episodeNumber });
+                    return selectionKey(readNativeProviderSelection());
+                };
+                const episodeTiming = () => {
+                    const described = Number(window.PlayerMediaControls?.Timeline?.describe?.(media)?.duration);
+                    const duration = Number.isFinite(described) && described > 0 ? described : Number(media.duration);
+                    return { duration, time: Number(media.currentTime) || 0 };
+                };
+                const reportEpisodeEnd = (reason) => {
+                    if (episodeEndReported || broadcastState || !isProviderFrame() || !canonicalPickerRequested
+                        || !canonicalSelectionContext || nativeSelectionOperation) return;
+                    if (!canonicalSelectionConfirmed && !canonicalSelectionReady) return;
+                    if (!isContentVideo(media)) return;
+                    const hostKey = selectionKey(canonicalSelectionContext);
+                    if (!hostKey || playingEpisodeKey() !== hostKey) return;
+                    const { duration, time } = episodeTiming();
+                    if (!Number.isFinite(duration) || duration <= 0) return;
+                    if (reason === 'ended'
+                        ? duration < MIN_CONTENT_DURATION_S
+                        : duration <= 120 || time < duration - EPISODE_END_MARGIN_S) return;
+                    episodeEndReported = true;
+                    postToHost({
+                        type: 'PLAYER_EPISODE_ENDED',
+                        reason,
+                        seasonNumber: canonicalSelectionContext.seasonNumber,
+                        episodeNumber: canonicalSelectionContext.episodeNumber,
+                        providerId: canonicalSelectionContext.providerId || null,
+                        currentTime: reason === 'ended' ? duration : time,
+                        duration
+                    });
+                };
+                media.addEventListener('ended', () => reportEpisodeEnd('ended'));
+                media.addEventListener('timeupdate', () => {
+                    if (!media.seeking) reportEpisodeEnd('near-end');
+                });
+                media.addEventListener('seeked', () => {
+                    if (!episodeEndReported) return;
+                    const { duration, time } = episodeTiming();
+                    if (!Number.isFinite(duration) || time >= duration - EPISODE_END_MARGIN_S - 2) return;
+                    episodeEndReported = false;
+                    postToHost({ type: 'PLAYER_EPISODE_RESUMED' });
+                });
+                // Another episode in the same element (Allplay swaps the stream) ends anew.
+                media.addEventListener('loadedmetadata', () => { episodeEndReported = false; });
             };
             reportProgressToHost(video);
 
@@ -6314,6 +6509,7 @@
                     // A parser may offer a lighter stream of the same film for previews.
                     getPreviewSource: () => permanentVideo?._movieExtensionPreview || null,
                     HlsClass: (typeof Hls !== 'undefined') ? Hls : null,
+                    loadHls: loadFrameHls,
                 });
             }
 
@@ -6748,6 +6944,8 @@
             startProviderVideo();
         } else if (event.data.type === 'RESTORE_PROGRESS') {
             requestHostResume(event.data);
+        } else if (event.data.type === 'PLAYER_RESTART') {
+            requestHostRestart(event.data);
         }
     });
 
@@ -6802,12 +7000,14 @@
             return false;
         }
         console.info('[MovieExtension] Resumed at the saved position', { target: Math.floor(target) });
+        postToHost({ type: 'PLAYER_RESUMED', timestamp: Math.floor(target) });
         return true;
     }
 
     function requestHostResume(data) {
         const timestamp = Math.floor(Number(data?.timestamp) || 0);
         if (timestamp <= 0) return;
+        if (hostRestartRequest && Date.now() <= hostRestartRequest.expiresAt) return;
         const number = value => {
             const parsed = readNativeSelectionNumber(value);
             return parsed > 0 ? parsed : null;
@@ -6821,12 +7021,64 @@
         applyHostResume();
     }
 
+    // ─── «С начала» (PLAYER_RESTART) ──────────────────────────────────────
+    // The host's «С начала» (the hero button, or the resume hint over the player): the
+    // content video goes to 0 once its media shows the named episode, its local saved
+    // position is dropped, and no resume (local or RESTORE_PROGRESS) runs while the
+    // request lasts. Sent before PLAYER_START, or to a player already playing.
+    const HOST_RESTART_WINDOW_MS = 45000;
+
+    function applyHostRestart(media = permanentVideo || findContentVideo()) {
+        const request = hostRestartRequest;
+        if (!request || request.applied || !media || broadcastState) return false;
+        if (Date.now() > request.expiresAt) {
+            hostRestartRequest = null;
+            return false;
+        }
+        const duration = Number(media.duration);
+        if (media.readyState < 1 || !Number.isFinite(duration) || duration < MIN_CONTENT_DURATION_S) return false;
+        if (request.seasonNumber != null && request.episodeNumber != null) {
+            const shown = readFrameEpisode();
+            if (shown && (shown.seasonNumber !== request.seasonNumber
+                || shown.episodeNumber !== request.episodeNumber)) return false;
+        }
+        request.applied = true;
+        if ((Number(media.currentTime) || 0) > 1) {
+            try {
+                media.currentTime = 0;
+            } catch {
+                request.applied = false;
+                return false;
+            }
+        }
+        console.info('[MovieExtension] Started over at the host page request');
+        return true;
+    }
+
+    function requestHostRestart(data) {
+        if (broadcastState) return;
+        const number = value => {
+            const parsed = readNativeSelectionNumber(value);
+            return parsed > 0 ? parsed : null;
+        };
+        hostResumeRequest = null;
+        hostRestartRequest = {
+            seasonNumber: number(data?.seasonNumber),
+            episodeNumber: number(data?.episodeNumber),
+            expiresAt: Date.now() + HOST_RESTART_WINDOW_MS,
+            applied: false
+        };
+        applyHostRestart();
+    }
+
     // A provider (Venom, Allplay) can build the content media after the request
     // arrived, or load the requested episode's media only after the host moved it.
     const onHostResumeMedia = event => {
-        if (!hostResumeRequest || event.target?.tagName !== 'VIDEO') return;
+        if ((!hostResumeRequest && !hostRestartRequest) || event.target?.tagName !== 'VIDEO') return;
         const media = permanentVideo || findContentVideo();
-        if (event.target === media) applyHostResume(media);
+        if (event.target !== media) return;
+        if (hostRestartRequest) applyHostRestart(media);
+        else applyHostResume(media);
     };
     ['loadedmetadata', 'durationchange', 'playing'].forEach(type => {
         document.addEventListener(type, onHostResumeMedia, true);

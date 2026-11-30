@@ -255,41 +255,148 @@ function setup(options = {}) {
             'torrent sessions do not consume the provider estimate');
     }
 
-    // Qualities that are separate streams: hls.js cannot step down between them.
+    // Qualities that are separate streams: hls.js cannot step down between them. The ladder
+    // runs on a fake clock: a step down first, the source given up only at the lowest one.
     {
-        const listeners = {};
-        const film = {
-            paused: false, seeking: false, readyState: 2,
-            addEventListener: (type, handler) => { listeners[type] = handler; },
-            removeEventListener: type => { delete listeners[type]; }
+        const clock = (() => {
+            let now = 0; let seq = 0; const timers = new Map();
+            return {
+                now: () => now,
+                setTimeout(fn, ms) { const id = ++seq; timers.set(id, { at: now + (ms || 0), fn }); return id; },
+                clearTimeout(id) { timers.delete(id); },
+                advance(ms) {
+                    const end = now + ms;
+                    for (;;) {
+                        let next = null;
+                        for (const [id, timer] of timers) if (timer.at <= end && (!next || timer.at < next[1].at)) next = [id, timer];
+                        if (!next) break;
+                        timers.delete(next[0]); now = next[1].at; next[1].fn();
+                    }
+                    now = end;
+                },
+                pending: () => timers.size
+            };
+        })();
+        const doc = new EventTarget();
+        doc.hidden = false;
+        const clocked = vm.createContext({ console, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout,
+            Date: { now: clock.now }, document: doc, CustomEvent, EventTarget, localStorage, URL });
+        vm.runInContext(factorySource, clocked);
+        const ladder = clocked.HlsPlaybackFactory;
+        class Film extends EventTarget {
+            constructor() { super(); Object.assign(this, { paused: false, seeking: false, ended: false, readyState: 4 }); }
+            fire(type) { this.dispatchEvent(new Event(type)); }
+            stop() { this.readyState = 2; this.fire('waiting'); }
+            go() { this.readyState = 4; this.fire('playing'); }
+        }
+        const watch = ({ rungs = 0, started } = {}) => {
+            const film = new Film();
+            const log = { steps: [], stuck: [] };
+            let left = rungs;
+            const dispose = ladder.watchStalls(film, () => {
+                if (left <= 0) return false;
+                left -= 1;
+                log.steps.push(clock.now());
+                return true;
+            }, { onStuck: ({ reason }) => log.stuck.push([clock.now(), reason]), started });
+            const t0 = clock.now();
+            const at = () => clock.now() - t0;
+            return { film, log, dispose, at, t0 };
         };
-        const realSetTimeout = context.setTimeout;
-        const timers = [];
-        context.setTimeout = handler => { timers.push(handler); return timers.length; };
-        let reports = 0;
-        const stop = factory.watchStalls(film, () => { reports += 1; });
-        const stall = () => { listeners.waiting(); timers.pop()(); };
-        listeners.waiting();
-        assert.equal(timers.length, 0, 'loading before the first frame is not a stall');
-        listeners.playing();
-        stall();
-        assert.equal(reports, 0, 'one stall is bad luck');
-        listeners.playing();
-        film.seeking = true;
-        listeners.waiting();
-        assert.equal(timers.length, 0, 'a seek is not a stall');
-        film.seeking = false;
-        stall();
-        assert.equal(reports, 1, 'the second one is a connection that does not keep up');
-        stop();
-        assert.deepEqual(Object.keys(listeners), []);
 
-        const slow = factory.watchStalls(film, () => { reports += 1; });
-        listeners.play();
-        timers.pop()();
-        assert.equal(reports, 2, 'so is a start that takes too long');
-        slow();
-        context.setTimeout = realSetTimeout;
+        // One stall is bad luck; a seek and the time before the first frame are not stalls.
+        {
+            const { film, log, dispose } = watch({ rungs: 3 });
+            film.stop();
+            clock.advance(30_000);
+            assert.deepEqual(log.steps, [], 'loading before the first frame is not a stall');
+            film.go();
+            film.stop(); clock.advance(4000); film.go();
+            assert.equal(log.steps.length, 0, 'one stall is bad luck');
+            film.seeking = true; film.stop(); clock.advance(10_000); film.seeking = false; film.go();
+            assert.equal(log.steps.length, 0, 'a seek is not a stall');
+            clock.advance(20_000);
+            film.stop(); clock.advance(4000); film.go();
+            assert.equal(log.steps.length, 1, 'the second long one is a connection that does not keep up');
+            dispose();
+            assert.equal(clock.pending(), 0, 'stopping leaves no timer');
+        }
+        // A start that takes too long steps down; it is the start lifecycle's job to give up.
+        {
+            const { film, log, dispose } = watch({ rungs: 0 });
+            film.readyState = 1; film.fire('play');
+            clock.advance(60_000);
+            assert.deepEqual(log.stuck, [], 'never given up before the first frame');
+            dispose();
+            const slow = watch({ rungs: 1 });
+            slow.film.readyState = 1; slow.film.fire('play'); clock.advance(13_000);
+            assert.equal(slow.log.steps.length, 1, 'so is a start that takes too long');
+            slow.dispose();
+        }
+        // An endless stall: steps down every 8 s, then gives up 20 s after the last step.
+        {
+            const { film, log, dispose, t0 } = watch({ rungs: 2 });
+            film.fire('play'); film.go(); clock.advance(30_000);
+            film.stop(); clock.advance(300_000);
+            assert.deepEqual(log.steps.map(time => time - t0), [38_000, 46_000]);
+            assert.deepEqual(log.stuck.map(([time, reason]) => [time - t0, reason]), [[66_000, 'stall']]);
+            dispose();
+        }
+        // Without lower qualities the same stall gives up after 20 s; never twice.
+        {
+            const { film, log, dispose, t0 } = watch({ rungs: 0 });
+            film.go(); clock.advance(10_000);
+            film.stop(); clock.advance(60_000); film.go(); film.stop(); clock.advance(60_000);
+            assert.deepEqual(log.stuck.map(([time]) => time - t0), [30_000]);
+            dispose();
+        }
+        // Many short stalls: 2 s every 10 s steps down on the stopped share, then gives up at the floor.
+        {
+            const { film, log, dispose, at } = watch({ rungs: 1 });
+            film.go();
+            for (let i = 0; i < 30 && !log.stuck.length; i += 1) { clock.advance(8000); film.stop(); clock.advance(2000); film.go(); }
+            assert.equal(log.steps.length, 1, 'one step down');
+            assert.equal(log.stuck.length, 1, 'then given up');
+            assert.equal(log.stuck[0][1], 'share');
+            assert.ok(at() <= 200_000, `within about three minutes (${at()} ms)`);
+            dispose();
+        }
+        // The viewer's pause, a hidden page and a watcher without onStuck never give up.
+        {
+            const paused = watch({ rungs: 0 });
+            paused.film.go(); paused.film.stop(); clock.advance(5000);
+            paused.film.paused = true; paused.film.fire('pause'); clock.advance(120_000);
+            assert.deepEqual(paused.log.stuck, [], 'paused by the viewer');
+            paused.dispose();
+
+            const unseen = watch({ rungs: 0 });
+            unseen.film.go(); unseen.film.stop(); clock.advance(5000);
+            doc.hidden = true; doc.dispatchEvent(new Event('visibilitychange'));
+            clock.advance(120_000);
+            assert.deepEqual(unseen.log.stuck, [], 'hidden page');
+            doc.hidden = false; doc.dispatchEvent(new Event('visibilitychange'));
+            clock.advance(21_000);
+            assert.equal(unseen.log.stuck.length, 1, 'the stop counts again once the page is seen, from that moment');
+            unseen.dispose();
+
+            const film = new Film();
+            let steps = 0;
+            const plain = ladder.watchStalls(film, () => { steps += 1; });
+            film.go(); film.stop(); clock.advance(300_000);
+            assert.ok(steps >= 2, 'an old caller still gets its step downs');
+            plain();
+        }
+        // A watcher built mid-film (a lower quality of the same film) counts a stop already under way.
+        {
+            const film = new Film();
+            film.readyState = 0;
+            const stuck = [];
+            const start = clock.now();
+            const stop = ladder.watchStalls(film, () => false, { started: true, onStuck: () => stuck.push(clock.now() - start) });
+            clock.advance(25_000);
+            assert.deepEqual(stuck, [20_000]);
+            stop();
+        }
     }
 
     console.log('✅ HlsPlaybackFactory recovery tests passed');

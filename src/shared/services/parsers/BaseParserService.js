@@ -1,3 +1,11 @@
+// A search that found nothing is not asked again for this long; a failed one always is.
+const PARSER_SEARCH_MISS_TTL_MS = 3 * 60 * 1000;
+const PARSER_SEARCH_MISS_LIMIT = 300;
+// One broken provider is written to PlayerMetrics at most this often per page.
+const PARSER_SEARCH_FAIL_GAP_MS = 10 * 60 * 1000;
+const PARSER_SEARCH_STORE_PREFIX = 'parserSearchCacheV1:';
+const PARSER_SEARCH_STORE_LIMIT = 150;
+
 /**
  * BaseParserService - Abstract base class for all video source parsers.
  * All parsers MUST extend this class and implement search() and getVideoSources().
@@ -12,8 +20,10 @@ class BaseParserService {
      * @param {string} config.baseUrl - Base URL of the source website
      * @param {number} [config.cacheTTL=3600000] - Cache TTL in ms (default: 1 hour)
      * @param {number} [config.requestTimeoutMs=8000] - Per-request network deadline in ms
+     * @param {number} [config.persistentSearchTTL=0] - How long a found provider page is
+     *   kept in `chrome.storage.local` across page loads; 0 keeps it in memory only
      */
-    constructor({ id, name, baseUrl, cacheTTL = 3600000, requestTimeoutMs = 8000 }) {
+    constructor({ id, name, baseUrl, cacheTTL = 3600000, requestTimeoutMs = 8000, persistentSearchTTL = 0 }) {
         if (new.target === BaseParserService) {
             throw new TypeError('BaseParserService is abstract and cannot be instantiated directly');
         }
@@ -42,6 +52,14 @@ class BaseParserService {
         this._sourceInFlight = new Map();
         /** @private @type {number} */
         this._cacheGeneration = 0;
+        /** @private @type {Map<string, number>} An honest "no such title", for a short while. */
+        this._searchMisses = new Map();
+        this.searchMissTTL = PARSER_SEARCH_MISS_TTL_MS;
+        this.persistentSearchTTL = persistentSearchTTL;
+        /** @private */
+        this._searchFailReportedAt = 0;
+        /** @private @type {Promise<void>} Serializes writes of the persistent search cache. */
+        this._persistQueue = Promise.resolve();
     }
 
     // ─── Abstract Methods (MUST be implemented) ───────────────────────
@@ -148,6 +166,13 @@ class BaseParserService {
                         // Keep the HLS instance on its media element so that menu can
                         // expose its quality choices without creating a second control.
                         video.dataset.playerProvider = this.id;
+                        // hls.js adapts by itself, so there is no step down here: a film that
+                        // still stops for good in plain view goes to the next source. A parser
+                        // with its own quality ladder (AnimeGo) replaces this watcher.
+                        video._movieExtensionStopStallWatch?.();
+                        video._movieExtensionStopStallWatch = factory.watchStalls?.(video, () => false, {
+                            onStuck: () => fail('playback-stalled')
+                        }) || null;
                     } else if (!hls) fail('unsupported');
                 };
 
@@ -722,17 +747,31 @@ class BaseParserService {
             perf?.recordCall(this.getPerfCategory('SEARCH'), { cacheHit: true });
             return cached.data;
         }
+        const missedAt = this._searchMisses.get(cacheKey);
+        if (missedAt !== undefined && Date.now() - missedAt < this.searchMissTTL) {
+            perf?.recordCall(this.getPerfCategory('SEARCH'), { cacheHit: true });
+            return null;
+        }
 
         const inFlight = this._searchInFlight.get(cacheKey);
         if (inFlight) {
             perf?.recordCall(this.getPerfCategory('SEARCH'), { inFlightDedupHit: true });
             return inFlight;
         }
-        perf?.recordCall(this.getPerfCategory('SEARCH'));
         const cacheGeneration = this._cacheGeneration;
 
         const request = (async () => {
             try {
+                // A page found on an earlier visit; never after clearCache() on this page.
+                const stored = cacheGeneration === 0 ? await this._readStoredSearch(cacheKey) : null;
+                if (stored) {
+                    perf?.recordCall(this.getPerfCategory('SEARCH'), { cacheHit: true });
+                    if (cacheGeneration === this._cacheGeneration) {
+                        this._searchCache.set(cacheKey, { data: stored, timestamp: Date.now() });
+                    }
+                    return stored;
+                }
+                perf?.recordCall(this.getPerfCategory('SEARCH'));
                 let result = await this.search(title, year, options);
                 if (result && !this.verifySearchResult(result, title, year, options)) {
                     console.info('[BaseParserService] Rejected a result for a different title', {
@@ -742,15 +781,24 @@ class BaseParserService {
                     });
                     result = null;
                 }
-                // Parsers report a failed mirror or query as "no result", so a
-                // miss may be transient. Do not let it block a retry for the
-                // whole TTL; concurrent callers still share the in-flight request.
-                if (result && cacheGeneration === this._cacheGeneration) {
-                    this._searchCache.set(cacheKey, { data: result, timestamp: Date.now() });
+                if (cacheGeneration === this._cacheGeneration) {
+                    if (result) {
+                        this._searchCache.set(cacheKey, { data: result, timestamp: Date.now() });
+                        this._searchMisses.delete(cacheKey);
+                    } else if (!this.accessRequired) {
+                        // The provider answered and has no such title. A failure
+                        // (thrown below) or a pending access check is asked again.
+                        if (this._searchMisses.size >= PARSER_SEARCH_MISS_LIMIT) {
+                            this._searchMisses.delete(this._searchMisses.keys().next().value);
+                        }
+                        this._searchMisses.set(cacheKey, Date.now());
+                    }
                 }
+                if (this.persistentSearchTTL > 0) void this._writeStoredSearch(cacheKey, result);
                 return result;
             } catch (error) {
                 console.error('[BaseParserService] Search error:', globalThis.PlayerDiagnostics?.sanitizeError(error) || { category: 'unknown' });
+                this.noteSearchFailure(error);
                 return null;
             } finally {
                 if (this._searchInFlight.get(cacheKey) === request) {
@@ -761,6 +809,134 @@ class BaseParserService {
 
         this._searchInFlight.set(cacheKey, request);
         return request;
+    }
+
+    // ─── Search failures ──────────────────────────────────────────────
+
+    /**
+     * An error a parser throws when the provider answered with something its code no
+     * longer understands (`markup`), or refused the request (`token`, `http`).
+     * @param {'markup'|'parse'|'token'|'http'|'timeout'|'network'} reason
+     */
+    static searchFailure(reason, message = `search failed (${reason})`) {
+        const error = new Error(message);
+        error.searchFailure = reason;
+        return error;
+    }
+
+    /**
+     * What broke in a failed search, as a `PlayerMetrics` reason, or null when it is
+     * not the provider's fault (an access check the viewer has to pass, a cancelled race).
+     * @returns {'markup'|'parse'|'token'|'http'|'timeout'|'network'|null}
+     */
+    static classifySearchFailure(error) {
+        const explicit = error?.searchFailure;
+        if (['markup', 'parse', 'token', 'http', 'timeout', 'network'].includes(explicit)) return explicit;
+        if (/_ACCESS_REQUIRED$|_PREMIUM_REQUIRED$/.test(String(error?.code || ''))) return null;
+        const message = String(error?.message || error || '');
+        if (error?.name === 'TimeoutError' || /timed out|timeout/i.test(message)) return 'timeout';
+        if (error?.name === 'AbortError') return null;
+        if (Number.isInteger(error?.status) || /\b(?:answered|failed:?|status|HTTP)\s*\d{3}\b/i.test(message)) return 'http';
+        if (error?.name === 'TypeError' && /fetch|network|load failed/i.test(message)) return 'network';
+        return 'parse';
+    }
+
+    /**
+     * Writes a broken provider to `PlayerMetrics` as `searchFail`, so its health and
+     * the daily summary see it; never twice within PARSER_SEARCH_FAIL_GAP_MS.
+     * @returns {string|null} The reason written, or null.
+     */
+    noteSearchFailure(error) {
+        const reason = BaseParserService.classifySearchFailure(error);
+        if (!reason) return null;
+        const now = Date.now();
+        if (now - this._searchFailReportedAt < PARSER_SEARCH_FAIL_GAP_MS) return null;
+        this._searchFailReportedAt = now;
+        try { void globalThis.PlayerMetrics?.record?.('searchFail', { providerId: this.id, reason }); } catch { /* Metrics stay optional. */ }
+        return reason;
+    }
+
+    // ─── Search results kept across page loads ───────────────────────
+
+    /**
+     * What of a search result may be kept in storage: the provider's public page of the
+     * title and its labels, never a signed address. Null keeps the result in memory only.
+     * Parsers override this (and `fromStoredSearchResult`) to keep more.
+     * @returns {Object|null}
+     */
+    toStoredSearchResult(result) {
+        if (!BaseParserService.isStorablePageUrl(result?.url)) return null;
+        const stored = {};
+        for (const key of ['url', 'title', 'originalTitle', 'year', 'isSeries', 'type', 'kind', 'seasonNumber',
+            'animeId', 'parserId', 'source', 'titleVerified', 'query', 'queryYear']) {
+            const value = result[key];
+            if (value === null || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) stored[key] = value;
+            else if (typeof value === 'string' && value.length <= 500) stored[key] = value;
+        }
+        return stored;
+    }
+
+    /** @returns {Object|null} A stored result back as a search result. */
+    fromStoredSearchResult(stored) {
+        return stored && BaseParserService.isStorablePageUrl(stored.url) ? { ...stored } : null;
+    }
+
+    /** A plain https page: no credentials, no token, signature or expiry in it. */
+    static isStorablePageUrl(value) {
+        try {
+            const url = new URL(String(value || ''));
+            if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return false;
+            return ![...url.searchParams.keys()].some(key => /token|sign|hash|expire|auth|key|session/i.test(key));
+        } catch {
+            return false;
+        }
+    }
+
+    /** @private */
+    _storeKey() {
+        return `${PARSER_SEARCH_STORE_PREFIX}${this.id}`;
+    }
+
+    /** @private @returns {Promise<Object|null>} */
+    async _readStoredSearch(cacheKey) {
+        if (!(this.persistentSearchTTL > 0)) return null;
+        try {
+            const storage = globalThis.chrome?.storage?.local;
+            if (!storage) return null;
+            const entry = (await storage.get(this._storeKey()))?.[this._storeKey()]?.entries?.[cacheKey];
+            const age = Date.now() - Number(entry?.savedAt);
+            if (!(age >= 0 && age < this.persistentSearchTTL)) return null;
+            return this.fromStoredSearchResult(entry.result);
+        } catch {
+            return null;
+        }
+    }
+
+    /**
+     * Keeps a found page (or forgets the title's entry after a miss), the newest
+     * PARSER_SEARCH_STORE_LIMIT per provider.
+     * @private
+     */
+    _writeStoredSearch(cacheKey, result) {
+        const stored = result ? this.toStoredSearchResult(result) : null;
+        const task = async () => {
+            const storage = globalThis.chrome?.storage?.local;
+            if (!storage) return;
+            const key = this._storeKey();
+            const current = (await storage.get(key))?.[key];
+            const entries = current && typeof current.entries === 'object' && current.entries ? { ...current.entries } : {};
+            if (!stored && !(cacheKey in entries)) return;
+            if (stored) entries[cacheKey] = { savedAt: Date.now(), result: stored };
+            else delete entries[cacheKey];
+            const now = Date.now();
+            const kept = Object.entries(entries)
+                .filter(([, entry]) => now - Number(entry?.savedAt) < this.persistentSearchTTL)
+                .sort((left, right) => Number(right[1].savedAt) - Number(left[1].savedAt))
+                .slice(0, PARSER_SEARCH_STORE_LIMIT);
+            await storage.set({ [key]: { schema: 1, entries: Object.fromEntries(kept) } });
+        };
+        this._persistQueue = this._persistQueue.then(task, task).catch(() => {});
+        return this._persistQueue;
     }
 
     /**
@@ -914,6 +1090,7 @@ class BaseParserService {
     clearCache() {
         this._cacheGeneration += 1;
         this._searchCache.clear();
+        this._searchMisses.clear();
         this._searchInFlight.clear();
         this._sourceCache.clear();
         this._sourceInFlight.clear();

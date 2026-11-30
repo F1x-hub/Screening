@@ -1607,6 +1607,60 @@ body.player-modal-open {
     }
 }
 
+/* «Продолжаем с 1:12:30 · С начала»: a few seconds after the player resumed a saved
+   position. Top left, away from the provider's controls and the auto-next prompt. */
+.player-resume-hint {
+    position: absolute;
+    top: var(--space-md);
+    left: var(--space-md);
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    max-width: calc(100% - 2 * var(--space-md));
+    padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-md);
+    background: color-mix(in srgb, var(--ui-color-page) 86%, transparent);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--ui-color-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--elevation-2);
+    color: var(--ui-color-content);
+    font-size: var(--font-size-sm);
+    animation: autoNextSlideIn 240ms cubic-bezier(0.16, 1, 0.3, 1);
+    pointer-events: auto;
+}
+
+.player-resume-hint[hidden] {
+    display: none;
+}
+
+.player-resume-hint__text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.player-resume-hint__restart {
+    flex: 0 0 auto;
+    border-radius: var(--radius-md);
+    cursor: var(--cursor-pointer, pointer);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .player-resume-hint {
+        animation: none;
+    }
+}
+
+@media (max-width: 480px) {
+    .player-resume-hint {
+        top: var(--space-sm);
+        left: var(--space-sm);
+        max-width: calc(100% - 2 * var(--space-sm));
+    }
+}
+
 /* ==========================================================================
    Obsidian-Zinc Compact Season/Episode Picker (Phase 5B)
    ========================================================================== */

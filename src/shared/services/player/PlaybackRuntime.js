@@ -30,6 +30,9 @@ function createDefaultPlaybackRuntimeState(options = {}) {
 
         supportsTimestampResume: Boolean(options.supportsTimestampResume),
         supportsEnded: Boolean(options.supportsEnded),
+        // Who saw the end: null for the media element itself, 'FRAME_CONFIRMED' for a
+        // native-bridge frame's report on the host's confirmed episode.
+        endedSignal: options.endedSignal || null,
 
         mountToken: typeof options.mountToken === 'number' ? options.mountToken : 0,
 
@@ -197,17 +200,26 @@ function canAutoNext(params = {}) {
         return false;
     }
 
-    // 2. Confidence must be RELIABLE (Seasonvar only)
-    const confidence = runtime.progressConfidence || (typeof providerCapabilities?.getProgressConfidence === 'function' ? providerCapabilities.getProgressConfidence() : providerCapabilities?.progressConfidence);
-    if (confidence !== 'RELIABLE') {
+    const capability = name => (typeof providerCapabilities?.[name] === 'function'
+        ? providerCapabilities[name]()
+        : providerCapabilities?.[name]);
+
+    // 2. Confidence must be RELIABLE, or PARTIAL with the end reported by the
+    // extension's own script in a native-bridge frame for the host's confirmed
+    // episode (Alloha, Collaps, KinoGo, Ex-FS: PlaybackController.handleFrameEpisodeEnded).
+    const confidence = runtime.progressConfidence || capability('getProgressConfidence') || providerCapabilities?.progressConfidence;
+    const frameEnded = confidence === 'PARTIAL'
+        && runtime.endedSignal === 'FRAME_CONFIRMED'
+        && capability('getSelectionMode') === 'NATIVE_BRIDGE'
+        && Boolean(capability('supportsEpisodePicker'));
+    if (confidence !== 'RELIABLE' && !frameEnded) {
         return false;
     }
 
-    // 3. Provider must support direct season/episode and ended detection
+    // 3. Provider must reach the episode (directly, or through the native bridge)
+    // and detect its end
     if (providerCapabilities) {
-        const supportsDirect = typeof providerCapabilities.supportsDirectSeasonEpisode === 'function'
-            ? providerCapabilities.supportsDirectSeasonEpisode()
-            : Boolean(providerCapabilities.supportsDirectSeasonEpisode);
+        const supportsDirect = frameEnded || Boolean(capability('supportsDirectSeasonEpisode'));
         if (!supportsDirect) return false;
 
         const supportsEnded = typeof providerCapabilities.supportsEnded === 'function'

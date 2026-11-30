@@ -61,3 +61,40 @@ test('a remembered source that keeps failing here gives way to the healthiest on
     assert.equal(policy.select(values, { room: 'parser:exfs', health }), 'parser:exfs', 'a watch room still wins');
     assert.equal(policy.select(values, { last: 'parser:exfs' }), 'parser:exfs', 'without metrics the last source is kept');
 });
+
+test('a source that played a clearly better picture of this title moves ahead of a worse one', () => {
+    const values = ['parser:alloha', 'parser:collaps', 'parser:kinogo', 'parser:seasonvar', 'parser:veoveo'];
+    const film = { film: true };
+    // «Легенда №17»: Collaps 540p, KinoGo 1080p. KinoGo moves just ahead of Collaps, not of Alloha.
+    assert.deepEqual([...policy.rank(values, { ...film, quality: { collaps: 540, kinogo: 1080 } })],
+        ['parser:alloha', 'parser:kinogo', 'parser:collaps', 'parser:seasonvar', 'parser:veoveo']);
+    // Unknown is neutral: Alloha has no measurement and keeps its place ahead of a 1080p source.
+    assert.deepEqual([...policy.rank(values, { ...film, quality: { kinogo: 1080 } })], [...policy.rank(values, film)]);
+    // Not clearly better: 720p over 540p, 2160p over 1080p (capped), 1080p over 900p.
+    for (const quality of [{ collaps: 540, kinogo: 720 }, { collaps: 1080, kinogo: 2160 }, { collaps: 900, kinogo: 1080 }]) {
+        assert.deepEqual([...policy.rank(values, { ...film, quality })], [...policy.rank(values, film)], JSON.stringify(quality));
+    }
+    // 720p over Seasonvar's 406p counts, also for a series.
+    assert.deepEqual([...policy.rank(['parser:seasonvar', 'parser:animego'], { quality: { seasonvar: 406, animego: 720 } })],
+        ['parser:animego', 'parser:seasonvar']);
+    // Veoveo stays last even with the best picture.
+    assert.equal([...policy.rank(values, { ...film, quality: { alloha: 480, veoveo: 1080 } })].at(-1), 'parser:veoveo');
+});
+
+test('quality never lifts a source this viewer knows to fail, nor outranks a press or a room', () => {
+    const values = ['parser:exfs', 'parser:kinogo', 'parser:seasonvar'];
+    const health = policy.healthFromReport(report);
+    const quality = { exfs: 1080, kinogo: 480 };
+    assert.deepEqual([...policy.rank(values, { health, quality })], ['parser:kinogo', 'parser:seasonvar', 'parser:exfs'],
+        'a known-bad 1080p source stays behind');
+    const better = { kinogo: 1080, exfs: 480 };
+    assert.equal(policy.select(values, { explicit: 'parser:exfs', quality: better }), 'parser:exfs', 'the press of the viewer wins');
+    assert.equal(policy.select(values, { room: 'parser:exfs', quality: better }), 'parser:exfs', 'a watch room wins');
+    assert.equal(policy.select(values, { preference: 'parser:exfs', quality: better }), 'parser:exfs', 'the saved pick of the viewer wins');
+    assert.equal(policy.select(values, { last: 'parser:exfs', quality: better }), 'parser:kinogo',
+        'the automatic last source gives way to a clearly better picture');
+    assert.equal(policy.select(values, { last: 'parser:exfs', quality: { exfs: 480 } }), 'parser:exfs',
+        'with nothing better known the last source is kept');
+    assert.equal(policy.select(values, { last: 'parser:exfs', quality: { kinogo: 1080, exfs: 480 }, health: { kinogo: 0.1 } }),
+        'parser:exfs', 'a better picture from a failing source does not count');
+});

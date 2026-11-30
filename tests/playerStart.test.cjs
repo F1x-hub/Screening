@@ -124,17 +124,24 @@ test('no source at all ends in a message with a retry, not in an endless spinner
     const { dom, page, finish, report } = watchPage();
     t.after(() => dom.window.close());
     page.getWatchInnerValues = () => [];
-    const states = [];
-    page.setPlayerSourceState = (state, options) => states.push({ state, options });
-    page.handleWatchClick = () => 'retried';
+    const w = dom.window;
+    w.eval(read('src/shared/services/PlayerSourceLifecycle.js'));
+    const video = w.document.createElement('div');
+    page.elements.videoContainer = video;
+    let retried = 0;
+    page.handleWatchClick = async () => { retried += 1; };
     page.probeSourceAvailability();
     report('kinogo', false);
     finish();
     assert.equal(await page.resolveWatchSource(), null);
     page.showNoWatchSource();
-    assert.equal(states[0].state, 'unavailable');
-    assert.match(states[0].options.message, /нет ни в одном источнике/);
-    assert.equal(states[0].options.onRetry(), 'retried');
+    assert.equal(video.dataset.sourceState, 'unavailable');
+    assert.match(video.querySelector('.player-source-lifecycle__message').textContent, /Этого фильма нет ни в одном источнике/);
+    const buttons = [...video.querySelectorAll('button')];
+    assert.deepEqual(buttons.map(button => button.textContent), ['Повторить'], 'no «другой источник» that would do nothing');
+    buttons[0].click();
+    await sleep(0);
+    assert.equal(retried, 1, 'the retry searches again');
 });
 
 test('Veoveo ranks after the other sources, wherever it stands in the list', () => {

@@ -654,6 +654,67 @@ service cloud.firestore {
       allow delete: if (isApprovedUser() && resource.data.userId == request.auth.uid) || isAdmin();
     }
 
+    // Anonymous daily source health (SourceHealthReport.js): one document per client and
+    // day with per-provider counters, no user, film or free text. Approved users may only
+    // create one of this exact shape; only admins read it (the admin page's 7-day block).
+    function sourceHealthProviderIds() {
+      return ['animego', 'seasonvar', 'exfs', 'kinogo', 'rutube', 'officialyt', 'hdrezka',
+        'collaps', 'alloha', 'veoveo', 'kodik', 'torrent'];
+    }
+
+    function isSourceHealthCount(value) {
+      return value is int && value >= 0 && value <= 10000;
+    }
+
+    function isSourceHealthReason(value) {
+      return value is string && value.matches('^[a-z][a-z-]{1,31}$');
+    }
+
+    function isSourceHealthEntry(entry) {
+      return entry is map
+        && entry.keys().hasAll(['ok', 'fail', 'searchFail', 'fallback'])
+        && entry.keys().hasOnly(['ok', 'fail', 'searchFail', 'fallback', 'failReason', 'searchReason'])
+        && isSourceHealthCount(entry.ok) && isSourceHealthCount(entry.fail)
+        && isSourceHealthCount(entry.searchFail) && isSourceHealthCount(entry.fallback)
+        && (!('failReason' in entry) || isSourceHealthReason(entry.failReason))
+        && (!('searchReason' in entry) || isSourceHealthReason(entry.searchReason));
+    }
+
+    function isSourceHealthProviders(providers) {
+      return providers is map && providers.size() >= 1 && providers.size() <= 12
+        && providers.keys().hasOnly(sourceHealthProviderIds())
+        && (!('animego' in providers) || isSourceHealthEntry(providers.animego))
+        && (!('seasonvar' in providers) || isSourceHealthEntry(providers.seasonvar))
+        && (!('exfs' in providers) || isSourceHealthEntry(providers.exfs))
+        && (!('kinogo' in providers) || isSourceHealthEntry(providers.kinogo))
+        && (!('rutube' in providers) || isSourceHealthEntry(providers.rutube))
+        && (!('officialyt' in providers) || isSourceHealthEntry(providers.officialyt))
+        && (!('hdrezka' in providers) || isSourceHealthEntry(providers.hdrezka))
+        && (!('collaps' in providers) || isSourceHealthEntry(providers.collaps))
+        && (!('alloha' in providers) || isSourceHealthEntry(providers.alloha))
+        && (!('veoveo' in providers) || isSourceHealthEntry(providers.veoveo))
+        && (!('kodik' in providers) || isSourceHealthEntry(providers.kodik))
+        && (!('torrent' in providers) || isSourceHealthEntry(providers.torrent));
+    }
+
+    function isValidSourceHealthReport(reportId, data) {
+      let today = math.floor(request.time.toMillis() / 86400000);
+      return data.keys().hasAll(['schema', 'day', 'ver', 'providers'])
+        && data.keys().hasOnly(['schema', 'day', 'ver', 'providers'])
+        && data.schema == 1
+        && data.day is int && data.day >= today - 2 && data.day <= today
+        && reportId.matches('^[0-9]{5,6}_[0-9a-f]{16}$')
+        && reportId.split('_')[0] == string(data.day)
+        && data.ver is string && data.ver.matches('^[0-9]{1,4}([.][0-9]{1,6}){1,3}$')
+        && isSourceHealthProviders(data.providers);
+    }
+
+    match /sourceHealthReports/{reportId} {
+      allow create: if isApprovedUser() && isValidSourceHealthReport(reportId, request.resource.data);
+      allow read, delete: if isAdmin();
+      allow update: if false;
+    }
+
     // Reports collection
     match /reports/{reportId} {
       allow create: if isValidReportPayload(request.resource.data)

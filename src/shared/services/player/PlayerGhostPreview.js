@@ -181,7 +181,7 @@ class PreviewFrames {
 }
 
 class GhostPlayer {
-    constructor({ progressContainer, getActiveVideo, getCurrentUrl, getCurrentType, getCurrentHls, getPreviewSource, HlsClass }) {
+    constructor({ progressContainer, getActiveVideo, getCurrentUrl, getCurrentType, getCurrentHls, getPreviewSource, HlsClass, loadHls }) {
         this._progressContainer = progressContainer;
         this._getActiveVideo   = getActiveVideo;   // () => video element
         this._getCurrentUrl    = getCurrentUrl;    // () => string | null
@@ -190,6 +190,9 @@ class GhostPlayer {
         // () => { url, config } | null: a lighter stream of the same film for previews.
         this._getPreviewSource = getPreviewSource || (() => null);
         this._Hls              = HlsClass;         // Hls constructor (lazy-loaded)
+        // () => Promise<Hls|null>: provider frames load hls.js only when a preview needs it.
+        this._loadHlsLibrary   = typeof loadHls === 'function' ? loadHls : null;
+        this._hlsLoading       = null;
 
         this._ghostHls   = null;
         this._lastUrl    = null;
@@ -530,7 +533,17 @@ class GhostPlayer {
         this._hideVideoFrame();
         this._request = { time, cell, kind, frames: this._frames };
         this._targetTime = time;
-        if (url !== this._lastUrl) {
+        if (url !== this._lastUrl && this._waitsForHls(url)) {
+            // The first HLS preview of a frame waits for hls.js; only the request
+            // still current when it arrives opens the stream.
+            const request = this._request;
+            void this._loadHls().then(() => {
+                if (this._destroyed || this._request !== request || url === this._lastUrl) return;
+                this._previewSource = preview;
+                this._initSource(url);
+                this._lastUrl = url;
+            });
+        } else if (url !== this._lastUrl) {
             this._previewSource = preview;
             this._initSource(url);
             this._lastUrl = url;
@@ -572,6 +585,25 @@ class GhostPlayer {
         } else {
             this._scheduleFill(FILL_GAP_MS);
         }
+    }
+
+    /** Whether an HLS preview still needs hls.js, which this page can load on demand. */
+    _waitsForHls(url) {
+        if (this._Hls || typeof Hls !== 'undefined' || !this._loadHlsLibrary) return false;
+        return this._getCurrentType() === 'hls' || /\.m3u8(?:[?#]|$)/i.test(url);
+    }
+
+    /** Loads hls.js once; a failed load is not retried and leaves the preview without HLS. */
+    _loadHls() {
+        this._hlsLoading ||= Promise.resolve()
+            .then(() => this._loadHlsLibrary())
+            .catch(() => null)
+            .then(library => {
+                if (library) this._Hls = library;
+                else this._loadHlsLibrary = null;
+                return library || null;
+            });
+        return this._hlsLoading;
     }
 
     _initSource(url) {

@@ -67,6 +67,9 @@ class PlaybackController {
         this.onStateChange = options.onStateChange || null;
         this.onRuntimeChange = options.onRuntimeChange || null;
         this.onCompletion = options.onCompletion || null;
+        // Called with the position after an extension video was put back on its saved
+        // start (selection.initialTimestamp): the page shows «Продолжаем с …».
+        this.onTimestampResume = options.onTimestampResume || null;
 
         // Canonical Selection State (User Intent)
         this.currentSelection = null;
@@ -257,6 +260,11 @@ class PlaybackController {
         if (changesEpisode) {
             flushed = this.flushProgress({ force: true });
             this._notifyCancelAutoNext();
+            // A frame-reported end belonged to the episode being left.
+            if (this.runtimeState?.endedSignal === 'FRAME_CONFIRMED') {
+                this.runtimeState.isEnded = false;
+                this.runtimeState.endedSignal = null;
+            }
         }
 
         this.selectionVersion += 1;
@@ -657,6 +665,7 @@ class PlaybackController {
                 if (safeTs >= 0 && Math.abs((video.currentTime || 0) - safeTs) > 1) {
                     try {
                         video.currentTime = safeTs;
+                        if (typeof this.onTimestampResume === 'function') this.onTimestampResume(safeTs, selection);
                     } catch (e) {
                         console.warn('[PlaybackController] Error restoring currentTime:', e);
                     }
@@ -1349,6 +1358,89 @@ class PlaybackController {
     }
 
     /**
+     * The end of an episode reported by player-cleaner in a native-bridge provider frame
+     * (Alloha, Collaps, KinoGo, Ex-FS): a real `ended` of the content video, or its
+     * position within a few seconds of a duration over 120 s. It counts only for the
+     * active bridge source, the canonical series episode and the current selection
+     * version, and only marks the runtime ended for auto-next: it is not a reliable
+     * completion, so neither progress `completed` nor EpisodeHistory is written.
+     * @param {Object} data - { seasonNumber, episodeNumber, currentTime, duration, reason, selectionVersion }
+     * @returns {boolean} Whether the end was accepted and the ended listeners notified
+     */
+    handleFrameEpisodeEnded(data) {
+        if (!data || typeof data !== 'object' || this.broadcastMode || this.broadcastSelection) return false;
+        const selection = this.currentSelection;
+        if (!selection || selection.mediaType === 'movie'
+            || selection.seasonNumber == null || selection.episodeNumber == null) return false;
+        const adapter = this.getAdapter(this.activeProviderId);
+        if (!adapter || adapter.getSelectionMode?.() !== 'NATIVE_BRIDGE'
+            || !adapter.supportsEpisodePicker?.() || !adapter.supportsEnded?.()) return false;
+        const seasonNumber = Number(data.seasonNumber);
+        const episodeNumber = Number(data.episodeNumber);
+        if (!Number.isInteger(seasonNumber) || !Number.isInteger(episodeNumber)
+            || seasonNumber !== Number(selection.seasonNumber)
+            || episodeNumber !== Number(selection.episodeNumber)) return false;
+        if (data.selectionVersion != null && Number(data.selectionVersion) !== this.selectionVersion) return false;
+        const duration = Number(data.duration);
+        const currentTime = Number(data.currentTime);
+        if (!Number.isFinite(duration) || !Number.isFinite(currentTime)) return false;
+        const reachedEnd = data.reason === 'ended'
+            ? duration >= PlaybackController.FRAME_END_MIN_ENDED_DURATION_S
+            : duration > PlaybackController.FRAME_END_MIN_DURATION_S
+                && currentTime >= duration - PlaybackController.FRAME_END_MARGIN_S;
+        if (!reachedEnd) return false;
+        if (this.runtimeState.isEnded && this.runtimeState.endedSignal === 'FRAME_CONFIRMED'
+            && Number(this.runtimeState.mediaIdentity?.seasonNumber) === seasonNumber
+            && Number(this.runtimeState.mediaIdentity?.episodeNumber) === episodeNumber) return false;
+
+        const mediaIdentity = {
+            kinopoiskId: selection.kinopoiskId || null,
+            seasonNumber,
+            episodeNumber
+        };
+        this.updateRuntimeState({
+            providerId: adapter.id,
+            currentTime,
+            duration,
+            isPlaying: false,
+            isPaused: true,
+            isEnded: true,
+            endedSignal: 'FRAME_CONFIRMED',
+            progressConfidence: 'PARTIAL',
+            mediaIdentity
+        }, null, null);
+        this.flushProgress({ force: true });
+
+        const token = this.mountRequestId;
+        for (const listener of this.endedListeners) {
+            try {
+                listener({
+                    selection: this.getSelection(),
+                    runtime: this.getRuntimeState(),
+                    token,
+                    mediaIdentity: { ...mediaIdentity },
+                    adapter
+                });
+            } catch (e) {
+                console.warn('[PlaybackController] Error in ended listener:', e);
+            }
+        }
+        return true;
+    }
+
+    /**
+     * The viewer went back from a frame-reported end (a seek before the last seconds):
+     * the episode plays on, so the countdown started by its end stops.
+     * @returns {boolean} Whether a frame-reported end was undone
+     */
+    handleFrameEpisodeResumed() {
+        if (this.runtimeState.endedSignal !== 'FRAME_CONFIRMED') return false;
+        this.updateRuntimeState({ isEnded: false, endedSignal: null, isPlaying: true, isPaused: false }, null, null);
+        this._notifyCancelAutoNext();
+        return true;
+    }
+
+    /**
      * Handles progress update payload from player-cleaner or native video events.
      * Synchronizes canonical selection and stores to ProgressService.
      * @param {Object} data - { season, episode, timestamp, movieId }
@@ -1458,11 +1550,19 @@ class PlaybackController {
         };
 
         // Update runtime telemetry with PARTIAL confidence (Part 6, Part 21)
-        this.updateRuntimeState({
+        const runtimePatch = {
             currentTime: timestamp,
             progressConfidence: 'PARTIAL',
             mediaIdentity: incomingIdentity
-        }, null, null);
+        };
+        // A frame-reported end belongs to its episode: another episode's report (the
+        // provider played the next one itself) leaves nothing ended.
+        if (this.runtimeState.endedSignal === 'FRAME_CONFIRMED'
+            && !isMediaMatching(this.runtimeState.mediaIdentity, incomingIdentity)) {
+            runtimePatch.isEnded = false;
+            runtimePatch.endedSignal = null;
+        }
+        this.updateRuntimeState(runtimePatch, null, null);
 
         if (this.currentSelection && this.currentSelection.mediaType !== 'movie') {
             const patch = { initialTimestamp: timestamp };
@@ -1504,6 +1604,12 @@ class PlaybackController {
         }
     }
 }
+
+// A frame-reported end (handleFrameEpisodeEnded): near the end only for content longer
+// than 2 minutes, within the last 3 s; a real `ended` for anything that is not an advert.
+PlaybackController.FRAME_END_MIN_DURATION_S = 120;
+PlaybackController.FRAME_END_MARGIN_S = 3;
+PlaybackController.FRAME_END_MIN_ENDED_DURATION_S = 90;
 
 if (typeof window !== 'undefined') {
     window.PlaybackController = PlaybackController;
