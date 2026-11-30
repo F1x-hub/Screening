@@ -18,6 +18,7 @@ const DIR = path.join(ROOT, 'src', 'pages', 'movie-details');
 const MANAGER_FILES = Object.freeze([
     'RelatedTitles.js',
     'CreditsAndVideos.js',
+    'SeasonsBrowser.js',
     'movie-details.js'
 ]);
 
