@@ -738,7 +738,7 @@ test('admin press kinds do not mix: a play press never publishes a provider seek
         assert.ok(h.state.target >= 300, 'the admin player is pulled back to the broadcast');
         h.finishSeek();
         h.state.clock += 2500; // the unused play press has expired
-        pressControl(h.win, '#skipOpeningBtn');
+        pressControl(h.win, '.player-skip__action');
         h.video.pause();
         await new Promise(resolve => setTimeout(resolve, 150));
         assert.deepEqual(h.actions(), [], 'a seek press does not authorise a pause');

@@ -443,6 +443,18 @@ checklist; `npm run test:visual-design` enforces much of it.
   `tests/frameEpisodeAutoNext.test.cjs`, `tests/playerFrameEndAndRestart.test.cjs`.
   Only reliable completion writes `EpisodeHistoryService` by itself; the others need the manual
   toggle.
+- Opening and credits skip: the player asks, never the page pushes. The cleaner posts
+  `PLAYER_SKIP_SEGMENTS_REQUEST {requestId, duration}` on every `loadedmetadata` /
+  `durationchange` of its video; `answerSkipSegmentsRequest` answers twice with
+  `PLAYER_SKIP_SEGMENTS` (at once `episodic`/`automatic`, then the segments) for the
+  canonical selection, and drops the answer if the episode changed meanwhile. A selection
+  change posts `PLAYER_SKIP_SEGMENTS_RESET`. `SkipSegmentsService` (lazy, cached in
+  `chrome.storage.local` under `skipSegments:v1:`) rejects any source whose episode length
+  differs from `duration` by more than 20 s: other cuts move the opening by up to 90 s.
+  `PlayerSkipControls.decide` is the whole policy; «Следующая серия» clicks the cleaner's own
+  next arrow, so it goes wherever that arrow goes. Automatic skipping is one seek per
+  segment (Venom switches its engine after three quick seeks) and is off in broadcasts and
+  watch rooms. Test: `tests/playerSkipSegments.test.cjs`.
 - Resume on Movie Details: the hero's main button says where it starts
   (`getHeroWatchState`: «Продолжить · S2E3», «Продолжить с 1:12:30» for a film's position of
   at least `HERO_RESUME_MIN_S` (60 s) not within a minute of its end, else «Смотреть»), and

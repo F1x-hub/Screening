@@ -32,7 +32,9 @@ export const locales = {
             subtitle_note: 'Changes apply immediately and are saved for future videos.', reset_settings: 'Reset settings', off: 'Off', track: 'Track {number}',
             ambient_light: 'Ambient light', ambient_on: 'On', ambient_needs_access: 'Needs access',
             auto: 'Auto', automatic: 'Automatic', quality: 'Quality', voiceover: 'Audio', edition: 'Version', main_track: 'Main', fullscreen: 'Fullscreen',
-            player_settings: 'Player settings', toggle_subtitles: 'Toggle subtitles', skip_opening: 'Skip opening', forward: 'Next: {title}'
+            player_settings: 'Player settings', toggle_subtitles: 'Toggle subtitles', skip_opening: 'Skip opening', forward: 'Next: {title}',
+            skip_intro: 'Skip intro', skip_recap: 'Skip recap', skip_ending: 'Skip ending', skip_credits: 'Skip credits', skip_dismiss: 'Hide',
+            skip_intro_setting: 'Intro', skip_credits_setting: 'Credits', skip_mode_button: 'Button', skip_mode_auto: 'Automatic', skip_mode_countdown: 'Countdown and next'
         },
         filter_controls: { more: 'More ({count})', less: 'Show less', any: 'Any', included_count: 'Included: {count}', excluded_count: 'Excluded: {count}', increase: 'Increase', decrease: 'Decrease' },
         hub_prompt: {
@@ -3630,7 +3632,9 @@ export const locales = {
             subtitle_note: 'Изменения применяются сразу и сохраняются для следующих видео.', reset_settings: 'Сбросить настройки', off: 'Откл', track: 'Дорожка {number}',
             ambient_light: 'Подсветка', ambient_on: 'Вкл', ambient_needs_access: 'Нужен доступ',
             auto: 'Авто', automatic: 'Автоматически', quality: 'Качество', voiceover: 'Озвучка', edition: 'Версия', main_track: 'Основная', fullscreen: 'Полный экран',
-            player_settings: 'Настройки плеера', toggle_subtitles: 'Включить или выключить субтитры', skip_opening: 'Пропустить опенинг', forward: 'Вперёд: {title}'
+            player_settings: 'Настройки плеера', toggle_subtitles: 'Включить или выключить субтитры', skip_opening: 'Пропустить опенинг', forward: 'Вперёд: {title}',
+            skip_intro: 'Пропустить заставку', skip_recap: 'Пропустить пересказ', skip_ending: 'Пропустить эндинг', skip_credits: 'Пропустить титры', skip_dismiss: 'Скрыть',
+            skip_intro_setting: 'Заставка', skip_credits_setting: 'Титры', skip_mode_button: 'Кнопка', skip_mode_auto: 'Автоматически', skip_mode_countdown: 'Отсчёт и переход'
         },
         filter_controls: { more: 'Ещё ({count})', less: 'Свернуть', any: 'Любые', included_count: 'Включено: {count}', excluded_count: 'Исключено: {count}', increase: 'Увеличить', decrease: 'Уменьшить' },
         hub_prompt: {

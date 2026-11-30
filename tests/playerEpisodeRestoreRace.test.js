@@ -108,7 +108,6 @@ function createMovieDetailsHarness() {
         }
     };
     manager.setPlayerSourceState = () => {};
-    manager.sendAnimeSkipTimes = () => {};
     manager.watchRoomController = null;
     manager.messageListenerSetup = false;
 

@@ -470,7 +470,7 @@
     <script defer src="../../shared/services/SequelsParsingService.js"></script>
     <script defer src="../../shared/services/TrailerParsingService.js"></script>
     <script defer src="../../shared/services/SeasonsParsingService.js"></script>
-    <!-- AniskipService.js removed — lazy-loaded via LazyLoader when video player opens -->
+    <!-- SkipSegmentsService.js is lazy-loaded via LazyLoader on the player's first request -->
     <!-- hls.min.js removed — lazy-loaded via LazyLoader when HLS playback needed -->
     <script defer src="../../shared/services/UserService.js"></script>
     <script defer src="../../shared/services/WatchlistService.js"></script>
@@ -502,6 +502,7 @@
     <script defer src="../../shared/components/MovieCard.js"></script>
     <script defer src="../../shared/services/player/PlayerSettingsMenu.js"></script>
     <script defer src="../../shared/services/player/PlayerMediaControls.js"></script>
+    <script defer src="../../shared/services/player/PlayerSkipControls.js"></script>
     <script defer src="../../shared/services/player/PlayerGhostPreview.js"></script>
     <script defer src="../../../content-scripts/player-cleaner.js"></script>
     <script defer src="movie-details-perf.js"></script>

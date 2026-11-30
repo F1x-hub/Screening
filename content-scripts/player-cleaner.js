@@ -82,6 +82,8 @@
     // does); from then on it decides the player's own arrows.
     let hostEpisodeNavigation = null;
     let refreshEpisodeNavigation = () => {};
+    // The player's own «next episode» arrow, for the skip controls' «Следующая серия».
+    let nextEpisodeControl = () => null;
     let providerContentErrorReported = false;
     let selectionOperationGeneration = 0;
     let nativeSelectionReportTimer = null;
@@ -715,7 +717,7 @@
     const BROADCAST_CONTROLS = [
         ['.player-control-button--primary, .player-center-action', 'toggle'],
         ['.player-progress-track', 'scrub'],
-        ['#skipOpeningBtn', 'seek']
+        ['.player-skip__action', 'seek']
     ];
     // Player shortcuts that change play/pause or position: they belong to the admin.
     const BROADCAST_PLAYBACK_SHORTCUTS = { ' ': 'toggle', k: 'toggle', j: 'seek', l: 'seek', arrowleft: 'seek', arrowright: 'seek' };
@@ -1884,10 +1886,20 @@
         });
     }
     
-    // Anime Skip State
-    let animeSkipData = null; // { startTime, endTime, episodeLength }
-    let skipButtonVisible = false;
-    let skipButton = null;
+    // Opening and credits skip (PlayerSkipControls). The host answers
+    // PLAYER_SKIP_SEGMENTS_REQUEST with the episode's segments; only its latest answer counts.
+    let skipControls = null;
+    let skipSegmentsRequest = { id: 0, video: null, src: '' };
+    let skipAutomaticBlocked = false;
+    const requestSkipSegments = (videoEl, { force = false } = {}) => {
+        if (!videoEl || !skipControls || (permanentVideo && videoEl !== permanentVideo)) return;
+        const duration = Number(videoEl.duration);
+        if (!Number.isFinite(duration) || duration < 60) return;
+        const src = videoEl.currentSrc || videoEl.src || '';
+        if (!force && skipSegmentsRequest.video === videoEl && skipSegmentsRequest.src === src) return;
+        skipSegmentsRequest = { id: skipSegmentsRequest.id + 1, video: videoEl, src };
+        postToHost({ type: 'PLAYER_SKIP_SEGMENTS_REQUEST', requestId: skipSegmentsRequest.id, duration });
+    };
     
     // Subtitle Persistence Keys (Shared)
     const SUB_ENABLED_KEY = 'movieExtension_subs_enabled';
@@ -2004,43 +2016,8 @@
     }
     loadSubtitleAppearance();
 
-    // === Anime Skip Button Logic (Global Scope) ===
-    const showSkipButton = () => {
-        if (!skipButtonVisible && skipButton) {
-            skipButton.style.display = 'flex';
-            skipButtonVisible = true;
-            console.log('[MovieExtension] Skip button shown');
-        }
-    };
-    
-    const hideSkipButton = () => {
-        if (skipButtonVisible && skipButton) {
-            skipButton.style.display = 'none';
-            skipButtonVisible = false;
-            console.log('[MovieExtension] Skip button hidden');
-        }
-    };
-    
-    // Check skip button visibility based on current time
     const checkSkipButtonVisibility = (currentTime) => {
-        // Fix: Use Number.isFinite for startTime to allow 0 (start of video)
-        if (!animeSkipData || !Number.isFinite(animeSkipData.startTime) || !animeSkipData.endTime) {
-            hideSkipButton();
-            return;
-        }
-        
-        const { startTime, endTime } = animeSkipData;
-        const preShowTime = 3; // Show 3 seconds before opening starts
-        
-        // Show button if: within (startTime - 3s) to endTime range
-        if (currentTime >= (startTime - preShowTime) && currentTime < endTime) {
-            if (!skipButtonVisible) {
-                console.log(`[SkipError] Skip window active (t=${currentTime.toFixed(1)}s, range: ${startTime}-${endTime}s) — showing button`);
-            }
-            showSkipButton();
-        } else {
-            hideSkipButton();
-        }
+        skipControls?.update(currentTime);
     };
 
     // Shared Subtitle Restoration Logic
@@ -4121,11 +4098,7 @@
                             origin: 'USER_PROVIDER_SELECTION'
                         });
                         
-                        animeSkipData = null;
-                        if (skipButton) {
-                            skipButton.style.display = 'none';
-                            skipButtonVisible = false;
-                        }
+                        skipControls?.reset();
                     } catch (err) {
                         console.error('[MovieExtension] Failed to send progress update:', err);
                     }
@@ -4656,6 +4629,11 @@
                 leftControls.appendChild(prevEpisodeBtn);
                 leftControls.appendChild(nextEpisodeBtn);
                 refreshEpisodeNavigation = updateNavButtons;
+                nextEpisodeControl = () => ({
+                    available: nextEpisodeBtn.isConnected && !nextEpisodeBtn.disabled && !broadcastState
+                        && getComputedStyle(nextEpisodeBtn).display !== 'none',
+                    open: () => nextEpisodeBtn.click()
+                });
                 applyCanonicalPickerVisibility();
                 updateNavButtons();
                 // A frame that loads after the host last spoke asks for its word;
@@ -5223,7 +5201,7 @@
                         console.warn(`[SkipError] timeupdate firing on stale video element — listener bound to different video than permanentVideo`);
                     }
 
-                    // Check anime skip button
+                    // Opening / credits skip offer for this moment.
                     checkSkipButtonVisibility(current);
                 };
 
@@ -5256,7 +5234,9 @@
                 videoEl.addEventListener('timeupdate', updateTime);
                 videoEl.addEventListener('loadedmetadata', () => {
                     updateTime();
+                    requestSkipSegments(videoEl);
                 });
+                videoEl.addEventListener('durationchange', () => requestSkipSegments(videoEl));
                 // The torrent panel reports the film's length and download progress.
                 videoEl.addEventListener('extension-timeline-change', () => {
                     updateTime();
@@ -5272,7 +5252,7 @@
                 });
                 videoEl.addEventListener('seeked', () => {
                     hideLoader();
-                    checkSkipButtonVisibility(videoEl.currentTime);
+                    skipControls?.seeked(videoEl.currentTime);
                 });
                 videoEl.addEventListener('playing', () => {
                     hideLoader();
@@ -5634,6 +5614,22 @@
                 : status === 'needs-access' ? pt('ambient_needs_access', 'Нужен доступ') : pt('ambient_on', 'Вкл');
 
             // «Вкл» while access is missing asks Chrome for it again.
+            // Opening and credits preferences, shared by every player (PlayerSkipControls).
+            const skipIntroLabels = () => ({ button: pt('skip_mode_button', 'Кнопка'),
+                auto: pt('skip_mode_auto', 'Автоматически'), off: pt('off', 'Откл') });
+            const skipCreditsLabels = () => ({ countdown: pt('skip_mode_countdown', 'Отсчёт и переход'),
+                button: pt('skip_mode_button', 'Кнопка'), off: pt('off', 'Откл') });
+            const renderSkipView = (part) => {
+                const prefs = skipControls?.getPrefs() || window.PlayerSkipControls.DEFAULT_PREFS;
+                const labels = part === 'intro' ? skipIntroLabels() : skipCreditsLabels();
+                const refreshFn = () => refreshCurrentSettingsView(() => renderSkipView(part));
+                renderSubMenuView(part === 'intro' ? pt('skip_intro_setting', 'Заставка') : pt('skip_credits_setting', 'Титры'),
+                    Object.entries(labels).map(([mode, label]) => ({
+                        label, isActive: prefs[part] === mode, refreshFn,
+                        action: () => skipControls?.setPrefs(window.PlayerSkipControls.savePrefs({ ...prefs, [part]: mode }))
+                    })));
+            };
+
             const renderAmbientView = () => {
                 const status = readAmbientStatus();
                 const refreshFn = () => refreshCurrentSettingsView(renderAmbientView);
@@ -6266,6 +6262,15 @@
                 subsItem.onclick = (e) => { e.stopPropagation(); renderSubsView(); };
                 settingsMenu.appendChild(subsItem);
 
+                if (skipControls?.isEpisodic() && window.PlayerSkipControls) {
+                    const prefs = skipControls.getPrefs();
+                    const introItem = createMenuItem(pt('skip_intro_setting', 'Заставка'), skipIntroLabels()[prefs.intro]);
+                    introItem.onclick = (e) => { e.stopPropagation(); renderSkipView('intro'); };
+                    const creditsItem = createMenuItem(pt('skip_credits_setting', 'Титры'), skipCreditsLabels()[prefs.credits]);
+                    creditsItem.onclick = (e) => { e.stopPropagation(); renderSkipView('credits'); };
+                    settingsMenu.append(introItem, creditsItem);
+                }
+
                 const ambient = readAmbientStatus();
                 if (ambient) {
                     const ambientItem = createMenuItem(pt('ambient_light', 'Подсветка'), ambientStatusLabel(ambient));
@@ -6392,68 +6397,19 @@
                 getVolume: () => volumeController.current(),
                 toggleMute: () => volumeController.toggle() });
 
-            // === Anime Opening Skip Button ===
-            // === Anime Opening Skip Button ===
-            skipButton = document.createElement('button');
-            skipButton.id = 'skipOpeningBtn';
-            skipButton.innerHTML = `
-                <svg data-icon="SKIP" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true" style="margin-right: 8px;"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M3 4.3C3 3.3 3.9 2.7 4.7 3.3L12.2 8.9C13 9.5 13 10.5 12.2 11.1L4.7 16.7C3.9 17.3 3 16.7 3 15.7ZM14.8 3H15.2A0.8 0.8 0 0 1 16 3.8V16.2A0.8 0.8 0 0 1 15.2 17H14.8A0.8 0.8 0 0 1 14 16.2V3.8A0.8 0.8 0 0 1 14.8 3Z"/></svg>
-                <span>Пропустить опенинг</span>
-            `;
-            skipButton.querySelector('span').textContent = pt('skip_opening', 'Пропустить опенинг');
-            // Updated styles: Absolute positioning, Dark theme with Blue accent
-            skipButton.style.cssText = `
-                display: none;
-                position: absolute;
-                bottom: 80px;
-                right: 30px;
-                z-index: 60;
-                align-items: center;
-                background: #262627;
-                border: 1px solid #3e3e3fff;
-                border-radius: 8px;
-                padding: 10px 20px;
-                color: #ffffffff;
-                font-family: inherit;
-                font-size: 18px;
-                font-weight: 600;
-                cursor: pointer;
-                transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-                box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-                backdrop-filter: blur(8px);
-                letter-spacing: 0.3px;
-            `;
-            
-            skipButton.addEventListener('mouseenter', () => {
-                skipButton.style.background = '#C0C0C0';
-                skipButton.style.color = '#262627';
-                skipButton.style.boxShadow = '0 8px 20px rgba(192, 192, 192, 0.5)';
-                skipButton.style.transform = 'translateY(-2px)';
-            });
-            
-            skipButton.addEventListener('mouseleave', () => {
-                skipButton.style.background = '#262627';
-                skipButton.style.color = '#ffffffff';
-                skipButton.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.4)';
-                skipButton.style.transform = 'translateY(0)';
-            });
-            
-            skipButton.addEventListener('click', (e) => {
-                e.stopPropagation();
-                if (permanentVideo) permanentVideo.focus();
-                
-                if (animeSkipData && animeSkipData.endTime) {
-                    console.log('[MovieExtension] Skipping to:', animeSkipData.endTime);
-                    permanentVideo.currentTime = animeSkipData.endTime;
-                    hideSkipButton();
-                }
-            });
-
-            // Note: Visibility functions and timeupdate listeners are now handled globally & via setupVideoListeners
-            // This prevents duplicate logic and ensures button works on episode switch.
-
-            // Append to main container (absolute positioning) instead of rightControls
-            newContainer.appendChild(skipButton);
+            // === Opening / credits skip (PlayerSkipControls) ===
+            skipControls?.dispose();
+            skipControls = window.PlayerSkipControls?.create({
+                container: newContainer,
+                getVideo: () => permanentVideo || video,
+                hasNext: () => Boolean(nextEpisodeControl()?.available),
+                goNext: () => nextEpisodeControl()?.open(),
+                isBlocked: () => Boolean(broadcastState) || roomSyncSubscriptionId !== null || skipAutomaticBlocked,
+                t: (key, fallback) => pt(key, fallback)
+            }) || null;
+            skipSegmentsRequest = { id: skipSegmentsRequest.id + 1, video: null, src: '' };
+            listenerScope.addDisposer(() => { skipControls?.dispose(); skipControls = null; });
+            if ((permanentVideo || video)?.readyState >= 1) requestSkipSegments(permanentVideo || video, { force: true });
             rightControls.appendChild(settingsBtn);
             rightControls.appendChild(fullscreenBtn);
 
@@ -6531,37 +6487,20 @@
                     postToHost({ type: 'PLAYER_DIAGNOSTICS_AVAILABLE', requestId: diagnosticsRequestId, available: true });
                 } else if (event.data.type === 'SET_SOURCES') {
                     // Sources received, no action needed here currently
-                } else if (event.data.type === 'ANIME_SKIP_DATA') {
-                    // Received anime skip times from parent
-                    console.log('[MovieExtension] Received anime skip data:', event.data);
-                    
-                    if (event.data.skipTimes) {
-                        animeSkipData = {
-                            startTime: event.data.skipTimes.startTime,
-                            endTime: event.data.skipTimes.endTime,
-                            episodeLength: event.data.skipTimes.episodeLength
-                        };
-                        
-                        console.log(`[SkipError] ANIME_SKIP_DATA received — range: ${animeSkipData.startTime}-${animeSkipData.endTime}s, permanentVideo: ${!!permanentVideo}, skipButton: ${!!skipButton}`);
-                        
-                        // Scenario 2: Skip data ready but no video or button
-                        if (!permanentVideo) {
-                            console.warn('[SkipError] Skip data received but permanentVideo is null — button cannot be shown');
-                        }
-                        if (!skipButton) {
-                            console.warn('[SkipError] Skip data received but skipButton DOM element not created yet');
-                        }
-                        
-                        // Immediately check if button should be visible
-                        if (permanentVideo) {
-                            checkSkipButtonVisibility(permanentVideo.currentTime);
-                        }
-                    } else {
-                        // No skip data available, clear state
-                        console.log(`[SkipError] ANIME_SKIP_DATA received with null skipTimes (ep: ${event.data.episodeNumber}) — clearing skip state`);
-                        animeSkipData = null;
-                        hideSkipButton();
-                    }
+                } else if (event.data.type === 'PLAYER_SKIP_SEGMENTS') {
+                    if (event.data.requestId !== skipSegmentsRequest.id || !skipControls) return;
+                    skipAutomaticBlocked = event.data.automatic === false;
+                    skipControls.setSegments(event.data.segments || null, {
+                        isAnime: event.data.anime === true, isEpisodic: event.data.episodic === true
+                    });
+                } else if (event.data.type === 'PLAYER_SKIP_SEGMENTS_RESET') {
+                    // Another episode: drop the old segments, ask again for whatever plays now.
+                    skipControls?.reset();
+                    skipSegmentsRequest = { id: skipSegmentsRequest.id + 1, video: null, src: '' };
+                    const requestedFor = skipSegmentsRequest.id;
+                    setTimeout(() => {
+                        if (skipSegmentsRequest.id === requestedFor) requestSkipSegments(permanentVideo || video, { force: true });
+                    }, 1500);
                 }
             });
             

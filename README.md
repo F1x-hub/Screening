@@ -41,8 +41,8 @@ lists, provider-aware playback, and Firebase synchronization in one interface.
 - See every downloaded torrent on the **Downloads** page (header icon, shown once MediaPlayer is
   connected): filter, search, pause, resume, delete one or several copies, and open a copy in the
   film's player.
-- Use HLS and direct-video playback, AniSkip integration, and the built-in anime
-  radio.
+- Use HLS and direct-video playback, opening and credits skip for series and anime,
+  and the built-in anime radio.
 - Take a break with the mini-games, among them Battleship on 3D boards: against
   the computer at three levels, with no account, or against other extension users
   in an open game, by a code for a friend or by a challenge by name, with every
@@ -80,7 +80,7 @@ lists, provider-aware playback, and Firebase synchronization in one interface.
 | Extension | Chrome Manifest V3 |
 | Client | Vanilla JavaScript, HTML, CSS |
 | Backend | Firebase Authentication, Firestore, Storage, Cloud Functions |
-| Providers | Kinopoisk, TMDB, IMDb, YouTube, The Numbers, AniSkip, Spotify, MediaPlayer |
+| Providers | Kinopoisk, TMDB, IMDb, YouTube, The Numbers, AniSkip, AniLiberty, TheIntroDB, IntroDB, Spotify, MediaPlayer |
 | Playback | HLS.js, HTML5 video, provider-specific adapters |
 | Build | npm, copyfiles, Terser, Rimraf, Nodemon |
 | Quality | ESLint, Node.js regression tests, JSDOM, Playwright |
@@ -481,6 +481,19 @@ keeps npm-compatible three-component semver metadata.
 
 ### Features
 
+- Skip the opening and the credits in series and anime: the player shows «Пропустить
+  опенинг» / «Пропустить заставку» (and «Пропустить пересказ») over the intro, and at the
+  credits «Следующая серия» with an 8-second countdown, or «Пропустить титры» when a scene
+  follows them. The timings come from AniLiberty and AniSkip v2 for anime and from TheIntroDB
+  and IntroDB for every series. The right season is found through ARM, AniLiberty or Shikimori
+  instead of MyAnimeList pages. Each answer is checked against the length of the video really
+  playing. Without timings, the last two minutes of a long episode still offer the next one.
+  The player asks for the episode playing whenever its video loads, so the button now also
+  works after «Смотреть», after the provider's own episode menu and on Seasonvar, HDRezka
+  and AnimeGo. The player menu has «Заставка» (button, automatic or off) and «Титры»
+  (countdown, button or off); nothing is automatic in a broadcast or a watch room, and
+  automatic skipping seeks once per segment. Veoveo and the Kodik and Sibnet frames stay
+  without it.
 - «Новости», server side and data layer (the page itself comes later): the scheduled
   `collectNewsFeeds` function reads 30 RSS feeds of 26 sources every 10 minutes (film and TV
   outlets such as Variety, Deadline, THR, TheWrap, Screen Rant and Collider with their movie and

@@ -23,7 +23,7 @@ function createAppError(code, options = {}) {
 }
 
 // Services, configs, and parsers are loaded as deferred scripts in movie-details.html (classic global contract)
-// AniskipService.js and SpotifyService.js are lazy-loaded via LazyLoader when needed
+// SkipSegmentsService.js and SpotifyService.js are lazy-loaded via LazyLoader when needed
 
 /**
  * MovieDetailsManager - Controller for the movie details page
@@ -187,9 +187,10 @@ class MovieDetailsManager {
                 onTimestampResume: (timestamp) => this.showPlayerResumeHint(timestamp),
                 onSelectionChange: (selection) => {
                     if (selection && selection.episodeNumber != null) {
-                        // Compatibility mirror for Aniskip and legacy scripts
+                        // Compatibility mirror for legacy scripts
                         this.currentEpisode = selection.episodeNumber;
                     }
+                    this.notifySkipSegmentsEpisode(selection);
                     this.updateActiveEpisodePlayingState(selection);
                     // Episode changes are shared with an active watch room.
                     this.watchRoomController?.publishHostSelection?.(selection);
@@ -271,8 +272,8 @@ class MovieDetailsManager {
         this.franchiseObserver = null;
         this.trailerService = new TrailerParsingService();
         this.seasonsService = new SeasonsParsingService();
-        this.aniskipService = null; // Lazy-loaded when video player opens
-        this.currentSkipTimes = null; // Track current episode skip times
+        this.skipSegmentsService = null; // Lazy-loaded on the player's first request
+        this.skipSegmentsEpisodeKey = null;
         this.currentEpisode = 1; // Track current episode for anime skip
         this.failedSequelImages = new Set(); // Track failures to avoid infinite loops
         this.failedYoutubeThumbs = new Set(); // Track failed YouTube thumbnails to fallback to mqdefault/poster
@@ -7073,13 +7074,9 @@ class MovieDetailsManager {
             this.showVideoModal(this.selectedMovie);
         }
 
-        // 4. Update episode context for Aniskip
+        // 4. Legacy episode mirror. Skip segments follow the selection (notifySkipSegmentsEpisode).
         if (selectionPayload.episodeNumber != null) {
             this.currentEpisode = selectionPayload.episodeNumber;
-            if (this.selectedMovie.type === 'anime') {
-                const iframe = this.elements.videoContainer.querySelector('iframe');
-                this.sendAnimeSkipTimes(iframe);
-            }
         }
 
         // 5. If player has active source / provider, reload direct provider or preserve title-only
@@ -7647,7 +7644,6 @@ class MovieDetailsManager {
                      });
                      
                      this.restoreProgressForReadyIframe(iframe);
-                     this.sendAnimeSkipTimes(iframe);
                      this.startReadyPlayerFrame?.(iframe);
                  } else if (this.elements.videoContainer.querySelector('video') && this.takePendingPlaybackRestart()) {
                      // «С начала» for an extension video: the cleaner on this page skips its resume.
@@ -7735,6 +7731,8 @@ class MovieDetailsManager {
                 }
             } else if (event.data.type === 'PLAYER_EPISODE_NAVIGATE') {
                 await this.requestPlayerEpisodeNavigation(event.data.direction);
+            } else if (event.data.type === 'PLAYER_SKIP_SEGMENTS_REQUEST') {
+                await this.answerSkipSegmentsRequest(event);
             } else if (event.data.type === 'UPDATE_WATCHING_PROGRESS') {
                 if (this.broadcastEpisode && this.broadcastNativeSelectionReady === false) return;
                 const {
@@ -7864,8 +7862,6 @@ class MovieDetailsManager {
                         }
                     }
                 }
-                const iframe = this.elements.videoContainer.querySelector('iframe');
-                this.sendAnimeSkipTimes(iframe);
             } else if (event.data.type === 'SEASONVAR_PLAYBACK_STATE') {
                 if (this.broadcastEpisode && (Number(event.data.activeSeasonNumber) !== this.broadcastEpisode.seasonNumber
                     || Number(event.data.activeEpisodeNumber) !== this.broadcastEpisode.episodeNumber)) {
@@ -7967,6 +7963,7 @@ class MovieDetailsManager {
             'PLAYER_RESUMED',
             'PLAYER_EPISODE_NAVIGATE',
             'PLAYER_EPISODE_NAVIGATION_REQUEST',
+            'PLAYER_SKIP_SEGMENTS_REQUEST',
             'UPDATE_WATCHING_PROGRESS',
             'EPISODE_CHANGED',
             'PIP_ENTER',
@@ -8011,104 +8008,90 @@ class MovieDetailsManager {
         this.getPlayerModal().open();
     }
 
+    /** The episode the player is showing, as the skip controls know it. */
+    getSkipSegmentsEpisode() {
+        const selection = this.playbackController?.getSelection?.();
+        const episode = Number(selection?.episodeNumber);
+        if (!this.selectedMovie || !Number.isInteger(episode) || episode < 1) return null;
+        const season = Number(selection.seasonNumber) > 0 ? Number(selection.seasonNumber) : 1;
+        return { season, episode, key: `${this.selectedMovie.kinopoiskId}:${season}:${episode}` };
+    }
+
     /**
-     * Fetch and send anime skip times to the iframe player
-     * @param {HTMLIFrameElement} iframe - The video player iframe
+     * Another episode was selected: the player drops the previous one's segments and asks
+     * again once its new video knows its length (PLAYER_SKIP_SEGMENTS_REQUEST).
      */
-    async sendAnimeSkipTimes(iframe) {
-        if (!this.selectedMovie) {
-            console.warn('[SkipError] sendAnimeSkipTimes called but no selectedMovie');
-            return;
-        }
+    notifySkipSegmentsEpisode(selection) {
+        const episode = Number(selection?.episodeNumber);
+        const key = Number.isInteger(episode) && episode > 0
+            ? `${this.selectedMovie?.kinopoiskId}:${Number(selection.seasonNumber) || 1}:${episode}` : null;
+        if (key === this.skipSegmentsEpisodeKey) return;
+        this.skipSegmentsEpisodeKey = key;
+        const message = { type: 'PLAYER_SKIP_SEGMENTS_RESET' };
+        const iframe = this.elements?.videoContainer?.querySelector?.('iframe');
+        if (iframe?.contentWindow) this.postToPlayerFrame(iframe, message);
+        else if (this.elements?.videoContainer?.querySelector?.('video')) window.postMessage(message, window.location.origin);
+    }
 
-        // Only proceed if this is anime
-        if (this.selectedMovie.type !== 'anime') {
-            console.log(`[SkipError] Not anime type (type: ${this.selectedMovie.type}) — skip logic disabled`);
-            return;
-        }
-
-        const activeParser = this.activeSource?.parserId || 'unknown';
-        console.log(`[SkipError] sendAnimeSkipTimes called — parser: ${activeParser}, episode: ${this.currentEpisode}, iframe: ${!!iframe?.contentWindow}`);
-
-        // Lazy-load AniskipService if not yet loaded
-        if (!this.aniskipService) {
+    /**
+     * Answers the player's request for the opening, recap and credits of the episode playing.
+     * The first answer comes at once (is this an episode at all), the segments follow when found.
+     */
+    async answerSkipSegmentsRequest(event) {
+        const requestId = event.data?.requestId;
+        const duration = Number(event.data?.duration);
+        const reply = payload => {
+            const message = { type: 'PLAYER_SKIP_SEGMENTS', requestId, ...payload };
             try {
-                await LazyLoader.loadScript('../../shared/services/AniskipService.js');
-                if (typeof AniskipService !== 'undefined') {
-                    this.aniskipService = new AniskipService();
-                } else {
-                    console.warn('[SkipError] AniskipService class not found after script load');
-                    return;
+                if (event.source === window) window.postMessage(message, window.location.origin);
+                else event.source?.postMessage(message, event.origin);
+            } catch { /* The player is gone. */ }
+        };
+        const target = this.getSkipSegmentsEpisode();
+        const movie = this.selectedMovie;
+        const anime = Boolean(this.getWatchRankOptions?.().anime);
+        // Nothing automatic where others watch along: a broadcast or a watch room.
+        const automatic = !this.watchRoomController?.room && !this.broadcastEpisode;
+        if (!target) {
+            reply({ episodic: false, segments: null });
+            return;
+        }
+        reply({ episodic: true, anime, automatic, episodeKey: target.key, segments: null, pending: true });
+        if (!this.skipSegmentsService) {
+            try {
+                if (typeof SkipSegmentsService === 'undefined') {
+                    await LazyLoader.loadScript('../../shared/services/player/SkipSegmentsService.js');
                 }
-            } catch (e) {
-                console.warn('[SkipError] Failed to load AniskipService:', e.message);
+                this.skipSegmentsService = new SkipSegmentsService();
+            } catch (error) {
+                console.warn('[SkipSegments] Service unavailable:', error?.message || error);
                 return;
             }
         }
-
-        // console.log(`[MovieDetails] Fetching anime skip times for episode ${this.currentEpisode}`);
-
+        let segments = null;
         try {
-            const skipTimes = await this.aniskipService.getOpeningTimestamps(
-                this.selectedMovie,
-                this.currentEpisode
-            );
-
-            if (skipTimes) {
-                // console.log('[MovieDetails] Sending skip times to player:', skipTimes);
-                
-                this.currentSkipTimes = skipTimes;
-                
-                const skipMessage = {
-                    type: 'ANIME_SKIP_DATA',
-                    skipTimes: {
-                        startTime: skipTimes.startTime,
-                        endTime: skipTimes.endTime,
-                        episodeLength: skipTimes.episodeLength
-                    },
-                    episodeNumber: this.currentEpisode,
-                    malId: skipTimes.malId
-                };
-                
-                if (iframe?.contentWindow) {
-                    console.log(`[SkipError] Delivering skip data via iframe.postMessage (parser: ${activeParser}, ep: ${this.currentEpisode}, range: ${skipTimes.startTime}-${skipTimes.endTime}s)`);
-                    this.postToPlayerFrame(iframe, skipMessage);
-                } else {
-                    console.log(`[SkipError] Delivering skip data via window.postMessage (parser: ${activeParser}, ep: ${this.currentEpisode}, range: ${skipTimes.startTime}-${skipTimes.endTime}s)`);
-                    // Check if a <video> element exists in current DOM for Seasonvar first-load diagnostic
-                    const videoEl = this.elements.videoContainer?.querySelector('video');
-                    if (!videoEl) {
-                        console.warn(`[SkipError] ${activeParser} first load — skip data ready but NO <video> element in videoContainer yet`);
-                    } else if (videoEl.readyState < 2) {
-                        console.warn(`[SkipError] ${activeParser} first load — skip data ready but video readyState=${videoEl.readyState} (not yet playing)`);
-                        
-                        const onPlay = () => {
-                            console.log(`[SkipError] ${activeParser} video playing — resending skip data`);
-                            window.postMessage(skipMessage, '*');
-                            videoEl.removeEventListener('playing', onPlay);
-                        };
-                        videoEl.addEventListener('playing', onPlay);
-                    }
-                    window.postMessage(skipMessage, '*');
-                }
-            } else {
-            console.warn(`[SkipError] No skip data for episode ${this.currentEpisode} (parser: ${activeParser}) — button will not appear`);
-                // Send null to clear any previous skip data
-                const nullMessage = {
-                    type: 'ANIME_SKIP_DATA',
-                    skipTimes: null,
-                    episodeNumber: this.currentEpisode
-                };
-                
-                if (iframe?.contentWindow) {
-                    this.postToPlayerFrame(iframe, nullMessage);
-                } else {
-                    window.postMessage(nullMessage, '*');
-                }
-            }
+            segments = await this.skipSegmentsService.getSegments({
+                title: {
+                    name: movie?.name || movie?.nameRu || '',
+                    alternativeName: movie?.alternativeName || movie?.nameOriginal || '',
+                    enName: movie?.enName || movie?.nameEn || '',
+                    year: Number(movie?.year) || null
+                },
+                ids: {
+                    tmdb: movie?.tmdbId || movie?.identity?.tmdbId || movie?.externalId?.tmdb || null,
+                    imdb: movie?.externalId?.imdb || movie?.imdbId || null
+                },
+                anime,
+                season: target.season,
+                episode: target.episode,
+                duration: Number.isFinite(duration) && duration > 0 ? duration : 0
+            });
         } catch (error) {
-            console.error(`[SkipError] Exception in sendAnimeSkipTimes: ${error.message}`);
+            console.warn('[SkipSegments] Lookup failed:', error?.message || error);
         }
+        // The viewer may have moved on while the databases answered.
+        if (this.getSkipSegmentsEpisode()?.key !== target.key) return;
+        reply({ episodic: true, anime, automatic, episodeKey: target.key, segments, pending: false });
     }
 
     // Video Player Methods
