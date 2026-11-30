@@ -1,0 +1,1116 @@
+{
+ "message": "",
+ "result": {
+  "items": [
+   {
+    "type": "entry",
+    "data": {
+     "id": 5445411,
+     "date": 1796045834,
+     "title": "«Голодные игры: Рассвет жатвы» собрали 524 миллиона рублей в дебютный уикенд в России",
+     "url": "https://dtf.ru/cinema/5445411-golodnye-igry-rassvet-zhatvy-lidiruyut-v-rossiyskom-prokate",
+     "isEditorial": true,
+     "isNews": true,
+     "isPublished": true,
+     "isRemovedByUserRequest": false,
+     "blocks": [
+      {
+       "type": "text",
+       "cover": true,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>А фильм «Рождение империи» добрался до отметки в миллиард. </p>"
+       }
+      },
+      {
+       "type": "media",
+       "cover": true,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "title": null,
+        "items": [
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "4380b760-77f6-5fe4-962d-2ccdc172078a",
+            "width": 1920,
+            "height": 1080,
+            "size": 381563,
+            "type": "jpg",
+            "color": "54665b",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAKAAoDASIAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABwUG/8QAIxAAAgEDAwQDAAAAAAAAAAAAAQIDBAURAAZBEhMxUSEikf/EABUBAQEAAAAAAAAAAAAAAAAAAAEE/8QAHBEAAQMFAAAAAAAAAAAAAAAAAQACEgMREyFR/9oADAMBAAIRAxEAPwAngv8AS2RpqC310Mk0cpoaepkJRZJwnWR7GMqM851CXfl/KjuU9WZMfbEY888ayTwRyba3qzRozR3hmRioJQ9tfkevA/NOG3oY57DbZZY1kkemiZncZLEqMknk6MTWXd1Q0yZGOl//2Q=="
+           }
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "list",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "items": [
+         "«Голодные игры: Рассвет жатвы» стали лидером российского проката по итогам дебютных выходных. Фильм Фрэнсиса Лоуренса собрал более 524 миллионов рублей, по <a href=\"https://api.dtf.ru/v2.8/redirect?to=https%3A%2F%2Fekinobilet.fond-kino.ru%2Ffilms%2Fdetail%2F121269926%2F&postId=5445411\" rel=\"nofollow noopener\" target=\"_blank\">данным </a>ЕАИС.",
+         "Тем самым лента показала второй лучший результат в России среди зарубежных картин за последние несколько лет — она уступила лишь «Иллюзии обмана 3», которая <a href=\"https://dtf.ru/cinema/4297227-illyuziya-obmana-3-pokazala-odin-iz-luchshih-startov-2025-goda-v-rossiiskom-prokate-film-sobral-bolshe-500-millionov-rublei\" rel=\"noopener\">вышла </a>в 2025-м и <a href=\"https://api.dtf.ru/v2.8/redirect?to=https%3A%2F%2Fekinobilet.fond-kino.ru%2Ffilms%2Fdetail%2F121035925%2F&postId=5445411\" rel=\"nofollow noopener\" target=\"_blank\">получила </a>на старте почти 540 миллионов рублей.",
+         "Второе место по итогам уикенда занял фильм «Рождение империи». Отечественный блокбастер заработал ещё 46 миллионов рублей за выходные, а его общая касса достигла миллиарда рублей.",
+         "На третьей и четвёртой строчке расположились «Дедмобиль» с 42 миллионами рублей и «Александр I», собравший на старте около 38 миллионов, соответственно. Европейский мультфильм «Дворняшка» дебютировал на шестом месте с результатом в 21,5 миллиона рублей.",
+         "В десятку лидеров также попала российская комедия «Испытание аулом 2. Ход конём». Фильм заработал около 12,3 миллиона рублей за стартовый уикенд."
+        ],
+        "type": "UL"
+       }
+      },
+      {
+       "type": "osnovaEmbed",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "osnovaEmbed": {
+         "type": "osnovaEmbed",
+         "data": {
+          "original_id": 5444490,
+          "isNotAvailable": false,
+          "title": "«Голодные игры: Рассвет жатвы» собрали 419 миллионов долларов за десять дней после выхода — больше, чем «Баллада о змеях и певчих птицах» за весь прокат",
+          "description": "Предыдущая часть в 2023-м получила около 362 миллионов.",
+          "isEditorial": true,
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "a7a5d16e-6870-5ef4-8985-e3b4e8ca5921",
+            "width": 1920,
+            "height": 1080,
+            "size": 885729,
+            "type": "png",
+            "color": "869094",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABQQG/8QAKRAAAQIEBAQHAAAAAAAAAAAAAQIDBAUGEQAHEhQTFSExFiIjMjRCUv/EABcBAAMBAAAAAAAAAAAAAAAAAAIEBQP/xAAhEQABBAEDBQAAAAAAAAAAAAABAAIDBBEFMWESFCFR0f/aAAwDAQACEQMRAD8Ady4zSqJ6XVvTHiyaQk7mMufl8IVr827WFKQsKCQb6G1H3X6nt0wcA63lDcDIYmELPwOb9PSyCh5bM6krbeQjSGIjhFWjipASrTqWDa4NrgG3fDPZv9pU6hFnwwICeJS3WkQ42kJUmpWgFAWIG3cwdUYlI4+LG6Sa7Dypqhed5/M/VX8x77H9nFAbKO7df//Z"
+           }
+          },
+          "url": "https://dtf.ru/cinema/5444490-golodnye-igry-rassvet-zhatvy-lidiruet-v-boks-ofise-ssha",
+          "blocks": [
+           {
+            "type": "text",
+            "cover": true,
+            "hidden": false,
+            "anchor": "",
+            "data": {
+             "text": "<p>Предыдущая часть в 2023-м получила около 362 миллионов.</p>"
+            }
+           },
+           {
+            "type": "media",
+            "cover": true,
+            "hidden": false,
+            "anchor": "",
+            "data": {
+             "title": null,
+             "items": [
+              {
+               "title": "",
+               "image": {
+                "type": "image",
+                "data": {
+                 "uuid": "a7a5d16e-6870-5ef4-8985-e3b4e8ca5921",
+                 "width": 1920,
+                 "height": 1080,
+                 "size": 885729,
+                 "type": "png",
+                 "color": "869094",
+                 "hash": "",
+                 "external_service": [],
+                 "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABQQG/8QAKRAAAQIEBAQHAAAAAAAAAAAAAQIDBAUGEQAHEhQTFSExFiIjMjRCUv/EABcBAAMBAAAAAAAAAAAAAAAAAAIEBQP/xAAhEQABBAEDBQAAAAAAAAAAAAABAAIDBBEFMWESFCFR0f/aAAwDAQACEQMRAD8Ady4zSqJ6XVvTHiyaQk7mMufl8IVr827WFKQsKCQb6G1H3X6nt0wcA63lDcDIYmELPwOb9PSyCh5bM6krbeQjSGIjhFWjipASrTqWDa4NrgG3fDPZv9pU6hFnwwICeJS3WkQ42kJUmpWgFAWIG3cwdUYlI4+LG6Sa7Dypqhed5/M/VX8x77H9nFAbKO7df//Z"
+                }
+               }
+              }
+             ]
+            }
+           }
+          ],
+          "date": 1796022051,
+          "author": {
+           "id": 127134,
+           "name": "bewareofgod",
+           "avatar": {
+            "type": "image",
+            "data": {
+             "uuid": "a11b65f1-5062-5c5f-adb2-ae9ceba9b708",
+             "width": 600,
+             "height": 600,
+             "size": 30444,
+             "type": "jpg",
+             "color": "4b2951",
+             "hash": "",
+             "external_service": [],
+             "base64preview": "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAUDBAQEAwUEBAQFBQUGBwwIBwcHBw8LCwkMEQ8SEhEPERETFhwXExQaFRERGCEYGh0dHx8fExciJCIeJBweHx7/2wBDAQUFBQcGBw4ICA4eFBEUHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh7/wAARCAAKAAoDASIAAhEBAxEB/8QAFwAAAwEAAAAAAAAAAAAAAAAABQYHCP/EACMQAAICAgECBwAAAAAAAAAAAAEDAgQAEQcSMQUIIjJRU2H/xAAVAQEBAAAAAAAAAAAAAAAAAAAFBv/EABkRAQADAQEAAAAAAAAAAAAAAAIBAxEABP/aAAwDAQACEQMRAD8AnXEt+9bbKVxIIhXkuLGL6o6l3P5rQ3i+6i0tmQ9xHUdEQOu+aI4Ip1H+Xrwyb6qGzId6prEj7j84EZTqCcgKqAAfrGKBt2KNmOovMlbVB3M7/9k="
+            }
+           }
+          },
+          "subsite": {
+           "id": 64957,
+           "name": "Кино и сериалы",
+           "avatar": {
+            "type": "image",
+            "data": {
+             "uuid": "5d198df0-3ba4-6837-b9c3-ac8c04fb9181",
+             "width": 240,
+             "height": 240,
+             "size": 28595,
+             "type": "png",
+             "color": "fbe4cc",
+             "hash": "",
+             "external_service": []
+            }
+           }
+          },
+          "likes": 0,
+          "comments": 159,
+          "isBlur": false,
+          "warningFromEditor": null,
+          "warningFromEditorTitle": null
+         }
+        }
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>#новости #голодныеигры #рождениеимперии #боксофис </p>"
+       }
+      }
+     ],
+     "likes": {
+      "counterLikes": 28,
+      "counterDislikes": null,
+      "isLiked": 0,
+      "isHidden": false
+     },
+     "counters": {
+      "comments": 104,
+      "favorites": 8,
+      "reposts": 0,
+      "online": 0,
+      "views": 0,
+      "hits": 0,
+      "reads": 0,
+      "shares": 0,
+      "reactions": 0,
+      "timespent": 0,
+      "total": 15742
+     },
+     "author": {
+      "name": "HumbleKnight",
+      "subtype": "personal_blog",
+      "isPro": false,
+      "isUnverifiedBlogForCompanyWithoutPro": false
+     }
+    },
+    "meta": {
+     "popularComment": {
+      "id": 70384579,
+      "author": {
+       "id": 129625,
+       "uri": "/my_little_raccoon",
+       "type": 1,
+       "name": "my little raccoon",
+       "nickname": "my_little_raccoon",
+       "avatar": {
+        "type": "image",
+        "data": {
+         "uuid": "41e7a19b-c529-5ee9-968e-11ded76129e9",
+         "width": 736,
+         "height": 907,
+         "size": 63359,
+         "type": "jpg",
+         "color": "c8b5a6",
+         "hash": "",
+         "external_service": [],
+         "base64preview": "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAoHBwkHBgoJCAkLCwoMDxkQDw4ODx4WFxIZJCAmJSMgIyIoLTkwKCo2KyIjMkQyNjs9QEBAJjBGS0U+Sjk/QD3/2wBDAQsLCw8NDx0QEB09KSMpPT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT3/wAARCAAKAAoDASIAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABAYH/8QAIRAAAgICAQQDAAAAAAAAAAAAAQIDBAARIQUSE1ExMlP/xAAUAQEAAAAAAAAAAAAAAAAAAAAD/8QAFhEBAQEAAAAAAAAAAAAAAAAAABIR/9oADAMBAAIRAxEAPwCDodCnamWsxzp5RuIsSo371r3gVvRxqEerEWUaJJOyc2+aJGq1FZFK9h4I4+2FNCoWO6sHz+YwawkP/9k="
+        }
+       },
+       "badge": null,
+       "badgeId": null,
+       "isVerified": false,
+       "isPlus": false,
+       "isOnline": false,
+       "isFrozen": false,
+       "isRemovedByUserRequest": false,
+       "isDonationsEnabled": false,
+       "favoriteCollectible": null
+      },
+      "date": 1796045985,
+      "lastModificationDate": 1796045985,
+      "isFavorited": false,
+      "dateFavorite": 0,
+      "isEdited": false,
+      "likes": {
+       "counterLikes": 71,
+       "counterDislikes": null,
+       "isLiked": false,
+       "isHidden": false
+      },
+      "reactions": {
+       "counters": [
+        {
+         "id": 22,
+         "count": 51
+        },
+        {
+         "id": 4,
+         "count": 5
+        },
+        {
+         "id": 3,
+         "count": 3
+        },
+        {
+         "id": 6,
+         "count": 2
+        },
+        {
+         "id": 5,
+         "count": 2
+        },
+        {
+         "id": 51,
+         "count": 2
+        },
+        {
+         "id": 9,
+         "count": 2
+        },
+        {
+         "id": 2,
+         "count": 1
+        },
+        {
+         "id": 24,
+         "count": 1
+        },
+        {
+         "id": 15,
+         "count": 1
+        },
+        {
+         "id": 25,
+         "count": 1
+        }
+       ],
+       "reactionId": 0
+      },
+      "entry": {
+       "id": 5445411,
+       "subsiteId": 64957,
+       "title": "«Голодные игры: Рассвет жатвы» собрали 524 миллиона рублей в дебютный уикенд в России",
+       "subsiteName": "HumbleKnight"
+      },
+      "media": [],
+      "level": 0,
+      "isPinned": false,
+      "isIgnored": false,
+      "isRemoved": false,
+      "isRemovedByModerator": false,
+      "isHiddenByBan": false,
+      "hiddenContent": null,
+      "replyTo": 0,
+      "text": "Какой потрясающий пост, какую бы реакцию на него поставить\n-\nА, у меня же нет Плюса. Спасибо нищете что лишила меня ненужного выбора",
+      "donation": null,
+      "donate": null,
+      "threadId": "14492f186717c0eb94962db95d20db1601fa25479103406417884619cc5f5e4e",
+      "replyCount": 0,
+      "source": "android-app",
+      "donations": {
+       "amount": 0,
+       "isDonated": false
+      },
+      "gifts": []
+     }
+    }
+   },
+   {
+    "type": "entry",
+    "data": {
+     "id": 5444871,
+     "date": 1796032874,
+     "title": "Нужен ли Blu-ray плеер в 2026 году?",
+     "url": "https://dtf.ru/cinema/5444871-nuzhen-li-blu-ray-pleer-dlya-prosmotra-filmov-v-4k-uhd",
+     "isEditorial": false,
+     "isNews": false,
+     "isPublished": true,
+     "isRemovedByUserRequest": false,
+     "blocks": [
+      {
+       "type": "media",
+       "cover": true,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "title": null,
+        "items": [
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "ac277c21-a5d6-5877-a4a9-8a62e0d72f85",
+            "width": 1280,
+            "height": 853,
+            "size": 95346,
+            "type": "jpg",
+            "color": "c09c64",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAkGBwgHBgkIBwgKCgkLDRYPDQwMDRsUFRAWIB0iIiAdHx8kKDQsJCYxJx8fLT0tMTU3Ojo6Iys/RD84QzQ5Ojf/2wBDAQoKCg0MDRoPDxo3JR8lNzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzf/wAARCAAKAAoDASIAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABQQG/8QAJRAAAgECAwkBAAAAAAAAAAAAAQIDAAUEEjERExYhI0FCU3HC/8QAFAEBAAAAAAAAAAAAAAAAAAAABP/EABoRAAIDAQEAAAAAAAAAAAAAAAEDAAQRAjH/2gAMAwEAAhEDEQA/AAzi7vAhyWG3Ss7ZmkzsWY/QwqVrjfyxPDVv19JP6ow4iYwNtmkPLuxrNyYmfeN1pNT5miV3Nz2JZVTxgAn/2Q=="
+           }
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "text",
+       "cover": true,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Моё увлечение UHD перешло на новый уровень — я всё-таки купил себе Blu-ray плеер. </p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>В этом году я неспешно начал собирать на полку фильмы в 4K UHD. Мне понравился как сам ритуал просмотра, так и наличие любимой классики на полке. Невольно я задавался вопросом: а кому сейчас вообще нужен отдельный плеер, если дома уже есть консоль, которая умеет крутить диски? Базово PS5 или Xbox вам действительно может хватить, но есть пара нюансов — о них чуть позже.</p>"
+       }
+      },
+      {
+       "type": "media",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "title": null,
+        "items": [
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "867f75ac-0077-5eb9-8d10-5abaa079d4b5",
+            "width": 853,
+            "height": 1280,
+            "size": 83449,
+            "type": "jpg",
+            "color": "ac8c9b",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAkGBwgHBgkIBwgKCgkLDRYPDQwMDRsUFRAWIB0iIiAdHx8kKDQsJCYxJx8fLT0tMTU3Ojo6Iys/RD84QzQ5Ojf/2wBDAQoKCg0MDRoPDxo3JR8lNzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzf/wAARCAAKAAoDASIAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABAMG/8QAIxAAAQIFAwUAAAAAAAAAAAAAAQIEAAMFBhESQWETFCEkMf/EABUBAQEAAAAAAAAAAAAAAAAAAAIE/8QAGREAAgMBAAAAAAAAAAAAAAAAAQIAERIx/9oADAMBAAIRAxEAPwC7VhTJdBbNnKeqESdAVKmBW2MnG8Zc25RMn33I47cQ215i101yVrUo8nMBWTrV5P2CFYjV9l2Fn//Z"
+           }
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Когда я всё же решился на покупку, оставалось только определиться с моделью. Тут я и офигел. Погуглив популярные варианты, осознал, что ценник у них крутится в районе 100 тысяч. Тема нишевая, но при этом не такая популярная, как винил, поэтому и производителей не так уж много.</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Но потом я всё-таки нашёл варианты попроще. Оказалось, что главное отличие дорогих моделей — наличие встроенных апскейлеров. Это актуально, если у вас богатая коллекция старых DVD или обычных Blu-ray. Я же планировал покупать исключительно 4K UHD, поэтому легко закрыл глаза на эту фичу. В итоге нашёл на Ozon неплохую модель из «бюджетного» сегмента с кастомной прошивкой от продавца и взял её — Panasonic DP-UB450.</p>"
+       }
+      },
+      {
+       "type": "media",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "title": "С доставкой и налогом вышло 40к",
+        "items": [
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "4e07ec3b-c9c6-560f-9e8d-1ce0c5c288bd",
+            "width": 853,
+            "height": 1280,
+            "size": 93134,
+            "type": "jpg",
+            "color": "c8771d",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAkGBwgHBgkIBwgKCgkLDRYPDQwMDRsUFRAWIB0iIiAdHx8kKDQsJCYxJx8fLT0tMTU3Ojo6Iys/RD84QzQ5Ojf/2wBDAQoKCg0MDRoPDxo3JR8lNzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzf/wAARCAAKAAoDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAABQf/xAAjEAABAwIFBQAAAAAAAAAAAAABAgMRAAQFBhMhYSIxNHGR/8QAFAEBAAAAAAAAAAAAAAAAAAAABf/EABsRAAIBBQAAAAAAAAAAAAAAAAECAAMEBRIx/9oADAMBAAIRAxEAPwCe5ktXrbE3xbt6Vu0RppaSooRsDt3igjcOyZdVPqq+PEPMzzRJQmT0j5QtLJMwOyxZrBRwz//Z"
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "2e56860a-a12d-57a0-bd7a-529ce4344c1f",
+            "width": 853,
+            "height": 1280,
+            "size": 117916,
+            "type": "jpg",
+            "color": "2a2319",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAkGBwgHBgkIBwgKCgkLDRYPDQwMDRsUFRAWIB0iIiAdHx8kKDQsJCYxJx8fLT0tMTU3Ojo6Iys/RD84QzQ5Ojf/2wBDAQoKCg0MDRoPDxo3JR8lNzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzf/wAARCAAKAAoDASIAAhEBAxEB/8QAFwAAAwEAAAAAAAAAAAAAAAAAAQMFBv/EACQQAAEDAgQHAAAAAAAAAAAAAAECAwQAERIiMkEFEyQxUZKx/8QAFAEBAAAAAAAAAAAAAAAAAAAABP/EABkRAAIDAQAAAAAAAAAAAAAAAAECAAMRIf/aAAwDAQACEQMRAD8AyDjMyGytDUdh9u1khC1pwi/gEfaY3LyJxcFaxWF+oe7+9SGFExgSTpO9FpSuUjMdI3odbPnTsa9KA8n/2Q=="
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "a872cc83-aa87-5079-b313-eeb5f1d0282d",
+            "width": 853,
+            "height": 1280,
+            "size": 92403,
+            "type": "jpg",
+            "color": "7b655c",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAkGBwgHBgkIBwgKCgkLDRYPDQwMDRsUFRAWIB0iIiAdHx8kKDQsJCYxJx8fLT0tMTU3Ojo6Iys/RD84QzQ5Ojf/2wBDAQoKCg0MDRoPDxo3JR8lNzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzf/wAARCAAKAAoDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAABAX/xAAgEAACAQMEAwAAAAAAAAAAAAABAgMABBEFEhMhQVFx/8QAFQEBAQAAAAAAAAAAAAAAAAAAAwT/xAAZEQACAwEAAAAAAAAAAAAAAAABAgADQQT/2gAMAwEAAhEDEQA/AJlhqIWHbJHGsrjAKEDPVSI9Kt+NeWK1Z8DczO2SfJPdOtwDawsQCQpwT8oeB6FEl5GSh+ZTs//Z"
+           }
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Теперь про нюансы при просмотре фильма на консолях:</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p><b>Отсутствие Dolby Vision</b>. На PS5 ее в принципе нет, а XBOX лицензировала технологию только для игр и стриминга, поэтому при просмотре фильмов с диска вы получите исключительно базовый HDR10. В целом, пережить можно, особенно если у вас телек не поддерживает DV.</p>"
+       }
+      },
+      {
+       "type": "media",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "title": "Dolby Vision, как и Dolby Atmos на плеер - имеется.",
+        "items": [
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "5dd17312-1b30-53a5-b03c-581cd5de2bba",
+            "width": 853,
+            "height": 1280,
+            "size": 99816,
+            "type": "jpg",
+            "color": "2572db",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAUDBAQEAwUEBAQFBQUGBwwIBwcHBw8LCwkMEQ8SEhEPERETFhwXExQaFRERGCEYGh0dHx8fExciJCIeJBweHx7/2wBDAQUFBQcGBw4ICA4eFBEUHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh7/wAARCAAKAAoDASEAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABAUH/8QAIhAAAQIFBAMAAAAAAAAAAAAAAQIDAAQFERITITGRByJR/8QAFQEBAQAAAAAAAAAAAAAAAAAABgX/xAAeEQACAgICAwAAAAAAAAAAAAABAgMEABEh4RKRwf/aAAwDAQACEQMRAD8Aw3xZMSjNAr7EyWSXdJGKyN7FfHcTjUXUkpCVWGwhlQtpDQjXyG9n1x3h25Waa25AOuPvWFmG22JReihLVxvgLX6gTalYJ9jx9g9dULMQBlmoxaIEnP/Z"
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "014b8e7d-d4ad-5e8b-affb-fdfe9de572d7",
+            "width": 853,
+            "height": 1280,
+            "size": 96945,
+            "type": "jpg",
+            "color": "906f56",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAkGBwgHBgkIBwgKCgkLDRYPDQwMDRsUFRAWIB0iIiAdHx8kKDQsJCYxJx8fLT0tMTU3Ojo6Iys/RD84QzQ5Ojf/2wBDAQoKCg0MDRoPDxo3JR8lNzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzf/wAARCAAKAAoDASIAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABAUG/8QAIhAAAgIBBAEFAAAAAAAAAAAAAQIDBAAFESExEgYUQVFS/8QAFAEBAAAAAAAAAAAAAAAAAAAABP/EABkRAAMAAwAAAAAAAAAAAAAAAAABAhETFP/aAAwDAQACEQMRAD8AF6cq1/dW4bFWt4DxMRMClRupB5PfQ6+curV08KA1OoSByRAvOZrSlEsMolAcD9DfCOihm2Ve/rBdFVTbGaFKwj//2Q=="
+           }
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p><b>Шумный дисковод</b>. Консольные приводы не рассчитаны на постоянную работу на таких скоростях. В любой тихой сцене вы будете отчётливо слышать гул. Минус вайб. Реально сильно отвлекает.</p>"
+       }
+      },
+      {
+       "type": "media",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "title": null,
+        "items": [
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "8e0e3453-d594-57ba-9129-7240a9494c1e",
+            "width": 853,
+            "height": 1280,
+            "size": 119660,
+            "type": "jpg",
+            "color": "1557c1",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAUDBAQEAwUEBAQFBQUGBwwIBwcHBw8LCwkMEQ8SEhEPERETFhwXExQaFRERGCEYGh0dHx8fExciJCIeJBweHx7/2wBDAQUFBQcGBw4ICA4eFBEUHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh7/wAARCAAKAAoDASEAAhEBAxEB/8QAFwAAAwEAAAAAAAAAAAAAAAAAAwUGB//EACMQAAIBAgYCAwAAAAAAAAAAAAECAwAEBQYREiEiUWExMkL/xAAVAQEBAAAAAAAAAAAAAAAAAAAEBv/EACIRAAEDBAAHAAAAAAAAAAAAAAECAwQAERIhBRMUMUFRYf/aAAwDAQACEQMRAD8AxvJUb2WT8TxFboxs1yIHhaMEMAup54IPJ9eqXTZ0wRJnQ4YOrEfRfNXUPiwgQGQ4nK4PjtupybD6mW7hqx9/KIelu8SdU3bto4GunzpUrcQQGeQmGMksfyPNOdaQY6ElIsL0eOtXMUb71X//2Q=="
+           }
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Плеер не только решает эти проблемы, но и накидывает плюсов сверху:</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p><b>Два HDMI-порта</b>. Как и подобает Hi-Fi технике, здесь разделены потоки: один кабель с картинкой идёт напрямую в телевизор, другой со звуком — в ресивер. Оба устройства никак между собой не конфликтуют и не декодируют сигнал друг у друга. Это гуд.</p>"
+       }
+      },
+      {
+       "type": "media",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "title": null,
+        "items": [
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "100962b1-f07e-574e-9881-b4b0285a0aa3",
+            "width": 853,
+            "height": 1280,
+            "size": 111417,
+            "type": "jpg",
+            "color": "b5a798",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAkGBwgHBgkIBwgKCgkLDRYPDQwMDRsUFRAWIB0iIiAdHx8kKDQsJCYxJx8fLT0tMTU3Ojo6Iys/RD84QzQ5Ojf/2wBDAQoKCg0MDRoPDxo3JR8lNzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzf/wAARCAAKAAoDASIAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABAUG/8QAIRAAAgEDBAMBAAAAAAAAAAAAAQIRAAMhBAUSMTJhcdH/xAAUAQEAAAAAAAAAAAAAAAAAAAAE/8QAGREAAgMBAAAAAAAAAAAAAAAAAQIAAwQy/9oADAMBAAIRAxEAPwCYm/6o6NV5WbxYoLTvBLR3ORJPoUZ9ftZdiVtSTmeX7WVRmL5YmLIjPVMXxHynVYVYdQduwoeZ/9k="
+           }
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Дисковод тут не только тихий, но и быстрый. За счёт этого меню дисков грузятся плавно и без подтормаживания.</p>"
+       }
+      },
+      {
+       "type": "media",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "title": null,
+        "items": [
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "eb541b33-f45d-5327-a9f4-d491d511b761",
+            "width": 853,
+            "height": 1280,
+            "size": 77414,
+            "type": "jpg",
+            "color": "d2937e",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAkGBwgHBgkIBwgKCgkLDRYPDQwMDRsUFRAWIB0iIiAdHx8kKDQsJCYxJx8fLT0tMTU3Ojo6Iys/RD84QzQ5Ojf/2wBDAQoKCg0MDRoPDxo3JR8lNzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzf/wAARCAAKAAoDASIAAhEBAxEB/8QAFwAAAwEAAAAAAAAAAAAAAAAABAUGB//EACEQAAIBBAICAwAAAAAAAAAAAAECAwAEBRESIQYxByJS/8QAFQEBAQAAAAAAAAAAAAAAAAAABAX/xAAaEQEAAQUAAAAAAAAAAAAAAAABAAIDERJR/9oADAMBAAIRAxEAPwDLsVhchlY5TZwPLxIBbegKvoPiVWgjMlweZUFvsPeu6YeAIq4qyCqAG0Toe+6Pyk8wyd2BK4AnfQDH9GjlxVOShqFIplZ//9k="
+           }
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>И один из главных плюсов этой модели: возможность накатить внешние субтитры поверх лицушного диска. Это прям киллер фича. Закидываешь сабы на флешку и погнали.</p>"
+       }
+      },
+      {
+       "type": "media",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "title": null,
+        "items": [
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "4f0fbeb0-2517-5184-ba8b-445ec84d4a4e",
+            "width": 853,
+            "height": 1280,
+            "size": 86545,
+            "type": "jpg",
+            "color": "231c20",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAkGBwgHBgkIBwgKCgkLDRYPDQwMDRsUFRAWIB0iIiAdHx8kKDQsJCYxJx8fLT0tMTU3Ojo6Iys/RD84QzQ5Ojf/2wBDAQoKCg0MDRoPDxo3JR8lNzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzf/wAARCAAKAAoDASIAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABwED/8QAIRABAAECBQUAAAAAAAAAAAAAAQIAAwQFERQhIjEyQVL/xAAVAQEBAAAAAAAAAAAAAAAAAAAAAv/EABYRAQEBAAAAAAAAAAAAAAAAAAEAEf/aAAwDAQACEQMRAD8AKeqLpbgSivM3vU2S8lmSPsjW54tI+V4ew5ZhFs21bENVgfJRajW//9k="
+           }
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>А еще небольшой бонус: теперь вся моя коллекция CD саундтреков, которые порой кладут в коллекционки, теперь можно тут послушать.</p>"
+       }
+      },
+      {
+       "type": "media",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "title": null,
+        "items": [
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "747430af-2794-596a-a9a4-2dcadfc3c6b0",
+            "width": 853,
+            "height": 1280,
+            "size": 68715,
+            "type": "jpg",
+            "color": "9999c9",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAkGBwgHBgkIBwgKCgkLDRYPDQwMDRsUFRAWIB0iIiAdHx8kKDQsJCYxJx8fLT0tMTU3Ojo6Iys/RD84QzQ5Ojf/2wBDAQoKCg0MDRoPDxo3JR8lNzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzf/wAARCAAKAAoDASIAAhEBAxEB/8QAFwAAAwEAAAAAAAAAAAAAAAAAAwQGB//EACEQAAIBAwMFAAAAAAAAAAAAAAECAAMGERMykQQWIlOT/8QAFQEBAQAAAAAAAAAAAAAAAAAAAgT/xAAZEQACAwEAAAAAAAAAAAAAAAABEQACAwT/2gAMAwEAAhEDEQA/AIvqL6uYKq09akQPLKk5ive9ze5/nNlpKuntHEGUTO1eJbbq0sW1AMwBP//Z"
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "bd4b336a-5ddd-5c1d-b4b8-398b1112064a",
+            "width": 853,
+            "height": 1280,
+            "size": 84862,
+            "type": "jpg",
+            "color": "b5d1de",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAkGBwgHBgkIBwgKCgkLDRYPDQwMDRsUFRAWIB0iIiAdHx8kKDQsJCYxJx8fLT0tMTU3Ojo6Iys/RD84QzQ5Ojf/2wBDAQoKCg0MDRoPDxo3JR8lNzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzf/wAARCAAKAAoDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAABgL/xAAeEAACAgICAwAAAAAAAAAAAAABAgMRACEEBgUxUv/EABQBAQAAAAAAAAAAAAAAAAAAAAX/xAAeEQEAAQMFAQAAAAAAAAAAAAABAgADERMhIlFh0f/aAAwDAQACEQMRAD8AHQd57MZ34/BnlkokLa2QMo8juMhLtPttm2xF4iKNXNRoLbdKN47SGIIKjT18jFpra3Vc+4oO1LX4xiAdmflf/9k="
+           }
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Покупкой доволен. Рекомендовать никому не буду. Это сдвиг в сторону аналогового потребления, в духе винила. Далеко не всем такое нужно и не все это оценят. Однако если вы любите кино, владеете хорошей аппаратурой и хотите превратить просмотр фильма в особый ритуал — возможно, вам это понравится.</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Ну и раз уже по теме. Несколько обнов на кинополку:</p>"
+       }
+      },
+      {
+       "type": "list",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "items": [
+         "Alien 1979г.",
+         "Lethal weapon 1987г.",
+         "John Wick 2014г."
+        ],
+        "type": "UL"
+       }
+      },
+      {
+       "type": "media",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "title": null,
+        "items": [
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "9e3a1be3-97e0-53a0-915c-2740d5694c36",
+            "width": 853,
+            "height": 1280,
+            "size": 139865,
+            "type": "jpg",
+            "color": "32353b",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAkGBwgHBgkIBwgKCgkLDRYPDQwMDRsUFRAWIB0iIiAdHx8kKDQsJCYxJx8fLT0tMTU3Ojo6Iys/RD84QzQ5Ojf/2wBDAQoKCg0MDRoPDxo3JR8lNzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzf/wAARCAAKAAoDASIAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABgQF/8QAIhAAAgIBAwQDAAAAAAAAAAAAAQMCBAAFESEiMUFRBhUz/8QAFQEBAQAAAAAAAAAAAAAAAAAAAQL/xAAXEQEBAQEAAAAAAAAAAAAAAAABAgAR/9oADAMBAAIRAxEAPwA/qtWrqNdDtKsxXBwBmtkuQR26eDucw7CZJexUwgShMxI28g7est+PNZ9pT65fsnz774ju1a8rjzJCiSyRJMBzycKtHXECd3//2Q=="
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "78181d51-8bdd-52d4-ab84-73a347f64ddd",
+            "width": 853,
+            "height": 1280,
+            "size": 123313,
+            "type": "jpg",
+            "color": "31363c",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAkGBwgHBgkIBwgKCgkLDRYPDQwMDRsUFRAWIB0iIiAdHx8kKDQsJCYxJx8fLT0tMTU3Ojo6Iys/RD84QzQ5Ojf/2wBDAQoKCg0MDRoPDxo3JR8lNzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzf/wAARCAAKAAoDASIAAhEBAxEB/8QAFwAAAwEAAAAAAAAAAAAAAAAAAAEGB//EACAQAAICAgICAwAAAAAAAAAAAAECAxEEMQAFBlESExX/xAAVAQEBAAAAAAAAAAAAAAAAAAABA//EABgRAQADAQAAAAAAAAAAAAAAAAEAAgMR/9oADAMBAAIRAxEAPwCT8hePLzY/yFP1SKpCKt2a1rfCfrsrHnkgJiuNymwNGvXH4/NKO2wqkcVloBTHXxHNCyoYjlTExoSXayVHvhfVHkplkIs//9k="
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "37dbbc8c-9562-5ec0-ac45-888f055556d0",
+            "width": 853,
+            "height": 1280,
+            "size": 127452,
+            "type": "jpg",
+            "color": "32373d",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAkGBwgHBgkIBwgKCgkLDRYPDQwMDRsUFRAWIB0iIiAdHx8kKDQsJCYxJx8fLT0tMTU3Ojo6Iys/RD84QzQ5Ojf/2wBDAQoKCg0MDRoPDxo3JR8lNzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzf/wAARCAAKAAoDASIAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABgQF/8QAIxAAAgIBAwMFAAAAAAAAAAAAAQIDBAARMVEFEiEGEzI0Qf/EABUBAQEAAAAAAAAAAAAAAAAAAAAC/8QAGREAAgMBAAAAAAAAAAAAAAAAAREAAgMh/9oADAMBAAIRAxEAPwAvckgu2jDQQe1L2FFYedSF225P5mXMWhleJmiDIxUgHYjxxl3pyWQdWp6SP9iMfI7duI7dSsbUxNeEkyMSSg5xbUtKXnlwlz//2Q=="
+           }
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Подписывайтесь на телегу, там все про коллекцию игр и фильмов:</p>"
+       }
+      },
+      {
+       "type": "link",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "link": {
+         "type": "link",
+         "data": {
+          "url": "https://api.dtf.ru/v2.8/redirect?to=https%3A%2F%2Ft.me%2Fgamecollecting&postId=5444871",
+          "title": "t.me",
+          "description": "",
+          "image": null,
+          "v": 1,
+          "hostname": "t.me"
+         }
+        }
+       }
+      }
+     ],
+     "likes": {
+      "counterLikes": 41,
+      "counterDislikes": null,
+      "isLiked": 0,
+      "isHidden": false
+     },
+     "counters": {
+      "comments": 79,
+      "favorites": 14,
+      "reposts": 0,
+      "online": 0,
+      "views": 0,
+      "hits": 0,
+      "reads": 0,
+      "shares": 0,
+      "reactions": 0,
+      "timespent": 0,
+      "total": 12634
+     },
+     "author": {
+      "name": "Иван Гриних",
+      "subtype": "personal_blog",
+      "isPro": false,
+      "isUnverifiedBlogForCompanyWithoutPro": false
+     }
+    }
+   },
+   {
+    "type": "entry",
+    "data": {
+     "id": 5444627,
+     "date": 1796023909,
+     "title": "Сильвестр Сталлоне предложил расширить вселенную криминального сериала \"Король Талсы\", сняв отдельный проект с Арнольдом Шварценеггером в главной роли.",
+     "url": "https://dtf.ru/cinema/5444627-stallone-i-shvarcenegger-novyj-serial-po-koroly-talsy",
+     "isEditorial": false,
+     "isNews": false,
+     "isPublished": true,
+     "isRemovedByUserRequest": false,
+     "blocks": [
+      {
+       "type": "media",
+       "cover": true,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "title": null,
+        "items": [
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "e1815f91-36db-56b5-a963-7126234e7ce1",
+            "width": 768,
+            "height": 570,
+            "size": 61652,
+            "type": "webp",
+            "color": "8f887b",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAACAQH/8QAJxAAAQIFAgUFAAAAAAAAAAAAAQIDBAUGESEAEgcIEyIxFCQ0QWP/xAAWAQEBAQAAAAAAAAAAAAAAAAAFAwT/xAAnEQABAgQEBgMAAAAAAAAAAAABAgMABBEhEjFBsQUTFEJhkYHB8P/aAAwDAQACEQMRAD8Aqdm6KnjzTbgcei4dhMOw301dKHmws040pTYtsA3KBtewGDrAwgLbC9aZfNPVY1OjlTSmsVUVzB0pX3TTxGsK5Q6ZfJeFRTqzh3dk7O3Oce38aWCaWKILLoJsu37zB74px0bBzKunYSMfYW3Vl0KbcKSk+rSLgjxjGqcOSDO4SLYE/USfJDYIzxK2MMim3HBTsq71fCY+/wAxpSeWrqnL9x3MCyKE9K3btGwj/9k="
+           }
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "text",
+       "cover": true,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>По замыслу 80-летнего Сталлоне, 79-летний Шварценеггер мог бы возглавить самостоятельный сериал, а их персонажи периодически встречались бы на экране, как это уже происходило во франшизе \"Неудержимые\".</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>\"Надеюсь, он согласится\", - сказал актер.</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Хотели бы увидеть такой сериал для железного Арни и как вам Король Талсы? </p>"
+       }
+      }
+     ],
+     "likes": {
+      "counterLikes": 21,
+      "counterDislikes": null,
+      "isLiked": 0,
+      "isHidden": false
+     },
+     "counters": {
+      "comments": 18,
+      "favorites": 4,
+      "reposts": 0,
+      "online": 0,
+      "views": 0,
+      "hits": 0,
+      "reads": 0,
+      "shares": 0,
+      "reactions": 0,
+      "timespent": 0,
+      "total": 8806
+     },
+     "author": {
+      "name": "GoodMovies",
+      "subtype": "personal_blog",
+      "isPro": false,
+      "isUnverifiedBlogForCompanyWithoutPro": false
+     }
+    }
+   },
+   {
+    "type": "entry",
+    "data": {
+     "id": 5444525,
+     "date": 1796021112,
+     "title": "Мэттью Макконахи в президенты!",
+     "url": "https://dtf.ru/cinema/5444525-mettyu-makkonakhi-prezidentskie-vybory-ssha",
+     "isEditorial": false,
+     "isNews": false,
+     "isPublished": true,
+     "isRemovedByUserRequest": false,
+     "blocks": [
+      {
+       "type": "text",
+       "cover": true,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Актер Мэттью Макконахи допустил участие в президентской гонке США 2028 года. </p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": true,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Независимым есть место в этой борьбе – не в знак протеста и не в роли спойлера, а как реальному и потенциальному победителю, который будет в бюллетене и которого мы будем воспринимать всерьез», – заявил Макконахи, отметив, что независимые кандидаты способны вернуть законодателей «к центру, где живут большинство американских ценностей».\n\nЧитайте подробнее: <a href=\"https://api.dtf.ru/v2.8/redirect?to=https%3A%2F%2Fwww.vedomosti.ru%2Fpolitics%2Fnews%2F2026%2F11%2F29%2F1416303-akter-mettyu-makkonahi&postId=5444525\" rel=\"nofollow noopener\" target=\"_blank\">https://www.vedomosti.ru/politics/news/2026/11/29/1416303-akter-mettyu-makkonahi</a></p>"
+       }
+      },
+      {
+       "type": "media",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "title": null,
+        "items": [
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "c213d7a3-dcbc-5b28-8343-f6cb749bbe17",
+            "width": 600,
+            "height": 399,
+            "size": 42790,
+            "type": "jpg",
+            "color": "4f473c",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAAKAAoDASIAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABAUG/8QAIhAAAgEDAwUBAAAAAAAAAAAAAQIDAAQRBRIxBhRBUWHh/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAH/xAAaEQACAgMAAAAAAAAAAAAAAAAAAQIDERJx/9oADAMBAAIRAxEAPwDI2+h38ul99NIr25nRmR8iQLv5PrJPFVJYrBZXCqCoJAO/9ovUjulo4RmUFnyAccHAo9qqm2iJUZ2Dx8qVR1Qtll8P/9k="
+           }
+          }
+         }
+        ]
+       }
+      }
+     ],
+     "likes": {
+      "counterLikes": 0,
+      "counterDislikes": null,
+      "isLiked": 0,
+      "isHidden": false
+     },
+     "counters": {
+      "comments": 15,
+      "favorites": 0,
+      "reposts": 0,
+      "online": 0,
+      "views": 0,
+      "hits": 0,
+      "reads": 0,
+      "shares": 0,
+      "reactions": 0,
+      "timespent": 0,
+      "total": 3450
+     },
+     "author": {
+      "name": "EventHorizon",
+      "subtype": "personal_blog",
+      "isPro": false,
+      "isUnverifiedBlogForCompanyWithoutPro": false
+     }
+    }
+   }
+  ],
+  "lastId": 5445401,
+  "lastSortingValue": "17959860000007.000000"
+ }
+}

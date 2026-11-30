@@ -95,7 +95,7 @@ async function run() {
         assert.equal(doc.getElementById('navMoreItem').hidden, false, '«Афиша» shows without any overflow');
         assert.match(moreBtn.textContent, /Афиша/);
         const rows = () => [...doc.querySelectorAll('#navMoreMenu [data-page]')].map(row => row.dataset.page);
-        assert.deepEqual(rows(), ['live', 'box-office'], 'its menu holds «Эфир» and «Прокат»');
+        assert.deepEqual(rows(), ['live', 'box-office', 'news'], 'its menu holds «Эфир», «Прокат» and «Новости»');
         assert.equal(moreBtn.classList.contains('active'), false);
         nav.setActivePage('live');
         assert.equal(moreBtn.classList.contains('active'), true, '«Афиша» is marked while «Эфир» is open');

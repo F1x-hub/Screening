@@ -1,0 +1,1815 @@
+{
+ "message": "",
+ "result": {
+  "items": [
+   {
+    "type": "entry",
+    "data": {
+     "id": 5445896,
+     "date": 1796058693,
+     "title": "«В Галактике полной людей, она выбрала тебя» — дебютный тизер-трейлер фильма «Звёздные войны: Звёздный истребитель» с Райаном Гослингом",
+     "url": "https://dtf.ru/cinema/5445896-tizer-filma-zvezdnye-voyny-zvezdnyy-istrebitel-s-rayanom-goslingom",
+     "isEditorial": true,
+     "isNews": true,
+     "isPublished": true,
+     "isRemovedByUserRequest": false,
+     "blocks": [
+      {
+       "type": "text",
+       "cover": true,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Лента выйдет в зарубежный прокат 28 мая 2027 года.</p>"
+       }
+      },
+      {
+       "type": "media",
+       "cover": true,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "title": null,
+        "items": [
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "23b06d97-90c4-5858-8103-c949af8b54ab",
+            "width": 1920,
+            "height": 804,
+            "size": 5284404,
+            "type": "gif",
+            "color": "463e39",
+            "hash": "",
+            "external_service": [],
+            "duration": 10.552,
+            "isVideo": true,
+            "has_audio": false
+           }
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "list",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "items": [
+         "Lucasfilm <a href=\"https://api.dtf.ru/v2.8/redirect?to=https%3A%2F%2Fx.com%2Fcosmic_marvel%2Fstatus%2F2127447765332746462&postId=5445896\" rel=\"nofollow noopener\" target=\"_blank\">представила </a>первый тизер-трейлер фильма «Звёздные войны: Звёздный истребитель», главную роль в котором исполнил Райан Гослинг.",
+         "Сюжет развернётся в совершенно новой эпохе вселенной «Звёздных войн». В центре сюжета — циничный авантюрист Кэйд Ауберон, который столкнётся с загадками собственного прошлого и попадёт в опасное путешествие по галактике."
+        ],
+        "type": "UL"
+       }
+      },
+      {
+       "type": "media",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "title": null,
+        "items": [
+         {
+          "title": "<a href=\"https://api.dtf.ru/v2.8/redirect?to=https%3A%2F%2Fyoutu.be%2F-2--8j4JRcI%3Fsi%3DWfMmYRFdrvZVmDM6&postId=5445896\" rel=\"nofollow noreferrer noopener\" target=\"_blank\">Трейлер на YouTube</a>",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "09344155-684e-52eb-a4c4-c5b05611689a",
+            "width": 1920,
+            "height": 804,
+            "size": 28426791,
+            "type": "gif",
+            "color": "2d231a",
+            "hash": "",
+            "external_service": [],
+            "duration": 94.928167,
+            "isVideo": true,
+            "has_audio": true,
+            "isReels": true
+           }
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "list",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "items": [
+         "Режиссёром картины выступил Шон Леви, известный по «Дэдпулу и Росомахе». В актёрский состав также вошли Мэтт Смит, Эми Адамс, Мия Гот, Аарон Пьер и другие.",
+         "«Звёздные войны: Звёздный истребитель» выйдет в зарубежный прокат 28 мая 2027 года — в выходные, приуроченные к 50-летию выхода первой фильма франшизы."
+        ],
+        "type": "UL"
+       }
+      },
+      {
+       "type": "header",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "style": "h2",
+        "text": "Постер"
+       }
+      },
+      {
+       "type": "media",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "title": null,
+        "items": [
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "d9bed4f0-e0d9-553e-96b9-b814a037a188",
+            "width": 1086,
+            "height": 1609,
+            "size": 1212256,
+            "type": "png",
+            "color": "b2a345",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABQcI/8QAJRAAAgEDAgUFAAAAAAAAAAAAAQIDAAQRBRIGFCEiQRYyM2Fx/8QAFwEAAwEAAAAAAAAAAAAAAAAAAgMFBv/EACERAAEEAQMFAAAAAAAAAAAAAAIAAQMRIQQSMVFhccHx/9oADAMBAAIRAxEAPwDHvCfpldTQyXc0F5LAotrhIgYo29g3KwwwPbg5GAoNTWjZo9p+ff3vaYMzgVilrbQ+HY7eKOa5lWRUVXAZAAQOoqXLp53kLaNtb9UQyDTWpBYs22E7j1z5/K24gOMKUbvlO3UknNTd7fI3n7pzRhXCQ5PfK//Z"
+           }
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>#новости #звёздныевойны</p>"
+       }
+      }
+     ],
+     "likes": {
+      "counterLikes": 11,
+      "counterDislikes": null,
+      "isLiked": 0,
+      "isHidden": false
+     },
+     "counters": {
+      "comments": 43,
+      "favorites": 4,
+      "reposts": 1,
+      "online": 584,
+      "views": 0,
+      "hits": 0,
+      "reads": 0,
+      "shares": 0,
+      "reactions": 0,
+      "timespent": 0,
+      "total": 1962
+     },
+     "author": {
+      "name": "HumbleKnight",
+      "subtype": "personal_blog",
+      "isPro": false,
+      "isUnverifiedBlogForCompanyWithoutPro": false
+     }
+    }
+   },
+   {
+    "type": "entry",
+    "data": {
+     "id": 5445902,
+     "date": 1796058585,
+     "title": "⚡️Первый тизер «Звёздных войн» с Райаном Гослингом",
+     "url": "https://dtf.ru/cinema/5445902-pervyi-tizer-zvezdnyh-voin-s-raianom-goslingom",
+     "isEditorial": false,
+     "isNews": false,
+     "isPublished": true,
+     "isRemovedByUserRequest": false,
+     "blocks": [
+      {
+       "type": "text",
+       "cover": true,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>«Звёздные войны: Звёздный истребитель» выйдет 28 мая 2027 года.</p>"
+       }
+      },
+      {
+       "type": "media",
+       "cover": true,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "title": null,
+        "items": [
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "8a163f27-296f-5905-abba-355ab8457600",
+            "width": 1920,
+            "height": 1080,
+            "size": 43568543,
+            "type": "gif",
+            "color": "201813",
+            "hash": "",
+            "external_service": [],
+            "duration": 0,
+            "isVideo": false,
+            "has_audio": false
+           }
+          }
+         }
+        ]
+       }
+      }
+     ],
+     "likes": {
+      "counterLikes": 0,
+      "counterDislikes": null,
+      "isLiked": 0,
+      "isHidden": false
+     },
+     "counters": {
+      "comments": 13,
+      "favorites": 2,
+      "reposts": 0,
+      "online": 0,
+      "views": 0,
+      "hits": 0,
+      "reads": 0,
+      "shares": 0,
+      "reactions": 0,
+      "timespent": 0,
+      "total": 481
+     },
+     "author": {
+      "name": "Руска Олейник",
+      "subtype": "personal_blog",
+      "isPro": false,
+      "isUnverifiedBlogForCompanyWithoutPro": false
+     }
+    }
+   },
+   {
+    "type": "entry",
+    "data": {
+     "id": 5445363,
+     "date": 1796046248,
+     "title": "«Голодные игры» все части: 6 фильмов по порядку",
+     "url": "https://dtf.ru/cinema/5445363-golodnye-igry-vse-filmy-po-poryadku",
+     "isEditorial": false,
+     "isNews": false,
+     "isPublished": true,
+     "isRemovedByUserRequest": false,
+     "blocks": [
+      {
+       "type": "text",
+       "cover": true,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>В конце ноября в российский прокат вышла шестая картина франшизы «Голодные игры» — приквел, действие которого посвящено Второй Квартальной бойне. В честь премьеры вспоминаем всю кинофраншизу в хронологическом порядке выхода. Разбираемся, с чего начиналась история серии и за что зрители полюбили каждую из её частей.</p>"
+       }
+      },
+      {
+       "type": "media",
+       "cover": true,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "title": null,
+        "items": [
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "edb0a4dd-3ab8-5480-b559-afd1ee0639d3",
+            "width": 1600,
+            "height": 902,
+            "size": 1013113,
+            "type": "png",
+            "color": "2f4c4a",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABgIH/8QAKBAAAQMDAwEJAQAAAAAAAAAAAQIDBAUGEQAHEiETIiMkJTEyNEJT/8QAFwEAAwEAAAAAAAAAAAAAAAAAAgMEBv/EACIRAAEDAwMFAAAAAAAAAAAAAAEAAgMEESESUcETMTJBcf/aAAwDAQACEQMRAD8AJRL9bolMkW7aj8mO6y4Kc1OdZ7qZYZbdKVqB4oCy7wSoqwMHOdTy0DnSMkafo7Y5ss++MQGPpDxxff3crTIG1UqpwY9Sd3BrrK5bSH1NNyUhKCoBRSBx6AZxoy2xwAqzSajfhXuL6Pt5a7FI8i3LtcuyERvCS8vs/ksJxyPX3OnMy43Vb8NwitssMm3KUSyj6LH5H806cQErUd1//9k="
+           }
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "person",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "image": {
+         "type": "image",
+         "data": {
+          "uuid": "08d33623-09e8-5ff1-b451-1ea7e31a1232",
+          "width": 640,
+          "height": 640,
+          "size": 81584,
+          "type": "jpg",
+          "color": "cfa491",
+          "hash": "",
+          "external_service": [],
+          "base64preview": "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAICAgICAQICAgIDAgIDAwYEAwMDAwcFBQQGCAcJCAgHCAgJCg0LCQoMCggICw8LDA0ODg8OCQsQERAOEQ0ODg7/2wBDAQIDAwMDAwcEBAcOCQgJDg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg7/wAARCAAKAAoDASIAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABwUJ/8QAKBAAAQMCBAQHAAAAAAAAAAAAAQIDBAURAAYHIQgJEiITIzFBUVJh/8QAFAEBAAAAAAAAAAAAAAAAAAAABf/EAB4RAAEDBAMAAAAAAAAAAAAAAAECBBEABVFhAxJB/9oADAMBAAIRAxEAPwDMeiyNGaHwkaj5EzFQzM1STPC6PWGEqcsEKHaFhfQkAA9QKSd7X+ChpyKYzfnIR2jtU4CRt6HbDPr5AgQ+YfxFxIkJiLFaflKaZZZShCD1INwkCwN99vfE6lTpoytTQJj4Ait2Hiq+o/cINLXxuwYUU+5oa7XMtQjugKiRje5r/9k="
+         }
+        },
+        "title": "Дмитрий Евстратов",
+        "description": "Редактор раздела «Кино» Time Out, автор телеграм-канала Dimkinokino. Специально для START."
+       }
+      },
+      {
+       "type": "header",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "style": "h2",
+        "text": "«Голодные игры»"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p><b>Оригинальное название</b>: The Hunger Games<br /><b>Год</b>: 2012<br /><b>Режиссер</b>: Гэри Росс<br /><b>Актеры</b>: Дженнифер Лоуренс, Джош Хатчерсон, Лиам Хемсворт, Вуди Харрельсон, Элизабет Бэнкс<br /><b>Рейтинг КП</b>: 7.3</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>История «Голодных игр» началась в 2008 году, когда американская писательница Сьюзен Коллинз выпустила одноимённый роман. Книга практически сразу завоевала популярность, стала бестселлером и получила признание критиков. Среди тех, кто высоко оценил произведение, оказались представители прессы, Американской библиотечной ассоциации и известные писатели — Стивен Кинг, Стефани Майер и Рик Риордан.</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Успех романа во многом объяснялся удачным моментом его появления. Подростковая аудитория увлекалась «Сумерками», поклонники «Гарри Поттера» ждали завершения любимой саги, а в массовой культуре всё заметнее становились феминистские мотивы. «Голодные игры» смогли объединить интересы разных читательских сообществ, но при этом не растворились среди других популярных историй. Коллинз создала самостоятельную фантастическую вселенную со своей историей, правилами и запоминающимися героями, которые быстро нашли отклик у публики.</p>"
+       }
+      },
+      {
+       "type": "media",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "title": null,
+        "items": [
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "43437abe-9b8a-5ca3-845e-27262d789901",
+            "width": 1100,
+            "height": 458,
+            "size": 322998,
+            "type": "png",
+            "color": "2e2b32",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAABwb/xAAiEAACAgAGAgMAAAAAAAAAAAABAgMEAAUGBxEhImESMXH/xAAYAQEAAwEAAAAAAAAAAAAAAAAFAAECBP/EACIRAQABAwMEAwAAAAAAAAAAAAECAAQRAwUxEyFhcUGBsf/aAAwDAQACEQMRAD8AA9vMn03Dq2pkeVtWhy23TSaKQsrV7NuMnlouSCxAcIRyfInrxHGS5iBOR49e6ShZs5OlpyE5z8L4/Kp6urKq1YVsNZMojUOTBMfLjvsN33iPVXJxVRlogEufuj3eyKOps5tDJVjWFhXsENGPieSYyfr2Sf04G2iTLcrsXtkrq3AI2VunOGhu67i5OA7ACVgAD7OHk70Pmv/Z"
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "fc8271fc-6da8-5a45-9e8c-04f327f9bbf2",
+            "width": 1100,
+            "height": 458,
+            "size": 830857,
+            "type": "png",
+            "color": "343e3d",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABwUI/8QAJRAAAQMDBAAHAAAAAAAAAAAAAgEDBAURIQAGBzESEzJBRFFh/8QAFwEAAwEAAAAAAAAAAAAAAAAAAgQFA//EACURAAEDAQYHAAAAAAAAAAAAAAEAAgMEERITQVFxITEzYYHB0f/aAAwDAQACEQMRAD8ANqDtDcGypcqZPnVSkubhbOMwzWogszAMVWymJLe11LPWcKuqIwmSWxvItHbn5StHRup47l0DNSg27X2wFufPrTkkURHjFwbE4nqVM9XvpLEbnarAYdU885kT/H/GFVfJXJp0g/FJNbulZCXJrle199aP4QO3HtBJ1Rt8WKplcrazH1WsTr+YXyD+1/dQy46ogv/Z"
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "f08df4da-20a6-5a63-963c-cb25557ccb40",
+            "width": 1100,
+            "height": 458,
+            "size": 322701,
+            "type": "png",
+            "color": "14242c",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFwAAAwEAAAAAAAAAAAAAAAAABAUGB//EACIQAAICAgMAAQUAAAAAAAAAAAECAwQGEQAFIRIHEyIxQf/EABcBAAMBAAAAAAAAAAAAAAAAAAIEBQP/xAAfEQEAAgICAgMAAAAAAAAAAAABAAIDIQQREmEUFaH/2gAMAwEAAhEDEQA/AMANbFJ8Gx2h2uPdL1lX4JL2E8dUfdG5vGDkFgwRvyDbX+aPLCtcjYBOtHuQ8dK349aWUt3t9QBfpDbsKJ6uQY+0Mg+cZbr4QSp9Gxvw64XzV2Yia/X4zTmt+y2t1q13Bc4lu14rDxVY2jaVA5Q7f0E/o8QzqeMo8Oo0v2Rbeu3Y7thEtzKqyuABIQANnzhxef/Z"
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "53d3531e-12a6-552e-8cf4-a54a25ef36d3",
+            "width": 1100,
+            "height": 458,
+            "size": 389797,
+            "type": "png",
+            "color": "343d45",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABwYI/8QAIxAAAQQABgIDAAAAAAAAAAAAAQIDBBEABQYSFEETMQciQv/EABgBAAIDAAAAAAAAAAAAAAAAAAAEAgMF/8QAHBEBAAICAwEAAAAAAAAAAAAAAQACAxESMTJB/9oADAMBAAIRAxEAPwDI2XZpA1FOjjUusHZDLMxrmNIBS022XAF2pKQm9pVQs+usaWm1VPkVqBapbpiLO0T8eibIGU5tHcgh1YjLLZJU1Z2Emhf1rrFRz11C5jLIWkW/Eicnw8VrxrU3uTsFGlj2O8OKmNip7IktstBCQGkAAD8jEarohcOTP//Z"
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "f0b77875-5446-5bc5-912a-91046ba8b050",
+            "width": 1100,
+            "height": 458,
+            "size": 323501,
+            "type": "png",
+            "color": "3a414e",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABQYI/8QAJRAAAgECBQMFAAAAAAAAAAAAAQIDBCEABQYHERIiMQgVI3Kx/8QAFwEAAwEAAAAAAAAAAAAAAAAAAgMGBf/EACYRAAEDAQUJAAAAAAAAAAAAAAEAAhEDBAUSQVEGEyExU3GRodH/2gAMAwEAAhEDEQA/AJLdGnzzT25+oTmbS+0Zl8scixB2HUoHR3WCWv8AW2H16bg8ujgl3aJswa8EN1jPug49mclq41qk1Dp+FZlEgjmz6GORAb9LIZOVYeCDcG2F7mrohNayAxiRfqFr65c8SRa2cM2nWJYSHk96j8tioYAWAZT8VXdZLtg3Yuo71EeMliCslkernd5GZmkYkk8knnzjIeBiKlG8gv/Z"
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "08717e06-9bc4-5e85-b0a5-3b295bd979d9",
+            "width": 1100,
+            "height": 458,
+            "size": 314364,
+            "type": "png",
+            "color": "4d82a8",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFwAAAwEAAAAAAAAAAAAAAAAABQYHCP/EACQQAAEDAgYCAwAAAAAAAAAAAAECAwQFEQAGBxIxYSEiCBNB/8QAFwEBAQEBAAAAAAAAAAAAAAAABgUCBP/EACERAAICAAUFAAAAAAAAAAAAAAECABEDBAUUITFBUWGx/9oADAMBAAIRAxEAPwA7B+Vtci5dh5Uq0GLRszfQt19xtsqK0A2C0N8IJ/dxPm9hh5hluBmjTEdIDxnDAtkxaA1fuSqXqdPkSnpDr89xbrilqWuWNyiTck9nG9yg4AnPtnPJMzZrtUagxrLVAxPkN2aZR6uqHrt48HjrB3W3YZ16PiLNBw0OnJYHf7E4OOEXLiiT3iOCalehP//Z"
+           }
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>События фильма происходят в постапокалиптическом мире, на территории государства Панем. Оно состоит из богатого Капитолия, где сосредоточена власть и живут представители привилегированного класса, и 12 дистриктов, население которых вынуждено существовать в бедности. Изначально дистриктов было тринадцать, однако после восстания одного из них правительство жестоко подавило мятеж и ввело ежегодное наказание для остальных территорий — Голодные игры. В этом состязании каждый дистрикт обязан выставить двух подростков: юношу и девушку. Во время 74-х Игр среди участников оказываются Китнисс Эвердин (Дженнифер Лоуренс), добровольно занявшая место младшей сестры, и Пит Мелларк (Джош Хатчерсон), который давно испытывает к ней чувства. Условия турнира жестоки: из 24 участников до конца должен дойти только один.</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Первая экранизация появилась в удачный для франшизы момент: незадолго до этого завершилась киносага о Гарри Поттере, а на экраны вышла заключительная часть «Сумерек». Однако «Голодные игры» предложили подростковой аудитории нечто принципиально иное. Вместо романтических переживаний и волшебных приключений фильмы по книгам Сьюзен Коллинз обращались к куда более приземлённым и серьёзным темам — диктатуре, классовому расслоению, эксплуатации и жестокости. В центре истории оказались вопросы, знакомые по произведениям Джорджа Оруэлла и Олдоса Хаксли, но рассказанные языком современной молодежной культуры.</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Зрители оценили такой подход и деньгами, и вниманием: первая часть собрала в мировом прокате около 700 миллионов долларов. Но её главное достижение — даже не кассовый результат, а влияние на индустрию. Вслед за Китнисс на большие экраны отправились герои десятков подростковых антиутопий. Среди самых заметных попыток повторить успех оказались «Дивергент» и «Бегущий в лабиринте», а за ними последовали проекты куда скромнее. Правда, ни одной из этих франшиз не удалось добиться того же сочетания проработанного мира, драматической глубины и культурного влияния. К концу десятилетия волна пошла на спад, оставив «Голодные игры» практически без конкурентов в собственной лиге.</p>"
+       }
+      },
+      {
+       "type": "delimiter",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "type": "default"
+       }
+      },
+      {
+       "type": "header",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "style": "h2",
+        "text": "«Голодные игры: И вспыхнет пламя»"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p><b>Оригинальное название</b>: The Hunger Games: Catching Fire<br /><b>Год</b>: 2013<br /><b>Режиссер</b>: Фрэнсис Лоуренс<br /><b>Актеры</b>: Дженнифер Лоуренс, Джош Хатчерсон, Лиам Хемсворт, Сэм Клафлин, Вуди Харрельсон, Дональд Сазерленд, Джеффри Райт<br /><b>Рейтинг КП</b>: 7.5</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Если первая часть почти безраздельно принадлежала смертельному турниру, то сиквел заметно расширил границы истории. На смену зрелищу сражений на арене пришла политическая игра, в которой ставки оказались куда выше. Работу над продолжением начали ещё в 2011 году — задолго до премьеры оригинала. Однако весной 2012-го проект лишился режиссёра: Гэри Росс отказался возвращаться к постановке. Его место занял Фрэнсис Лоуренс, до этого работавший с фантастикой («Я — легенда») и фэнтези («Константин: Повелитель тьмы»), а также снимавший музыкальные клипы. Именно ему предстояло перенести на экран второй роман Сьюзен Коллинз и задать новое направление всей франшизе.</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>После победы на 74-х Голодных играх Китнисс и Пит возвращаются домой, но передышка оказывается недолгой. Их поступок на арене стал для Капитолия опасным прецедентом, а в дистриктах тем временем всё громче звучат протестные настроения. Чтобы не допустить масштабного восстания, власти отправляют победителей в символическое турне по стране. Китнисс должна продемонстрировать покорность и помочь погасить растущее недовольство. Но у президента Сноу на неё совсем другие планы. Во время юбилейной Квартальной бойни девушке предстоит вновь оказаться на арене — на этот раз вместе с победителями предыдущих Игр. Для Капитолия это удобная возможность избавиться от ставшей слишком опасной героини.</p>"
+       }
+      },
+      {
+       "type": "media",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "title": null,
+        "items": [
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "b22282cd-d68c-5963-8d9d-5606617c562a",
+            "width": 1100,
+            "height": 616,
+            "size": 441797,
+            "type": "png",
+            "color": "cac5a5",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABwME/8QAJRAAAQMDAgYDAAAAAAAAAAAAAQIDBAURIQAGBwgSIjFRE0Fh/8QAGAEAAgMAAAAAAAAAAAAAAAAAAgQAAQX/xAAgEQABAwQCAwAAAAAAAAAAAAABAAIRAwQSMUHBFSFi/9oADAMBAAIRAxEAPwCfFjm3TW3HaPtGu76hFqWh2oJjttobW0EgFtlYHWk9VlXBzkeDbWIyxcGzAnie0bLqnmBUJx5jpY4POTW0wo4lbCq8l4NIDj6mFAuqsLrNha5Oce9X4/6ChvWz6aUgUCFCj7bQWIjLd7o7GwO23jH1oqhOSTp6SRCo1IMNgmlQyS0nPwJ9D80iXOnafDWxpf/Z"
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "720675ed-aa81-58f4-8809-27e317e8b65f",
+            "width": 1100,
+            "height": 616,
+            "size": 407079,
+            "type": "png",
+            "color": "beae88",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAACAYJ/8QAKBAAAgECBAMJAAAAAAAAAAAAAQIDBAUABxESBiFBCBMiMUJRYXGR/8QAFgEBAQEAAAAAAAAAAAAAAAAABQYE/8QAIxEAAQQBAwQDAAAAAAAAAAAAAQACAxEEEjFRBSFBcYGR8P/aAAwDAQACEQMRAD8Ahr3mPlLW5+11zhuu2J6Gmhjerikje2z94Qy+JeSkMpZh6fvAUOFkSwjtV7pRk8MUTonEE+P1Jd0md3DtFSQ0c83DgkgjWJwK1SNyjQ9fjA7ukZlmqr2Em3OxdIu/pZc9okmnz2ZYCYxLFbDIE5by0Ee7XTz16++KzCJGO6uXKaeBqHwl81ut7sXegp2ZjqSYlJJ/MBhxrdbNLeF//9k="
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "43c28c7a-3b20-58d6-9318-a9e6fbaf61bc",
+            "width": 1100,
+            "height": 616,
+            "size": 460283,
+            "type": "png",
+            "color": "214654",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFwAAAwEAAAAAAAAAAAAAAAAAAQMECP/EACQQAAEDBAIABwAAAAAAAAAAAAECAwQABREhBhIIExQlMUFS/8QAGAEAAgMAAAAAAAAAAAAAAAAAAwUCBAb/xAAfEQEAAgEDBQAAAAAAAAAAAAABABECAwWhExQhMmL/2gAMAwEAAhEDEQA/ABefE/br29Otp46IYDfrFzXSko6BrKmspPUuKJIAGsgbFXHZ+lTT4iDHecNVtSIjc9ivxmnnZcbu4hKle5xxsjJ15uqN2PzxBu4Y37czH0eQ+okKecIx9qNPRZnsgJYl98JADy/j9GpWwaE//9k="
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "bc45abbd-a9e6-5919-944e-3f2311ff64b2",
+            "width": 1100,
+            "height": 616,
+            "size": 431965,
+            "type": "png",
+            "color": "204553",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFwAAAwEAAAAAAAAAAAAAAAAABQYHCP/EACUQAAIBAgUDBQAAAAAAAAAAAAECAwQRAAUGBxMUITESMkFRcf/EABcBAQEBAQAAAAAAAAAAAAAAAAQGAwX/xAAlEQABAwIEBwEAAAAAAAAAAAABAAIRAwQFIVHREhQiMTJSYfH/2gAMAwEAAhEDEQA/AJ1Bp7Q0231bpughyR66Oan6WR5libqQ8fLHzG7XaNnuD2/CO3SZTr82JmNPn6p2rVtRh3FkXT3+7QkOp2F3hiqJYk2uzmdUdlEtPPG8UgB9yMLgqfIPyLY2N1bz5ojaNaB0opouCA5ZTOYULLmMJB9IuLyph1wSLgRpuh24Bw58+2y0otfXIoRK2dVUWAEhAA+vOJstBMkJAe4ZAr//2Q=="
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "73040a0f-4796-5c8f-aa67-f8bd8b8532fd",
+            "width": 1100,
+            "height": 616,
+            "size": 506350,
+            "type": "png",
+            "color": "4a4b4b",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABQYH/8QAIhAAAgIABgIDAAAAAAAAAAAAAQIDBAAFERIhUQcTMTNC/8QAFgEBAQEAAAAAAAAAAAAAAAAAAwQF/8QAHREAAgICAwEAAAAAAAAAAAAAAQIAAyIxBBEhMv/aAAwDAQACEQMRAD8Ayim8U0FqCTLM4ghkiDqYoTt9gMjFNu7RuNnJ7OEtqL2VuD4NySm4V02IwyOozQ8bW7FGvYa9liGWJHKy2lV11AOjLrwexg25KhiOjEXiuVB7Em4ectLH5EraHrFJ0JKoyMYo2bIpVwLEn1J+z0MZrfRmuhxE/9k="
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "dac0c656-98ee-53d5-8dd3-9f671f462f60",
+            "width": 1100,
+            "height": 616,
+            "size": 1104801,
+            "type": "png",
+            "color": "272a3c",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAACAQH/8QAJRAAAgIBAgQHAAAAAAAAAAAAAQIEBQMAEQchUWESEyIjMTJS/8QAFwEAAwEAAAAAAAAAAAAAAAAABAUGA//EACYRAAEDAQYHAQAAAAAAAAAAAAEAAhEEAwUSITFxEyMzQVFhobH/2gAMAwEAAhEDEQA/ADpwtm0lVEmWd4zV87KkicmJ61Ahff2Uxl9yVJJ9I+eXTfRj7nsq93MxTnkCR39fEZSPZRtDrQxkSZHjSJ1Wy1nGPy62IkimpmyrgxhyIrndvCNz9OumTaF4ADmGd1sKy7yJ4vwI+cQJkvJV1C5JWZg9VWZGBckFwmQBj32A59hpjQ9Q7j8SG/HEsYJ1YFCZUoEgScoAP7OqJ4GIqWsycA2X/9k="
+           }
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>С приходом Фрэнсиса Лоуренса франшиза обрела новый визуальный масштаб. Роскошные интерьеры, вызывающие наряды и показное великолепие Капитолия теперь ещё сильнее контрастировали с нищетой и безысходностью дистриктов. За внешней красотой скрывалась пугающая машина власти, а режиссёр умело использовал этот контраст, чтобы подчеркнуть устройство тоталитарного Панема. Вполне возможно, именно «<a href=\"https://api.dtf.ru/v2.8/redirect?to=https%3A%2F%2Fstart.ru%2Fwatch%2Fgolodnye-igry-i-vspyhnet-plamya&postId=5445363\" rel=\"nofollow noopener\" target=\"_blank\">И вспыхнет пламя</a>» — лучшая часть всей серии. Фильм стал масштабнее и зрелищнее предшественника, но при этом не растерял эмоциональной составляющей и уделил гораздо больше внимания своим героям.</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Теперь персонажи существовали не только ради очередного испытания на выживание. Их поступки влияли на политическую обстановку, а личные отношения становились частью большой борьбы. Особенно впечатляюще раскрылся президент Кориолан Сноу в исполнении Дональда Сазерленда: за сдержанной манерой и внешним спокойствием всё отчётливее проступал образ безжалостного диктатора. Не остались в стороне и отношения Китнисс с Питом и Гейлом — теперь любовная линия работала на общую драматургию, а не существовала сама по себе.</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>К слову, на момент выхода сиквела Дженнифер Лоуренс переживала настоящий звёздный взлёт. Всего за несколько месяцев до премьеры «И вспыхнет пламя» актриса получила «Оскар» за главную роль в драмеди «Мой парень — псих». Так что к возвращению Китнисс на большие экраны она подошла уже в статусе одной из самых востребованных голливудских актрис.</p>"
+       }
+      },
+      {
+       "type": "delimiter",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "type": "default"
+       }
+      },
+      {
+       "type": "header",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "style": "h2",
+        "text": "«Голодные игры: Сойка-пересмешница. Часть 1»"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p><b>Оригинальное название</b>: The Hunger Games: Mockingjay — Part 1<br /><b>Год</b>: 2014<br /><b>Режиссер</b>: Фрэнсис Лоуренс<br /><b>Актеры</b>: Дженнифер Лоуренс, Джош Хатчерсон, Лиам Хемсворт, Филип Сеймур Хоффман, Дональд Сазерленд, Джулианна Мур<br /><b>Рейтинг КП</b>: 6.4</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>У «Голодных игр» нашлась ещё одна общая черта с «Гарри Поттером» и «Сумерками»: все три франшизы не избежали популярного в 2010-х продюсерского приёма — разделить заключительную книгу на два фильма. Расчёт студий был вполне очевидным: растянуть финал, дать истории больше экранного времени и, разумеется, заработать на одной книге вдвое больше. В случае с экранизацией Коллинз решение хотя бы отчасти выглядело оправданным. Китнисс окончательно превращалась из участницы смертельного шоу в символ сопротивления, а её влияние на жителей Панема стремительно росло. Казалось, история действительно нуждалась в масштабном завершении.</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>После событий предыдущей части правила игры окончательно изменились. Восстания охватили большую часть дистриктов, власть Капитолия оказалась под угрозой, а президент Кориолан Сноу столкнулся с противником, которого уже нельзя просто отправить на арену. Китнисс становится Сойкой-пересмешницей — живым символом борьбы против режима и надеждой для тысяч людей. Теперь сражение за будущее Панема разворачивается не в рамках телевизионного турнира, а на территории всей страны. И оружием в этой войне служат не только пули и взрывчатка, но и пропаганда, публичные выступления и борьба за общественное мнение.</p>"
+       }
+      },
+      {
+       "type": "media",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "title": null,
+        "items": [
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "dd57807b-5968-5ead-881b-be5eecc13c4c",
+            "width": 1100,
+            "height": 458,
+            "size": 757275,
+            "type": "png",
+            "color": "446e7b",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFwAAAwEAAAAAAAAAAAAAAAAABgcICf/EACQQAAIBAwIHAQEAAAAAAAAAAAECAwQFIQARBgcIEhMxUVKR/8QAGAEBAAMBAAAAAAAAAAAAAAAAAwEEBQb/xAAgEQACAgEDBQAAAAAAAAAAAAAAAQIDERMUITFhocHR/9oADAMBAAIRAxEAPwAy5RdUI4evtbbaqNI4LbIyR+WRHAG+AoByTn18Ot6ytZaOFSthGMl1Khg6luXckMclVxH4ZmUNJGKQnsYjK7hc7HGg0OxO4vfLfhfDKPh5i1wvCsSRHbqRkB9Ke6Ebj4dif6dWrPQ0XyM+601Ot0rFWnjAFRIAAg/R0mEEm8H/2Q=="
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "779be453-3b0a-5a1d-8143-a0708e68582f",
+            "width": 1100,
+            "height": 458,
+            "size": 333853,
+            "type": "png",
+            "color": "384741",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABwQI/8QAJBAAAQMEAgEFAQAAAAAAAAAAAQIDBAUREiEABjEHCBMUIiP/xAAYAQACAwAAAAAAAAAAAAAAAAADBQACBP/EACERAAEEAQMFAAAAAAAAAAAAAAEAAgMRIQQTMQUSMlGx/9oADAMBAAIRAxEAPwCfqXrP0jp9Zm1GJV01CFSDMl1OKw024GVLaxKW202SXCVFNwcRrza3FEcUjj3VXpW17oW00GzeQjsT/b5PAnDscyP9j+vxFEq7eW8dKtq9tcPu6sYCm1048j6su9blyo1Hqqo8l1ouMt5lCynL9DzbzxhN4tS1uZCk+lttqpkRSkJJLDZJI2TiOZyMoZ5X/9k="
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "463b7a4f-73e9-5b53-b923-ecbbca223f4a",
+            "width": 1100,
+            "height": 458,
+            "size": 387315,
+            "type": "png",
+            "color": "333837",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABQYH/8QAJBAAAgEDAwMFAAAAAAAAAAAAAQIDBAUGAAchETFBCBQjQ9H/xAAWAQEBAQAAAAAAAAAAAAAAAAADBAD/xAAgEQACAQMEAwAAAAAAAAAAAAABAgADBBEFEiExI3Gx/9oADAMBAAIRAxEAPwDOb7hm0uU+oLKMZjtSUlrtFB7uOS3OZVE6qqSIV6N9jHk9iNa+Y0kLiQ6ZucKH75hLYDZixNKkDQk/GXiUMV8E8d+mgUMQCY7VFViAYXhE89JuRudNSTSQyGmdS8bFSQarkdR4013zTIMK1PkU+/kjTe7ypKrd60AcACof90Sk4EtKLnqf/9k="
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "a94a8e8d-3941-5a19-a258-b7a247eb9593",
+            "width": 1100,
+            "height": 458,
+            "size": 302022,
+            "type": "png",
+            "color": "524838",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFwAAAwEAAAAAAAAAAAAAAAAABAYHCP/EACYQAAEDAwMCBwAAAAAAAAAAAAECAwQFBhEAEiEHEwgUFSIxUXL/xAAXAQADAQAAAAAAAAAAAAAAAAACBQYE/8QAIBEAAQMEAwEBAAAAAAAAAAAAAQACAwQFQVEREjETIf/aAAwDAQACEQMRAD8Abb96u3fFYhs9QnaTJoKqj5919xhsASdhSwhSVK2BJWpPKh7SBzxqBNggpAJ6cHsG8e8/mVSW26/ecQzOBb4CdaWGritagSbgqcmNOdLTsx5bZS3hO0rJGAOAMfXGmcdTKGAEYWmalgMjiDk4RniKqdSkbor9QkuM+mpX21uqKd3e+cE4zp6MKTpgOSoOJUkjJkO5/Z0HUaTDs7a//9k="
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "230a388b-8d73-5083-a3e8-0ba606ec5eaf",
+            "width": 1100,
+            "height": 458,
+            "size": 1060574,
+            "type": "png",
+            "color": "8c9381",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAABQf/xAAoEAABAwMCAwkAAAAAAAAAAAABAgMRAAQFBwgSIUETFyMxMlFhgYL/xAAYAQACAwAAAAAAAAAAAAAAAAAEBQABAv/EACIRAAIAAgsAAAAAAAAAAAAAAAABAgMFERITFSExQVKRsf/aAAwDAQACEQMRAD8ARzG7vVzGYdeMsXy0q3QlovnGFbpTHJYVMeXSJ96FU/KoWKh5TitPom43E6+ET3oX37xpKvs8HM1L4Jw+Rx9LzjnXV2VspbilEkSSZmlG4zeoO6652q/EV6j1+as0f//Z"
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "1267a883-3745-5bf9-9c47-9acb194f8916",
+            "width": 1100,
+            "height": 458,
+            "size": 364615,
+            "type": "png",
+            "color": "382610",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFwAAAwEAAAAAAAAAAAAAAAAABAYHCP/EACQQAAIBAwQABwAAAAAAAAAAAAEDAgQFEQASEyEGIzEyQVFh/8QAGQEAAgMBAAAAAAAAAAAAAAAABAYAAgMF/8QAHhEAAgICAgMAAAAAAAAAAAAAAQIAAxESITETIkH/2gAMAwEAAhEDEQA/AMR2NlTa73K9V8aZNNXSlzLCIyWByRkFn6ycdjStapdfGnyMKuN9yO5RyrwLcybk2225E6s88lQXIRWZdmIx1gZx1oUV3L688TdrKmJbHcXLjQ0S5TSujRFYOdoWAM7vXGjgTmc5ScQqnUsIV5cfZH4/NQy8/9k="
+           }
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p><a href=\"https://api.dtf.ru/v2.8/redirect?to=https%3A%2F%2Fstart.ru%2Fwatch%2Fgolodnye-igry-soyka-peresmeshnica-chast-i&postId=5445363\" rel=\"nofollow noopener\" target=\"_blank\">Первая часть «Сойки-пересмешницы»</a> больше напоминает двухчасовой анонс настоящего финала, чем самостоятельную главу франшизы. Вместо масштабных сражений зрителю предлагают наблюдать за тем, как герои перемещаются между дистриктами, выполняют отдельные задания и постепенно расшатывают позиции Капитолия. Параллельно разворачивается настоящая информационная кампания: обе стороны прекрасно понимают, что в современной войне недостаточно победить на поле боя — необходимо ещё и убедить людей в собственной правоте.</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Создатели стараются компенсировать недостаток действия подробным рассказом о политическом устройстве противоборствующих сил, их целях и методах ведения войны. В этом есть интересная идея: «Голодные игры» впервые настолько далеко отходят от привычной формулы выживания на арене и превращаются в историю о революции и информационном противостоянии. Но реализовать её на протяжении двух часов удаётся не всегда. В результате фильм ощущается как затянутая подготовительная серия большого сезона: необходимые события происходят, сюжетные линии постепенно сходятся, однако полноценной развязки зрителю приходится ждать до следующей части.</p>"
+       }
+      },
+      {
+       "type": "delimiter",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "type": "default"
+       }
+      },
+      {
+       "type": "header",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "style": "h2",
+        "text": "«Голодные игры: Сойка-пересмешница. Часть 2»"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p><b>Оригинальное название</b>: The Hunger Games: Mockingjay — Part 2<br /><b>Год</b>: 2015<br /><b>Режиссер</b>: Фрэнсис Лоуренс<br /><b>Актеры</b>: Дженнифер Лоуренс, Джош Хатчерсон, Лиам Хемсворт, Филип Сеймур Хоффман, Джулианна Мур, Дональд Сазерленд<br /><b>Рейтинг КП</b>: 6.6</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Финальную часть франшизы снимали одновременно с предыдущей, однако по настроению фильмы получились совершенно разными. Если первая «Сойка-пересмешница» надолго задержалась на подготовке к восстанию, то продолжение наконец перешло от слов к делу. Экранное время заняли масштабные сражения, погони и смертельно опасные ловушки. Правда, за обилием экшена несколько потерялись те самые характеры и сложные взаимоотношения героев, которые прежде были одной из сильных сторон серии.</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Китнисс больше не хочет оставаться удобным лицом революции и намерена лично добраться до Капитолия, чтобы покончить с президентом Сноу. Однако руководство повстанцев не спешит отправлять свою главную знаменитость на передовую: для лидеров сопротивления она по-прежнему ценнее в пропагандистских кампаниях. В конце концов Китнисс всё-таки присоединяется к отряду, которому поручено штурмовать столицу. Капитолий готовился к вторжению и превратил город в настоящую полосу препятствий, где за каждым углом может ждать смертельная угроза. Но самое сложное испытание для героини оказывается не военным. По мере приближения к развязке ей предстоит разобраться, чего на самом деле стоит революция и не повторяет ли новая власть преступления старой. Китнисс постепенно приходит к пониманию: насилие — неотъемлемая часть любой диктатуры, а смена правителя ещё не гарантирует перемен к лучшему.</p>"
+       }
+      },
+      {
+       "type": "media",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "title": null,
+        "items": [
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "2908fade-7bea-5909-8258-d8e051aed481",
+            "width": 1100,
+            "height": 458,
+            "size": 371080,
+            "type": "png",
+            "color": "445461",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABgQI/8QAJRAAAgAFAwMFAAAAAAAAAAAAAQIAAwQFEQYHIRIjQRgxcYGS/8QAGAEAAwEBAAAAAAAAAAAAAAAAAQQFAgP/xAAcEQACAgIDAAAAAAAAAAAAAAAAAgETAxExUVL/2gAMAwEAAhEDEQA/AB2zG7OrtF05v+o6epZaW7Eo5omdumUx9iBgcs30RFl3SVIVLS2jTPr20d4td2x47JhapOgUZfRJtI7zbTeJc12dDe6rKscg5wTx8xyycjiiMypWT2k/IgGj/9k="
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "731c6dbd-4175-55d9-b1db-5d6dcd1426dc",
+            "width": 1100,
+            "height": 458,
+            "size": 319552,
+            "type": "png",
+            "color": "53717e",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAAAgYH/8QAJhAAAgIBAQYHAAAAAAAAAAAAAQIDBBEABQYhMUFhBxIUFiIjM//EABYBAQEBAAAAAAAAAAAAAAAAAAUDBv/EACURAAAFAwEJAAAAAAAAAAAAAAABAgQRAyExgRIiMjNBYaHB4f/aAAwDAQACEQMRAD8AFvfKP3Ttm9Xkd7cEyWQ6yDBOcqvHl8eBx31rkkbltTpHhM+fpDB7CGjqo4SW8uJ64KJ7WMUMHj5LLBHKuyAA6BgPUcsjRps1zYLE7pxcYJvnLKN4rLCRstYreY5OT9XXSjblagqrx6ew6TMKcADH8l69hqpYE1ZMf//Z"
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "dca32442-8bfe-58fa-a42e-dbfe79c67f71",
+            "width": 1100,
+            "height": 458,
+            "size": 304614,
+            "type": "png",
+            "color": "173d39",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABwUG/8QAIxAAAgIBAgYDAAAAAAAAAAAAAQIDBAUAIQYHERNCUTEzYf/EABcBAAMBAAAAAAAAAAAAAAAAAAQGBwX/xAAmEQABAwIDCQEAAAAAAAAAAAABAAIRAwQFIjESITJRYXGCobHR/9oADAMBAAIRAxEAPwAa53Z3Gc034Uy0U8NS7Li1mNySu0S2lldu2hkBK9R22K9fkH822WUw9uYpcvsINdr7mi3K2Q4SJEDWOkrH1+BmjgjjnwF8yIgVz3F3YDfz96Add2LSQXhJT8YwYOINQe/xH2Qs2WxnCatYlIXF0FUFzsAz9ANFjgPZWSALe58vgV61ctizMBam+xvM+9KTWiBuUJp0qewMo05L/9k="
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "134b6c0a-00fd-5cd0-9294-0ae6b77b104e",
+            "width": 1100,
+            "height": 458,
+            "size": 797098,
+            "type": "png",
+            "color": "311707",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFwAAAwEAAAAAAAAAAAAAAAAAAwUGCP/EACEQAAIBAwUAAwAAAAAAAAAAAAECAwQFEQAGEhMhB4Gx/8QAGAEAAgMAAAAAAAAAAAAAAAAAAwYBAgT/xAAfEQABBAICAwAAAAAAAAAAAAABAAIDIQQREhQyM3H/2gAMAwEAAhEDEQA/AMnb6vu5Pj7fFPW2qqpq9ZKN7a1H1JJ1KyFWChQFyS3LkPc6SYIoc2BzZaIvabi98ThwtQLQWmRjI9FCGc8iDHnBP3o25RQcUbkw3pE3VLINzWhxI3LDe598Ixq2OB1pAgx+4fCk1UAamYkAkyN+60s8QoIG1//Z"
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "ad5af7c0-6a23-5488-8d36-b05fc084d26e",
+            "width": 1100,
+            "height": 458,
+            "size": 297264,
+            "type": "png",
+            "color": "132634",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAACAMH/8QAIRAAAgICAQQDAAAAAAAAAAAAAQIDBQQRAAYhMkEHYnH/xAAVAQEBAAAAAAAAAAAAAAAAAAAGBf/EACERAAIBAwMFAAAAAAAAAAAAAAECAAMEIRJB4REUFTHB/9oADAMBAAIRAxEAPwANx9b3N1TrTxXljkYEjwzWKZEgZZpUOwsftV1317I4lWm9zQbSeTDTPTtLhS68Azeq75Phx6/Fx1vsdRFCiBXzJQw0oGiNdjyXrIxEQKEdQYcMOGI9GTbiTusjeI8gRo/vEyKOx9bGCajt5AZ3H2XrnZq/GZmJJhQkk/UciDIlhsMQJ//Z"
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "eebf97e8-3bae-5d8a-b791-c547ab2b1732",
+            "width": 1100,
+            "height": 458,
+            "size": 346672,
+            "type": "png",
+            "color": "5786a6",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFwAAAwEAAAAAAAAAAAAAAAAABAYHCP/EACUQAAEDAwMDBQAAAAAAAAAAAAECAwQFBiEAERIHCBMUM0JD0f/EABgBAAMBAQAAAAAAAAAAAAAAAAQFBgID/8QAIREAAgEDAwUAAAAAAAAAAAAAAQIAAwQSETFBEyFSU7H/2gAMAwEAAhEDEQA/AEO0rkm9ZIc64KdaxeZp3qAwmQULKXgE+JBA4EBQKtyScjVm7tUOQ+yINFKJxYylQ7FBhsGWhtp8tp8raIjakoXtkA88gHfOhurV8IULe19sF7KMUm6GB7ZuWWOHx2ARtjTegilTqOYpu2OS9+JrZumU0tpJp8YkpH0p/Ncm3MwNp//Z"
+           }
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Впрочем, до финала франшиза добралась с заметным багажом проблем. Решение растянуть заключительную книгу на два фильма обернулось против создателей: зрители, разочарованные медленным развитием событий в первой «Сойке-пересмешнице», далеко не все захотели возвращаться в кинотеатры ради продолжения. Ситуацию осложняло и то, что «Голодные игры» при всей своей популярности так и не достигли коммерческого масштаба «Сумерек», а тем более «Гарри Поттера». Дженнифер Лоуренс оставалась главным двигателем проекта и одной из самых востребованных звёзд Голливуда, но даже её популярности оказалось недостаточно, чтобы удержать интерес аудитории на прежнем уровне. В итоге финал собрал около 650 миллионов долларов по всему миру — это самый скромный результат среди всех фильмов основной серии.</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Позднее Фрэнсис Лоуренс признавался, что разделение заключительной книги на две картины было ошибкой. По его мнению, обеим частям не хватало самостоятельности, а значительную долю экранного времени занимали сюжетные эпизоды, которые можно было безболезненно сократить. Усталость от затянувшегося производства, судя по всему, сказалась и на самой команде. Дополнительные сложности возникли после смерти Филипа Сеймура Хоффмана в феврале 2014 года. Актёр не успел завершить работу над всеми сценами, поэтому сценаристам и постановщикам пришлось перераспределять материал и использовать визуальные эффекты, чтобы закончить фильм без него. Для и без того непростого производства это стало ещё одним серьёзным испытанием. В результате финал получился зрелищным, но несколько сумбурным — и не совсем таким, какого заслуживала одна из главных подростковых франшиз десятилетия.</p>"
+       }
+      },
+      {
+       "type": "delimiter",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "type": "default"
+       }
+      },
+      {
+       "type": "header",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "style": "h2",
+        "text": "«Голодные игры: Баллада о змеях и певчих птицах»"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p><b>Оригинальное название</b>: The Hunger Games: The Ballad of Songbirds & Snakes<br /><b>Год</b>: 2023<br /><b>Режиссер</b>: Фрэнсис Лоуренс<br /><b>Актеры</b>: Том Блайт, Рэйчел Зеглер, Питер Динклэйдж, Хантер Шафер, Джейсон Шварцман, Виола Дэвис<br /><b>Рейтинг КП</b>: 7.3</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Практически все фильмы франшизы получили названия в честь книг Сьюзен Коллинз, и <a href=\"https://api.dtf.ru/v2.8/redirect?to=https%3A%2F%2Fstart.ru%2Fwatch%2Fgolodnye-igry-ballada-o-zmeyah-i-pevchih-pticah&postId=5445363\" rel=\"nofollow noopener\" target=\"_blank\">«Баллада о змеях и певчих птицах»</a> не стала исключением. Правда, на этот раз авторы решили отмотать историю далеко назад и рассказать о человеке, который впоследствии станет главным антагонистом оригинальной трилогии. После выхода приквела у зрителей появилась возможность познакомиться с «Голодными играми» в хронологическом порядке, начав именно с истории Кориолана Сноу. Хотя для понимания основной саги это вовсе не обязательно.</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>События разворачиваются за несколько десятилетий до знакомства с Китнисс Эвердин. В центре сюжета — молодой Кориолан Сноу, наследник некогда могущественного семейства, переживающего не лучшие времена после поражения в восстании дистриктов. Юноша учится в Академии Капитолия и рассчитывает вернуть своей фамилии былое положение. Его шансом становится участие в десятых Голодных играх, где он получает роль наставника Люси Грей Бэйрд — девушки из дистрикта 12. Поначалу кажется, что яркая и своенравная участница не продержится на арене и нескольких дней, однако её артистизм и умение привлекать внимание публики быстро меняют расклад. Сноу решает сделать всё возможное ради победы своей подопечной. Но путь к признанию и власти, который он выбирает, в конечном счёте обернётся катастрофой для всего Панема.</p>"
+       }
+      },
+      {
+       "type": "media",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "title": null,
+        "items": [
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "6bdd0da2-277a-59b8-bafb-ae8c41269f41",
+            "width": 1100,
+            "height": 461,
+            "size": 922815,
+            "type": "png",
+            "color": "233f42",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABgcI/8QAKRAAAQMCBAMJAAAAAAAAAAAAAQIDBAUGABEhMQcVYQgSIiUzNERScf/EABUBAQEAAAAAAAAAAAAAAAAAAAUG/8QAJREAAQMDAAsAAAAAAAAAAAAAAQACAwQRIRIxMjNRYXGBkbHB/9oADAMBAAIRAxEAPwAnbfbDva84UezG63y6ZUZ7pcm91SS2+45mHs06nRZ0GnhGEHU0Zzy+KdgrKjSDDbXc+VXWOM9105hunyLvr8h2KgMuPCJ6ikjIq2O5Ge53weJY2ixZdLupZ3EubJYHosCcPQE16ItIAUlCnARuFBxWSv0ZDXphl277IamzPniPQS6rXLcfNZvn9S9w58pz7HribftFVjXGwyv/2Q=="
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "8294448c-7360-58ce-abb7-5829d035c4d4",
+            "width": 1100,
+            "height": 461,
+            "size": 381303,
+            "type": "png",
+            "color": "2a231c",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABwUI/8QAIxAAAQMDBAIDAAAAAAAAAAAAAQIDEQQFIQAGEjEHExRxsv/EABcBAQADAAAAAAAAAAAAAAAAAAUBAgT/xAAlEQABAgMIAwEAAAAAAAAAAAABAAMCESESEzEyQVGBoQQUFSP/2gAMAwEAAhEDEQA/AMT2KvNhfccdqWXTWwPe8gktuiFBMkykZzEnGOtDvQ3wFmktNxhylWfwJtVnrsceElp8u3qmSKdW768locDxdWBjGBHWj/nNGt2Olu99wULh7RPYGmntzNNPNIWj5CjxUkETxnr70tEZNTCOgAPkSKo3JRFxqgCY96/0dUgyhS5nK//Z"
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "0ca238d2-2fea-5b82-a541-623d7785419e",
+            "width": 1100,
+            "height": 461,
+            "size": 613367,
+            "type": "png",
+            "color": "37312b",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABgcI/8QAIhAAAgIABgIDAAAAAAAAAAAAAQIDBAAFBhESUTEyIkFx/8QAFgEBAQEAAAAAAAAAAAAAAAAABQQD/8QAHREAAwACAgMAAAAAAAAAAAAAAAECITEREgQUMv/aAAwDAQACEQMRAD8AxTlWuNM2ZLGQJSljomfjWnlkPJVLDdpPs/Lc97HE3r317t5KK8iHSmVgWJNlcaLGL1MhQFBEnWJsm2CHsqrmdbioHOuC2w9vbz34wrP0w6tIf1MvoGrCTRrkmNSSYl6/MGOnzsTUrjR//9k="
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "9bad7d43-09e4-50d2-b446-071bb0530bb5",
+            "width": 1100,
+            "height": 461,
+            "size": 361829,
+            "type": "png",
+            "color": "413321",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABwUI/8QAJhAAAgECBAUFAAAAAAAAAAAAAQMCBAUABxESBggTIUEUIzNRYv/EABYBAQEBAAAAAAAAAAAAAAAAAAUGBP/EACURAAEDAQYHAAAAAAAAAAAAAAEAAgMRBBIVkbHBBQYTITFSYf/aAAwDAQACEQMRAD8AK8/8wuJqldsuqMxXKv6WFHqJEqk5cgBpqsky02gaYibA0TSO6jLwz1VRaqwxgRvunLRHquazNqlXCmHGlZ7MQv5o+O31hTCrOe93VGYhN7K5zqUVHbsw7Yq30iaWHSqJ7UrEBu2w76Dz3OMXLji6Jxca+N1s40A17afdlnAoSTqUwJP5GKVC0C//2Q=="
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "46056556-1b93-5421-a64c-f47e750df69b",
+            "width": 1100,
+            "height": 461,
+            "size": 261257,
+            "type": "png",
+            "color": "a5bab5",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFwAAAwEAAAAAAAAAAAAAAAAABQYHCf/EACQQAAEDAgYCAwAAAAAAAAAAAAECAwQFEQAGBxIhQQgTFDFR/8QAFgEBAQEAAAAAAAAAAAAAAAAAAgQD/8QAJBEAAQMDAgcBAAAAAAAAAAAAAQACAwQRIQVRBiIxYXGx0ZH/2gAMAwEAAhEDEQA/AEvWDO2oUfVOi5zqYbpVYy86zFjBt9CGeVD2BTaFFJvuAJA65+rYDq2qksyfJHvstaTT6aOEPjwT128FXNvzHj7E/Ir8EO2G8JpIICu7G3POJzq1QDgj8P1I8PMOQfXxZ/61zJg1izCyJbwbFWdGwOHbb2nrGc/K99tylTm8bL7BEWY0YsoJjtElIJJQPzE4AsqyTdf/2Q=="
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "088ca6ac-6e92-514a-bb0a-5a761943e2e7",
+            "width": 1100,
+            "height": 461,
+            "size": 359466,
+            "type": "png",
+            "color": "272625",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABgUI/8QAJhAAAgECBAUFAAAAAAAAAAAAAQIDBBEABgchBRITQXEiIyQxgf/EABcBAQEBAQAAAAAAAAAAAAAAAAIBAAP/xAAfEQABBAICAwAAAAAAAAAAAAABAAIDERJBBCETkfD/2gAMAwEAAhEDEQA/AM9Zey5pTPWpJmiokoIzDIY+aIThjcBSUEg7qw3P5gw8hmRsWPSM/HmawEGje+1DrOGaOtVztA0vTMjFNkX0322ubeLnycQzx300rp4J9lqPaafIq+Kmf3DHQAoX35SaqNSRf6urMPBI74AAyK05ODftIBVKq1UyqoAEjAADYC+GFLK//9k="
+           }
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Спустя восемь лет после завершения основной саги «Голодные игры» вернулись на большие экраны, причём с привычной творческой командой. Режиссёрское кресло вновь занял Фрэнсис Лоуренс — пожалуй, одно из самых удачных решений студии Lionsgate за всю историю франшизы. Не подвёл и актёрский состав. Тома Блайта и Рэйчел Зеглер пригласили на главные роли, а компанию им составили Питер Динклэйдж, Хантер Шафер, Джейсон Шварцман и Виола Дэвис, чьё появление добавило истории необходимой харизмы и угрозы. При этом создатели не стали экономить на визуальной составляющей: роскошные костюмы, масштабные декорации и причудливая эстетика Капитолия вновь стали важной частью экранного мира.</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Но главная удача «Баллады…» вовсе не в знакомых декорациях и звёздном касте. Фильм бережно обращается с литературным первоисточником и предлагает то, чего прежде не хватало истории Сноу, — обстоятельный портрет будущего диктатора. Перед зрителем не готовый злодей, а амбициозный молодой человек, который раз за разом оказывается перед моральным выбором и постепенно перестаёт замечать границу между допустимым и преступным. Его превращение в антагониста выглядит не внезапным сюжетным поворотом, а цепочкой решений, каждое из которых приближает его к будущей власти.</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>При этом приквел не превращается в сухую политическую драму. Создателям удаётся удерживать внимание сразу несколькими сюжетными линиями: здесь есть напряжение смертельных состязаний, романтическая история и борьба за влияние внутри Капитолия. Всё это органично дополняет знакомую вселенную, раскрывает новые стороны её устройства и объясняет, как формировались правила жестокого мира, с которым зрители познакомились ещё в 2012 году.</p>"
+       }
+      },
+      {
+       "type": "delimiter",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "type": "default"
+       }
+      },
+      {
+       "type": "header",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "style": "h2",
+        "text": "«Голодные игры: Рассвет Жатвы»"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p><b>Оригинальное название</b>: The Hunger Games: Sunrise on the Reaping<br /><b>Год</b>: 2026<br /><b>Режиссер</b>: Фрэнсис Лоуренс<br /><b>Актеры</b>: Маккенна Грейс, Джесси Племонс, Джозеф Зада, Рэйф Файнс, Киран Калкин, Эль Фаннинг</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Шестая картина франшизы вновь обращается к литературному первоисточнику Сьюзен Коллинз — одноимённому роману, опубликованному в 2025 году. Любопытно, что Lionsgate запустила экранизацию ещё до выхода книги, настолько студия была уверена в потенциале новой истории. На этот раз зрителей ждёт знакомство со Второй Квартальной бойней — особыми Голодными играми, которые проводятся раз в 25 лет. По условиям юбилейного турнира каждый дистрикт должен выставить не двух, а сразу четырёх трибутов. Всего на арену отправляются 48 подростков, а значит, шансы на выживание становятся ещё меньше.</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Среди участников оказывается 16-летний Хеймитч Эбернети. Поклонники оригинальной серии помнят его как циничного, не слишком дружелюбного наставника Китнисс в исполнении Вуди Харрельсона. Но в «Рассвете Жатвы» эту роль играет Джозеф Зада, а сам Хеймитч предстаёт совсем другим человеком. Пока ещё не сломленный пережитым, он верит в собственные силы, надеется победить и беспокоится о близких. Зрителям предстоит увидеть события, которые спустя годы превратят его в человека, знакомого по основной трилогии. Впрочем, на одних только истоках травмы Хеймитча история не заканчивается: фильм вновь погружает нас в устройство Голодных игр, демонстрирует закулисные манипуляции Капитолия и политические интриги, последствия которых отзовутся в судьбе всего Панема.</p>"
+       }
+      },
+      {
+       "type": "media",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "title": null,
+        "items": [
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "21e1774a-ce9e-5244-a64a-870e967ad00e",
+            "width": 1100,
+            "height": 733,
+            "size": 438754,
+            "type": "png",
+            "color": "49434d",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABwUG/8QAJRAAAQMDAwQDAQAAAAAAAAAAAQIDBAUGEQAHIRITIjEWQUJh/8QAFwEAAwEAAAAAAAAAAAAAAAAAAwQFB//EACcRAAIBAwMACwAAAAAAAAAAAAECAAMEEQUhMQYSExRSYYGRscHR/9oADAMBAAIRAxEAPwCRf+9jFn25WJirrT33ZaJC1REFGFEYCEFR6iRzk4GTjVfUb6rfPSVFCqgwBz6mULq9S9pkVBsOMfsLk7q7QVRIqdRsGvvypY777pgklxxfkpXDo9kk6D33q7dqPeIrououAy0GwfIw9vUB9F1KfAcPy2O3lfPhmQenn6yBx/Bpa8JW3THh+o10dAe+IbcZHzMM5MlhxQEp72f2dQABiakXbPM//9k="
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "a81acef3-4c4a-5cf8-b7e6-8d03b259d664",
+            "width": 1100,
+            "height": 733,
+            "size": 599959,
+            "type": "png",
+            "color": "213a42",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAACAIH/8QAJRAAAgICAgECBwAAAAAAAAAAAQIDBAUGABEHE1EUISMyQUJh/8QAGQEAAgMBAAAAAAAAAAAAAAAAAAMBBAUG/8QAIBEAAgICAAcAAAAAAAAAAAAAAQIAEQMhBBMzQVFhgf/aAAwDAQACEQMRAD8Ay/FriN6c4rUdVzV1bM4zc1Wel8QgjkjYMgLEfY0sZ7/HR7PfNR8bMtaE59nI6Z2fvapMPnnxBRhSla0fJrNXURSBnmBDKOiD9X3HDkL5jl4jIBVRL+P4YalzWFqxJCBq8vyjUL+1f25LnZhjGgfULez4jEvsuWd8ZUZmvTkkwqST6jfzjZVJNz//2Q=="
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "7e15e2d2-aeb0-5f98-a8d9-d7b0f3620d48",
+            "width": 1100,
+            "height": 733,
+            "size": 529497,
+            "type": "png",
+            "color": "892b2a",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFwAAAwEAAAAAAAAAAAAAAAAAAgUGB//EACQQAAICAQIGAwEAAAAAAAAAAAECAwQRAAUGByEiMVETFSMz/8QAFwEAAwEAAAAAAAAAAAAAAAAABQYHBP/EACkRAAIBAgQDCQEAAAAAAAAAAAECAwAEESEiMUFRcQUGEhZCU2GRwdH/2gAMAwEAAhEDEQA/AIndKvLn7I8H7TwpVtbpUpfKj18LBG0UJ/mc95IdWbI6g+M9dYJ44Z7VruJECFiu+o8sTsAMDnzxFVW27TltrxLbV411ZbbjEDjx+s6zuDh3kPNDHLf3G8tl1DTA1ZciQjuB/L3nS6IiukSLl808NcRysZDA2eeaDj1pBt9id+atOZ5pGkaqULliWKiRABn1jpotZqB3PkI9z8ap5IzebIzj6f5QVJpp6sM00rySSRqzuzEszEZJJPk6T3UKxA2ous0jKCWOPWv/2Q=="
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "537f9252-19de-50b0-9cd9-5ea3ea28ad2b",
+            "width": 1100,
+            "height": 733,
+            "size": 419281,
+            "type": "png",
+            "color": "232e41",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAABwb/xAAlEAACAgEDAgcBAAAAAAAAAAABAgMEBQAGEQcxCBITFSIyQaH/xAAXAQEBAQEAAAAAAAAAAAAAAAADBAEF/8QAIxEAAgEDAQkAAAAAAAAAAAAAAQIAAxEhMQQFEkFRkbHR4f/aAAwDAQACEQMRAD8AOMz4r8Fu7efvO38fHUhpVpFOBpTKIZXK+Qeozpw5VgXBUAdu+q6W7HRGQMcnVsn5AL069QPUUYGgwD7hVe62Wmu2Gi6ob1gQyuVijvkKg5PCgD8HbXQGyWFrL2khopy8yRy1avj+hW18xQrx1r5IBtQoEmI5lP3Hy/unTJIPSYCRUNoaV7dt4I3e1KzMgJJckk8addBDdjxHM//Z"
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "62969188-0709-53c4-8899-8eb8ced1ecc4",
+            "width": 1100,
+            "height": 733,
+            "size": 386272,
+            "type": "png",
+            "color": "b5bcbc",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAACAIF/8QAJxAAAgIABgECBwAAAAAAAAAAAQIDBAAFBxESIQYTMhQVIzFBUYH/xAAXAQADAQAAAAAAAAAAAAAAAAADBQYH/8QAIBEAAQQCAQUAAAAAAAAAAAAAAQACAwQRMSESEzJBUf/aAAwDAQACEQMRAD8AjVnPIdYtdBmvjHk0F9c3lhOXWY50HwkKKvEqD3xVtzy6B7OAy154Wl0jNko9e1WkAa12gmUutSUlFN1oTtAPSMotD6hXrl/dt8NY6shYDg6U/JfhDyOob+odeR06lj5M9irDK1bMITCXQMYjwb27+37fjDO4BhJ6Tjk8rDtXLa2ZlW1MAJGAAc/vFIzxCzOZx7jufZX/2Q=="
+           }
+          }
+         },
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "508627f8-3088-52ab-b4c6-7f7f0399f340",
+            "width": 1100,
+            "height": 733,
+            "size": 504598,
+            "type": "png",
+            "color": "3a312b",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABgUH/8QAJBAAAgEDAwMFAAAAAAAAAAAAAQIEAwURAAYTITFxBxIiQWH/xAAXAQEBAQEAAAAAAAAAAAAAAAADBQQG/8QAIhEBAAEEAQMFAAAAAAAAAAAAAQIAAwQREiExQQVRcZHR/9oADAMBAAIRAxEAPwDDL1M9MW2xWh2SzRIXDdKUauTHJd6jr3yT2GKnT69pJ76gsb1uZNkqD5K6i5LDv2WNu2RFied0Ium1NoU7nMp0oc1kWvUClYLkEBjjH5o45uTrqH3Rz9MscniOvh/KP8jvtB1d2YGZHfBOflyv18615XTad9NFgLKMYvbkVUl7j3CkqsiX64qq1GAAlOABnzqMhur7cn7tf//Z"
+           }
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>Пятый роман Коллинз встретили неоднозначно: часть поклонников оценила возвращение в знакомую вселенную, другие увидели в нём прежде всего набор отсылок и подарков для давних фанатов. Тем не менее книга стала хитом, а её экранизация выглядит вполне закономерным продолжением франшизы. За постановку вновь отвечает Фрэнсис Лоуренс, который между двумя приквелами успел поработать с ещё одной антиутопией — экранизацией «Долгой прогулки» Стивена Кинга. К команде также вернулись оператор Джо Уиллемс и композитор Джеймс Ньютон Ховард. Судя по всему, студия решила не экспериментировать с проверенной формулой.</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>После восьмилетнего перерыва «Баллада о змеях и певчих птицах» собрала в мировом прокате около 350 миллионов долларов. Для франшизы это довольно скромный результат, поэтому интерес к следующей главе закономерно вызывает вопросы. Однако у «Рассвета Жатвы» есть все шансы привлечь как давних поклонников, так и тех, кто только собирается вернуться в Панем. Зрителей ждёт ещё больше знакомых персонажей и деталей, а звёздный актёрский состав снова обещает стать отдельным поводом для обсуждения. Более того, создатели подготовили особенный сюрприз для поклонников оригинальной саги: в фильме ожидаются появления Китнисс в исполнении Дженнифер Лоуренс в сценах из будущего. Похоже, история Хеймитча станет не только самостоятельным приквелом, но и ещё одним способом связать разные поколения «Голодных игр».</p>"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p><i>* В материале упоминаются фильмы и сериалы с рейтингом 18+.</i></p>"
+       }
+      },
+      {
+       "type": "delimiter",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "type": "default"
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>А вы уже успели посмотреть продолжение франшизы? Делитесь впечатлениями.</p>"
+       }
+      }
+     ],
+     "likes": {
+      "counterLikes": 0,
+      "counterDislikes": null,
+      "isLiked": 0,
+      "isHidden": false
+     },
+     "counters": {
+      "comments": 3,
+      "favorites": 1,
+      "reposts": 0,
+      "online": 0,
+      "views": 0,
+      "hits": 0,
+      "reads": 0,
+      "shares": 0,
+      "reactions": 0,
+      "timespent": 0,
+      "total": 1620
+     },
+     "author": {
+      "name": "START",
+      "subtype": "personal_blog",
+      "isPro": true,
+      "isUnverifiedBlogForCompanyWithoutPro": false
+     }
+    }
+   },
+   {
+    "type": "entry",
+    "data": {
+     "id": 5445411,
+     "date": 1796045834,
+     "title": "«Голодные игры: Рассвет жатвы» собрали 524 миллиона рублей в дебютный уикенд в России",
+     "url": "https://dtf.ru/cinema/5445411-golodnye-igry-rassvet-zhatvy-lidiruyut-v-rossiyskom-prokate",
+     "isEditorial": true,
+     "isNews": true,
+     "isPublished": true,
+     "isRemovedByUserRequest": false,
+     "blocks": [
+      {
+       "type": "text",
+       "cover": true,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>А фильм «Рождение империи» добрался до отметки в миллиард. </p>"
+       }
+      },
+      {
+       "type": "media",
+       "cover": true,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "title": null,
+        "items": [
+         {
+          "title": "",
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "4380b760-77f6-5fe4-962d-2ccdc172078a",
+            "width": 1920,
+            "height": 1080,
+            "size": 381563,
+            "type": "jpg",
+            "color": "54665b",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAKAAoDASIAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABwUG/8QAIxAAAgEDAwQDAAAAAAAAAAAAAQIDBAURAAZBEhMxUSEikf/EABUBAQEAAAAAAAAAAAAAAAAAAAEE/8QAHBEAAQMFAAAAAAAAAAAAAAAAAQACEgMREyFR/9oADAMBAAIRAxEAPwAngv8AS2RpqC310Mk0cpoaepkJRZJwnWR7GMqM851CXfl/KjuU9WZMfbEY888ayTwRyba3qzRozR3hmRioJQ9tfkevA/NOG3oY57DbZZY1kkemiZncZLEqMknk6MTWXd1Q0yZGOl//2Q=="
+           }
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "list",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "items": [
+         "«Голодные игры: Рассвет жатвы» стали лидером российского проката по итогам дебютных выходных. Фильм Фрэнсиса Лоуренса собрал более 524 миллионов рублей, по <a href=\"https://api.dtf.ru/v2.8/redirect?to=https%3A%2F%2Fekinobilet.fond-kino.ru%2Ffilms%2Fdetail%2F121269926%2F&postId=5445411\" rel=\"nofollow noopener\" target=\"_blank\">данным </a>ЕАИС.",
+         "Тем самым лента показала второй лучший результат в России среди зарубежных картин за последние несколько лет — она уступила лишь «Иллюзии обмана 3», которая <a href=\"https://dtf.ru/cinema/4297227-illyuziya-obmana-3-pokazala-odin-iz-luchshih-startov-2025-goda-v-rossiiskom-prokate-film-sobral-bolshe-500-millionov-rublei\" rel=\"noopener\">вышла </a>в 2025-м и <a href=\"https://api.dtf.ru/v2.8/redirect?to=https%3A%2F%2Fekinobilet.fond-kino.ru%2Ffilms%2Fdetail%2F121035925%2F&postId=5445411\" rel=\"nofollow noopener\" target=\"_blank\">получила </a>на старте почти 540 миллионов рублей.",
+         "Второе место по итогам уикенда занял фильм «Рождение империи». Отечественный блокбастер заработал ещё 46 миллионов рублей за выходные, а его общая касса достигла миллиарда рублей.",
+         "На третьей и четвёртой строчке расположились «Дедмобиль» с 42 миллионами рублей и «Александр I», собравший на старте около 38 миллионов, соответственно. Европейский мультфильм «Дворняшка» дебютировал на шестом месте с результатом в 21,5 миллиона рублей.",
+         "В десятку лидеров также попала российская комедия «Испытание аулом 2. Ход конём». Фильм заработал около 12,3 миллиона рублей за стартовый уикенд."
+        ],
+        "type": "UL"
+       }
+      },
+      {
+       "type": "osnovaEmbed",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "osnovaEmbed": {
+         "type": "osnovaEmbed",
+         "data": {
+          "original_id": 5444490,
+          "isNotAvailable": false,
+          "title": "«Голодные игры: Рассвет жатвы» собрали 419 миллионов долларов за десять дней после выхода — больше, чем «Баллада о змеях и певчих птицах» за весь прокат",
+          "description": "Предыдущая часть в 2023-м получила около 362 миллионов.",
+          "isEditorial": true,
+          "image": {
+           "type": "image",
+           "data": {
+            "uuid": "a7a5d16e-6870-5ef4-8985-e3b4e8ca5921",
+            "width": 1920,
+            "height": 1080,
+            "size": 885729,
+            "type": "png",
+            "color": "869094",
+            "hash": "",
+            "external_service": [],
+            "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABQQG/8QAKRAAAQIEBAQHAAAAAAAAAAAAAQIDBAUGEQAHEhQTFSExFiIjMjRCUv/EABcBAAMBAAAAAAAAAAAAAAAAAAIEBQP/xAAhEQABBAEDBQAAAAAAAAAAAAABAAIDBBEFMWESFCFR0f/aAAwDAQACEQMRAD8Ady4zSqJ6XVvTHiyaQk7mMufl8IVr827WFKQsKCQb6G1H3X6nt0wcA63lDcDIYmELPwOb9PSyCh5bM6krbeQjSGIjhFWjipASrTqWDa4NrgG3fDPZv9pU6hFnwwICeJS3WkQ42kJUmpWgFAWIG3cwdUYlI4+LG6Sa7Dypqhed5/M/VX8x77H9nFAbKO7df//Z"
+           }
+          },
+          "url": "https://dtf.ru/cinema/5444490-golodnye-igry-rassvet-zhatvy-lidiruet-v-boks-ofise-ssha",
+          "blocks": [
+           {
+            "type": "text",
+            "cover": true,
+            "hidden": false,
+            "anchor": "",
+            "data": {
+             "text": "<p>Предыдущая часть в 2023-м получила около 362 миллионов.</p>"
+            }
+           },
+           {
+            "type": "media",
+            "cover": true,
+            "hidden": false,
+            "anchor": "",
+            "data": {
+             "title": null,
+             "items": [
+              {
+               "title": "",
+               "image": {
+                "type": "image",
+                "data": {
+                 "uuid": "a7a5d16e-6870-5ef4-8985-e3b4e8ca5921",
+                 "width": 1920,
+                 "height": 1080,
+                 "size": 885729,
+                 "type": "png",
+                 "color": "869094",
+                 "hash": "",
+                 "external_service": [],
+                 "base64preview": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAKAAoDAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABQQG/8QAKRAAAQIEBAQHAAAAAAAAAAAAAQIDBAUGEQAHEhQTFSExFiIjMjRCUv/EABcBAAMBAAAAAAAAAAAAAAAAAAIEBQP/xAAhEQABBAEDBQAAAAAAAAAAAAABAAIDBBEFMWESFCFR0f/aAAwDAQACEQMRAD8Ady4zSqJ6XVvTHiyaQk7mMufl8IVr827WFKQsKCQb6G1H3X6nt0wcA63lDcDIYmELPwOb9PSyCh5bM6krbeQjSGIjhFWjipASrTqWDa4NrgG3fDPZv9pU6hFnwwICeJS3WkQ42kJUmpWgFAWIG3cwdUYlI4+LG6Sa7Dypqhed5/M/VX8x77H9nFAbKO7df//Z"
+                }
+               }
+              }
+             ]
+            }
+           }
+          ],
+          "date": 1796022051,
+          "author": {
+           "id": 127134,
+           "name": "bewareofgod",
+           "avatar": {
+            "type": "image",
+            "data": {
+             "uuid": "a11b65f1-5062-5c5f-adb2-ae9ceba9b708",
+             "width": 600,
+             "height": 600,
+             "size": 30444,
+             "type": "jpg",
+             "color": "4b2951",
+             "hash": "",
+             "external_service": [],
+             "base64preview": "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAUDBAQEAwUEBAQFBQUGBwwIBwcHBw8LCwkMEQ8SEhEPERETFhwXExQaFRERGCEYGh0dHx8fExciJCIeJBweHx7/2wBDAQUFBQcGBw4ICA4eFBEUHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh7/wAARCAAKAAoDASIAAhEBAxEB/8QAFwAAAwEAAAAAAAAAAAAAAAAABQYHCP/EACMQAAICAgECBwAAAAAAAAAAAAEDAgQAEQcSMQUIIjJRU2H/xAAVAQEBAAAAAAAAAAAAAAAAAAAFBv/EABkRAQADAQEAAAAAAAAAAAAAAAIBAxEABP/aAAwDAQACEQMRAD8AnXEt+9bbKVxIIhXkuLGL6o6l3P5rQ3i+6i0tmQ9xHUdEQOu+aI4Ip1H+Xrwyb6qGzId6prEj7j84EZTqCcgKqAAfrGKBt2KNmOovMlbVB3M7/9k="
+            }
+           }
+          },
+          "subsite": {
+           "id": 64957,
+           "name": "Кино и сериалы",
+           "avatar": {
+            "type": "image",
+            "data": {
+             "uuid": "5d198df0-3ba4-6837-b9c3-ac8c04fb9181",
+             "width": 240,
+             "height": 240,
+             "size": 28595,
+             "type": "png",
+             "color": "fbe4cc",
+             "hash": "",
+             "external_service": []
+            }
+           }
+          },
+          "likes": 0,
+          "comments": 159,
+          "isBlur": false,
+          "warningFromEditor": null,
+          "warningFromEditorTitle": null
+         }
+        }
+       }
+      },
+      {
+       "type": "text",
+       "cover": false,
+       "hidden": false,
+       "anchor": "",
+       "data": {
+        "text": "<p>#новости #голодныеигры #рождениеимперии #боксофис </p>"
+       }
+      }
+     ],
+     "likes": {
+      "counterLikes": 26,
+      "counterDislikes": null,
+      "isLiked": 0,
+      "isHidden": false
+     },
+     "counters": {
+      "comments": 103,
+      "favorites": 7,
+      "reposts": 0,
+      "online": 0,
+      "views": 0,
+      "hits": 0,
+      "reads": 0,
+      "shares": 0,
+      "reactions": 0,
+      "timespent": 0,
+      "total": 15620
+     },
+     "author": {
+      "name": "HumbleKnight",
+      "subtype": "personal_blog",
+      "isPro": false,
+      "isUnverifiedBlogForCompanyWithoutPro": false
+     }
+    },
+    "meta": {
+     "popularComment": {
+      "id": 70384579,
+      "author": {
+       "id": 129625,
+       "uri": "/my_little_raccoon",
+       "type": 1,
+       "name": "my little raccoon",
+       "nickname": "my_little_raccoon",
+       "avatar": {
+        "type": "image",
+        "data": {
+         "uuid": "41e7a19b-c529-5ee9-968e-11ded76129e9",
+         "width": 736,
+         "height": 907,
+         "size": 63359,
+         "type": "jpg",
+         "color": "c8b5a6",
+         "hash": "",
+         "external_service": [],
+         "base64preview": "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAoHBwkHBgoJCAkLCwoMDxkQDw4ODx4WFxIZJCAmJSMgIyIoLTkwKCo2KyIjMkQyNjs9QEBAJjBGS0U+Sjk/QD3/2wBDAQsLCw8NDx0QEB09KSMpPT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT3/wAARCAAKAAoDASIAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABAYH/8QAIRAAAgICAQQDAAAAAAAAAAAAAQIDBAARIQUSE1ExMlP/xAAUAQEAAAAAAAAAAAAAAAAAAAAD/8QAFhEBAQEAAAAAAAAAAAAAAAAAABIR/9oADAMBAAIRAxEAPwCDodCnamWsxzp5RuIsSo371r3gVvRxqEerEWUaJJOyc2+aJGq1FZFK9h4I4+2FNCoWO6sHz+YwawkP/9k="
+        }
+       },
+       "badge": null,
+       "badgeId": null,
+       "isVerified": false,
+       "isPlus": false,
+       "isOnline": false,
+       "isFrozen": false,
+       "isRemovedByUserRequest": false,
+       "isDonationsEnabled": false,
+       "favoriteCollectible": null
+      },
+      "date": 1796045985,
+      "lastModificationDate": 1796045985,
+      "isFavorited": false,
+      "dateFavorite": 0,
+      "isEdited": false,
+      "likes": {
+       "counterLikes": 71,
+       "counterDislikes": null,
+       "isLiked": false,
+       "isHidden": false
+      },
+      "reactions": {
+       "counters": [
+        {
+         "id": 22,
+         "count": 51
+        },
+        {
+         "id": 4,
+         "count": 5
+        },
+        {
+         "id": 3,
+         "count": 3
+        },
+        {
+         "id": 6,
+         "count": 2
+        },
+        {
+         "id": 5,
+         "count": 2
+        },
+        {
+         "id": 51,
+         "count": 2
+        },
+        {
+         "id": 9,
+         "count": 2
+        },
+        {
+         "id": 2,
+         "count": 1
+        },
+        {
+         "id": 24,
+         "count": 1
+        },
+        {
+         "id": 15,
+         "count": 1
+        },
+        {
+         "id": 25,
+         "count": 1
+        }
+       ],
+       "reactionId": 0
+      },
+      "entry": {
+       "id": 5445411,
+       "subsiteId": 64957,
+       "title": "«Голодные игры: Рассвет жатвы» собрали 524 миллиона рублей в дебютный уикенд в России",
+       "subsiteName": "HumbleKnight"
+      },
+      "media": [],
+      "level": 0,
+      "isPinned": false,
+      "isIgnored": false,
+      "isRemoved": false,
+      "isRemovedByModerator": false,
+      "isHiddenByBan": false,
+      "hiddenContent": null,
+      "replyTo": 0,
+      "text": "Какой потрясающий пост, какую бы реакцию на него поставить\n-\nА, у меня же нет Плюса. Спасибо нищете что лишила меня ненужного выбора",
+      "donation": null,
+      "donate": null,
+      "threadId": "14492f186717c0eb94962db95d20db1601fa25479103406417884619cc5f5e4e",
+      "replyCount": 0,
+      "source": "android-app",
+      "donations": {
+       "amount": 0,
+       "isDonated": false
+      },
+      "gifts": []
+     }
+    }
+   }
+  ],
+  "lastId": 5445225,
+  "lastSortingValue": 1796041933
+ }
+}

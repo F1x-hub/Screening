@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title data-i18n="news.page_title">Новости — Сеанс</title>
+
+    <link rel="stylesheet" href="../../shared/styles/common.css">
+    <link rel="stylesheet" href="../../shared/styles/theme.css">
+    <link rel="stylesheet" href="../../shared/styles/components.css">
+    <link rel="stylesheet" href="../../shared/styles/navigation.css">
+    <link rel="stylesheet" href="../../shared/styles/filter-controls.css">
+    <link rel="stylesheet" href="../../shared/styles/report-widget.css">
+    <link rel="stylesheet" href="news.css">
+
+    <link rel="dns-prefetch" href="https://image.tmdb.org">
+    <script src="../../shared/services/ThemeService.js"></script>
+    <script src="../../shared/services/CursorService.js"></script>
+    <script src="../../shared/services/SeasonalThemeService.js"></script>
+    <link rel="icon" type="image/png" sizes="16x16" href="../../shared/assets/icons/app/favicon16.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="../../shared/assets/icons/app/favicon32.png">
+</head>
+<body>
+    <!-- Navigation will be inserted here by Navigation.js -->
+
+    <main class="news" id="newsPage">
+        <!-- One header row: title with status, view switch, «Прочитать все», settings -->
+        <header class="news-head">
+            <div>
+                <h1 class="news-title" data-i18n="news.title">Новости</h1>
+                <p class="news-subtitle" id="newsSubtitle"></p>
+            </div>
+            <div class="news-tools">
+                <div class="news-seg" role="group" data-i18n="[aria-label]news.view_images" aria-label="Вид ленты" id="newsViewSwitch">
+                    <button type="button" data-view="images" aria-pressed="true" data-i18n="[aria-label]news.view_images" aria-label="С картинками"></button>
+                    <button type="button" data-view="compact" aria-pressed="false" data-i18n="[aria-label]news.view_compact" aria-label="Компактно"></button>
+                </div>
+                <button type="button" class="btn btn-ghost btn-sm" id="newsMarkAll"></button>
+                <a href="../settings/settings.html?pane=news" class="btn btn-secondary btn-sm btn-icon-only" id="newsOpenSettings" data-i18n="[aria-label]news.settings" aria-label="Настроить ленту"></a>
+            </div>
+        </header>
+
+        <!-- Quick filters, one row. They change only this view; Settings → «Новости» keeps the defaults. -->
+        <section class="news-filters" data-i18n="[aria-label]news.filters" aria-label="Фильтры ленты">
+            <div class="news-filters__row" role="group" data-i18n="[aria-label]news.category" aria-label="Категория" id="newsCategories"></div>
+        </section>
+        <!-- One quiet line: chosen types as removable tags, what the settings hide, the keys -->
+        <p class="news-active" id="newsActive" role="status"></p>
+
+        <div class="news-stale" id="newsStale" hidden></div>
+
+        <div id="newsFeed" aria-busy="true"></div>
+    </main>
+
+    <script defer src="../../../libs/firebase-app-compat.js"></script>
+    <script defer src="../../../libs/firebase-auth-compat.js"></script>
+    <script defer src="../../../libs/firebase-firestore-compat.js"></script>
+
+    <script defer src="../../shared/firestore.js"></script>
+    <script defer src="../../shared/config/kinopoisk.config.js"></script>
+    <script defer src="../../shared/config/player.config.js"></script>
+    <script defer src="../../shared/services/UserService.js"></script>
+    <script defer src="../../shared/services/WatchlistService.js"></script>
+    <script defer src="../../shared/services/WatchingService.js"></script>
+    <script defer src="../../shared/services/FavoriteService.js"></script>
+    <script defer src="../../shared/services/CollectionService.js"></script>
+    <script defer src="../../shared/services/NewsFeedService.js"></script>
+    <script defer src="../../shared/utils/Utils.js"></script>
+    <script defer src="../../shared/utils/IconUtils.js"></script>
+    <script defer src="../../shared/utils/Icons.js"></script>
+    <script defer src="../../shared/components/BackToTop.js"></script>
+    <script defer src="../../shared/components/ConfirmDialog.js"></script>
+    <script defer src="../../shared/components/Navigation.js"></script>
+    <script defer src="../../shared/components/ReportWidget.js"></script>
+
+    <script type="module" src="news.js"></script>
+</body>
+</html>

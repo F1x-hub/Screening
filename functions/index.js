@@ -34,6 +34,8 @@ const {
 const { scanRatingProjectionIntegrity } = require("./ratingIntegrityService");
 const { createReactionNotifier } = require("./reactionNotifications");
 const { achievementStatsDelta, statsUpdate } = require("./achievementStats");
+const { runNewsCollector } = require("./newsCollector");
+const { createTmdbClient } = require("./newsTmdb");
 
 const app = initializeApp();
 const db = getFirestore(app);
@@ -49,6 +51,7 @@ const verifyAdminRequest = createAdminAuthVerifier({ auth: getAuth(), db });
 const notifyReactionOwner = createReactionNotifier({ db });
 let providerKeyManagementHandler = null;
 const providerKeyPools = new Map();
+let newsTmdbKeyPool = null;
 const DEFAULT_COMMENT_REACTION_TYPES = [
   "like",
   "love",
@@ -629,6 +632,46 @@ exports.auditRatingIntegrityDaily = onSchedule(
       console.warn("[auditRatingIntegrityDaily] Violations found while auto-repair is disabled");
     }
     return result;
+  }
+);
+
+/**
+ * «Новости»: collects the outlets' RSS feeds every 10 minutes (the third Cloud Scheduler
+ * job). Screen Rant's ten-item feed covers about 30-60 minutes, so a longer interval loses
+ * items. Layout, budget and limits: functions/newsCollector.js.
+ */
+exports.collectNewsFeeds = onSchedule(
+  {
+    schedule: "every 10 minutes",
+    timeZone: "Asia/Tbilisi",
+    region: "us-central1",
+    memory: "256MiB",
+    cpu: "gcf_gen1",
+    concurrency: 1,
+    timeoutSeconds: 120,
+    maxInstances: 1,
+    retryCount: 0,
+    secrets: [TMDB_API_TOKEN],
+  },
+  async () => {
+    // Its own pool with a six-hour cache: a warm instance between 10-minute runs then
+    // reads the key secrets a few times a day, inside Secret Manager's free accesses.
+    newsTmdbKeyPool = newsTmdbKeyPool || createProviderKeyPool({
+      db,
+      vault: createProviderKeyVault(),
+      provider: "tmdb",
+      cacheTtlMs: 6 * 60 * 60 * 1000,
+    });
+    const request = createTmdbClient({
+      keyPool: newsTmdbKeyPool,
+      getLegacySecretValue: () => TMDB_API_TOKEN.value(),
+    });
+    const { head, ...summary } = await runNewsCollector({
+      db,
+      request,
+      toTimestamp: (ms) => Timestamp.fromMillis(ms),
+    });
+    console.log("[collectNewsFeeds]", JSON.stringify({ ...summary, days: head.days.length }));
   }
 );
 

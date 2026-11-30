@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"
+     xmlns:content="http://purl.org/rss/1.0/modules/content/"
+     xmlns:wfw="http://wellformedweb.org/CommentAPI/"
+     xmlns:dc="http://purl.org/dc/elements/1.1/"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:sy="http://purl.org/rss/1.0/modules/syndication/"
+     xmlns:slash="http://purl.org/rss/1.0/modules/slash/">
+	<channel>
+		<title>Anime Corner - RSS Feed</title>
+		<atom:link href="https://animecorner.me/feed/" rel="self" type="application/rss+xml" />
+		<link>https://animecorner.me/</link>
+		<description>News &#38; Features Straight From Japan</description>
+		<lastBuildDate>Sun, 29 Nov 2026 09:48:24 GMT</lastBuildDate>
+		<language>en-US</language>
+		<sy:updatePeriod>hourly</sy:updatePeriod>
+		<sy:updateFrequency>1</sy:updateFrequency>
+        		<item>
+            <title>Dengeki Daisy Anime Reveals New Trailer, Theme Songs, Additional Cast</title>
+            <link>https://animecorner.me/dengeki-daisy-anime-reveals-new-trailer-theme-songs-additional-cast/</link>
+            <dc:creator><![CDATA[Ken Pueyo]]></dc:creator>
+            <pubDate>Sun, 29 Nov 2026 09:48:24 GMT</pubDate>
+                        <category><![CDATA[Anime News]]></category>
+                        <category><![CDATA[News]]></category>
+                        <guid>https://animecorner.me/dengeki-daisy-anime-reveals-new-trailer-theme-songs-additional-cast/</guid>
+            <description><![CDATA[Dengeki Daisy anime revealed a new trailer, the opening and ending theme song artists&hellip;]]></description>
+        </item>
+<item>
+            <title>Medaka Kuroiwa Is Impervious to My Charms Season 2 Unveils New Visual, Trailer, Theme Song Artists</title>
+            <link>https://animecorner.me/medaka-kuroiwa-is-impervious-to-my-charms-season-2-unveils-new-visual-trailer-theme-song-artists/</link>
+            <dc:creator><![CDATA[Ken Pueyo]]></dc:creator>
+            <pubDate>Sat, 28 Nov 2026 11:56:32 GMT</pubDate>
+                        <category><![CDATA[Anime News]]></category>
+                        <category><![CDATA[News]]></category>
+                        <guid>https://animecorner.me/medaka-kuroiwa-is-impervious-to-my-charms-season-2-unveils-new-visual-trailer-theme-song-artists/</guid>
+            <description><![CDATA[Medaka Kuroiwa Is Impervious to My Charms Season 2 unveiled a new visual and&hellip;]]></description>
+        </item>
+<item>
+            <title>Noa Is My Senior and My Friend Anime Unveils Teaser Trailer</title>
+            <link>https://animecorner.me/noa-is-my-senior-and-my-friend-anime-unveils-teaser-trailer/</link>
+            <dc:creator><![CDATA[Ken Pueyo]]></dc:creator>
+            <pubDate>Sat, 28 Nov 2026 11:44:13 GMT</pubDate>
+                        <category><![CDATA[Anime News]]></category>
+                        <category><![CDATA[News]]></category>
+                        <guid>https://animecorner.me/noa-is-my-senior-and-my-friend-anime-unveils-teaser-trailer/</guid>
+            <description><![CDATA[Noa Is My Senior and My Friend anime unveiled a teaser trailer on Saturday.&hellip;]]></description>
+        </item>
+        	</channel>
+</rss>

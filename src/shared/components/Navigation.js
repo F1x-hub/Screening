@@ -98,6 +98,7 @@ class Navigation {
         this.setupEventListeners();
         this.setupAuthListener();
         this.setupDisplayCacheListener();
+        this.setupNewsCount();
         
         if (this.i18n) {
             this.i18n.translatePage(); // Translate newly inserted navigation
@@ -255,6 +256,8 @@ class Navigation {
                 return chrome.runtime.getURL('src/pages/box-office/box-office.html');
             case 'games':
                 return chrome.runtime.getURL('src/pages/games/games.html');
+            case 'news':
+                return chrome.runtime.getURL('src/pages/news/news.html');
             default:
                 console.warn(`[Navigation] No URL mapping for page: "${page}", falling back to "#"`);
                 return '#';
@@ -320,11 +323,21 @@ class Navigation {
                             </a>
                         </div>
 
+                        <!-- «Новости»: the count of items new since the last visit (refreshNewsCount) -->
+                        <div class="nav-item nav-item--afisha" data-nav-afisha>
+                            <a href="${this.getPageUrl('news')}" class="nav-link" data-page="news" id="navNews">
+                                <span class="nav-icon">${this.icon('DOCUMENT')}</span>
+                                <span data-i18n="navbar.news">Новости</span>
+                                <span class="nav-mine-count" data-news-count hidden></span>
+                            </a>
+                        </div>
+
                         <!-- «Афиша»: «Эфир» and «Прокат», plus the sections that do not fit (fitSections) -->
                         <div class="nav-item nav-item--more" id="navMoreItem" hidden>
                             <button type="button" class="nav-link nav-more-toggle" id="navMoreBtn" aria-expanded="false" aria-controls="navMoreMenu">
                                 <span class="nav-icon">${this.icon('FILM')}</span>
                                 <span data-i18n="navbar.afisha">Афиша</span>
+                                <span class="nav-mine-dot" id="navAfishaDot" hidden></span>
                                 <span class="nav-more-chevron">${this.icon('CHEVRON_DOWN')}</span>
                             </button>
                             <div class="nav-user-dropdown nav-more-dropdown" id="navMoreMenu" inert></div>
@@ -1966,6 +1979,78 @@ class Navigation {
         slot.textContent = value > 0 ? String(value) : '';
         slot.hidden = value <= 0;
         this.updateMineDot();
+    }
+
+    /**
+     * «Новости» in «Афиша»: items newer than the last visit to the page, after the user's
+     * news settings, by the row (and its copy in the menu); one dot on «Афиша» while any.
+     */
+    setNewsCount(count) {
+        const value = Math.max(0, Number(count) || 0);
+        document.querySelectorAll('[data-news-count]').forEach(slot => {
+            slot.textContent = value > 99 ? '99+' : value > 0 ? String(value) : '';
+            slot.hidden = value <= 0;
+        });
+        const dot = document.getElementById('navAfishaDot');
+        if (dot) dot.hidden = value <= 0;
+    }
+
+    /** NewsFeedService on pages that do not load it themselves (the news page does). */
+    loadNewsService() {
+        if (typeof NewsFeedService === 'function') return Promise.resolve(NewsFeedService);
+        this._newsServiceLoading ||= new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = chrome.runtime.getURL('src/shared/services/NewsFeedService.js');
+            script.onload = () => (typeof NewsFeedService === 'function' ? resolve(NewsFeedService) : reject(new Error('NewsFeedService missing')));
+            script.onerror = () => reject(new Error('NewsFeedService not loaded'));
+            document.head.append(script);
+        }).catch(error => {
+            this._newsServiceLoading = null;
+            throw error;
+        });
+        return this._newsServiceLoading;
+    }
+
+    /**
+     * Counts the first day's new items. NewsFeedService keeps the head until the server's next
+     * run and every part by revision, so a page view usually reads nothing from Firestore,
+     * at most the head and the parts that changed. Needs a signed-in user (the rules).
+     */
+    async refreshNewsCount() {
+        if (this.currentPage === 'admin' || typeof chrome === 'undefined' || !chrome.storage?.local) return;
+        try {
+            const manager = typeof firebaseManager === 'undefined' ? null : firebaseManager;
+            const user = manager?.getCurrentUser?.() || null;
+            if (!user || !manager?.db) { this.setNewsCount(0); return; }
+            const stored = await chrome.storage.local.get(['news_last_visit_v1', 'newsSettings']);
+            const Service = await this.loadNewsService();
+            const settings = Service.normalizeNewsSettings(stored.newsSettings);
+            if (!settings.view.showNavCount || this.currentPage === 'news') { this.setNewsCount(0); return; }
+            this._newsService ||= new Service({ db: manager.db });
+            const day = await this._newsService.getDay(0);
+            const visible = Service.filterNewsItems(day.items, settings).items;
+            this.setNewsCount(Service.countNewItems(visible, Number(stored.news_last_visit_v1?.at) || 0));
+        } catch (error) {
+            // An empty feed (before the first collection) or offline: no count.
+            if (error?.code !== 'news/empty') console.warn('Navigation: news count unavailable', error?.message || error);
+            this.setNewsCount(0);
+        }
+    }
+
+    setupNewsCount() {
+        if (this._newsCountBound || this.currentPage === 'admin' || typeof chrome === 'undefined') return;
+        this._newsCountBound = true;
+        const refresh = () => {
+            clearTimeout(this._newsCountTimer);
+            this._newsCountTimer = setTimeout(() => void this.refreshNewsCount(), 1500);
+        };
+        window.addEventListener('authStateChanged', refresh);
+        chrome.storage?.onChanged?.addListener?.((changes, area) => {
+            if (area === 'local' && (changes.news_last_visit_v1 || changes.newsSettings)) refresh();
+        });
+        const manager = typeof firebaseManager === 'undefined' ? null : firebaseManager;
+        if (manager?.waitForAuthReady) manager.waitForAuthReady(8000).then(refresh, refresh);
+        else refresh();
     }
 
     updateMineDot() {

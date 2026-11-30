@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:atom="https://www.w3.org/2005/Atom">
+<channel>
+    <title>Киноновости со всего мира</title>
+    <link>https://www.kinonews.ru</link>
+    <description>Сайт, посвященный новостям кино. Новости, статьи, кадры, постеры, трейлеры, база фильмов и персоналиев.</description>
+	<atom:link href="https://www.kinonews.ru/rss/" rel="self" type="application/rss+xml" />
+    <image>
+        <url>https://www.kinonews.ru/logo_mini.gif</url>
+        <title>Киноновости со всего мира</title>
+        <link>https://www.kinonews.ru/</link>
+    </image>
+
+<item>
+<title>Аня Тейлор-Джой потеряла дар речи при встрече с Гендальфом</title>
+<link>https://www.kinonews.ru/news_144385/</link>
+<description>Актриса признала, что оказалась совершенно не готова к появлению волшебника</description>
+<enclosure url="https://www.kinonews.ru/insimgs/2026/newsimg/big/newsimg144385.webp" length="0" type="image/webp" />
+<pubDate>Mon, 30 Nov 2026 12:50:28 +0300</pubDate>
+<guid>https://www.kinonews.ru/news_144385/</guid>
+</item>
+<item>
+<title>Леонардо ДиКаприо не захотел превращаться в толстого Рика Далтона </title>
+<link>https://www.kinonews.ru/news_144384/</link>
+<description>Дэвид Финчер объяснил нежелание Леонардо ДиКаприо сняться в сиквеле &quot;Однажды...в Голливуде&quot;</description>
+<enclosure url="https://www.kinonews.ru/insimgs/2026/newsimg/big/newsimg144384.webp" length="0" type="image/webp" />
+<pubDate>Mon, 30 Nov 2026 11:50:09 +0300</pubDate>
+<guid>https://www.kinonews.ru/news_144384/</guid>
+</item>
+<item>
+<title>Кристофер Нолан высказался о фильме &quot;Диггер&quot; с Томом Крузом</title>
+<link>https://www.kinonews.ru/news_144383/</link>
+<description>Режиссер &quot;Одиссеи&quot; назвал фильм Алехандро Гонсалеса Иньярриту выдающимся</description>
+<enclosure url="https://www.kinonews.ru/insimgs/2026/newsimg/big/newsimg144383.webp" length="0" type="image/webp" />
+<pubDate>Mon, 30 Nov 2026 11:12:46 +0300</pubDate>
+<guid>https://www.kinonews.ru/news_144383/</guid>
+</item>
+</channel>
+</rss>

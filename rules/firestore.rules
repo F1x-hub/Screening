@@ -463,6 +463,29 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // «Новости»: built from public RSS by the scheduled collectNewsFeeds function (Admin SDK).
+    // Signed-in users read the head, the day parts and the texts; nobody writes from a client.
+    // isAuthenticated (not isApprovedUser) on purpose: rule get() calls are billed reads.
+    match /newsFeed/{docId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /newsDays/{partId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    match /newsBodies/{partId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    // Collector state (ETags, feed failures, TMDB lookups): server only.
+    match /newsState/{docId} {
+      allow read, write: if false;
+    }
+
     match /commentReactionSummaries/{ratingId} {
       allow read: if true;
       allow write: if false;

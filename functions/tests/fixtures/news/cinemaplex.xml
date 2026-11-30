@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"
+	xmlns:content="http://purl.org/rss/1.0/modules/content/"
+	xmlns:wfw="http://wellformedweb.org/CommentAPI/"
+	xmlns:dc="http://purl.org/dc/elements/1.1/"
+	xmlns:atom="http://www.w3.org/2005/Atom"
+	xmlns:sy="http://purl.org/rss/1.0/modules/syndication/"
+	xmlns:slash="http://purl.org/rss/1.0/modules/slash/"
+	>
+
+<channel>
+	<title>CINEMAPLEX</title>
+	<atom:link href="https://cinemaplex.ru/feed" rel="self" type="application/rss+xml" />
+	<link>https://cinemaplex.ru/</link>
+	<description>Синемаплекс - онлайн-издание для профессионалов кинобизнеса</description>
+	<lastBuildDate>Mon, 30 Nov 2026 15:17:14 +0000</lastBuildDate>
+	<language>ru-RU</language>
+	<sy:updatePeriod>
+	hourly	</sy:updatePeriod>
+	<sy:updateFrequency>
+	1	</sy:updateFrequency>
+	
+	<item>
+		<title>Итоги кинопроката в Китае 27-29 ноября</title>
+		<link>https://cinemaplex.ru/2026/11/30/itogi-kinoprokata-v-kitae-27-29-noyabrya.html</link>
+		
+		<dc:creator><![CDATA[Cinemaplex]]></dc:creator>
+		<pubDate>Mon, 30 Nov 2026 15:17:14 +0000</pubDate>
+				<category><![CDATA[Бокс-офис]]></category>
+		<category><![CDATA[Китай]]></category>
+		<guid isPermaLink="false">https://cinemaplex.ru/?p=151186</guid>
+
+					<description><![CDATA[Уик-энд с 27 по 29 ноября 2026 года принёс китайскому бокс-офису долгожданную, пусть и скромную, передышку. Общие сборы всех релизов составили 17,7 миллиона долларов — чуть лучше провального предыдущего уик-энда (16 млн), но всё ещё катастрофически далеко от нормы.]]></description>
+		
+		
+		
+			</item>
+<item>
+		<title>Итоги кинопроката в США 27-29 ноября</title>
+		<link>https://cinemaplex.ru/2026/11/30/itogi-kinoprokata-v-ssha-27-29-noyabrya.html</link>
+		
+		<dc:creator><![CDATA[Cinemaplex]]></dc:creator>
+		<pubDate>Mon, 30 Nov 2026 14:52:58 +0000</pubDate>
+				<category><![CDATA[Бокс-офис]]></category>
+		<category><![CDATA[США]]></category>
+		<guid isPermaLink="false">https://cinemaplex.ru/?p=151183</guid>
+
+					<description><![CDATA[Пятидневный уик-энд Дня благодарения 2026 года завершился без привычного для последних лет взрыва: совокупная касса всех релизов составила около $217 млн, что на 25,3% ниже аналогичного периода прошлого года.]]></description>
+		
+		
+		
+			</item>
+<item>
+		<title>Итоги кинопроката в России за 26-29 ноября</title>
+		<link>https://cinemaplex.ru/2026/11/30/itogi-kinoprokata-v-rossii-za-26-29-noyabrya.html</link>
+		
+		<dc:creator><![CDATA[Cinemaplex]]></dc:creator>
+		<pubDate>Mon, 30 Nov 2026 13:47:42 +0000</pubDate>
+				<category><![CDATA[Бокс-офис]]></category>
+		<category><![CDATA[Россия]]></category>
+		<guid isPermaLink="false">https://cinemaplex.ru/?p=151179</guid>
+
+					<description><![CDATA[Уик-энд с 26 по 29 ноября 2026 года войдёт в историю российского кинопроката как один из самых асимметричных: голливудский блокбастер «Голодные игры: Рассвет Жатвы» не просто возглавил чарт, а фактически уничтожил конкуренцию.]]></description>
+		
+		
+		
+			</item>
+	</channel>
+</rss>

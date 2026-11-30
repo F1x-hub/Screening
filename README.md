@@ -481,6 +481,53 @@ keeps npm-compatible three-component semver metadata.
 
 ### Features
 
+- «Новости», server side and data layer (the page itself comes later): the scheduled
+  `collectNewsFeeds` function reads 30 RSS feeds of 26 sources every 10 minutes (film and TV
+  outlets such as Variety, Deadline, THR, TheWrap, Screen Rant and Collider with their movie and
+  TV feeds, four anime outlets including Crunchyroll News at its working feed address, and twelve
+  official studio and streaming YouTube channels for trailers; TheWrap replaces Empire, which has
+  no working feed). It uses ETag and If-Modified-Since, keeps each feed's health for a «не
+  отвечает» mark, and takes only what the feed holds (title, teaser, full RSS text without HTML
+  or tracking, picture). One story from several outlets becomes one item with «ещё N изданий»;
+  items get a category, types (trailer, casting, release date, renewal, cancellation, box office,
+  review, festival, rumour), a possible-spoiler flag and links to TMDB titles and people.
+  Firestore holds 7 days: a head document, one document per day and the texts apart, so opening
+  the page costs 1-3 reads and opening an item at most one. `NewsFeedService` reads and caches
+  the feed in the browser and filters it by the user's news settings (categories, types,
+  sources, «Только моё», words, spoilers), saved locally and in the profile.
+- «Новости» in Russian: eight Russian-language sources join the collector (DTF «Кино и
+  сериалы» through DTF's own JSON timeline, since its section RSS serves 2016 entries; Film.ru,
+  Kinonews, Мир фантастики, Cinemaplex, Кино-Театр (cinema news only, decoded from
+  windows-1251), Shikimori and KG-Portal). Every item and source has a language and a kind of
+  material: editorial, blog or promo (DTF's own news, user posts that made its popular list
+  with 5+ likes, company and service blogs). Russian headlines get their own rules for types,
+  spoilers and categories, a new `digest` type marks lists, tops and weekly round-ups in both
+  languages, Russian titles are looked up on TMDB in Russian, linked titles carry their
+  production countries, and one story told in English and Russian becomes one item when both
+  are linked to the same title with the same type within a day. News settings (version 2):
+  languages, which language leads a two-language story, foreign or Russian and CIS titles,
+  kinds of material and digests.
+- «Новости», the page and its settings: «Афиша» → «Новости» (`src/pages/news/`) shows the feed in
+  one 720px column, newest first by day, and loads the next day as the end nears. A row has the
+  item's picture, else a TMDB still of its title, else the outlet's mark; labels, headline, teaser,
+  «ещё N изданий» and the linked title. It opens in place with the full RSS text, the trailer
+  playing in the extension's player, every outlet and «Открыть на сайте». Above the feed: one row
+  of quick filters (category, «Типы ▾», «Только моё» by the user's bookmarks), one quiet line with
+  what the settings hide and the J/K/O/M keys, and a foldable «Главное за сутки». Read items are
+  muted, «Вы остановились здесь» marks the last visit, and each item's menu hides its type or
+  source. Chrome's Translator API translates on request or headlines at once. «Афиша» shows a dot
+  and the count of new items. Settings → «Новости» edits categories, types, «Только моё», words,
+  spoilers, sources (an outlet whose feed fails shows «Не отвечает»), translation and view under
+  the common Save/Reset.
+- «Новости» in two languages, page side: an item shows a quiet RU/EN mark beside its outlet (and
+  each outlet in «ещё N изданий» shows its own), and «Блог» or «Промо» on posts of that kind.
+  Translation goes into the extension's language from the item's language (ru → en in the English
+  interface), and «Перевести» is gone from items already in that language. Settings → «Новости»
+  adds «Языки» with «Если об одном пишут на двух языках», «Вид материалов», «Происхождение
+  тайтлов», the type «Дайджесты и подборки», and sources grouped «Англоязычные» / «Русскоязычные»
+  with a switch for each group. The feed follows them: a story told in both languages leads with
+  the copy `preferLang` picks (its outlet, headline, teaser, picture and time), and blogs and promo
+  posts appear only once turned on.
 - Mini-games moved from a dialog to a page of their own, «Мини-игры» (`src/pages/games/`), which
   the bar's games button and its phone-menu copy now open. The page is a catalogue in three groups
   (Salvo, Battleship and chess, which keep their own pages; the arcade games; the film games) with

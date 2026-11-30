@@ -1,6 +1,7 @@
 import { i18n } from '../../shared/i18n/I18n.js';
 import { bindWhatsNewSettings } from '../../shared/components/WhatsNewSettings.js';
 import { TvLoginPanel } from './TvLoginPanel.js';
+import { NewsSettingsPane } from './NewsSettingsPane.js';
 
 const SUBTITLE_APPEARANCE_STORAGE_KEY = 'movieExtensionSubtitleAppearanceV1';
 const EXTENSION_UPDATE_STATE_STORAGE_KEY = 'extension_update_state_v2';
@@ -248,6 +249,24 @@ document.addEventListener('DOMContentLoaded', async () => {
     const dropdownItems = languageDropdown.querySelectorAll('.dropdown-option');
     const saveBtn = document.getElementById('saveBtn');
     const resetBtn = document.getElementById('resetBtn');
+
+    // Settings → «Новости»: its own draft under the common Save/Reset (NewsSettingsPane.js).
+    const newsPaneRoot = document.getElementById('pane-news');
+    const newsPane = newsPaneRoot && typeof NewsFeedService === 'function'
+        ? new NewsSettingsPane({
+            root: newsPaneRoot,
+            i18n,
+            onChange: () => updateDirtyState(),
+            getUser: currentFirebaseUser,
+            getDb: () => (typeof firebaseManager === 'undefined' ? null : firebaseManager.db || null)
+        })
+        : null;
+    if (newsPane) {
+        const authReady = typeof firebaseManager !== 'undefined' && firebaseManager.waitForAuthReady
+            ? firebaseManager.waitForAuthReady(5000).catch(() => {})
+            : Promise.resolve();
+        void authReady.then(() => newsPane.load()).then(() => updateDirtyState());
+    }
     const torrentRetentionSelect = document.getElementById('torrentRetentionDays');
     const mediaplayerRetentionStatus = document.getElementById('mediaplayerRetentionStatus');
     const mediaPlayerStorage = document.getElementById('mediaPlayerStorage');
@@ -440,6 +459,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             !haveMatchingSubtitleAppearances(currentState.subtitleAppearance, initialState.subtitleAppearance) ||
             currentState.autoUpdateEnabled !== initialState.autoUpdateEnabled ||
             (mediaPlayerRetentionLoaded && currentState.torrentRetentionDays !== initialState.torrentRetentionDays) ||
+            Boolean(newsPane?.isDirty()) ||
             hasMediaPlayerDownloadDraft();
             
         saveBtn.classList.toggle('is-dirty', isDirty);
@@ -459,6 +479,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             try {
                 await i18n.setLanguage(lang, { persist: false });
                 i18n.translatePage();
+                newsPane?.render();
             } catch (error) {
                 console.error('Failed to preview language:', error);
             }
@@ -1902,6 +1923,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         try {
             const autoUpdateChanged = currentState.autoUpdateEnabled !== initialState.autoUpdateEnabled;
             if (!await persistMediaPlayerSettings({ includeRetention: true })) return false;
+            await newsPane?.save();
             const subtitleAppearance = normalizeSubtitleAppearance(currentState.subtitleAppearance);
             currentState.subtitleAppearance = subtitleAppearance;
             if (!currentState.mediaPlayerEnabled) {
@@ -2002,6 +2024,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     [SUBTITLE_APPEARANCE_STORAGE_KEY]: defaultSubtitleAppearance
                 });
                 await chrome.storage.sync.set({ language: DEFAULT_SETTINGS.language });
+                await newsPane?.reset();
                 await new Promise((resolve) => {
                     chrome.runtime.sendMessage({ type: 'SET_AUTO_UPDATE', enabled: true }, () => resolve());
                 });

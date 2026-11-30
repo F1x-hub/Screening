@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"
+	xmlns:content="http://purl.org/rss/1.0/modules/content/"
+	xmlns:wfw="http://wellformedweb.org/CommentAPI/"
+	xmlns:dc="http://purl.org/dc/elements/1.1/"
+	xmlns:atom="http://www.w3.org/2005/Atom"
+	xmlns:sy="http://purl.org/rss/1.0/modules/syndication/"
+	xmlns:slash="http://purl.org/rss/1.0/modules/slash/"
+	>
+
+<channel>
+	<title>The Hollywood Reporter</title>
+	<atom:link href="https://www.hollywoodreporter.com/feed/" rel="self" type="application/rss+xml" />
+	<link>https://www.hollywoodreporter.com</link>
+	<description>Movie news, TV news, awards news, lifestyle news, business news and more from The Hollywood Reporter.</description>
+	<lastBuildDate>Sun, 29 Nov 2026 21:26:17 +0000</lastBuildDate>
+	<language>en-US</language>
+	<sy:updatePeriod>
+	hourly	</sy:updatePeriod>
+	<sy:updateFrequency>
+	1	</sy:updateFrequency>
+	<generator>https://wordpress.org/?v=6.9.12</generator>
+
+<image>
+	<url>https://www.hollywoodreporter.com/wp-content/uploads/2026/05/thr-site-icon.png?w=32</url>
+	<title>The Hollywood Reporter</title>
+	<link>https://www.hollywoodreporter.com</link>
+	<width>32</width>
+	<height>32</height>
+</image> 
+<site xmlns="com-wordpress:feed-additions:1">187050433</site>	<item>
+		<title>&#8216;The Rookie&#8217; Star Eric Winter Calls Out &#8220;Disrespectful&#8221; Fans Who &#8220;Blur the Lines&#8221; Between Show and Real Life</title>
+		<link>https://www.hollywoodreporter.com/tv/tv-news/the-rookie-eric-winter-slams-fans-blur-the-lines-real-life-1236764601/</link>
+		
+		<dc:creator><![CDATA[Carly Thomas]]></dc:creator>
+		<pubDate>Sun, 29 Nov 2026 21:26:10 +0000</pubDate>
+				<category><![CDATA[TV]]></category>
+		<category><![CDATA[TV News]]></category>
+		<category><![CDATA[The Rookie]]></category>
+		<guid isPermaLink="false">https://www.hollywoodreporter.com/?p=1236764601</guid>
+
+					<description><![CDATA["It’s so disrespectful to my children, to my wife, to me, that I constantly have to see comments and posts that I make where people think the characters on 'The Rookie' are real," he said of his and Melissa O'Neil's characters, Tim Bradford and Lucy Chen.]]></description>
+		
+		
+		
+		<post-id xmlns="com-wordpress:feed-additions:1">1236764601</post-id>	</item>
+<item>
+		<title>Rob Lowe Claims &#8216;Hotel New Hampshire&#8217; Director Encouraged Cast to &#8220;Have Sex With Each Other&#8221;</title>
+		<link>https://www.hollywoodreporter.com/movies/movie-news/rob-lowe-hotel-new-hampshire-director-encouraged-cast-sex-1236764577/</link>
+		
+		<dc:creator><![CDATA[Carly Thomas]]></dc:creator>
+		<pubDate>Sun, 29 Nov 2026 19:32:40 +0000</pubDate>
+				<category><![CDATA[Movie News]]></category>
+		<category><![CDATA[Movies]]></category>
+		<category><![CDATA[jodie foster]]></category>
+		<category><![CDATA[Nastassja Kinski]]></category>
+		<category><![CDATA[Rob Lowe]]></category>
+		<guid isPermaLink="false">https://www.hollywoodreporter.com/?p=1236764577</guid>
+
+					<description><![CDATA[Lowe starred in director Tony Richardson's 1984 film with Nastassja Kinski and Jodie Foster.]]></description>
+		
+		
+		
+		<post-id xmlns="com-wordpress:feed-additions:1">1236764577</post-id>	</item>
+<item>
+		<title>Celebs React to 5.0-Magnitude Earthquake in L.A.: &#8220;Frightening and Horrible&#8221;</title>
+		<link>https://www.hollywoodreporter.com/news/local-news/celebs-react-los-angeles-5-magnitude-earthquake-1236764541/</link>
+		
+		<dc:creator><![CDATA[Carly Thomas]]></dc:creator>
+		<pubDate>Sun, 29 Nov 2026 18:15:08 +0000</pubDate>
+				<category><![CDATA[Local News]]></category>
+		<category><![CDATA[News]]></category>
+		<category><![CDATA[Earthquake]]></category>
+		<category><![CDATA[Los Angeles]]></category>
+		<guid isPermaLink="false">https://www.hollywoodreporter.com/?p=1236764541</guid>
+
+					<description><![CDATA[Dozens of aftershocks followed the initial tremor Saturday morning, according to the USGS.]]></description>
+		
+		
+		
+		<post-id xmlns="com-wordpress:feed-additions:1">1236764541</post-id>	</item>
+	</channel>
+</rss>

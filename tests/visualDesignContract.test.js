@@ -14,6 +14,8 @@ const files = {
     downloads: 'src/pages/downloads/downloads.css',
     // «Прокат»: The Numbers charts; colour only from posters and up/down marks.
     boxOffice: 'src/pages/box-office/box-office.css',
+    // «Новости»: one column of news; colour only from the news pictures and posters.
+    news: 'src/pages/news/news.css',
     // Salvo's page chrome (zalp.js draws the game scene itself).
     zalp: 'src/pages/zalp/zalp.css',
 };
@@ -158,6 +160,7 @@ assertOnlyApprovedHexes(files.home, true);
 assertOnlyApprovedHexes(files.catalog, false);
 // The Downloads page takes every colour from the semantic tokens.
 assertOnlyApprovedHexes(files.downloads, false);
+assertOnlyApprovedHexes(files.news, false);
 
 const theme = read(files.theme);
 assert.match(theme, /--theme-accent:\s*#f4f4f5;/);

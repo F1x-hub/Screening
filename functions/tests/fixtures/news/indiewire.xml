@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"
+	xmlns:content="http://purl.org/rss/1.0/modules/content/"
+	xmlns:wfw="http://wellformedweb.org/CommentAPI/"
+	xmlns:dc="http://purl.org/dc/elements/1.1/"
+	xmlns:atom="http://www.w3.org/2005/Atom"
+	xmlns:sy="http://purl.org/rss/1.0/modules/syndication/"
+	xmlns:slash="http://purl.org/rss/1.0/modules/slash/"
+	>
+
+<channel>
+	<title>IndieWire</title>
+	<atom:link href="https://www.indiewire.com/feed/" rel="self" type="application/rss+xml" />
+	<link>https://www.indiewire.com</link>
+	<description>The Voice of Creative Independence</description>
+	<lastBuildDate>Sun, 29 Nov 2026 16:40:20 +0000</lastBuildDate>
+	<language>en-US</language>
+	<sy:updatePeriod>
+	hourly	</sy:updatePeriod>
+	<sy:updateFrequency>
+	1	</sy:updateFrequency>
+	<generator>https://wordpress.org/?v=6.9.12</generator>
+
+<image>
+	<url>https://www.indiewire.com/wp-content/uploads/2018/04/cropped-iw_favicon.png?w=32</url>
+	<title>IndieWire</title>
+	<link>https://www.indiewire.com</link>
+	<width>32</width>
+	<height>32</height>
+</image> 
+<site xmlns="com-wordpress:feed-additions:1">112084106</site>	<item>
+		<title>For Comedian Demi Adejuyigbe, Making Silly Videos Has Made Way for Getting Serious About Movies</title>
+		<link>https://www.indiewire.com/features/interviews/indiewire-honors-host-demi-adejuyigbe-interview-1235229729/</link>
+		
+		<dc:creator><![CDATA[Brian Welk]]></dc:creator>
+		<pubDate>Sun, 29 Nov 2026 17:00:00 +0000</pubDate>
+				<category><![CDATA[Features]]></category>
+		<category><![CDATA[Interviews | Celebrity Interviews & Insider Takes]]></category>
+		<category><![CDATA[Awards]]></category>
+		<category><![CDATA[Demi Adejuyigbe]]></category>
+		<category><![CDATA[Film]]></category>
+		<category><![CDATA[IndieWire Honors]]></category>
+		<category><![CDATA[IndieWire Honors 2026]]></category>
+		<category><![CDATA[Interviews]]></category>
+		<guid isPermaLink="false">https://www.indiewire.com/?p=1235229729</guid>
+
+					<description><![CDATA[IndieWire Honors: The comedian known for his special "Demi Adejuyigbe Is Going to Do One (1) Backflip" talks his upcoming hosting gig, his "Kung Fu Hustle" Criterion essay, and one day becoming a filmmaker. ]]></description>
+		
+		
+		
+		<post-id xmlns="com-wordpress:feed-additions:1">1235229729</post-id>	</item>
+<item>
+		<title>Box Office: &#8216;Hexed&#8217; Bombs with $32 Million, Continuing Disney&#8217;s Original Animation Struggles</title>
+		<link>https://www.indiewire.com/news/box-office/hexed-flops-disney-original-animation-struggles-1235231372/</link>
+		
+		<dc:creator><![CDATA[Brent Lang]]></dc:creator>
+		<pubDate>Sun, 29 Nov 2026 16:18:36 +0000</pubDate>
+				<category><![CDATA[Box Office]]></category>
+		<category><![CDATA[News]]></category>
+		<category><![CDATA[Disney]]></category>
+		<category><![CDATA[Film]]></category>
+		<category><![CDATA[Hexed]]></category>
+		<guid isPermaLink="false">https://www.indiewire.com/?p=1235231372</guid>
+
+					<description><![CDATA[The Mouse House has suffered a string of flops like "Wish" and "Elio" as it has searched for a new franchise. ]]></description>
+		
+		
+		
+		<post-id xmlns="com-wordpress:feed-additions:1">1235231372</post-id>	</item>
+	</channel>
+</rss>

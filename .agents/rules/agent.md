@@ -122,7 +122,7 @@ checklist; `npm run test:visual-design` enforces much of it.
   sections | `.nav-end` (right side) with `minmax(max-content, 1fr) auto minmax(max-content, 1fr)`,
   so the sections sit in the page's middle while the sides allow it. The bar shows «Случайный» and
   «Оценённые» (`[data-nav-section]`) and «Афиша» (`#navMoreItem`/`#navMoreBtn`, `navbar.afisha`),
-  whose menu always lists the `[data-nav-afisha]` entries («Эфир», «Прокат»; hidden in the bar
+  whose menu always lists the `[data-nav-afisha]` entries («Эфир», «Прокат», «Новости»; hidden in the bar
   above 768px, burger rows on phones). `fitSections()` adds the last sections to that menu while
   they do not fit between the 16px column gaps or would lie under the open search field (it holds
   the left column while the field is open), and marks «Афиша» when the open page is in it; the
@@ -235,6 +235,39 @@ checklist; `npm run test:visual-design` enforces much of it.
   rejected users are signed out at every auth entry point. Writes to ratings, lists, collections
   and movies require `isApprovedUser()`. Other users' profiles include `email` and are readable
   only by approved users and admins.
+
+### News («Новости»)
+
+- `collectNewsFeeds` (`functions/newsCollector.js`, every 10 minutes, the third Cloud Scheduler
+  job) is the only writer of `newsFeed/head`, `newsDays/{day}_{n}`, `newsBodies/{day}_{n}` and the
+  server-only `newsState/*`; signed-in users read the first three (`isAuthenticated`, because rule
+  `get()` calls are billed reads). Sources and feed addresses live only in `functions/newsSources.js`;
+  the head carries their public list and health (`status` `down` after 3 failed runs in a row, or
+  when a feed never answered) for Settings.
+- Read budget: a page opens with the head and the changed parts of the newest day, a further day
+  is 1-2 reads, an opened item at most 1 (`bodyRef` names its text part).
+  `src/shared/services/NewsFeedService.js` caches parts by id and `rev`, and reads nothing
+  until the next run is due. Keep parts under `PART_BYTE_LIMIT` (750 KB, well below 1 MiB), keep
+  long fields as JSON strings or `bodies.{id}` strings (not maps of maps) so index entries stay
+  few, and never query collections: retention deletes days older than 7 by id from the head.
+- Only RSS content: article pages are never fetched (Penske sites answer 402). Days are
+  Asia/Tbilisi dates; after a feed's first success only items of the last 48 hours are added.
+  TMDB links use the shared key pool with a per-run request cap; an empty answer is cached for 3
+  days only and a failed request not at all (the candidate stays in `pendingLookups`).
+- Filters are pure functions of the stored items and `DEFAULT_NEWS_SETTINGS` (version 2);
+  settings are `chrome.storage.local['newsSettings']`, mirrored to `users/{uid}/settings/news`.
+  `selectMainEntry` picks the publication that leads a cluster by `preferLang` among allowed
+  languages, sources and kinds; only the stored main one has a body (`displayIsStoredMain`).
+- Languages: every source and item has `lang` (`en`/`ru`) and `kind` (`editorial`/`blog`/`promo`;
+  official trailers are editorial). Feeds are decoded by `Content-Type` or `<?xml encoding?>`
+  (Кино-Театр is windows-1251). Russian rules use `ru()` in `newsTagging.js`: `\b` does not see
+  Cyrillic. Headlines are compared only within one language; across languages a cluster needs
+  the same TMDB title, a shared specific type and at most 24 hours. Russian candidates are
+  searched with `ru-RU` and cached under `ru:` keys; titles carry `originCountries`.
+- DTF has no usable RSS: `api.dtf.ru/v2.1/timeline` (`format: "dtf"`), editorial from new
+  entries, blogs and promo only from the day's popular list with `blogMinLikes`.
+- One honest User-Agent for every feed. A site that refuses it is shown as down (KG-Portal
+  answers 403); never tune the agent per site to get past a refusal.
 
 ## Identity, caches and aggregation
 
@@ -898,6 +931,32 @@ checklist; `npm run test:visual-design` enforces much of it.
   and consumes user activation.
 - Awards (`AwardsParsingService`, `AwardsList`): a category link counts only inside its own
   ceremony, and the ceremony page (about 2 MB) loads only when its card scrolls into view.
+
+### News page
+
+- `src/pages/news/` draws only; reading, caching and filtering stay in `NewsFeedService` (the
+  page never calls `collection()`). Quick filters (category, «Типы ▾», «Только моё») pass to
+  `filterNewsItems` as `quick` and never change saved settings; the item menu and the fold of
+  «Главное» save through `NewsFeedService.saveSettings`. Read marks (`news_read_v1`) and the last
+  visit (`news_last_visit_v1`, for «Вы остановились здесь» and the «Афиша» count) are local only.
+- Offline with a cached head the page sets `service.headReadAt` itself (the service has no stale
+  mode) and shows the stale bar. «Моё» is the user's bookmarks only: followed people, rated 8+
+  and episode progress for spoilers are not wired yet.
+- «Афиша» → «Новости» count: `Navigation.refreshNewsCount` loads `NewsFeedService.js` on demand
+  and counts the newest day's visible items after the last visit (signed-in users only; usually
+  no Firestore read, since the head and parts are cached until the next server run).
+- Settings → «Новости» is `src/pages/settings/NewsSettingsPane.js`, a draft under the common
+  Save/Reset (`isDirty`, `save`, `reset`). Tests: `tests/newsPage.test.cjs` (keys, scripts,
+  wiring), rig `tests/e2e/specs/news.spec.cjs` (seeded feed, both themes, phone width).
+- The page draws the publication `filterNewsItems` leads with (`preferLang`): `displayLang`,
+  `displayTitle`, `displaySummary`, `displayImage`, `displayPublishedAt`, `displayUrl`,
+  `displayKind`. The RSS text in `newsBodies` belongs to the stored publication only, so it is
+  loaded and shown only while `displayIsStoredMain` is not false.
+- Translation is always from the item's language into the interface language (`uiLang()`);
+  «Перевести» appears only when they differ. A translation is kept with its `from`, `to` and
+  `sourceId` and ignored when any of them no longer matches.
+- Settings v2 (`languages`, `preferLang`, `origin`, `kinds`, `types.digest`) come from
+  `normalizeNewsSettings`; the pane keeps one language on by disabling the last checked one.
 
 ### Studio
 

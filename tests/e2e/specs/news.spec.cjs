@@ -1,0 +1,280 @@
+/**
+ * «Новости»: the feed from a seeded `newsFeed/head` and one day part, in both themes and at
+ * phone width. Checks the count in «Афиша», «Главное», the three picture variants (own
+ * picture, TMDB still, none), opening an item with its RSS text, the «Типы ▾» filter, the
+ * J/O keys and Settings → «Новости» with a source that does not respond. Russian-language
+ * sources: the RU/EN mark, translation only for an item in another language than the
+ * interface (both directions), `preferLang` choosing which copy of a two-language story leads,
+ * blogs hidden until Settings turns them on (then marked «Блог»), and the v2 blocks in Settings.
+ */
+const { test, expect, emulator, setTheme, waitForStillness } = require('../lib/fixtures.cjs');
+const config = require('../lib/config.cjs');
+
+const NOW = new Date(config.PINNED_DATE).getTime();
+const MINUTE = 60 * 1000;
+const at = minutesAgo => new Date(NOW - minutesAgo * MINUTE).toISOString();
+const day = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(NOW));
+
+const film = (id, title, titleRu, extra = {}) => ({ tmdbId: id, mediaType: 'movie', title, titleRu, year: 2026, posterPath: `/e2e-poster-${id}.jpg`, backdropPath: `/e2e-backdrop-${id}.jpg`, ...extra });
+const base = { lang: 'en', outletCount: 1, also: [], titles: [], people: [], video: null, spoiler: { flagged: false }, bodyRef: null, image: null, summary: '' };
+
+const ITEMS = [
+    {
+        ...base, id: 'n-cast', url: 'https://deadline.com/cast', sourceId: 'deadline', category: 'movie', types: ['casting'],
+        title: 'The Long Harbor adds two leads as production moves to Iceland', summary: 'The sequel keeps its director and starts shooting in March.',
+        publishedAt: at(40), image: { url: 'https://deadline.com/cast.jpg' }, outletCount: 3, bodyRef: `${day}_0`,
+        also: [{ sourceId: 'variety', url: 'https://variety.com/cast', publishedAt: at(50) }, { sourceId: 'thr', url: 'https://thr.com/cast', publishedAt: at(70) }],
+        titles: [film(11, 'The Long Harbor 2', 'Долгая гавань 2')]
+    },
+    {
+        ...base, id: 'n-trailer', url: 'https://youtube.com/watch?v=abcdefghijk', sourceId: 'yt-studio', category: 'movie', types: ['trailer'],
+        title: 'Glass Orchard — Official Teaser', summary: 'First footage from the winter thriller.', publishedAt: at(120),
+        image: { url: 'https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg' }, video: { youtubeId: 'abcdefghijk' }, outletCount: 2,
+        also: [{ sourceId: 'variety', url: 'https://variety.com/teaser', publishedAt: at(100) }],
+        titles: [film(12, 'Glass Orchard', 'Стеклянный сад')]
+    },
+    {
+        ...base, id: 'n-review', url: 'https://indiewire.com/review', sourceId: 'indiewire', category: 'movie', types: ['review'],
+        title: 'Review: a quiet drama that earns every one of its long silences', summary: 'The most assured debut of the year.', publishedAt: at(300),
+        titles: [film(13, 'White Clocks', 'Белые часы')], outletCount: 2,
+        // The same story in Russian, later: it leads with «Русскую версию», not with «Самую раннюю».
+        also: [{ sourceId: 'kinonews', url: 'https://kinonews.ru/review', title: 'Рецензия: тихая драма, которой веришь', summary: 'Лучший дебют года.', publishedAt: at(290), lang: 'ru', kind: 'editorial' }]
+    },
+    {
+        ...base, id: 'n-festival', url: 'https://thr.com/festival', sourceId: 'thr', category: 'movie', types: ['festival'],
+        title: 'Winter film festival unveils its competition lineup: 18 titles, six debuts', summary: 'The jury will be chaired by a two-time winner.', publishedAt: at(420), outletCount: 2,
+        also: [{ sourceId: 'indiewire', url: 'https://indiewire.com/festival', publishedAt: at(430) }]
+    },
+    {
+        ...base, id: 'n-anime', url: 'https://animenewsnetwork.com/x', sourceId: 'ann', category: 'anime', types: ['release_date'],
+        title: 'Starfall Academy season 2 sets April premiere', summary: 'The studio confirmed the returning cast.', publishedAt: at(600),
+        titles: [{ tmdbId: 14, mediaType: 'tv', title: 'Starfall Academy', titleRu: 'Академия звездопада', year: 2025, posterPath: '/e2e-poster-14.jpg', backdropPath: '/e2e-backdrop-14.jpg' }]
+    },
+    {
+        ...base, id: 'n-ru', url: 'https://dtf.ru/cinema/1', sourceId: 'dtf', lang: 'ru', kind: 'editorial', category: 'movie', types: ['digest'],
+        title: 'Пять фильмов недели: что посмотреть в выходные', summary: 'Подборка премьер и одна неожиданная находка.', publishedAt: at(700), outletCount: 2,
+        also: [{ sourceId: 'variety', url: 'https://variety.com/week', title: 'Five films to watch this weekend', publishedAt: at(720), lang: 'en', kind: 'editorial' }]
+    },
+    {
+        ...base, id: 'n-blog', url: 'https://dtf.ru/u/1', sourceId: 'dtf', lang: 'ru', kind: 'blog', category: 'tv', types: ['review'],
+        title: 'Почему третий сезон лучше первых двух', summary: 'Колонка зрителя.', publishedAt: at(800)
+    }
+];
+// Blogs are off by default.
+const VISIBLE = ITEMS.filter(item => item.kind !== 'blog').length;
+
+const SOURCES = [
+    { id: 'variety', name: 'Variety', domain: 'variety.com', group: 'film_tv', perDay: 40, status: 'ok' },
+    { id: 'deadline', name: 'Deadline', domain: 'deadline.com', group: 'film_tv', perDay: 30, status: 'ok' },
+    { id: 'thr', name: 'The Hollywood Reporter', domain: 'hollywoodreporter.com', group: 'film_tv', perDay: 15, status: 'ok' },
+    { id: 'indiewire', name: 'IndieWire', domain: 'indiewire.com', group: 'film_tv', perDay: 8, status: 'ok' },
+    { id: 'ann', name: 'Anime News Network', domain: 'animenewsnetwork.com', group: 'anime', perDay: 40, status: 'down', lastSuccessAt: null, lastError: 'HTTP_403' },
+    { id: 'yt-studio', name: 'Northlight Pictures', domain: 'youtube.com', group: 'trailers', perDay: 1, status: 'ok' },
+    { id: 'dtf', name: 'DTF', domain: 'dtf.ru', group: 'film_tv', lang: 'ru', kind: 'editorial', perDay: 12, status: 'ok' },
+    { id: 'kinonews', name: 'Kinonews', domain: 'kinonews.ru', group: 'film_tv', lang: 'ru', kind: 'editorial', perDay: 30, status: 'ok' }
+];
+const RU_SOURCES = SOURCES.filter(source => source.lang === 'ru');
+
+async function seedFeed() {
+    await emulator.putDocument('newsFeed/head', {
+        schemaVersion: 1, updatedAtMs: NOW - 5 * MINUTE, top: ['n-cast', 'n-trailer', 'n-festival'],
+        days: [{ day, count: ITEMS.length, parts: [{ id: `${day}_0`, rev: 1, count: ITEMS.length }], bodyParts: [{ id: `${day}_0`, rev: 1 }] }],
+        sources: SOURCES
+    });
+    await emulator.putDocument(`newsDays/${day}_0`, { rev: 1, items: ITEMS });
+    await emulator.putDocument(`newsBodies/${day}_0`, { bodies: { 'n-cast': 'Both actors join the returning cast.\n\nInteriors will be shot on stages.' } });
+}
+
+async function openNews(page, extension) {
+    await page.goto(extension.url('src/pages/news/news.html'));
+    await expect(page.locator('.news-item')).toHaveCount(VISIBLE, { timeout: 20000 });
+}
+
+for (const theme of ['dark', 'light']) {
+    test(`news: the feed, an opened item, types and keys (${theme})`, async ({ page, extension }, testInfo) => {
+        await seedFeed();
+
+        await test.step('«Афиша» counts the news before the first visit', async () => {
+            await page.goto(extension.url('src/pages/box-office/box-office.html'));
+            await expect(page.locator('#navAfishaDot')).toBeVisible({ timeout: 20000 });
+            await page.locator('#navMoreBtn').click();
+            await expect(page.locator('#navMoreMenu [data-page="news"] [data-news-count]')).toHaveText(String(VISIBLE));
+        });
+
+        await openNews(page, extension);
+        await setTheme(page, theme);
+
+        await test.step('header, filters and «Главное»', async () => {
+            await expect(page).toHaveTitle('Новости — Сеанс');
+            await expect(page.locator('#newsSubtitle')).toContainText(`${VISIBLE} новых`);
+            await expect(page.locator('#newsCategories [data-category="anime"] .news-count')).toHaveText('1');
+            await expect(page.locator('.news-top__link')).toHaveCount(3);
+            await expect(page.locator('.news-keys')).toBeVisible();
+        });
+
+        await test.step('pictures: the blocked own picture falls back to the TMDB still; no title means no picture', async () => {
+            await expect(page.locator('.news-item[data-key="n-cast"] .news-thumb__label')).toHaveText('Кадр TMDB');
+            await expect(page.locator('.news-item[data-key="n-festival"]')).toHaveClass(/news-item--noimg/);
+            await expect(page.locator('.news-item[data-key="n-festival"] .news-item__mark')).toHaveText('H');
+        });
+
+        await test.step('languages: RU/EN beside the source, lang on the text, the Russian copy leads by default', async () => {
+            await expect(page.locator('.news-item[data-key="n-cast"] .news-meta .news-lang')).toHaveText('EN');
+            await expect(page.locator('.news-item[data-key="n-blog"]')).toHaveCount(0);
+            const review = page.locator('.news-item[data-key="n-review"]');
+            await expect(review.locator('.news-meta .news-source')).toContainText('Kinonews');
+            await expect(review.locator('.news-meta .news-lang')).toHaveText('RU');
+            await expect(review.locator('.news-item__toggle')).toHaveText('Рецензия: тихая драма, которой веришь');
+            const ru = page.locator('.news-item[data-key="n-ru"]');
+            await expect(ru.locator('.news-meta .news-lang')).toHaveText('RU');
+            await expect(ru.locator('.news-tag--kind')).toHaveCount(0);
+            await expect(ru.locator('.news-item__toggle > span')).toHaveAttribute('lang', 'ru');
+            await expect(ru.locator('.news-item__summary')).toHaveAttribute('lang', 'ru');
+            await expect(page.locator('.news-item[data-key="n-cast"] .news-item__toggle > span')).toHaveAttribute('lang', 'en');
+        });
+
+        await waitForStillness(page);
+        await testInfo.attach(`news-${theme}`, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+
+        await test.step('opening an item shows its RSS text and every outlet, and marks it read', async () => {
+            await page.locator('.news-item[data-key="n-cast"] .news-item__toggle').click();
+            const open = page.locator('.news-item[data-key="n-cast"]');
+            await expect(open).toHaveAttribute('data-open', 'true');
+            await expect(open.locator('.news-open__text p')).toHaveCount(2);
+            await expect(open.locator('.news-outlets a')).toHaveCount(2);
+            await expect(open.locator('.news-tag--read')).toBeVisible();
+            await expect(open.locator('a.btn-primary')).toHaveAttribute('href', 'https://deadline.com/cast');
+            await expect(open.locator('.news-outlets a .news-lang')).toHaveText(['EN', 'EN']);
+            await expect(open.locator('[data-action="translate"]')).toBeVisible();
+            await waitForStillness(page);
+            await testInfo.attach(`news-open-${theme}`, { body: await open.screenshot(), contentType: 'image/png' });
+            await open.locator('[data-action="collapse"]').click();
+            await expect(open).toHaveAttribute('data-read', 'true');
+        });
+
+        await test.step('a Russian item in the Russian interface has no «Перевести»; its outlets carry their language', async () => {
+            const ru = page.locator('.news-item[data-key="n-ru"]');
+            await ru.locator('.news-item__toggle').click();
+            await expect(ru).toHaveAttribute('data-open', 'true');
+            await expect(ru.locator('.news-open__text')).toHaveAttribute('lang', 'ru');
+            await expect(ru.locator('[data-action="translate"]')).toHaveCount(0);
+            await expect(ru.locator('.news-outlets a .news-lang')).toHaveText(['EN']);
+            await waitForStillness(page);
+            await testInfo.attach(`news-open-ru-${theme}`, { body: await ru.screenshot(), contentType: 'image/png' });
+            await ru.locator('[data-action="collapse"]').click();
+        });
+
+        await test.step('«Типы ▾»: one type, as a removable tag', async () => {
+            await page.locator('#newsTypesBtn').click();
+            await page.locator('.news-types__item[data-type="trailer"]').click();
+            await expect(page.locator('#newsTypesBtn .news-types__n')).toHaveText('1');
+            await page.keyboard.press('Escape');
+            await expect(page.locator('.news-item')).toHaveCount(1);
+            await expect(page.locator('.news-top')).toHaveCount(0);
+            await page.locator('.news-chip[data-type="trailer"]').click();
+            await expect(page.locator('.news-item')).toHaveCount(VISIBLE);
+        });
+
+        await test.step('J moves to an item, O opens it', async () => {
+            await page.locator('.news-title').click();
+            await page.keyboard.press('j');
+            await expect(page.locator('.news-item[data-current="true"]')).toHaveAttribute('data-key', 'n-cast');
+            await page.keyboard.press('j');
+            await page.keyboard.press('o');
+            await expect(page.locator('.news-item[data-key="n-trailer"]')).toHaveAttribute('data-open', 'true');
+            await expect(page.locator('.news-item[data-key="n-trailer"] button.news-play')).toBeVisible();
+        });
+    });
+
+    test(`news: Settings → «Новости» (${theme})`, async ({ page, extension }, testInfo) => {
+        await seedFeed();
+        await page.goto(extension.url('src/pages/settings/settings.html?pane=news'));
+        await setTheme(page, theme);
+        const pane = page.locator('#pane-news');
+        await expect(pane.locator('.ns-src')).toHaveCount(SOURCES.length, { timeout: 20000 });
+        await expect(pane.locator('.ns-src:has-text("Anime News Network") .ns-src__status--warn')).toContainText('Не отвечает');
+        await expect(pane.locator('.ns-lang-head__title')).toHaveText(['Англоязычные', 'Русскоязычные']);
+        await expect(pane.locator('.ns-lang-head').nth(1)).toContainText(`${RU_SOURCES.length} из ${RU_SOURCES.length}`);
+        await expect(pane.locator('[data-news-toggle="types"][data-key="digest"]')).toContainText('Дайджесты и подборки');
+        await expect(pane.locator('[data-news-check="kind:blog"]')).not.toBeChecked();
+        await expect(pane.locator('[data-news-check="origin:ru_cis"]')).not.toBeChecked();
+        await expect(pane.locator('[data-news-check="lang:en"]')).toBeChecked();
+        await expect(pane.locator('[data-news-seg="preferLang"][data-value="ru"]')).toHaveAttribute('aria-pressed', 'true');
+
+        await test.step('one language off: the other cannot be switched off, «which first» goes away', async () => {
+            await pane.locator('.ns-check:has([data-news-check="lang:en"])').click();
+            await expect(pane.locator('[data-news-check="lang:ru"]')).toBeDisabled();
+            await expect(pane.locator('[data-news-seg="preferLang"]')).toHaveCount(0);
+            await expect(pane.locator('.ns-lang-head').nth(0)).toContainText('Язык выключен');
+            await pane.locator('.ns-check:has([data-news-check="lang:en"])').click();
+            await expect(pane.locator('[data-news-seg="preferLang"]')).toHaveCount(3);
+        });
+
+        await test.step('the group switch turns a whole language of sources off and on', async () => {
+            const group = pane.locator('[data-news-source-group="ru"]');
+            await group.evaluate(input => input.click());
+            await expect(pane.locator('.ns-lang-head').nth(1)).toContainText(`0 из ${RU_SOURCES.length}`);
+            await expect(pane.locator('.ns-src[data-off="true"]')).toHaveCount(RU_SOURCES.length);
+            await group.evaluate(input => input.click());
+            await expect(pane.locator('.ns-lang-head').nth(1)).toContainText(`${RU_SOURCES.length} из ${RU_SOURCES.length}`);
+        });
+
+        await pane.locator('.ns-check:has([data-news-check="kind:blog"])').click();
+        await pane.locator('[data-news-seg="preferLang"][data-value="earliest"]').click();
+        await pane.locator('[data-news-toggle="types"][data-key="rumor"]').click();
+        await expect(page.locator('#saveBtn')).toHaveClass(/is-dirty/);
+        await waitForStillness(page);
+        await testInfo.attach(`news-settings-${theme}`, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+        await page.locator('#saveBtn').click();
+        await expect(page.locator('#saveBtn')).not.toHaveClass(/is-dirty/);
+        const saved = await page.evaluate(() => chrome.storage.local.get('newsSettings'));
+        expect(saved.newsSettings.types.rumor).toBe(false);
+        expect(saved.newsSettings.kinds.blog).toBe(true);
+        expect(saved.newsSettings.preferLang).toBe('earliest');
+        expect(saved.newsSettings.sources).toEqual({});
+
+        await test.step('the feed follows: the blog shows up marked «Блог», the earlier English copy leads', async () => {
+            await page.goto(extension.url('src/pages/news/news.html'));
+            await expect(page.locator('.news-item')).toHaveCount(ITEMS.length, { timeout: 20000 });
+            await expect(page.locator('.news-item[data-key="n-blog"] .news-tag--kind')).toHaveText('Блог');
+            const review = page.locator('.news-item[data-key="n-review"]');
+            await expect(review.locator('.news-meta .news-source')).toContainText('IndieWire');
+            await expect(review.locator('.news-meta .news-lang')).toHaveText('EN');
+            await expect(review.locator('.news-item__toggle > span')).toHaveAttribute('lang', 'en');
+            await review.locator('.news-item__toggle').click();
+            await expect(review.locator('.news-outlets a')).toHaveCount(1);
+            await expect(review.locator('.news-outlets a .news-lang')).toHaveText('RU');
+            await expect(review.locator('a.btn-primary')).toHaveAttribute('href', 'https://indiewire.com/review');
+        });
+    });
+}
+
+test('news in the English interface: «Translate» on the Russian item, ru → en, not on the English one', async ({ page, extension }) => {
+    await seedFeed();
+    await extension.context.serviceWorkers()[0].evaluate(() => chrome.storage.sync.set({ language: 'en' }));
+    await openNews(page, extension);
+    await expect(page).toHaveTitle('News — Screening');
+    const ru = page.locator('.news-item[data-key="n-ru"]');
+    await expect(ru.locator('.news-meta .news-lang')).toHaveAttribute('title', 'In Russian');
+    await ru.locator('.news-item__toggle').click();
+    await expect(ru.locator('[data-action="translate"]')).toHaveText('Translate');
+    const cast = page.locator('.news-item[data-key="n-cast"]');
+    await cast.locator('.news-item__toggle').click();
+    await expect(cast).toHaveAttribute('data-open', 'true');
+    await expect(cast.locator('[data-action="translate"]')).toHaveCount(0);
+});
+
+test('news fits a phone-width window', async ({ page, extension }, testInfo) => {
+    await seedFeed();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openNews(page, extension);
+    await waitForStillness(page);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    await testInfo.attach('news-390', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+});
+
+test('news before the first collection says the feed is being collected', async ({ page, extension }) => {
+    await page.goto(extension.url('src/pages/news/news.html'));
+    await expect(page.locator('.empty-state-title')).toHaveText('Лента ещё собирается', { timeout: 20000 });
+});
