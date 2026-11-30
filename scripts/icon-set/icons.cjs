@@ -249,6 +249,9 @@ icons.VOLUME_HIGH = fill(SP) + stroke('M13.6 7.4A3.8 3.8 0 0 1 13.6 12.6M15.8 4.
 icons.VOLUME_LOW = fill(SP) + stroke('M13.6 7.4A3.8 3.8 0 0 1 13.6 12.6');
 icons.VOLUME_MUTE = fill(SP) + stroke('M13.6 7.8L18 12.2M18 7.8L13.6 12.2');
 icons.SUBTITLES = stroke(box(3, 4, 14, 12, 2.5)) + stroke('M6 8H7M10 8H14M6 12H10M13 12H14');
+// Subtitles on: the frame solid, the same text lines punched out of it.
+icons.SUBTITLES_FILLED = stroke(box(3, 4, 14, 12, 2.5))
+    + fill(box(3, 4, 14, 12, 2.5) + box(5, 7, 3, 2, 1) + box(9, 7, 6, 2, 1) + box(5, 11, 6, 2, 1) + box(12, 11, 3, 2, 1));
 icons.PIP = stroke('M8 16H5A2 2 0 0 1 3 14V6A2 2 0 0 1 5 4H15A2 2 0 0 1 17 6V8') + fill(box(10, 10, 8, 7, 2));
 icons.PIP_EXIT = stroke(box(3, 4, 14, 12, 2.5)) + fill(box(6, 7, 8, 6, 1));
 icons.FULLSCREEN = stroke('M3 7V5A2 2 0 0 1 5 3H7M13 3H15A2 2 0 0 1 17 5V7M17 13V15A2 2 0 0 1 15 17H13M7 17H5A2 2 0 0 1 3 15V13');

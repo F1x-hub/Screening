@@ -19,11 +19,23 @@
         volumeLow: '<svg data-icon="VOLUME_LOW" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.4A3.8 3.8 0 0 1 13.6 12.6"/></svg>',
         volumeMute: '<svg data-icon="VOLUME_MUTE" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.8L18 12.2M18 7.8L13.6 12.2"/></svg>',
         subtitles: '<svg data-icon="SUBTITLES" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.5 4H14.5A2.5 2.5 0 0 1 17 6.5V13.5A2.5 2.5 0 0 1 14.5 16H5.5A2.5 2.5 0 0 1 3 13.5V6.5A2.5 2.5 0 0 1 5.5 4Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 8H7M10 8H14M6 12H10M13 12H14"/></svg>',
-        pip: '<svg data-icon="PIP" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H5A2 2 0 0 1 3 14V6A2 2 0 0 1 5 4H15A2 2 0 0 1 17 6V8"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M12 10H16A2 2 0 0 1 18 12V15A2 2 0 0 1 16 17H12A2 2 0 0 1 10 15V12A2 2 0 0 1 12 10Z"/></svg>',
+        subtitlesOn: '<svg data-icon="SUBTITLES_FILLED" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.5 4H14.5A2.5 2.5 0 0 1 17 6.5V13.5A2.5 2.5 0 0 1 14.5 16H5.5A2.5 2.5 0 0 1 3 13.5V6.5A2.5 2.5 0 0 1 5.5 4Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5.5 4H14.5A2.5 2.5 0 0 1 17 6.5V13.5A2.5 2.5 0 0 1 14.5 16H5.5A2.5 2.5 0 0 1 3 13.5V6.5A2.5 2.5 0 0 1 5.5 4ZM6 7H7A1 1 0 0 1 8 8V8A1 1 0 0 1 7 9H6A1 1 0 0 1 5 8V8A1 1 0 0 1 6 7ZM10 7H14A1 1 0 0 1 15 8V8A1 1 0 0 1 14 9H10A1 1 0 0 1 9 8V8A1 1 0 0 1 10 7ZM6 11H10A1 1 0 0 1 11 12V12A1 1 0 0 1 10 13H6A1 1 0 0 1 5 12V12A1 1 0 0 1 6 11ZM13 11H14A1 1 0 0 1 15 12V12A1 1 0 0 1 14 13H13A1 1 0 0 1 12 12V12A1 1 0 0 1 13 11Z"/></svg>',
+        pip:'<svg data-icon="PIP" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H5A2 2 0 0 1 3 14V6A2 2 0 0 1 5 4H15A2 2 0 0 1 17 6V8"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M12 10H16A2 2 0 0 1 18 12V15A2 2 0 0 1 16 17H12A2 2 0 0 1 10 15V12A2 2 0 0 1 12 10Z"/></svg>',
         pipActive: '<svg data-icon="PIP_EXIT" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.5 4H14.5A2.5 2.5 0 0 1 17 6.5V13.5A2.5 2.5 0 0 1 14.5 16H5.5A2.5 2.5 0 0 1 3 13.5V6.5A2.5 2.5 0 0 1 5.5 4Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M7 7H13A1 1 0 0 1 14 8V12A1 1 0 0 1 13 13H7A1 1 0 0 1 6 12V8A1 1 0 0 1 7 7Z"/></svg>',
         settings: '<svg data-icon="SETTINGS" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10.58 1.22C10.96 1.25 11.41 1.12 11.58 2.04C11.76 2.97 11.88 3.57 12.13 3.71C12.39 3.85 12.66 3.96 12.94 4.04C13.22 4.13 13.73 3.78 14.51 3.25C15.29 2.73 15.51 3.14 15.8 3.38C16.1 3.63 16.37 3.9 16.62 4.2C16.86 4.49 17.27 4.71 16.75 5.49C16.22 6.27 15.87 6.78 15.96 7.06C16.04 7.34 16.15 7.61 16.29 7.87C16.43 8.12 17.03 8.24 17.96 8.42C18.88 8.59 18.75 9.04 18.78 9.42C18.82 9.81 18.82 10.19 18.78 10.58C18.75 10.96 18.88 11.41 17.96 11.58C17.03 11.76 16.43 11.88 16.29 12.13C16.15 12.39 16.04 12.66 15.96 12.94C15.87 13.22 16.22 13.73 16.75 14.51C17.27 15.29 16.86 15.51 16.62 15.8C16.37 16.1 16.1 16.37 15.8 16.62C15.51 16.86 15.29 17.27 14.51 16.75C13.73 16.22 13.22 15.87 12.94 15.96C12.66 16.04 12.39 16.15 12.13 16.29C11.88 16.43 11.76 17.03 11.58 17.96C11.41 18.88 10.96 18.75 10.58 18.78C10.19 18.82 9.81 18.82 9.42 18.78C9.04 18.75 8.59 18.88 8.42 17.96C8.24 17.03 8.12 16.43 7.87 16.29C7.61 16.15 7.34 16.04 7.06 15.96C6.78 15.87 6.27 16.22 5.49 16.75C4.71 17.27 4.49 16.86 4.2 16.62C3.9 16.37 3.63 16.1 3.38 15.8C3.14 15.51 2.73 15.29 3.25 14.51C3.78 13.73 4.13 13.22 4.04 12.94C3.96 12.66 3.85 12.39 3.71 12.13C3.57 11.88 2.97 11.76 2.04 11.58C1.12 11.41 1.25 10.96 1.22 10.58C1.18 10.19 1.18 9.81 1.22 9.42C1.25 9.04 1.12 8.59 2.04 8.42C2.97 8.24 3.57 8.12 3.71 7.87C3.85 7.61 3.96 7.34 4.04 7.06C4.13 6.78 3.78 6.27 3.25 5.49C2.73 4.71 3.14 4.49 3.38 4.2C3.63 3.9 3.9 3.63 4.2 3.38C4.49 3.14 4.71 2.73 5.49 3.25C6.27 3.78 6.78 4.13 7.06 4.04C7.34 3.96 7.61 3.85 7.87 3.71C8.12 3.57 8.24 2.97 8.42 2.04C8.59 1.12 9.04 1.25 9.42 1.22C9.81 1.18 10.19 1.18 10.58 1.22ZM10 6.8A3.2 3.2 0 1 0 10 13.2A3.2 3.2 0 1 0 10 6.8Z"/></svg>',
         fullscreen: '<svg data-icon="FULLSCREEN" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7V5A2 2 0 0 1 5 3H7M13 3H15A2 2 0 0 1 17 5V7M17 13V15A2 2 0 0 1 15 17H13M7 17H5A2 2 0 0 1 3 15V13"/></svg>',
         fullscreenExit: '<svg data-icon="FULLSCREEN_EXIT" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 3V5A2 2 0 0 1 5 7H3M13 3V5A2 2 0 0 0 15 7H17M17 13H15A2 2 0 0 0 13 15V17M7 17V15A2 2 0 0 0 5 13H3"/></svg>'
+    };
+
+    // Subtitles on and off are two drawings of the set, not a recoloured path.
+    const setSubtitlesButtonState = (button, isEnabled) => {
+        const enabled = Boolean(isEnabled);
+        if (button.dataset.subtitlesOn !== String(enabled)) {
+            button.innerHTML = enabled ? PLAYER_ICONS.subtitlesOn : PLAYER_ICONS.subtitles;
+            button.dataset.subtitlesOn = String(enabled);
+        }
+        button.setAttribute('aria-pressed', String(enabled));
+        button.style.opacity = enabled ? '1' : '0.7';
     };
 
 
@@ -1909,11 +1921,7 @@
         const updateBtn = (active) => {
             if (!wrapperEl) return;
             const btn = wrapperEl.querySelector('.subtitles-toggle-btn');
-            if (btn) {
-                btn.style.opacity = active ? '1' : '0.7';
-                const path = btn.querySelector('path');
-                if (path) path.setAttribute('fill', active ? '#f4f4f5' : '#a1a1aa');
-            }
+            if (btn) setSubtitlesButtonState(btn, active);
         };
 
         // Wait for tracks to load
@@ -5218,11 +5226,7 @@
             // const SUB_ENABLED_KEY = 'movieExtension_subs_enabled';
             // const SUB_TRACK_KEY = 'movieExtension_subs_track';
 
-            const updateSubBtnState = (isEnabled) => {
-                subtitlesBtn.style.opacity = isEnabled ? '1' : '0.7';
-                const path = subtitlesBtn.querySelector('path');
-                if (path) path.setAttribute('fill', isEnabled ? '#f4f4f5' : '#a1a1aa');
-            };
+            const updateSubBtnState = (isEnabled) => setSubtitlesButtonState(subtitlesBtn, isEnabled);
 
             const toggleSubtitles = () => {
                 // Use current video

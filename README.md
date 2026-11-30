@@ -611,6 +611,11 @@ keeps npm-compatible three-component semver metadata.
 
 ### Fixes
 
+- The player's subtitles button no longer turns into a solid blob. Toggling it used to paint the
+  fill of the frame's outline, which covered the text lines (white when on, grey when off). It
+  now switches between two drawings of the icon set: the outline `SUBTITLES` when off and the new
+  `SUBTITLES_FILLED` (a solid frame with the lines punched out) when on, and reports the state
+  with `aria-pressed`.
 - Sources are ranked best first, by kind of title, from the same live check, both for «Смотреть»
   and in the source list. Films and series: Alloha, Collaps, KinoGo, Ex-FS, HDRezka, then the
   rest. Anime: AnimeGo, Alloha, KinoGo, Collaps, Ex-FS. Veoveo is always last: it shows its own
