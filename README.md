@@ -698,6 +698,10 @@ keeps npm-compatible three-component semver metadata.
 
 ### Fixes
 
+- A source that opens but never sends its video now says which source and, for a series, which
+  episode it lacks («Alloha» не отдаёт серию S2E5…), and that another source may have it, instead
+  of a bare «видео так и не запустилось». Seen with a fresh «Декстер: Воскрешение» episode that
+  Alloha's servers refuse while older episodes play.
 - «Какой это фильм?» shows every poster (Kinopoisk's poster by ID when the search page has not
   drawn one yet) and waits for the Kinopoisk ratings of the results.
 - After a title is picked or found from a Home card, the card asks for its ratings again instead

@@ -232,7 +232,16 @@ test('another episode in the same frame has to start by itself', () => {
     h.advance(1500);
     assert.equal(h.states.length, 1, 'S1E2 that never starts is given up, so the run moves on');
     assert.equal(h.states[0].reason, 'no-playback');
-    assert.match(h.states[0].message, /серия/);
+    assert.match(h.states[0].message, /не отдаёт серию S1E2/, 'the card names the episode the source lacks');
+});
+
+test('the never-started card names the source, and the episode for a series', () => {
+    const h = harness();
+    h.manager.sourceLabel = value => (value === 'parser:alloha' ? 'Alloha' : 'источник');
+    h.setSelection({ seasonNumber: 2, episodeNumber: 5 });
+    assert.match(h.manager.describeSourceNoPlayback('alloha'), /^«Alloha» не отдаёт серию S2E5: .*На другом источнике она может быть\.$/);
+    h.setSelection({ seasonNumber: null, episodeNumber: null });
+    assert.match(h.manager.describeSourceNoPlayback('alloha'), /^«Alloha» не отдаёт это видео: .*Попробуйте другой источник\.$/);
 });
 
 test('a film that stopped after its start is reported once, at the position it reached', () => {

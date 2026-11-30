@@ -341,12 +341,27 @@
             // The run moves on with the same season and episode, from the selection's start.
             this.setPlayerSourceState('unavailable', {
                 reason: 'no-playback',
-                message: watch.episodeChange
-                    ? text('episode_no_playback', null, 'Эта серия так и не запустилась.')
-                    : text('source_no_playback', null, 'Источник открылся, но видео так и не запустилось.'),
+                message: this.describeSourceNoPlayback(watch.providerId),
                 onRetry: () => this.changeVideoSource(`parser:${watch.providerId}`, { manualRetry: true }),
                 onResearch: () => this.forceResearchSources(`parser:${watch.providerId}`, watch.providerId)
             });
+        },
+        /**
+         * The card for a source that opened but never sent its video: which source, and for a
+         * series which episode, so the viewer sees that this source lacks it (a fresh episode
+         * a balancer does not serve yet) and that another source may have it.
+         */
+        describeSourceNoPlayback(providerId) {
+            const source = this.sourceLabel(`parser:${providerId}`);
+            const selection = this.playbackController?.getSelection?.() || {};
+            const season = Number(selection.seasonNumber);
+            const episode = Number(selection.episodeNumber);
+            if (Number.isInteger(episode) && episode > 0) {
+                return text('episode_not_on_source', { source, season: Number.isInteger(season) && season > 0 ? season : 1, episode },
+                    '«{source}» не отдаёт серию S{season}E{episode}: плеер открылся, а видео так и не пришло. На другом источнике она может быть.');
+            }
+            return text('title_not_on_source', { source },
+                '«{source}» не отдаёт это видео: плеер открылся, а видео так и не пришло. Попробуйте другой источник.');
         },
         /** PLAYER_PLAYBACK_STARTED from the active frame: its film plays for this viewer. */
         confirmFramePlayback() {
