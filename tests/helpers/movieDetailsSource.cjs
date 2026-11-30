@@ -22,6 +22,7 @@ const MANAGER_FILES = Object.freeze([
     'EpisodeNavigation.js',
     'WatchActions.js',
     'PlayerSources.js',
+    'PlayerHost.js',
     'movie-details.js'
 ]);
 
