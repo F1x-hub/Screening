@@ -8117,7 +8117,7 @@ class MovieDetailsManager {
                 },
                 ids: {
                     tmdb: movie?.tmdbId || movie?.identity?.tmdbId || movie?.externalId?.tmdb || null,
-                    imdb: movie?.externalId?.imdb || movie?.imdbId || null
+                    imdb: movie?.identity?.imdbId || movie?.externalId?.imdb || movie?.imdbId || null
                 },
                 anime,
                 season: target.season,
