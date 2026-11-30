@@ -1571,6 +1571,7 @@ class IdMappingService {
                 priority,
                 manualStatus: existing?.manualStatus || 'needs-review',
                 snoozedUntil: existing?.snoozedUntil || null,
+                ...(existing?.aiNote ? { aiNote: existing.aiNote } : {}),
                 discoveredAt,
                 updatedAt: now,
                 timesSeen
@@ -1640,6 +1641,34 @@ class IdMappingService {
     }
 
     /**
+     * Store the AI judge's last answer on a queue item («ИИ не уверен» and its reason).
+     * @param {string} key
+     * @param {{verdict:string, reason?:string, model?:string}|null} note - null clears it
+     * @returns {Promise<boolean>}
+     */
+    async annotateUnmappedQueueItem(key, note) {
+        const queue = await this.getUnmappedQueue();
+        const item = queue.find(it => it.key === key);
+        if (!item) return false;
+        if (note) {
+            item.aiNote = {
+                verdict: String(note.verdict || ''),
+                reason: String(note.reason || '').slice(0, 200),
+                model: String(note.model || '').slice(0, 64),
+                at: Date.now()
+            };
+        } else {
+            delete item.aiNote;
+        }
+        if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+            await new Promise(res => chrome.storage.local.set({ [this.UNMAPPED_QUEUE_KEY]: queue }, res));
+        } else {
+            this._memoryUnmappedQueue.set(key, item);
+        }
+        return true;
+    }
+
+    /**
      * Remove an item from the unmapped queue.
      * @param {string} key
      * @returns {Promise<void>}
@@ -1694,6 +1723,16 @@ class IdMappingService {
             isManual: true,
             resolvedAt: now
         };
+        // «Проверка ID» AI judge: kept in the local cache only, the shared document
+        // keeps its fixed field set.
+        if (meta.ai && typeof meta.ai === 'object') {
+            entry.resolvedBy = 'ai';
+            entry.ai = {
+                model: String(meta.ai.model || '').slice(0, 64),
+                confidence: Number(meta.ai.confidence) || 0,
+                reason: String(meta.ai.reason || '').slice(0, 200)
+            };
+        }
 
         await this._writeSharedManualMapping(entry);
         const sharedEntry = { ...entry, sharedSource: 'firestore' };

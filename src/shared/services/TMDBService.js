@@ -1170,6 +1170,36 @@ class TMDBService {
     }
 
     /**
+     * What the «Проверка ID» AI judge compares besides the names: plot, runtime or
+     * seasons, countries and language. One light request, no credits or images.
+     * @param {number|string} tmdbId - TMDB entity ID
+     * @param {'movie'|'tv'} [mediaType='movie']
+     * @returns {Promise<{overview:string, runtime:number|null, seasons:number|null, countries:string[], originalLanguage:string}>}
+     */
+    async getIdentityFacts(tmdbId, mediaType = 'movie') {
+        const type = mediaType === 'tv' ? 'tv' : 'movie';
+        const params = new URLSearchParams({ language: this.defaultLanguage });
+        const response = await this._fetchWithRotation(
+            `${this.baseUrl}/${type}/${encodeURIComponent(tmdbId)}?${params}`,
+            { method: 'GET' }
+        );
+        if (!response.ok) {
+            throw new Error(`TMDB ${type} identity facts failed: HTTP ${response.status}`);
+        }
+        const item = await response.json();
+        const countries = Array.isArray(item.origin_country) && item.origin_country.length
+            ? item.origin_country
+            : (Array.isArray(item.production_countries) ? item.production_countries.map((country) => country?.iso_3166_1) : []);
+        return {
+            overview: String(item.overview || ''),
+            runtime: Number(item.runtime) || (Array.isArray(item.episode_run_time) ? Number(item.episode_run_time[0]) || null : null),
+            seasons: type === 'tv' ? (Number(item.number_of_seasons) || null) : null,
+            countries: countries.filter(Boolean).map(String).slice(0, 5),
+            originalLanguage: String(item.original_language || '')
+        };
+    }
+
+    /**
      * Public helper to get a TMDB TV show details.
      * @param {number|string} tmdbId - TMDB TV ID
      * @param {string} [imdbId] - IMDb ID used for matching, when available

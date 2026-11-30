@@ -11,6 +11,7 @@ const { createKinopoiskProxyHandler } = require("./kinopoiskProxy");
 const { getFirestoreUsage } = require("./firestoreUsage");
 const { createAdminAuthVerifier, setAdminCors } = require("./adminAuth");
 const { createProviderKeyVault } = require("./providerKeyVault");
+const { createIdentityAiJudge, createIdentityAiJudgeHandler } = require("./identityAiJudge");
 const { createProviderKeyPool } = require("./providerKeyPool");
 const { createTmdbProxyHandler } = require("./tmdbProxy");
 const { createSpotifyTokenHandler } = require("./spotifyToken");
@@ -192,6 +193,35 @@ exports.providerKeysAdmin = onRequest(
     memory: "256MiB",
   },
   async (req, res) => getProviderKeyManagementHandler()(req, res)
+);
+
+let identityAiJudgeHandler = null;
+
+/**
+ * «Проверка ID» AI judge: DeepSeek picks the Kinopoisk card for one TMDB title.
+ * Admin-only; the DeepSeek key comes from the provider key vault ("deepseek").
+ */
+exports.identityAiJudge = onRequest(
+  {
+    region: "us-central1",
+    timeoutSeconds: 120,
+    memory: "256MiB",
+  },
+  async (req, res) => {
+    if (!identityAiJudgeHandler) {
+      identityAiJudgeHandler = createIdentityAiJudgeHandler({
+        judgeService: createIdentityAiJudge({
+          keyPool: {
+            getActiveKeys: () => getProviderKeyPool("deepseek").getActiveKeys(),
+            reportOutcome: (outcome) => getProviderKeyPool("deepseek").reportOutcome(outcome),
+          },
+        }),
+        verifyAdminRequest,
+        setCors: setAdminCors,
+      });
+    }
+    return identityAiJudgeHandler(req, res);
+  }
 );
 
 /**

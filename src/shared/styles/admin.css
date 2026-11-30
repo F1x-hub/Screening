@@ -4950,6 +4950,154 @@ body.admin-page-body {
     border-top: 1px solid var(--theme-border);
 }
 
+/* «ИИ-проверка»: settings above the queue, the verdict inside the current title */
+.identity-ai {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-bottom: 14px;
+    padding: 14px 16px;
+    border: 1px solid var(--theme-border);
+    border-radius: var(--radius-xl);
+    background: var(--theme-bg-card);
+}
+
+.identity-ai-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.identity-ai-text {
+    display: flex;
+    flex: 1 1 280px;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.identity-ai-title {
+    margin: 0;
+    color: var(--theme-text-primary);
+    font-size: var(--font-size-md);
+    font-weight: 600;
+}
+
+.identity-ai-status,
+.identity-ai-usage {
+    margin: 0;
+    color: var(--theme-text-secondary);
+    font-size: var(--font-size-sm);
+    font-variant-numeric: tabular-nums;
+}
+
+.identity-ai-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+/* .btn sets display, which would otherwise show the hidden «Остановить» */
+.identity-ai-actions [hidden] {
+    display: none;
+}
+
+.identity-ai-settings {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 10px 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--theme-border);
+}
+
+.identity-ai-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 170px;
+    color: var(--theme-text-secondary);
+    font-size: var(--font-size-xs);
+}
+
+.identity-ai-field .admin-input {
+    min-height: 36px;
+}
+
+.identity-ai-switch {
+    min-height: 36px;
+}
+
+.identity-ai-usage {
+    flex: 1 1 200px;
+    align-self: center;
+    font-size: var(--font-size-xs);
+}
+
+.identity-ai-link {
+    align-self: center;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--theme-text-secondary);
+    font: inherit;
+    font-size: var(--font-size-xs);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: var(--cursor-pointer, pointer);
+}
+
+.identity-ai-link:hover {
+    color: var(--theme-text-primary);
+}
+
+.identity-ai-answer {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.identity-ai-verdict {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--theme-border);
+    border-radius: var(--radius-lg);
+    background: var(--theme-bg-secondary);
+}
+
+.identity-ai-verdict .identity-task-find {
+    min-height: 36px;
+    padding: 0 14px;
+    border-radius: var(--radius-md);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    cursor: var(--cursor-pointer, pointer);
+}
+
+.identity-ai-reasons {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding-left: 18px;
+    color: var(--theme-text-primary);
+    font-size: var(--font-size-sm);
+}
+
+.identity-queue-flag--ai {
+    background: var(--theme-active-bg);
+}
+
+.identity-tag--ai {
+    margin-left: 6px;
+    vertical-align: middle;
+}
+
 .identity-task-progress {
     margin-left: auto;
     color: var(--theme-text-secondary);

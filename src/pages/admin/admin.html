@@ -517,6 +517,41 @@
                                         </div>
                                     </div>
 
+                                    <!-- AI judge (DeepSeek through the identityAiJudge function) -->
+                                    <div class="identity-ai" id="identityAiPanel">
+                                        <div class="identity-ai-head">
+                                            <div class="identity-ai-text">
+                                                <h4 class="identity-ai-title">ИИ-проверка</h4>
+                                                <p class="identity-ai-status" id="identityAiStatus" aria-live="polite">DeepSeek выбирает карточку Кинопоиска; ключ хранится в «API-ключах».</p>
+                                            </div>
+                                            <div class="identity-ai-actions">
+                                                <button id="identityAiRunBtn" class="btn btn-primary admin-btn-sm" type="button">Прогнать очередь через ИИ</button>
+                                                <button id="identityAiStopBtn" class="btn btn-secondary admin-btn-sm" type="button" hidden>Остановить</button>
+                                            </div>
+                                        </div>
+                                        <div class="identity-ai-settings">
+                                            <label class="identity-ai-field" for="identityAiModel">
+                                                <span>Модель</span>
+                                                <select id="identityAiModel" class="admin-input">
+                                                    <option value="deepseek-flash">deepseek-flash</option>
+                                                </select>
+                                            </label>
+                                            <label class="identity-ai-field" for="identityAiThreshold">
+                                                <span>Сам решает от уверенности</span>
+                                                <select id="identityAiThreshold" class="admin-input">
+                                                    <option value="0.8">80%</option>
+                                                    <option value="0.85">85%</option>
+                                                    <option value="0.9">90%</option>
+                                                    <option value="0.95">95%</option>
+                                                    <option value="1">Никогда, только подсказки</option>
+                                                </select>
+                                            </label>
+                                            <label class="live-switch identity-ai-switch"><input id="identityAiAutoAsk" type="checkbox"><span class="live-switch__track" aria-hidden="true"></span>Спрашивать ИИ, когда открываю тайтл</label>
+                                            <p class="identity-ai-usage" id="identityAiUsage">Запросов к ИИ пока не было.</p>
+                                            <button id="identityAiResetUsageBtn" class="identity-ai-link" type="button">Сбросить счётчик</button>
+                                        </div>
+                                    </div>
+
                                     <!-- Priority & Category Filters -->
                                     <div class="queue-filter-bar" id="tmdbQueueFilterBar">
                                         <button class="queue-filter-btn active" data-filter="all" type="button">Все <span class="badge-count-inline" id="filterCountAll">0</span></button>
@@ -969,6 +1004,7 @@
                     <select id="providerKeyProvider" name="provider" class="admin-input" required>
                         <option value="kinopoisk">Кинопоиск</option>
                         <option value="tmdb">TMDB</option>
+                        <option value="deepseek">DeepSeek (ИИ-проверка ID)</option>
                     </select>
                 </label>
                 <label class="admin-form-field" for="providerKeyLabel">
@@ -1052,6 +1088,7 @@
     <script src="/src/shared/services/TMDBService.js"></script>
     <script src="/src/shared/services/TmdbFallbackQueueService.js"></script>
     <script src="/src/shared/services/IdMappingService.js"></script>
+    <script src="/src/shared/services/IdentityAiJudgeService.js"></script>
     <script src="/src/shared/services/KinopoiskGraphqlService.js"></script>
     <script src="/src/shared/services/KinopoiskService.js"></script>
     <script src="/src/shared/services/ImdbParsingService.js"></script>
@@ -1072,6 +1109,7 @@
     <script src="../../shared/services/player/SourceHealthReport.js"></script>
     <script src="admin.js"></script>
     <script src="AdminWorkspace.js"></script>
+    <script src="AdminIdentityAi.js"></script>
     <script src="admin-live.js"></script>
     <script defer src="../../shared/components/ReportWidget.js"></script>
 </body>

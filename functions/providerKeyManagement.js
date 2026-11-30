@@ -9,7 +9,7 @@ const { getProviderAdapter } = require("./providerQuotaAdapters");
 
 const KEY_COLLECTION = "systemApiKeys";
 const AUDIT_COLLECTION = "systemApiKeyAuditLogs";
-const SUPPORTED_PROVIDERS = new Set(["kinopoisk", "tmdb"]);
+const SUPPORTED_PROVIDERS = new Set(["kinopoisk", "tmdb", "deepseek"]);
 const ALLOWED_STATUS = new Set(["active", "disabled", "invalid", "quota_exhausted"]);
 
 function createManagementError(code, message, statusCode = 400) {

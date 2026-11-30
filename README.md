@@ -669,6 +669,20 @@ keeps npm-compatible three-component semver metadata.
   games' «Игра окончена» / pause overlay no longer turns its title and score dark on the dark
   board.
 
+- Admin «Проверка ID»: AI check with DeepSeek. Add a DeepSeek key under «API-ключи» (it is
+  stored in Secret Manager like the other keys, and the table shows its balance); the new
+  admin-only `identityAiJudge` function calls DeepSeek, so the key never reaches the page. «Спросить
+  ИИ» on a title searches Kinopoisk by its original and Russian names and returns «Нашёл
+  карточку» (the card opens for «Подтвердить связь»), «На Кинопоиске нет» (snooze for 14 days) or
+  «Не уверен» with the candidates to pick from, each with confidence and short reasons. Empty
+  searches and a single card with the same original title, year and type are settled without the
+  AI. A film card never goes to a TMDB series and a year more than 1 apart (2 for series) turns a
+  match into «Не уверен», whatever the AI says. «Прогнать очередь через ИИ» goes through the
+  visible queue two titles at a time: links above the chosen confidence (80–95%, or «Никогда»)
+  are saved, «нет на Кинопоиске» is snoozed, the rest stays with an «ИИ?» mark and its reason;
+  links it saved carry an «ИИ» mark in the list. The block shows tokens spent and an upper cost
+  estimate, and can ask the AI as soon as a title opens.
+
 ### Fixes
 
 - Admin «Оценки каталога» now works on ratings, one row each, instead of one page of cached

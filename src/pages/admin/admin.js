@@ -910,6 +910,9 @@ class AdminPanelManager {
     }
 
     formatProviderKeyQuota(quota) {
+        if (quota?.mode === 'balance' && Number.isFinite(quota.balance)) {
+            return `Баланс ${quota.balance.toFixed(2)} ${quota.currency || ''}`.trim();
+        }
         if (!quota || quota.mode === 'unavailable') {
             return quota?.unit === 'requests_per_second'
                 ? 'Остаток не публикуется'
@@ -1034,7 +1037,7 @@ class AdminPanelManager {
                 </td>
                 <td data-label="Ключ"><code class="provider-key-mask">${this.escapeHtml(key.maskedValue || '••••')}</code></td>
                 <td data-label="Статус"><span class="provider-key-status provider-key-status--${status}">${statusLabel}</span></td>
-                <td data-label="Квота"><span class="provider-key-quota">${this.escapeHtml(this.formatProviderKeyQuota(key.quota))}</span><small>${key.quota?.mode === 'provider_exact' ? 'Точные данные' : key.quota?.unit === 'requests_per_second' ? 'TMDB: суточная квота не публикуется' : key.quota?.mode === 'local_estimate' ? 'Оценка' : 'Нет данных'}</small></td>
+                <td data-label="Квота"><span class="provider-key-quota">${this.escapeHtml(this.formatProviderKeyQuota(key.quota))}</span><small>${key.quota?.mode === 'provider_exact' ? 'Точные данные' : key.quota?.mode === 'balance' ? 'Деньги на счёте DeepSeek' : key.quota?.unit === 'requests_per_second' ? 'TMDB: суточная квота не публикуется' : key.quota?.mode === 'local_estimate' ? 'Оценка' : 'Нет данных'}</small></td>
                 <td data-label="Последняя проверка"><span class="provider-key-date">${this.escapeHtml(this.formatProviderKeyDate(key.lastCheckedAt))}</span></td>
                 <td data-label="Действия">
                     <div class="provider-key-actions">

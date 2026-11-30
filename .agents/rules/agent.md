@@ -31,8 +31,8 @@ MediaPlayer service.
 
 - **Server changes deploy separately**: Firestore, RTDB and Storage rules and Cloud Functions are
   not part of an extension build. A change there is not live until it is deployed on its own.
-- **Credentials**: Kinopoisk and TMDB keys live only in Secret Manager behind `kinopoiskProxy`,
-  `tmdbProxy` and `providerKeysAdmin`; Firestore keeps only safe key metadata and audit records.
+- **Credentials**: Kinopoisk, TMDB and DeepSeek keys live only in Secret Manager behind `kinopoiskProxy`,
+  `tmdbProxy`, `identityAiJudge` and `providerKeysAdmin`; Firestore keeps only safe key metadata and audit records.
   Never put a provider credential in `src`, `manifest.json`, `dist`, storage, DOM attributes, logs
   or API responses. Client Kinopoisk API calls need a Firebase ID token and go through
   `kinopoiskProxy`; Kinopoisk HTML scraping is a separate browser-context path. Secret Manager
@@ -1043,6 +1043,11 @@ checklist; `npm run test:visual-design` enforces much of it.
   `AdminService.updateRatingAsAdmin` and the separate admin `allow update` in the rules (score,
   comment, review, `ratingSource`, timestamps, `adminEditedBy` only). Deleting a rating removes
   only that document; collections live in the author's browser and are not touched.
+  «ИИ-проверка» (`AdminIdentityAi.js`, `IdentityAiJudgeService.js`, `functions/identityAiJudge.js`):
+  the function only answers admins and only judges the candidates the page sent; the page re-checks
+  type and year (`applyGates`) before anything is saved, and only a queue run saves on its own. The
+  AI provenance (`resolvedBy: 'ai'`, `ai`) stays in the local mapping cache: the shared Firestore
+  mapping keeps its fixed field set. Keep `SYSTEM_PROMPT` byte-stable, DeepSeek caches its prefix.
 - Settings: `settings.js` loads render-blocking from `<head>` and applies the saved language from
   `localStorage['movieExtensionLanguage']` before the first paint. Without a saved language the UI
   follows the browser's locale when it exists, otherwise English. Theme and «Курсор» apply at
