@@ -19,6 +19,7 @@ const MANAGER_FILES = Object.freeze([
     'RelatedTitles.js',
     'CreditsAndVideos.js',
     'SeasonsBrowser.js',
+    'EpisodeNavigation.js',
     'movie-details.js'
 ]);
 
