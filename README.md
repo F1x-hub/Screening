@@ -851,6 +851,15 @@ keeps npm-compatible three-component semver metadata.
   open pages. Checked with a new test (`tests/navigationBar.test.cjs`) and in Chromium on a page
   with the real bar (both themes, 1280, 1000, 800 and 360px); not yet in the installed extension.
 
+### Refactor
+
+- The film page's controller (`movie-details.js`, 12,600 lines) is split: seven method groups
+  moved verbatim into installer files beside it (`RelatedTitles.js`, `CreditsAndVideos.js`,
+  `SeasonsBrowser.js`, `EpisodeNavigation.js`, `WatchActions.js`, `PlayerSources.js`,
+  `PlayerHost.js`), leaving the controller, page lifecycle, hero render, provider ratings and
+  personal actions in a 4,300-line `movie-details.js`. No behaviour change: every installed
+  method has the same source text as before.
+
 ### Docs
 
 - Add the clickable mock-ups the box office work was decided on: `docs/mockups/box-office.html`

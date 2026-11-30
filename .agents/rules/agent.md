@@ -858,10 +858,28 @@ checklist; `npm run test:visual-design` enforces much of it.
 
 ### Movie Details
 
-- `movie-details.js` keeps the controller, the player and the seasons. The companions
-  (`TorrentSourcePanel.js`, `WatchRoomPanel.js`, `MetaRenderer.js`, `UserRatingsPanel.js`) install
-  methods onto `MovieDetailsManager.prototype`, throw on a name clash, and load before it, both in
-  the HTML and in VM test harnesses.
+- `movie-details.js` keeps the controller: constructor and bootstrap, broadcast lock, home-route
+  resolution, `loadMovieById`, page generation, the modal stack, the hero and metadata render,
+  enrichment orchestration, provider ratings, personal state and toolbar actions, announce, and
+  every static member. Method groups live in installer files: `RelatedTitles.js` (sequels,
+  recommendations, franchise), `CreditsAndVideos.js` (cast and crew, actors/awards/facts tabs,
+  frames, trailers, soundtrack), `SeasonsBrowser.js` (seasons tab, progress, episode ratings),
+  `EpisodeNavigation.js` (player arrows, episode picker), `WatchActions.js` (watch and episode
+  play, resume, hero watch buttons), `PlayerSources.js` (discovery, selector, switching, parser
+  load), `PlayerHost.js` (modal, frame messages, skip segments, registry, mount). Companions:
+  `TorrentSourcePanel.js`, `WatchRoomPanel.js`, `WatchEntryPage.js`, `MetaRenderer.js`,
+  `UserRatingsPanel.js`.
+- Installer rule: a classic `<script defer>` before the `movie-details.js` module, an IIFE with
+  `class MovieDetails<Name>Methods` and `installMovieDetails<Name>(targetClass, getDeps)` that
+  copies descriptors and throws on a name clash. Module bindings reach it only through the
+  installer: the class itself (statics), helpers through a getter read at call time
+  (`createAppError`), values copied at install (`MEDIA_PLAYER_TORRENT_SOURCE`, hence declared
+  above the installers); `i18n` is the global. A missed binding is a runtime ReferenceError no
+  text test catches. The split groups install before the companions, because
+  `WatchEntryPage.js` wraps `handleWatchClick` and `Object.assign`s its methods.
+- Tests read the manager through `tests/helpers/movieDetailsSource.cjs`: a new manager file goes
+  into `MANAGER_FILES` in HTML load order, and VM or browser harnesses
+  (`tests/hdrezkaProviderBrowser.cjs`) load those files before `movie-details.js`.
 - The page generation advances only for another film or an unload, and every async write proves
   it first. Base metadata renders with neutral personal controls; personal reads start early and
   each patches its own region (`Promise.allSettled`).
