@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { launchExtensionContext } = require('./helpers/extensionContext.cjs');
 const { startFixtureServer } = require('./helpers/fixtureServer.cjs');
+const { MANAGER_FILES } = require('./helpers/movieDetailsSource.cjs');
 
 async function main() {
     const sink = await startFixtureServer({ port: 0 });
@@ -84,6 +85,10 @@ async function main() {
         const failureDiagnostics = [];
         page.on('console', message => { if (message.text().startsWith('[HDRezka] Playback failed')) failureDiagnostics.push(message.text()); });
         await page.goto(`chrome-extension://${harness.extensionId}/tests/fixtures/hdrezka-provider.html`);
+        // The manager's installer files first, as movie-details.html loads them.
+        for (const file of MANAGER_FILES.filter(name => name !== 'movie-details.js')) {
+            await page.addScriptTag({ url: `chrome-extension://${harness.extensionId}/src/pages/movie-details/${file}` });
+        }
         await page.addScriptTag({ url: `chrome-extension://${harness.extensionId}/src/pages/movie-details/movie-details.js`, type: 'module' });
         page.setDefaultTimeout(15000);
         await page.waitForFunction(() => window.PlayerLocale?.ready);

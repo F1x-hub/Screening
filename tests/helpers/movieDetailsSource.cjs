@@ -16,6 +16,7 @@ const DIR = path.join(ROOT, 'src', 'pages', 'movie-details');
 
 /** Files that make up MovieDetailsManager, relative to src/pages/movie-details. */
 const MANAGER_FILES = Object.freeze([
+    'RelatedTitles.js',
     'movie-details.js'
 ]);
 
