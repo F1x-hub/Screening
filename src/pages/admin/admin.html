@@ -313,7 +313,7 @@
                             <div class="pane-header admin-pane-header">
                                 <div>
                                     <h2>Оценки каталога</h2>
-                                    <p>Состояние фильмов, отзывы сообщества и операции с кэшем.</p>
+                                    <p>Все оценки пользователей: поиск, правка и удаление.</p>
                                 </div>
                                 <div class="pane-actions">
                                     <span class="data-age" id="dataAge"></span>
@@ -321,7 +321,7 @@
                                     <button id="refreshDataBtn" class="button-refresh" title="Обновить данные">
                                         <span class="refresh-icon"><svg data-icon="REFRESH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg></span> Обновить
                                     </button>
-                                    <span class="badge-count" id="ratingsCount">0 фильмов</span>
+                                    <span class="badge-count" id="ratingsCount">0 оценок</span>
                                 </div>
                             </div>
 
@@ -329,21 +329,22 @@
                                 <!-- Filters -->
                                 <div class="ratings-filters">
                                     <div class="filter-group">
-                                        <label class="filter-label">Поиск по названию</label>
-                                        <input type="text" id="movieSearchFilter" class="filter-input" placeholder="Введите название...">
+                                        <label class="filter-label" for="movieSearchFilter">Поиск</label>
+                                        <input type="search" id="movieSearchFilter" class="filter-input" placeholder="Фильм, ID, пользователь или комментарий" autocomplete="off">
                                     </div>
                                     <div class="filter-group">
-                                        <label class="filter-label">Фильтр по пользователю</label>
+                                        <label class="filter-label" for="userFilter">Пользователь</label>
                                         <select id="userFilter" class="filter-select">
                                             <option value="">Все пользователи</option>
                                         </select>
                                     </div>
                                     <div class="filter-group">
-                                        <label class="filter-label">Показать</label>
+                                        <label class="filter-label" for="ratingStatusFilter">Показать</label>
                                         <select id="ratingStatusFilter" class="filter-select">
-                                            <option value="all">Все фильмы</option>
-                                            <option value="rated">Только с оценками</option>
-                                            <option value="unrated">Только без оценок</option>
+                                            <option value="all">Все оценки</option>
+                                            <option value="commented">С комментарием или рецензией</option>
+                                            <option value="reviewed">Только с рецензией</option>
+                                            <option value="plain">Без текста</option>
                                         </select>
                                     </div>
                                     <div class="filter-group align-bottom">
@@ -368,7 +369,7 @@
                                             <span class="icon"><svg data-icon="REFRESH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg></span> Обновить инфо
                                         </button>
                                         <button id="bulkDeleteBtn" class="btn-delete" disabled>
-                                            <span class="icon"><svg data-icon="CLOSE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg></span> Удалить
+                                            <span class="icon"><svg data-icon="CLOSE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg></span> Удалить оценки
                                         </button>
                                     </div>
                                 </div>
@@ -386,10 +387,11 @@
                                                 <th>Оценка</th>
                                                 <th>Комментарий</th>
                                                 <th>Дата</th>
+                                                <th class="col-actions"><span class="admin-visually-hidden">Действия</span></th>
                                             </tr>
                                         </thead>
                                         <tbody id="ratingsTableBody">
-                                            <!-- Movies will be inserted here -->
+                                            <!-- One row per rating -->
                                         </tbody>
                                     </table>
                                 </div>
@@ -401,7 +403,7 @@
                                         <button id="prev-page" class="btn-page">‹ Назад</button>
                                         <span id="page-numbers" class="page-numbers">Страница 1</span>
                                         <button id="next-page" class="btn-page">Вперед ›</button>
-                                        <button id="last-page" class="btn-page" title="Последняя страница" disabled>»</button>
+                                        <button id="last-page" class="btn-page" title="Последняя страница">»</button>
                                         
                                         <select id="page-size-select" class="page-size-select">
                                             <option value="20" selected>20 / стр</option>
@@ -410,7 +412,7 @@
                                         </select>
                                     </div>
                                     <div class="pagination-info" id="paginationInfo">
-                                        Показано <span id="range-start">0</span>-<span id="range-end">0</span> фильмов
+                                        Показано <span id="range-start">0</span>-<span id="range-end">0</span>
                                     </div>
                                 </div>
                             </div>
@@ -989,6 +991,42 @@
                 <div class="modal-footer">
                     <button class="btn btn-secondary" id="cancelAddProviderKeyBtn" type="button">Отмена</button>
                     <button class="btn btn-primary" id="submitProviderKeyBtn" type="submit">Проверить и сохранить</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="modal-overlay rating-edit-modal" id="ratingEditModal" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="ratingEditTitle" aria-describedby="ratingEditSubtitle">
+        <div class="modal rating-edit-dialog">
+            <div class="modal-header">
+                <div>
+                    <h3 id="ratingEditTitle">Изменить оценку</h3>
+                    <p class="rating-edit-subtitle" id="ratingEditSubtitle"></p>
+                </div>
+                <button class="modal-close" id="ratingEditClose" type="button" aria-label="Закрыть">
+                    <svg data-icon="CLOSE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg>
+                </button>
+            </div>
+            <form class="modal-body rating-edit-form" id="ratingEditForm">
+                <label class="admin-form-field" for="ratingEditValue">
+                    <span>Оценка</span>
+                    <select id="ratingEditValue" class="admin-input" required>
+                        <option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option>
+                        <option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option>
+                    </select>
+                </label>
+                <label class="admin-form-field" for="ratingEditComment">
+                    <span>Комментарий <small id="ratingEditCommentCount">0 / 500</small></span>
+                    <textarea id="ratingEditComment" class="admin-input" rows="3" maxlength="500"></textarea>
+                </label>
+                <label class="admin-form-field" for="ratingEditReview">
+                    <span>Рецензия <small id="ratingEditReviewCount">0 / 5000</small></span>
+                    <textarea id="ratingEditReview" class="admin-input" rows="7" maxlength="5000"></textarea>
+                </label>
+                <div class="provider-key-form-error" id="ratingEditError" role="alert" aria-live="polite" hidden></div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" id="ratingEditCancel" type="button">Отмена</button>
+                    <button class="btn btn-primary" id="ratingEditSubmit" type="submit">Сохранить</button>
                 </div>
             </form>
         </div>

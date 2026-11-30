@@ -381,6 +381,17 @@ service cloud.firestore {
           && request.resource.data.movieId == resource.data.movieId
           && request.resource.data.userId == resource.data.userId
         ));
+      // Admin moderation of anyone's rating («Оценки каталога»): score, comment and review only;
+      // the author and the movie stay, and the edit is stamped with the admin's uid.
+      allow update: if isAdmin()
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.movieId == resource.data.movieId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'rating', 'comment', 'review', 'ratingSource', 'updatedAt', 'contentUpdatedAt',
+          'adminEditedBy', 'adminEditedAt'
+        ])
+        && request.resource.data.adminEditedBy == request.auth.uid
+        && isValidRatingData(request.resource.data);
       allow delete: if (isApprovedUser() && resource.data.userId == request.auth.uid) || isAdmin();
     }
 

@@ -134,16 +134,21 @@ async function testAdminBulkDelete() {
     const panel = createAdminPanel(window);
     const calls = [];
     Object.assign(panel, {
-        selectedMovies: new Set([101, 102]),
-        movies: [{ kinopoiskId: 101 }, { kinopoiskId: 102 }, { kinopoiskId: 103 }],
-        ratingsMap: new Map([[101, []], [102, []]]),
+        selectedRatings: new Set(['r1', 'r2']),
+        ratings: [
+            { id: 'r1', userId: 'u1', movieId: 101 },
+            { id: 'r2', userId: 'u2', movieId: 101 },
+            { id: 'r3', userId: 'u1', movieId: 103 }
+        ],
         cacheService: {
             checkWriteAccess: () => ({ canWrite: true }),
-            removeMoviesFromCache: (ids) => calls.push(['cache', ids])
+            buildRatingsMap: () => new Map(),
+            saveRatingsToCache: (ratings) => calls.push(['cache', ratings.map((r) => r.id)])
         },
         adminService: {
-            bulkDeleteMoviesAndRatings: async (ids) => { calls.push(['delete', ids]); return { moviesDeleted: 2, ratingsDeleted: 5 }; }
+            bulkDeleteRatingsAsAdmin: async (ids) => { calls.push(['delete', ids]); return { deletedIds: ids, errors: [] }; }
         },
+        populateRatingsUserFilter() {},
         applyMoviesFilters() {}
     });
 
@@ -151,7 +156,8 @@ async function testAdminBulkDelete() {
     await tick();
     let dialog = dialogParts(window);
     assert.equal(dialog.title, 'Подтверждение удаления');
-    assert.match(dialog.message, /^Вы собираетесь удалить выбранные фильмы и их оценки:\n2 фильмов/);
+    assert.match(dialog.message, /^Будут удалены выбранные оценки: 2\nПользователей: 2/);
+    assert.match(dialog.message, /Фильмы и оценки других людей остаются\./);
     assert.match(dialog.message, /Это действие необратимо\./);
     assert.equal(dialog.confirm.textContent, 'Удалить');
     dialog.element.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -163,10 +169,10 @@ async function testAdminBulkDelete() {
     dialog = dialogParts(window);
     dialog.confirm.click();
     await confirmed;
-    assert.equal(JSON.stringify(calls), JSON.stringify([['delete', [101, 102]], ['cache', [101, 102]]]));
-    assert.equal(JSON.stringify(panel.movies), JSON.stringify([{ kinopoiskId: 103 }]));
-    assert.equal(panel.selectedMovies.size, 0);
-    assert.deepEqual(panel.successes, ['Удалено 2 фильмов и 5 оценок']);
+    assert.equal(JSON.stringify(calls), JSON.stringify([['delete', ['r1', 'r2']], ['cache', ['r3']]]));
+    assert.equal(JSON.stringify(panel.ratings.map((r) => r.id)), JSON.stringify(['r3']));
+    assert.equal(panel.selectedRatings.size, 0);
+    assert.deepEqual(panel.successes, ['Удалено оценок: 2']);
 }
 
 async function testAdminProviderKeyRevoke() {

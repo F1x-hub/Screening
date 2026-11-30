@@ -334,31 +334,41 @@ class AdminRatingsCacheService {
     }
 
     /**
-     * Fetch all ratings from Firestore
+     * Fetch every rating from Firestore, newest first, in pages of 500.
+     * The review text is dropped here; the list keeps only hasReview/reviewLength.
      * @returns {Promise<Array>}
      */
     async fetchAllRatings() {
         try {
             const ratings = [];
-            const snapshot = await this.db.collection('ratings')
-                .orderBy('createdAt', 'desc')
-                .limit(500)
-                .get();
+            const pageSize = 500;
+            let lastDoc = null;
+            // Hard stop so a runaway collection cannot keep the page reading forever.
+            for (let page = 0; page < 40; page++) {
+                let query = this.db.collection('ratings').orderBy('createdAt', 'desc').limit(pageSize);
+                if (lastDoc) query = query.startAfter(lastDoc);
+                const snapshot = await query.get();
 
-            snapshot.forEach(doc => {
-                const data = doc.data();
-                const review = typeof data.review === 'string'
-                    ? data.review.replace(/\r\n?/g, '\n').trim()
-                    : '';
-                ratings.push({
-                    id: doc.id,
-                    ...data,
-                    hasReview: review.length > 0 || data.hasReview === true,
-                    reviewLength: review.length > 0
-                        ? Array.from(review).length
-                        : Math.max(0, Number(data.reviewLength) || 0)
+                snapshot.forEach(doc => {
+                    const data = doc.data();
+                    const review = typeof data.review === 'string'
+                        ? data.review.replace(/\r\n?/g, '\n').trim()
+                        : '';
+                    const rating = {
+                        id: doc.id,
+                        ...data,
+                        hasReview: review.length > 0 || data.hasReview === true,
+                        reviewLength: review.length > 0
+                            ? Array.from(review).length
+                            : Math.max(0, Number(data.reviewLength) || 0)
+                    };
+                    delete rating.review;
+                    ratings.push(rating);
                 });
-            });
+
+                if (snapshot.size < pageSize) break;
+                lastDoc = snapshot.docs[snapshot.docs.length - 1];
+            }
 
             console.log(`[AdminCacheService] Fetched ${ratings.length} ratings from Firestore`);
             return ratings;
@@ -366,6 +376,35 @@ class AdminRatingsCacheService {
             console.error('[AdminCacheService] Error fetching ratings:', error);
             throw error;
         }
+    }
+
+    /**
+     * Adds { name, year, posterUrl } from movies/{movieId} to every rating, 30 movies per read.
+     * Without a movie document the rating's own movieTitle/posterPath stay the fallback.
+     * @param {Array} ratings
+     * @returns {Promise<Array>}
+     */
+    async attachMoviesToRatings(ratings) {
+        const movieIds = [...new Set(ratings.map(r => r.movieId).filter(id => Number.isFinite(Number(id))))];
+        const movies = new Map();
+        const documentId = firebase.firestore.FieldPath.documentId();
+        for (let i = 0; i < movieIds.length; i += 30) {
+            const chunk = movieIds.slice(i, i + 30).map(id => String(id));
+            try {
+                const snapshot = await this.db.collection('movies').where(documentId, 'in', chunk).get();
+                snapshot.forEach(doc => {
+                    const data = doc.data() || {};
+                    movies.set(doc.id, {
+                        name: data.name || data.nameRu || data.nameEn || data.nameOriginal || '',
+                        year: data.year || null,
+                        posterUrl: data.posterUrlPreview || data.posterUrl || ''
+                    });
+                });
+            } catch (e) {
+                console.warn('[AdminCacheService] Error fetching movies for ratings:', e);
+            }
+        }
+        return ratings.map(rating => ({ ...rating, movie: movies.get(String(rating.movieId)) || null }));
     }
 
     /**

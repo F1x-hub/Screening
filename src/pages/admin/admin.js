@@ -13,17 +13,15 @@ class AdminPanelManager {
         this.userToDelete = null;
         this.bulkDeleteInFlight = false;
         
-        // Movies and ratings data
-        this.movies = [];
+        // «Оценки каталога»: every loaded rating, the ones the filters keep, and the current page
         this.ratings = [];
         this.ratingsMap = new Map(); // movieId -> [ratings]
         this.usersMap = new Map();
-        this.filteredMovies = [];
-        this.displayedMovies = [];
-        this.BATCH_SIZE = 20;
-        
-        // Selection state
-        this.selectedMovies = new Set();
+        this.filteredRatings = [];
+        this.displayedRatings = [];
+
+        // Selected ratings, by rating document id
+        this.selectedRatings = new Set();
         
         // Pagination state for users
         this.userPagination = {
@@ -55,16 +53,13 @@ class AdminPanelManager {
         this.pagination = {
             currentPage: 1,
             itemsPerPage: 20,
-            totalItems: 0,
-            lastVisibleDocs: [], // Stack of last visible docs for navigation
-            hasMore: true
         };
-        
+
         // Filters
         this.ratingsFilters = {
             movieTitle: '',
             userId: '',
-            ratingStatus: 'all' // 'all', 'rated', 'unrated'
+            ratingStatus: 'all' // 'all', 'commented', 'reviewed', 'plain'
         };
         
         // Online status
@@ -2087,9 +2082,13 @@ class AdminPanelManager {
         const clearFiltersBtn = document.getElementById('clearRatingsFilters');
 
         if (movieSearchFilter) {
+            let searchTimer = null;
             movieSearchFilter.addEventListener('input', () => {
-                this.ratingsFilters.movieTitle = movieSearchFilter.value.trim();
-                this.applyMoviesFilters();
+                clearTimeout(searchTimer);
+                searchTimer = setTimeout(() => {
+                    this.ratingsFilters.movieTitle = movieSearchFilter.value.trim();
+                    this.applyMoviesFilters();
+                }, 120);
             });
         }
 
@@ -2137,14 +2136,12 @@ class AdminPanelManager {
         if (firstPageBtn) firstPageBtn.addEventListener('click', () => this.changePage('first'));
         if (prevPageBtn) prevPageBtn.addEventListener('click', () => this.changePage('prev'));
         if (nextPageBtn) nextPageBtn.addEventListener('click', () => this.changePage('next'));
-        if (lastPageBtn) lastPageBtn.addEventListener('click', () => this.changePage('last')); // Note: Firestore doesn't support true "last" easily without reading all
+        if (lastPageBtn) lastPageBtn.addEventListener('click', () => this.changePage('last'));
         
         if (pageSizeSelect) {
             pageSizeSelect.addEventListener('change', (e) => {
                 this.pagination.itemsPerPage = parseInt(e.target.value, 10);
-                this.pagination.currentPage = 1;
-                this.pagination.lastVisibleDocs = [];
-                this.loadMovies();
+                this.applyMoviesFilters();
             });
         }
 
@@ -2174,10 +2171,22 @@ class AdminPanelManager {
             bulkDeleteBtn.addEventListener('click', () => this.showBulkDeleteConfirmation());
         }
 
+        // Rating editor
+        document.getElementById('ratingEditForm')?.addEventListener('submit', (event) => this.handleRatingEditSubmit(event));
+        document.getElementById('ratingEditCancel')?.addEventListener('click', () => this.closeRatingEditor());
+        document.getElementById('ratingEditClose')?.addEventListener('click', () => this.closeRatingEditor());
+        document.getElementById('ratingEditModal')?.addEventListener('click', (event) => {
+            if (event.target === event.currentTarget) this.closeRatingEditor();
+        });
+        ['ratingEditComment', 'ratingEditReview'].forEach((id) => {
+            document.getElementById(id)?.addEventListener('input', () => this.updateRatingEditorCounters());
+        });
+
         // Close on escape key
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') {
                 this.closeAddProviderKeyModal();
+                if (this.ratingEditorId) this.closeRatingEditor();
             }
         });
     }
@@ -2242,85 +2251,35 @@ class AdminPanelManager {
         if (errorText) errorText.textContent = '';
     }
 
+    // «Оценки каталога»: one row per rating. Every filter runs over all loaded ratings,
+    // not over one page of the movies cache, and the pages are cut after filtering.
     async loadMovies() {
         console.time('[Admin Perf] loadMovies total');
         this.clearAdminError();
         try {
             this.showSkeletonRows(this.pagination.itemsPerPage);
-            
-            // Get last visible doc for current page (for Next button)
-            // For Page 1, it's null. For Page 2, it's lastDocs[0].
-            const lastDoc = this.pagination.currentPage > 1 ? 
-                this.pagination.lastVisibleDocs[this.pagination.currentPage - 2] : null;
 
-            console.time('[Admin Perf] loadMovies - DB fetchMoviesPage');
-            const result = await this.cacheService.fetchMoviesPage(
-                lastDoc,
-                this.pagination.itemsPerPage
-            );
-            console.timeEnd('[Admin Perf] loadMovies - DB fetchMoviesPage');
-
-            this.movies = result.movies;
-            const hasMore = result.hasMore;
-            const newLastDoc = result.lastDoc;
-
-            // Update pagination state
-            if (newLastDoc) {
-                // If we are moving forward, add to stack
-                if (this.pagination.currentPage > this.pagination.lastVisibleDocs.length) {
-                    this.pagination.lastVisibleDocs.push(newLastDoc);
-                } else {
-                    // Updating existing (should match)
-                    this.pagination.lastVisibleDocs[this.pagination.currentPage - 1] = newLastDoc;
-                }
-            }
-            this.pagination.hasMore = hasMore;
-
-            // Load ratings matching these movies (optimization: only fetch for current page?)
-            // For now, to keep filters working, we might need more data, but let's try just showing what we have.
-            // Or we can keep fetching all ratings if they are light.
-            // Users requested "Reduce load".
-            // We will fetch ALL ratings as per original design (caching them), assuming they are lighter than movies.
-            
-            console.time('[Admin Perf] loadMovies - Get cached ratings');
             const cachedRatings = this.cacheService.getCachedRatings();
             if (cachedRatings && this.cacheService.isCacheValid()) {
-                 this.ratings = cachedRatings;
-                 console.log(`[Admin] Using cached ratings (${this.cacheService.getCacheAgeMinutes()} min old)`);
-                 console.timeEnd('[Admin Perf] loadMovies - Get cached ratings');
+                this.ratings = cachedRatings;
             } else {
-                 console.timeEnd('[Admin Perf] loadMovies - Get cached ratings');
-                 console.time('[Admin Perf] loadMovies - fetchAllRatings');
-                 this.ratings = await this.cacheService.fetchAllRatings();
-                 this.cacheService.saveRatingsToCache(this.ratings); // Update cache
-                 console.timeEnd('[Admin Perf] loadMovies - fetchAllRatings');
+                const fresh = await this.cacheService.fetchAllRatings();
+                this.ratings = await this.cacheService.attachMoviesToRatings(fresh);
+                this.cacheService.saveRatingsToCache(this.ratings);
             }
-            
-            console.time('[Admin Perf] loadMovies - buildMaps');
+
             this.ratingsMap = this.cacheService.buildRatingsMap(this.ratings);
             this.usersMap = await this.cacheService.fetchUsersForRatings(this.ratings);
-            console.timeEnd('[Admin Perf] loadMovies - buildMaps');
 
-            this.hideLoading();
-            
-            console.time('[Admin Perf] loadMovies - render');
-            // Render
-            this.filteredMovies = this.movies; // No client-side filtering on full DB anymore, only current page
-            this.displayedMovies = this.movies;
-            this.renderMovies();
-            this.renderPagination();
-            this.updateSelectionUI();
-            console.timeEnd('[Admin Perf] loadMovies - render');
+            this.populateRatingsUserFilter();
+            this.applyMoviesFilters({ keepPage: true });
 
-            // Show updated timestamp
-            const updateTime = new Date().toLocaleTimeString('ru-RU');
             const ageDiv = document.getElementById('dataAge');
-            if (ageDiv) ageDiv.textContent = `Обновлено: ${updateTime}`;
-            
+            if (ageDiv) ageDiv.textContent = `Обновлено: ${new Date().toLocaleTimeString('ru-RU')}`;
         } catch (error) {
-            console.error('Error loading movies:', error);
+            console.error('Error loading ratings:', error);
             this.renderMoviesError();
-            Utils.showToast('Не удалось загрузить фильмы. Повторите попытку.', 'error');
+            Utils.showToast('Не удалось загрузить оценки. Повторите попытку.', 'error');
         }
         console.timeEnd('[Admin Perf] loadMovies total');
     }
@@ -2328,96 +2287,160 @@ class AdminPanelManager {
     renderMoviesError() {
         this.renderTableState(
             'ratingsTableBody',
-            6,
-            'Не удалось загрузить фильмы.',
+            7,
+            'Не удалось загрузить оценки.',
             'Повторить',
             () => this.loadMovies()
         );
     }
 
     async changePage(action) {
-        if (action === 'next' && this.pagination.hasMore) {
-            this.pagination.currentPage++;
-            await this.loadMovies();
-        } else if (action === 'prev' && this.pagination.currentPage > 1) {
-            this.pagination.currentPage--;
-            await this.loadMovies();
-        } else if (action === 'first') {
-            this.pagination.currentPage = 1;
-            this.pagination.lastVisibleDocs = [];
-            await this.loadMovies();
-        }
-        // 'last' is difficult with Firestore cursors without reading all. 
-        // We will disable 'last' or implement it by reading a count if possible, but Firestore count is expensive.
-        // For now, 'last' button will just be hidden or disabled if we can't implement it efficiently.
+        const pageCount = this.getRatingsPageCount();
+        const current = this.pagination.currentPage;
+        if (action === 'next') this.pagination.currentPage = Math.min(pageCount, current + 1);
+        else if (action === 'prev') this.pagination.currentPage = Math.max(1, current - 1);
+        else if (action === 'first') this.pagination.currentPage = 1;
+        else if (action === 'last') this.pagination.currentPage = pageCount;
+        if (this.pagination.currentPage === current) return;
+        this.renderRatingsPage();
+        document.querySelector('#pane-ratings .ratings-table-container')?.scrollTo?.({ top: 0 });
+    }
+
+    getRatingsPageCount() {
+        return Math.max(1, Math.ceil(this.filteredRatings.length / this.pagination.itemsPerPage));
     }
 
     renderPagination() {
+        const total = this.filteredRatings.length;
+        const pageCount = this.getRatingsPageCount();
+        const current = this.pagination.currentPage;
+        const hasRows = this.displayedRatings.length > 0;
+        const start = hasRows ? (current - 1) * this.pagination.itemsPerPage + 1 : 0;
+        const end = hasRows ? start + this.displayedRatings.length - 1 : 0;
+
         const pageInfo = document.getElementById('paginationInfo');
-        const pageNumbers = document.getElementById('page-numbers');
-        const prevBtn = document.getElementById('prev-page');
-        const nextBtn = document.getElementById('next-page');
-        const firstBtn = document.getElementById('first-page');
-        
         if (pageInfo) {
-            const start = this.displayedMovies.length > 0
-                ? (this.pagination.currentPage - 1) * this.pagination.itemsPerPage + 1
-                : 0;
-            const end = this.displayedMovies.length > 0
-                ? start + this.displayedMovies.length - 1
-                : 0;
-            pageInfo.innerHTML = `Показано <span id="range-start">${start}</span>-<span id="range-end">${end}</span> фильмов`;
+            pageInfo.innerHTML = `Показано <span id="range-start">${start}</span>-<span id="range-end">${end}</span> из ${total}`;
         }
-        
-        if (pageNumbers) {
-            pageNumbers.textContent = `Страница ${this.pagination.currentPage}`;
-        }
-        
-        if (prevBtn) prevBtn.disabled = this.pagination.currentPage === 1;
-        if (firstBtn) firstBtn.disabled = this.pagination.currentPage === 1;
-        if (nextBtn) nextBtn.disabled = !this.pagination.hasMore;
+        const pageNumbers = document.getElementById('page-numbers');
+        if (pageNumbers) pageNumbers.textContent = `Страница ${current} из ${pageCount}`;
+
+        const atStart = current <= 1;
+        const atEnd = current >= pageCount;
+        const setDisabled = (id, value) => {
+            const button = document.getElementById(id);
+            if (button) button.disabled = value;
+        };
+        setDisabled('first-page', atStart);
+        setDisabled('prev-page', atStart);
+        setDisabled('next-page', atEnd);
+        setDisabled('last-page', atEnd);
     }
 
-    applyMoviesFilters() {
-        // With server-side pagination, we only filter the CURRENT page
-        // Or we should update the query. For now, we only filter the loaded movies client-side
-        // Ideally, we would update the Firestore query, but that combines orderBy + where which needs indexes.
-        
-        this.filteredMovies = this.movies.filter(movie => {
-            const movieId = movie.kinopoiskId;
-            const movieRatings = this.ratingsMap.get(movieId) || [];
-            const hasRating = movieRatings.length > 0;
+    getRatingUser(rating) {
+        const user = this.usersMap.get(rating.userId) || rating.user || {};
+        return {
+            displayName: user.displayName || rating.userName || user.email || 'Пользователь без имени',
+            email: user.email || '',
+            photoURL: user.photoURL || rating.userPhoto || null
+        };
+    }
 
-            // Movie title filter
-            if (this.ratingsFilters.movieTitle) {
-                const movieTitle = movie.name?.toLowerCase() || '';
-                const searchTerm = this.ratingsFilters.movieTitle.toLowerCase();
-                if (!movieTitle.includes(searchTerm)) {
-                    return false;
-                }
-            }
+    getRatingMovie(rating) {
+        const movie = rating.movie || {};
+        return {
+            title: movie.name || rating.movieTitle || 'Фильм без названия',
+            year: movie.year || null,
+            posterUrl: movie.posterUrl || rating.posterPath || ''
+        };
+    }
 
-            // User filter - movie must have a rating from this user
-            if (this.ratingsFilters.userId) {
-                const hasRatingFromUser = movieRatings.some(r => r.userId === this.ratingsFilters.userId);
-                if (!hasRatingFromUser) {
-                    return false;
-                }
-            }
+    getRatingTime(rating) {
+        const value = rating.updatedAt || rating.createdAt;
+        if (value?.toMillis) return value.toMillis();
+        if (Number.isFinite(value?.seconds)) return value.seconds * 1000;
+        if (Number.isFinite(value?._seconds)) return value._seconds * 1000;
+        const parsed = value ? new Date(value).getTime() : 0;
+        return Number.isFinite(parsed) ? parsed : 0;
+    }
 
-            // Rating status filter
-            if (this.ratingsFilters.ratingStatus === 'rated' && !hasRating) {
-                return false;
-            }
-            if (this.ratingsFilters.ratingStatus === 'unrated' && hasRating) {
-                return false;
-            }
+    // The user list holds only people who have ratings, with their count, A to Z.
+    populateRatingsUserFilter() {
+        const select = document.getElementById('userFilter');
+        if (!select) return;
+        const counts = new Map();
+        this.ratings.forEach((rating) => {
+            if (rating.userId) counts.set(rating.userId, (counts.get(rating.userId) || 0) + 1);
+        });
+        const users = [...counts.entries()].map(([userId, count]) => {
+            const rating = this.ratings.find((item) => item.userId === userId);
+            const user = this.getRatingUser(rating);
+            const label = user.email && user.email !== user.displayName
+                ? `${user.displayName} · ${user.email}`
+                : user.displayName;
+            return { userId, count, label };
+        }).sort((a, b) => a.label.localeCompare(b.label, 'ru'));
 
-            return true;
+        if (this.ratingsFilters.userId && !counts.has(this.ratingsFilters.userId)) {
+            this.ratingsFilters.userId = '';
+        }
+
+        select.replaceChildren(new Option(`Все пользователи (${this.ratings.length})`, ''));
+        users.forEach(({ userId, count, label }) => {
+            select.append(new Option(`${label} (${count})`, userId));
+        });
+        select.value = this.ratingsFilters.userId;
+    }
+
+    ratingMatchesSearch(rating, term) {
+        if (!term) return true;
+        const user = this.getRatingUser(rating);
+        const movie = this.getRatingMovie(rating);
+        const haystack = [
+            movie.title,
+            movie.year,
+            rating.movieId,
+            user.displayName,
+            user.email,
+            rating.userId,
+            rating.comment
+        ].filter((value) => value !== null && value !== undefined && value !== '')
+            .join('\n')
+            .toLocaleLowerCase('ru')
+            .replaceAll('ё', 'е');
+        return term.split(/\s+/).every((word) => haystack.includes(word));
+    }
+
+    applyMoviesFilters({ keepPage = false } = {}) {
+        const term = (this.ratingsFilters.movieTitle || '').toLocaleLowerCase('ru').replaceAll('ё', 'е').trim();
+        const { userId, ratingStatus } = this.ratingsFilters;
+
+        this.filteredRatings = this.ratings
+            .filter((rating) => {
+                if (userId && rating.userId !== userId) return false;
+                const hasComment = Boolean(rating.comment && String(rating.comment).trim());
+                const hasReview = rating.hasReview === true;
+                if (ratingStatus === 'commented' && !hasComment && !hasReview) return false;
+                if (ratingStatus === 'reviewed' && !hasReview) return false;
+                if (ratingStatus === 'plain' && (hasComment || hasReview)) return false;
+                return this.ratingMatchesSearch(rating, term);
+            })
+            .sort((a, b) => this.getRatingTime(b) - this.getRatingTime(a));
+
+        const visibleIds = new Set(this.filteredRatings.map((rating) => rating.id));
+        this.selectedRatings.forEach((id) => {
+            if (!visibleIds.has(id)) this.selectedRatings.delete(id);
         });
 
-        this.displayedMovies = this.filteredMovies; // Show all filtered from current page
-        
+        if (!keepPage) this.pagination.currentPage = 1;
+        this.pagination.currentPage = Math.min(this.pagination.currentPage, this.getRatingsPageCount());
+        this.renderRatingsPage();
+    }
+
+    renderRatingsPage() {
+        const { currentPage, itemsPerPage } = this.pagination;
+        const start = (currentPage - 1) * itemsPerPage;
+        this.displayedRatings = this.filteredRatings.slice(start, start + itemsPerPage);
         this.renderMovies();
         this.renderPagination();
         this.updateSelectionUI();
@@ -2426,146 +2449,108 @@ class AdminPanelManager {
     renderMovies() {
         const tableBody = document.getElementById('ratingsTableBody');
         const ratingsCount = document.getElementById('ratingsCount');
-        
         if (!tableBody) return;
 
-        // Update count
         if (ratingsCount) {
-            ratingsCount.textContent = `${this.filteredMovies.length} фильмов`;
+            const total = this.ratings.length;
+            const shown = this.filteredRatings.length;
+            ratingsCount.textContent = shown === total ? `${total} оценок` : `${shown} из ${total} оценок`;
         }
 
-        // Clear existing rows
         tableBody.innerHTML = '';
-
-        if (this.displayedMovies.length === 0) {
+        if (this.displayedRatings.length === 0) {
+            const message = this.ratings.length === 0 ? 'Оценок пока нет' : 'Под эти фильтры оценок нет';
             tableBody.innerHTML = `
                 <tr>
-                    <td colspan="6" style="text-align: center; padding: var(--space-xl); color: var(--text-secondary);">
-                        Фильмы не найдены
-                    </td>
+                    <td colspan="7" class="admin-table-state-cell">${message}</td>
                 </tr>
             `;
             return;
         }
 
-        // Render each movie
-        this.displayedMovies.forEach(movie => {
-            const row = this.createMovieRow(movie);
-            tableBody.appendChild(row);
-        });
+        this.displayedRatings.forEach((rating) => tableBody.appendChild(this.createMovieRow(rating)));
     }
 
-    createMovieRow(movie) {
+    createMovieRow(rating) {
         const row = document.createElement('tr');
-        const movieId = movie.kinopoiskId;
-        const isSelected = this.selectedMovies.has(movieId);
-        
-        // Get rating info for this movie
-        const movieRatings = this.ratingsMap.get(movieId) || [];
-        const latestRating = movieRatings[0]; // Ratings are sorted by date desc
-        const hasRating = movieRatings.length > 0;
-        
-        // Get user info
-        let userInfo = { displayName: '—', email: '', photoURL: null };
-        let ratingValue = '—';
-        let ratingComment = '—';
-        let ratingDate = '—';
-        
-        if (hasRating && latestRating) {
-            const user = latestRating.user || this.usersMap.get(latestRating.userId) || {};
-            userInfo = {
-                displayName: user.displayName || user.email || 'Пользователь без имени',
-                email: user.email || '',
-                photoURL: user.photoURL
-            };
-            ratingValue = latestRating.rating || '—';
-            ratingComment = latestRating.comment || '—';
-            ratingDate = this.formatAdminDate(latestRating.createdAt);
-        }
-
-        const movieTitle = movie.name || 'Фильм без названия';
-        const movieYear = movie.year ? ` (${movie.year})` : '';
-        const truncatedComment = ratingComment.length > 50 ? ratingComment.substring(0, 50) + '...' : ratingComment;
-        const reviewIndicator = hasRating && latestRating?.hasReview
-            ? `<span class="admin-review-indicator" title="Рецензия: ${latestRating.reviewLength || 0} символов">Есть рецензия</span>`
+        const isSelected = this.selectedRatings.has(rating.id);
+        const user = this.getRatingUser(rating);
+        const movie = this.getRatingMovie(rating);
+        const comment = rating.comment ? String(rating.comment) : '';
+        const truncatedComment = comment.length > 80 ? `${comment.substring(0, 80)}…` : comment;
+        const reviewIndicator = rating.hasReview
+            ? `<span class="admin-review-indicator" title="Рецензия: ${rating.reviewLength || 0} символов">Есть рецензия</span>`
             : '';
+        const edited = rating.adminEditedAt ? '<span class="admin-rating-edited" title="Изменено администратором">изм.</span>' : '';
+        const movieHref = `../movie-details/movie-details.html?movieId=${encodeURIComponent(rating.movieId)}`;
 
-        if (isSelected) {
-            row.classList.add('selected');
-        }
+        row.dataset.ratingId = rating.id;
+        if (isSelected) row.classList.add('selected');
 
         row.innerHTML = `
             <td class="col-checkbox">
-                <input type="checkbox" 
-                       class="admin-checkbox row-checkbox" 
-                       data-movie-id="${movieId}"
-                       ${isSelected ? 'checked' : ''}>
+                <input type="checkbox" class="admin-checkbox row-checkbox"
+                       aria-label="Выбрать оценку"
+                       data-rating-id="${this.escapeHtml(rating.id)}" ${isSelected ? 'checked' : ''}>
             </td>
             <td>
                 <div class="movie-info">
-                    ${movie.posterUrl ? 
-                        `<img src="${movie.posterUrl}" alt="${this.escapeHtml(movieTitle)}" class="movie-poster">` : 
-                        ''
-                    }
-                    <div>
-                        <div class="movie-title">${this.escapeHtml(movieTitle)}${movieYear}</div>
-                        <div class="movie-id">ID: ${movieId}</div>
+                    ${movie.posterUrl ? `<img src="${this.escapeHtml(movie.posterUrl)}" alt="" class="movie-poster" loading="lazy">` : '<span class="movie-poster movie-poster--empty" aria-hidden="true"></span>'}
+                    <div class="movie-info-text">
+                        <a class="movie-title" href="${this.escapeHtml(movieHref)}">${this.escapeHtml(movie.title)}${movie.year ? ` (${this.escapeHtml(String(movie.year))})` : ''}</a>
+                        <div class="movie-id">ID: ${this.escapeHtml(String(rating.movieId))}</div>
                     </div>
                 </div>
             </td>
             <td>
-                ${hasRating ? `
                 <div class="user-info">
-                    <img src="${userInfo.photoURL || IconUtils.getCurrentThemeIconPath(48)}"
-                         alt="${this.escapeHtml(userInfo.displayName)}" 
-                         class="user-avatar">
+                    <img src="${this.escapeHtml(user.photoURL || IconUtils.getCurrentThemeIconPath(48))}" alt="" class="user-avatar">
                     <div>
-                        <div class="user-name">${this.escapeHtml(userInfo.displayName)}</div>
-                        <div class="user-email">${this.escapeHtml(userInfo.email)}</div>
+                        <div class="user-name">${this.escapeHtml(user.displayName)}</div>
+                        <div class="user-email">${this.escapeHtml(user.email)}</div>
                     </div>
                 </div>
-                ` : `<span class="unrated-cell">Не оценен</span>`}
             </td>
             <td>
-                ${hasRating ? `
                 <div class="rating-value">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
-                    </svg> ${ratingValue}
+                    </svg> ${this.escapeHtml(String(rating.rating ?? '—'))}
                 </div>
-                ` : `<span class="unrated-cell">—</span>`}
             </td>
             <td>
-                <div class="rating-comment" title="${this.escapeHtml(ratingComment)}">
-                    ${hasRating ? this.escapeHtml(truncatedComment) : '<span class="unrated-cell">—</span>'}
+                <div class="rating-comment" title="${this.escapeHtml(comment)}">
+                    ${comment ? this.escapeHtml(truncatedComment) : '<span class="unrated-cell">—</span>'}
                     ${reviewIndicator}
                 </div>
             </td>
             <td>
-                <div class="rating-date">${ratingDate}</div>
+                <div class="rating-date">${this.formatAdminDate(rating.updatedAt || rating.createdAt)} ${edited}</div>
+            </td>
+            <td class="col-actions">
+                <div class="row-actions-group">
+                    <button type="button" class="admin-rating-action" data-rating-action="edit">Изменить</button>
+                    <button type="button" class="admin-rating-action admin-rating-action--danger" data-rating-action="delete">Удалить</button>
+                </div>
             </td>
         `;
 
-        const moviePoster = row.querySelector('.movie-poster');
-        if (moviePoster) {
-            moviePoster.addEventListener('error', () => {
-                moviePoster.style.display = 'none';
-            });
-        }
-        const userAvatar = row.querySelector('.user-avatar');
-        if (userAvatar) {
-            userAvatar.addEventListener('error', () => {
-                userAvatar.src = IconUtils.getCurrentThemeIconPath(48);
-            });
-        }
-
-        // Add checkbox change handler
-        const checkbox = row.querySelector('.row-checkbox');
-        if (checkbox) {
-            checkbox.addEventListener('change', (e) => {
-                this.handleCheckboxChange(movieId, e.target.checked, row);
-            });
-        }
+        row.querySelector('.movie-poster')?.addEventListener?.('error', (event) => {
+            event.currentTarget.style.display = 'none';
+        });
+        const avatar = row.querySelector('.user-avatar');
+        avatar?.addEventListener('error', () => {
+            avatar.src = IconUtils.getCurrentThemeIconPath(48);
+        }, { once: true });
+        row.querySelector('.row-checkbox')?.addEventListener('change', (event) => {
+            this.handleCheckboxChange(rating.id, event.target.checked, row);
+        });
+        row.querySelector('[data-rating-action="edit"]')?.addEventListener('click', (event) => {
+            this.openRatingEditor(rating.id, event.currentTarget);
+        });
+        row.querySelector('[data-rating-action="delete"]')?.addEventListener('click', (event) => {
+            this.deleteSingleRating(rating.id, event.currentTarget);
+        });
 
         return row;
     }
@@ -2575,8 +2560,8 @@ class AdminPanelManager {
         if (!tableBody) return;
 
         tableBody.innerHTML = '';
-        
-        for (let i = 0; i < count; i++) {
+        const rows = Math.min(count, 12);
+        for (let i = 0; i < rows; i++) {
             const row = document.createElement('tr');
             row.className = 'skeleton-row';
             row.innerHTML = `
@@ -2592,98 +2577,64 @@ class AdminPanelManager {
                         </div>
                     </div>
                 </td>
-                <td>
-                    <div class="skeleton skeleton-avatar"></div>
-                </td>
-                <td>
-                    <div class="skeleton skeleton-text short"></div>
-                </td>
-                <td>
-                    <div class="skeleton skeleton-text long"></div>
-                </td>
-                <td>
-                    <div class="skeleton skeleton-text"></div>
-                </td>
+                <td><div class="skeleton skeleton-avatar"></div></td>
+                <td><div class="skeleton skeleton-text short"></div></td>
+                <td><div class="skeleton skeleton-text long"></div></td>
+                <td><div class="skeleton skeleton-text"></div></td>
+                <td><div class="skeleton skeleton-text short"></div></td>
             `;
             tableBody.appendChild(row);
         }
     }
 
-    // loadMoreMovies and updateLoadMoreButton removed in favor of pagination
-
-    // Selection management
-    handleCheckboxChange(movieId, isChecked, row) {
-        if (isChecked) {
-            this.selectedMovies.add(movieId);
-            row.classList.add('selected');
-        } else {
-            this.selectedMovies.delete(movieId);
-            row.classList.remove('selected');
-        }
+    // Selection management (by rating id)
+    handleCheckboxChange(ratingId, isChecked, row) {
+        if (isChecked) this.selectedRatings.add(ratingId);
+        else this.selectedRatings.delete(ratingId);
+        row?.classList.toggle('selected', isChecked);
         this.updateSelectionUI();
     }
 
     handleSelectAll(isChecked) {
-        // Select/deselect all displayed movies
-        this.displayedMovies.forEach(movie => {
-            const movieId = movie.kinopoiskId;
-            if (isChecked) {
-                this.selectedMovies.add(movieId);
-            } else {
-                this.selectedMovies.delete(movieId);
-            }
+        this.displayedRatings.forEach((rating) => {
+            if (isChecked) this.selectedRatings.add(rating.id);
+            else this.selectedRatings.delete(rating.id);
         });
-
-        // Update all checkboxes in table
-        const checkboxes = document.querySelectorAll('.row-checkbox');
-        checkboxes.forEach(cb => {
-            cb.checked = isChecked;
-            const row = cb.closest('tr');
-            if (row) {
-                row.classList.toggle('selected', isChecked);
-            }
+        document.querySelectorAll('#ratingsTableBody .row-checkbox').forEach((checkbox) => {
+            checkbox.checked = isChecked;
+            checkbox.closest('tr')?.classList.toggle('selected', isChecked);
         });
-
         this.updateSelectionUI();
     }
 
+    getSelectedRatings() {
+        return this.ratings.filter((rating) => this.selectedRatings.has(rating.id));
+    }
+
+    getSelectedMovieIds() {
+        return [...new Set(this.getSelectedRatings().map((rating) => rating.movieId))];
+    }
+
     updateSelectionUI() {
+        const selectedCount = this.selectedRatings.size;
         const counter = document.getElementById('selectionCounter');
-        const clearCacheBtn = document.getElementById('bulkClearCacheBtn');
-        const updateInfoBtn = document.getElementById('bulkUpdateInfoBtn');
-        const deleteBtn = document.getElementById('bulkDeleteBtn');
-        const selectAllCheckbox = document.getElementById('selectAllCheckbox');
-        const headerCheckbox = document.getElementById('headerCheckbox');
+        if (counter) counter.textContent = `Выбрано: ${selectedCount}`;
 
-        const selectedCount = this.selectedMovies.size;
-
-        if (counter) {
-            counter.textContent = `Выбрано: ${selectedCount}`;
-        }
-
-        // Enable/disable bulk action buttons
         const hasSelection = selectedCount > 0;
         const canWrite = this.isOnline;
-        
-        if (clearCacheBtn) clearCacheBtn.disabled = !hasSelection || !canWrite;
-        if (updateInfoBtn) updateInfoBtn.disabled = !hasSelection || !canWrite;
-        if (deleteBtn) deleteBtn.disabled = !hasSelection || !canWrite;
+        ['bulkClearCacheBtn', 'bulkUpdateInfoBtn', 'bulkDeleteBtn'].forEach((id) => {
+            const button = document.getElementById(id);
+            if (button) button.disabled = !hasSelection || !canWrite;
+        });
 
-        // Update "select all" checkbox state
-        if (selectAllCheckbox) {
-            const allDisplayedSelected = this.displayedMovies.every(m => 
-                this.selectedMovies.has(m.kinopoiskId)
-            );
-            selectAllCheckbox.checked = allDisplayedSelected && this.displayedMovies.length > 0;
-            selectAllCheckbox.indeterminate = selectedCount > 0 && !allDisplayedSelected;
-        }
-        if (headerCheckbox) {
-            const allDisplayedSelected = this.displayedMovies.every(m => 
-                this.selectedMovies.has(m.kinopoiskId)
-            );
-            headerCheckbox.checked = allDisplayedSelected && this.displayedMovies.length > 0;
-            headerCheckbox.indeterminate = selectedCount > 0 && !allDisplayedSelected;
-        }
+        const pageIds = this.displayedRatings.map((rating) => rating.id);
+        const allPageSelected = pageIds.length > 0 && pageIds.every((id) => this.selectedRatings.has(id));
+        ['selectAllCheckbox', 'headerCheckbox'].forEach((id) => {
+            const checkbox = document.getElementById(id);
+            if (!checkbox) return;
+            checkbox.checked = allPageSelected;
+            checkbox.indeterminate = selectedCount > 0 && !allPageSelected;
+        });
     }
 
     // UI state indicators
@@ -2714,22 +2665,9 @@ class AdminPanelManager {
         }
 
         try {
-            // Clear selection before refresh
-            this.selectedMovies.clear();
-            
-            // Show skeleton
-            this.showSkeletonRows(this.pagination.itemsPerPage);
-            
-            // Clear cache to force fresh fetch for ratings too
+            this.selectedRatings.clear();
             this.cacheService.clearCache();
-            
-            // Reset pagination
-            this.pagination.currentPage = 1;
-            this.pagination.lastVisibleDocs = [];
-            
-            // Load fresh data
             await this.loadMovies();
-            
             Utils.showToast('Данные обновлены', 'success');
         } catch (error) {
             console.error('Error refreshing data:', error);
@@ -2742,16 +2680,15 @@ class AdminPanelManager {
         }
     }
 
+    // Writes the in-memory list back to the local cache after an edit or a deletion.
+    persistRatingsCache() {
+        this.ratingsMap = this.cacheService.buildRatingsMap(this.ratings);
+        this.cacheService.saveRatingsToCache(this.ratings);
+    }
+
     // Bulk operations
     async bulkClearCache() {
-        // Only clear local cache, do not delete from server
-        
-        // This check is for write access to server, which we don't need for local cache clearing
-        // but we can keep it if we want to ensure only admins can do this, 
-        // though strictly speaking clearing local cache should be allowed for anyone if the UI exposes it.
-        // For consistency, let's just proceed.
-
-        const movieIds = Array.from(this.selectedMovies);
+        const movieIds = this.getSelectedMovieIds();
         if (movieIds.length === 0) return;
 
         const btn = document.getElementById('bulkClearCacheBtn');
@@ -2762,27 +2699,23 @@ class AdminPanelManager {
         }
 
         try {
-            // Update local cache only
             this.cacheService.removeMoviesFromCache(movieIds);
-            
-            Utils.showToast(`Кэш очищен для ${movieIds.length} фильмов`, 'success');
-            this.selectedMovies.clear();
-            this.updateSelectionUI();
-            
-            // Optionally refresh the view or just mark them as needing refresh?
-            // Since we just cleared cache, the current view is technically "stale" but matches what was loaded.
-            // Let's just update UI.
+            movieIds.forEach((movieId) => {
+                try { localStorage.removeItem(`kp_movie_${movieId}`); } catch { /* storage unavailable */ }
+            });
+            Utils.showToast(`Локальный кэш очищен для ${movieIds.length} фильмов`, 'success');
+            this.selectedRatings.clear();
+            this.renderRatingsPage();
         } catch (error) {
             console.error('Bulk clear cache error:', error);
             Utils.showToast(`Ошибка: ${error.message}`, 'error');
         } finally {
             if (btn) {
-                btn.disabled = false;
                 if (btn.dataset.idleHtml) btn.innerHTML = btn.dataset.idleHtml;
+                this.updateSelectionUI();
             }
         }
     }
-
 
     async bulkUpdateInfo() {
         const check = this.cacheService.checkWriteAccess();
@@ -2791,7 +2724,7 @@ class AdminPanelManager {
             return;
         }
 
-        const movieIds = Array.from(this.selectedMovies);
+        const movieIds = this.getSelectedMovieIds();
         if (movieIds.length === 0) return;
 
         const btn = document.getElementById('bulkUpdateInfoBtn');
@@ -2802,18 +2735,13 @@ class AdminPanelManager {
 
         try {
             const result = await this.adminService.bulkUpdateMoviesInfo(
-                movieIds, 
+                movieIds,
                 this.currentUser.uid,
                 (current, total) => {
-                    if (btn) {
-                        btn.textContent = `Обновляем ${current} из ${total}`;
-                    }
+                    if (btn) btn.textContent = `Обновляем ${current} из ${total}`;
                 }
             );
-
             Utils.showToast(`Обновлено ${result.updated} фильмов`, 'success');
-            
-            // Refresh to show updated data
             await this.forceRefresh();
         } catch (error) {
             console.error('Bulk update error:', error);
@@ -2827,20 +2755,18 @@ class AdminPanelManager {
     }
 
     async showBulkDeleteConfirmation() {
-        const count = this.selectedMovies.size;
+        const count = this.selectedRatings.size;
         if (count === 0 || this.bulkDeleteInFlight) return;
         this.bulkDeleteInFlight = true;
         try {
+            const users = new Set(this.getSelectedRatings().map((rating) => rating.userId));
             const confirmed = await ConfirmDialog.confirm({
                 title: 'Подтверждение удаления',
                 message: [
-                    'Вы собираетесь удалить выбранные фильмы и их оценки:',
-                    `${count} фильмов`,
+                    `Будут удалены выбранные оценки: ${count}`,
+                    `Пользователей: ${users.size}`,
                     '',
-                    'Это действие:',
-                    '• Удалит все оценки для выбранных фильмов',
-                    '• Удалит фильмы из кэша',
-                    '• Очистит локальный кэш',
+                    'Вместе с оценкой пропадают её комментарий и рецензия. Фильмы и оценки других людей остаются.',
                     '',
                     'Это действие необратимо.'
                 ].join('\n'),
@@ -2860,32 +2786,217 @@ class AdminPanelManager {
             return;
         }
 
-        const movieIds = Array.from(this.selectedMovies);
-        if (movieIds.length === 0) return;
+        const ratingIds = [...this.selectedRatings];
+        if (ratingIds.length === 0) return;
 
         const deleteBtn = document.getElementById('bulkDeleteBtn');
         this.setDeleteButtonBusy(deleteBtn, true);
 
         try {
-            const result = await this.adminService.bulkDeleteMoviesAndRatings(movieIds, this.currentUser.uid);
+            const result = await this.adminService.bulkDeleteRatingsAsAdmin(ratingIds, this.currentUser.uid);
+            const deleted = new Set(result.deletedIds);
+            this.ratings = this.ratings.filter((rating) => !deleted.has(rating.id));
+            deleted.forEach((id) => this.selectedRatings.delete(id));
+            this.persistRatingsCache();
+            this.populateRatingsUserFilter();
+            this.applyMoviesFilters({ keepPage: true });
 
-            // Update local cache
-            this.cacheService.removeMoviesFromCache(movieIds);
-
-            // Remove from local arrays
-            this.movies = this.movies.filter(m => !movieIds.includes(m.kinopoiskId));
-            movieIds.forEach(id => this.ratingsMap.delete(id));
-
-            this.selectedMovies.clear();
-            this.applyMoviesFilters();
-
-            Utils.showToast(`Удалено ${result.moviesDeleted} фильмов и ${result.ratingsDeleted} оценок`, 'success');
+            if (result.errors.length) {
+                Utils.showToast(`Удалено ${deleted.size} оценок, не удалось: ${result.errors.length}`, 'warning');
+            } else {
+                Utils.showToast(`Удалено оценок: ${deleted.size}`, 'success');
+            }
         } catch (error) {
             console.error('Bulk delete error:', error);
             Utils.showToast(`Ошибка удаления: ${error.message}`, 'error');
         } finally {
             this.setDeleteButtonBusy(deleteBtn, false);
             this.updateSelectionUI();
+        }
+    }
+
+    async deleteSingleRating(ratingId, button) {
+        const rating = this.ratings.find((item) => item.id === ratingId);
+        if (!rating || button?.disabled) return;
+        const user = this.getRatingUser(rating);
+        const movie = this.getRatingMovie(rating);
+        const confirmed = await ConfirmDialog.confirm({
+            title: 'Удалить оценку?',
+            message: `${user.displayName} — «${movie.title}», оценка ${rating.rating}.\nКомментарий и рецензия удалятся вместе с ней. Это действие необратимо.`,
+            confirmLabel: 'Удалить',
+            danger: true
+        });
+        if (!confirmed) return;
+
+        const check = this.cacheService.checkWriteAccess();
+        if (!check.canWrite) {
+            Utils.showToast(check.reason, 'warning');
+            return;
+        }
+
+        this.setDeleteButtonBusy(button, true);
+        try {
+            await this.adminService.deleteRatingAsAdmin(ratingId, this.currentUser.uid);
+            this.ratings = this.ratings.filter((item) => item.id !== ratingId);
+            this.selectedRatings.delete(ratingId);
+            this.persistRatingsCache();
+            this.populateRatingsUserFilter();
+            this.applyMoviesFilters({ keepPage: true });
+            Utils.showToast('Оценка удалена', 'success');
+        } catch (error) {
+            console.error('Delete rating error:', error);
+            this.setDeleteButtonBusy(button, false);
+            Utils.showToast('Не удалось удалить оценку. Повторите попытку.', 'error');
+        }
+    }
+
+    // Editor: the review is not kept in the local cache, so it is read fresh before editing.
+    async openRatingEditor(ratingId, trigger) {
+        const rating = this.ratings.find((item) => item.id === ratingId);
+        const modal = document.getElementById('ratingEditModal');
+        if (!rating || !modal) return;
+
+        this.ratingEditorTrigger = trigger || document.activeElement;
+        this.ratingEditorId = ratingId;
+        const user = this.getRatingUser(rating);
+        const movie = this.getRatingMovie(rating);
+        const form = document.getElementById('ratingEditForm');
+        const subtitle = document.getElementById('ratingEditSubtitle');
+        const valueSelect = document.getElementById('ratingEditValue');
+        const comment = document.getElementById('ratingEditComment');
+        const review = document.getElementById('ratingEditReview');
+        const submit = document.getElementById('ratingEditSubmit');
+
+        form?.reset();
+        this.setRatingEditorError('');
+        if (subtitle) subtitle.textContent = `${user.displayName} — «${movie.title}»`;
+        if (valueSelect) valueSelect.value = String(rating.rating || '');
+        if (comment) comment.value = rating.comment || '';
+        if (review) {
+            review.value = '';
+            review.disabled = true;
+            review.placeholder = 'Загружаем рецензию…';
+        }
+        if (submit) submit.disabled = true;
+        modal.style.display = 'flex';
+        valueSelect?.focus();
+
+        try {
+            const fresh = await this.adminService.getRatingForAdmin(ratingId);
+            if (this.ratingEditorId !== ratingId) return;
+            if (!fresh) {
+                this.setRatingEditorError('Оценка уже удалена.');
+                return;
+            }
+            if (valueSelect) valueSelect.value = String(fresh.rating || '');
+            if (comment) comment.value = fresh.comment || '';
+            if (review) review.value = typeof fresh.review === 'string' ? fresh.review : '';
+            this.ratingEditorOriginalReview = typeof fresh.review === 'string' ? fresh.review : null;
+            this.ratingEditorOriginalComment = fresh.comment || '';
+            if (submit) submit.disabled = false;
+        } catch (error) {
+            console.error('Load rating for edit error:', error);
+            this.setRatingEditorError('Не удалось загрузить оценку. Закройте окно и попробуйте ещё раз.');
+        } finally {
+            if (review && this.ratingEditorId === ratingId) {
+                review.disabled = false;
+                review.placeholder = 'Рецензии нет';
+            }
+            this.updateRatingEditorCounters();
+        }
+    }
+
+    closeRatingEditor() {
+        const modal = document.getElementById('ratingEditModal');
+        if (modal) modal.style.display = 'none';
+        this.ratingEditorId = null;
+        this.ratingEditorOriginalReview = null;
+        this.ratingEditorOriginalComment = null;
+        this.setRatingEditorError('');
+        this.ratingEditorTrigger?.focus?.();
+        this.ratingEditorTrigger = null;
+    }
+
+    setRatingEditorError(message) {
+        const box = document.getElementById('ratingEditError');
+        if (!box) return;
+        box.hidden = !message;
+        box.textContent = message || '';
+    }
+
+    updateRatingEditorCounters() {
+        [['ratingEditComment', 'ratingEditCommentCount', 500], ['ratingEditReview', 'ratingEditReviewCount', 5000]]
+            .forEach(([fieldId, counterId, max]) => {
+                const field = document.getElementById(fieldId);
+                const counter = document.getElementById(counterId);
+                if (field && counter) counter.textContent = `${field.value.length} / ${max}`;
+            });
+    }
+
+    async handleRatingEditSubmit(event) {
+        event.preventDefault();
+        const ratingId = this.ratingEditorId;
+        const rating = this.ratings.find((item) => item.id === ratingId);
+        if (!rating) return;
+
+        const check = this.cacheService.checkWriteAccess();
+        if (!check.canWrite) {
+            this.setRatingEditorError(check.reason);
+            return;
+        }
+
+        const value = Number(document.getElementById('ratingEditValue')?.value);
+        const comment = (document.getElementById('ratingEditComment')?.value || '').replace(/\r\n?/g, '\n').trim();
+        const review = (document.getElementById('ratingEditReview')?.value || '').replace(/\r\n?/g, '\n').trim();
+        if (!Number.isInteger(value) || value < 1 || value > 10) {
+            this.setRatingEditorError('Оценка должна быть от 1 до 10.');
+            return;
+        }
+        if (comment.length > 500) {
+            this.setRatingEditorError('Комментарий длиннее 500 символов.');
+            return;
+        }
+        if (review.length > 5000) {
+            this.setRatingEditorError('Рецензия длиннее 5000 символов.');
+            return;
+        }
+
+        const changes = { rating: value, comment };
+        const originalReview = this.ratingEditorOriginalReview;
+        if (review !== (originalReview || '').trim()) changes.review = review;
+
+        const submit = document.getElementById('ratingEditSubmit');
+        if (submit) {
+            submit.disabled = true;
+            submit.textContent = 'Сохраняем…';
+        }
+        try {
+            const saved = await this.adminService.updateRatingAsAdmin(ratingId, changes, this.currentUser.uid);
+            Object.assign(rating, {
+                rating: value,
+                comment,
+                adminEditedAt: { seconds: Math.floor(Date.now() / 1000) },
+                updatedAt: { seconds: Math.floor(Date.now() / 1000) }
+            });
+            if ('review' in changes) {
+                rating.hasReview = review.length > 0;
+                rating.reviewLength = Array.from(review).length;
+            }
+            if (saved?.ratingSource) rating.ratingSource = saved.ratingSource;
+            this.persistRatingsCache();
+            this.applyMoviesFilters({ keepPage: true });
+            this.closeRatingEditor();
+            Utils.showToast('Оценка сохранена', 'success');
+        } catch (error) {
+            console.error('Update rating error:', error);
+            this.setRatingEditorError(error?.code === 'permission-denied'
+                ? 'Firestore не разрешил правку. Проверьте, что новые правила опубликованы.'
+                : 'Не удалось сохранить. Повторите попытку.');
+        } finally {
+            if (submit) {
+                submit.disabled = false;
+                submit.textContent = 'Сохранить';
+            }
         }
     }
 
@@ -3067,6 +3178,7 @@ class AdminPanelManager {
         this.activeQueueFilter = 'all';
         this.unmappedQueueData = [];
         this.activeIdentitySubtab = 'tmdb-to-kp';
+        this.initIdentityAi?.();
         this.hasAutoSelectedIdentitySubtab = false;
 
         // Subtabs switching
@@ -3737,6 +3849,7 @@ class AdminPanelManager {
                     <span class="identity-queue-meta">${item.year ? `${this.escapeHtml(String(item.year))} · ` : ''}${sectionNames[section] || this.escapeHtml(section)}</span>
                 </span>
                 ${item.priority === 'CRITICAL' ? '<span class="identity-queue-flag" title="Влияет на топ-12 Главной">Топ-12</span>' : ''}
+                ${item.aiNote?.verdict === 'uncertain' ? `<span class="identity-queue-flag identity-queue-flag--ai" title="ИИ не уверен: ${this.escapeHtml(item.aiNote.reason || 'без причины')}">ИИ?</span>` : ''}
             `;
             button.querySelector('img')?.addEventListener('error', (event) => {
                 event.currentTarget.replaceWith(Object.assign(document.createElement('span'), { className: 'identity-queue-poster identity-queue-poster--empty' }));
@@ -3864,6 +3977,7 @@ class AdminPanelManager {
             });
         });
         panel.querySelector('.identity-task-next').addEventListener('click', () => this.advanceIdentityTask());
+        this.attachIdentityAi?.(item, panel, { input, verifyBtn, preview, title });
         panel.querySelector('.btn-snooze-action').addEventListener('click', async (event) => {
             const btn = event.currentTarget;
             try {
@@ -4058,6 +4172,7 @@ class AdminPanelManager {
                 <td style="font-weight: 500; color: var(--theme-text-primary);">
                     ${this.escapeHtml(item.title || `TMDB #${item.tmdbId}`)}
                     ${item.year ? `<span style="color: var(--theme-text-secondary); font-size: 12px; margin-left: 4px;">(${item.year})</span>` : ''}
+                    ${item.resolvedBy === 'ai' ? `<span class="identity-tag identity-tag--ai" title="${this.escapeHtml(`Связал ИИ (${item.ai?.model || 'DeepSeek'}, уверенность ${Math.round((item.ai?.confidence || 0) * 100)}%)${item.ai?.reason ? `: ${item.ai.reason}` : ''}`)}">ИИ</span>` : ''}
                 </td>
                 <td style="text-align: center;"><span class="tmdb-tag-pill ${tagClass}">${item.mediaType}</span></td>
                 <td style="text-align: center;"><code style="background: var(--theme-bg-tertiary); padding: 2px 6px; border-radius: var(--radius-sm); color: var(--theme-text-primary);">${item.tmdbId}</code></td>

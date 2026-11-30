@@ -1037,6 +1037,12 @@ checklist; `npm run test:visual-design` enforces much of it.
   after the rows render); never count by downloading documents. The bundled compat SDK has no `count()`: `AdminService.countDocuments` falls back to the REST `runAggregationQuery` with the admin's ID token. Overview redraws are queued as a microtask, not `requestAnimationFrame`, which stalls in a background tab. `firestoreUsage` returns `reads.hourly` (Pacific day, by hour) and `reads.byLabel`; use them before guessing who spent the read quota. The «Эфир» card mirrors
   `#liveNowCard` from `admin-live.js` and reads nothing itself. `body.admin-page-body` uses
   `overflow-x: clip` so the sticky sidebar works.
+  «Оценки каталога» lists one row per rating (all of `ratings`, read in pages of 500 and kept in
+  the 24 h local cache without review text); search, user and «Показать» filter that whole list
+  and pages are cut afterwards, so never filter one page of `movies` again. Admin edits go through
+  `AdminService.updateRatingAsAdmin` and the separate admin `allow update` in the rules (score,
+  comment, review, `ratingSource`, timestamps, `adminEditedBy` only). Deleting a rating removes
+  only that document; collections live in the author's browser and are not touched.
 - Settings: `settings.js` loads render-blocking from `<head>` and applies the saved language from
   `localStorage['movieExtensionLanguage']` before the first paint. Without a saved language the UI
   follows the browser's locale when it exists, otherwise English. Theme and «Курсор» apply at

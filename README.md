@@ -671,6 +671,14 @@ keeps npm-compatible three-component semver metadata.
 
 ### Fixes
 
+- Admin «Оценки каталога» now works on ratings, one row each, instead of one page of cached
+  films that showed only the latest rating. Search (film, ID, user, e-mail or comment), the user
+  list (now filled, with counts) and «Показать» (all / with text / with a review / without text)
+  filter every rating, and pages follow the filtered list. Each row has «Изменить» (score, comment,
+  review) and «Удалить»; bulk «Удалить оценки» removes only the selected ratings. Admins may now
+  edit other people's ratings in the Firestore rules (deployed), and deleting a rating no longer
+  touches the admin's own collections.
+
 - «Продолжить» on a series no longer brings you back to the credits of an episode you
   finished. A position at 90% of the episode or within its last 3 minutes (at most 15% of it;
   films are not affected) counts as watched through: the button then says «Продолжить · S1E10»

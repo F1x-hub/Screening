@@ -52,7 +52,7 @@ assert.ok(adminJs.includes('formatRussianCount'), 'Admin counters need centraliz
 assert.ok(adminJs.includes('Пользователи не найдены'), 'User empty state must be localized');
 assert.ok(adminJs.includes('Показано <span id="user-range-start">'), 'User pagination must be localized');
 assert.ok(adminJs.includes('this.displayedUsers.length > 0'), 'User pagination must avoid a 1-0 empty range');
-assert.ok(adminJs.includes('this.displayedMovies.length > 0'), 'Movie pagination must avoid a 1-0 empty range');
+assert.ok(adminJs.includes('this.displayedRatings.length > 0'), 'Ratings pagination must avoid a 1-0 empty range');
 [
     'No users found',
     'Showing <span id="user-range-start">',

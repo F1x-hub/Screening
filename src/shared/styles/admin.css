@@ -5151,3 +5151,110 @@ body.admin-page-body {
     color: var(--danger, #ef4444);
     font-weight: 600;
 }
+
+/* «Оценки каталога»: one row per rating */
+.ratings-table .movie-info {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-sm);
+    min-width: 220px;
+    text-align: left;
+}
+
+.ratings-table .movie-info-text {
+    min-width: 0;
+}
+
+.ratings-table .movie-title {
+    display: block;
+    color: var(--text-primary);
+    text-decoration: none;
+}
+
+.ratings-table .movie-title:hover,
+.ratings-table .movie-title:focus-visible {
+    text-decoration: underline;
+}
+
+.ratings-table .movie-poster {
+    flex: 0 0 auto;
+}
+
+.ratings-table .movie-poster--empty {
+    display: block;
+    background: var(--theme-bg-card);
+    border: 1px solid var(--theme-border);
+}
+
+.ratings-table .col-actions {
+    width: 1%;
+    white-space: nowrap;
+    text-align: right;
+}
+
+.admin-rating-action {
+    padding: 0.35rem 0.6rem;
+    border: 1px solid var(--theme-border);
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    background: transparent;
+    cursor: var(--cursor-pointer, pointer);
+    font: inherit;
+    font-size: var(--font-size-xs);
+    transition: border-color var(--motion-duration-menu) var(--motion-ease-out), color var(--motion-duration-menu) var(--motion-ease-out), background-color var(--motion-duration-menu) var(--motion-ease-out);
+}
+
+.admin-rating-action:hover,
+.admin-rating-action:focus-visible {
+    border-color: var(--ui-color-interactive);
+    color: var(--text-primary);
+    background: var(--theme-hover-bg);
+}
+
+.admin-rating-action--danger:hover,
+.admin-rating-action--danger:focus-visible {
+    border-color: var(--danger, #ef4444);
+    color: var(--danger, #ef4444);
+    background: var(--danger-bg, rgba(239, 68, 68, 0.1));
+}
+
+.admin-rating-action:disabled {
+    opacity: 0.5;
+    cursor: var(--cursor-default, default);
+}
+
+.admin-rating-edited {
+    margin-left: 4px;
+    color: var(--text-muted);
+    font-size: var(--font-size-2xs);
+}
+
+.rating-edit-dialog {
+    width: min(100% - 2rem, 600px);
+}
+
+.rating-edit-subtitle {
+    margin: 4px 0 0;
+    color: var(--text-secondary);
+    font-size: var(--font-size-md);
+}
+
+.rating-edit-form textarea.admin-input {
+    resize: vertical;
+    min-height: 72px;
+    font: inherit;
+    font-weight: 400;
+}
+
+.rating-edit-form .admin-form-field > span {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .admin-rating-action {
+        transition: none;
+    }
+}

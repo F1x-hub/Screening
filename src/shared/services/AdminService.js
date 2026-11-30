@@ -473,7 +473,91 @@ class AdminService {
     }
 
     /**
-     * Delete a rating as admin (includes removing from collections)
+     * Reads one rating with its review text, for the admin editor.
+     * @param {string} ratingId
+     * @returns {Promise<Object|null>} null when the rating no longer exists
+     */
+    async getRatingForAdmin(ratingId) {
+        const doc = await this.db.collection('ratings').doc(ratingId).get();
+        return doc.exists ? { id: doc.id, ...doc.data() } : null;
+    }
+
+    /**
+     * Admin edit of someone's rating: the score, the comment and (when given) the review.
+     * Author and movie never change; rules/firestore.rules allows exactly these fields for admins.
+     * A changed score of an episode-based rating becomes a manual one.
+     * @param {string} ratingId
+     * @param {{rating: number, comment: string, review?: string}} changes
+     * @param {string} currentAdminId
+     * @returns {Promise<Object>} the written fields
+     */
+    async updateRatingAsAdmin(ratingId, changes, currentAdminId) {
+        const isAdmin = await this.isUserAdmin(currentAdminId);
+        if (!isAdmin) {
+            throw new Error('Unauthorized: Admin access required');
+        }
+
+        const rating = Number(changes?.rating);
+        const comment = typeof changes?.comment === 'string' ? changes.comment.trim() : '';
+        if (!Number.isInteger(rating) || rating < 1 || rating > 10) throw new Error('Rating must be 1-10');
+        if (comment.length > 500) throw new Error('Comment is longer than 500 characters');
+
+        const ratingRef = this.db.collection('ratings').doc(ratingId);
+        const snapshot = await ratingRef.get();
+        if (!snapshot.exists) throw new Error('Rating not found');
+        const current = snapshot.data() || {};
+
+        const serverTime = firebase.firestore.FieldValue.serverTimestamp();
+        const update = {
+            rating,
+            comment,
+            updatedAt: serverTime,
+            adminEditedBy: currentAdminId,
+            adminEditedAt: serverTime
+        };
+        if (typeof changes.review === 'string') {
+            const review = changes.review.replace(/\r\n?/g, '\n').trim();
+            if (review.length > 5000) throw new Error('Review is longer than 5000 characters');
+            update.review = review;
+        }
+        const textChanged = comment !== (current.comment || '')
+            || ('review' in update && update.review !== (current.review || ''));
+        if (textChanged) update.contentUpdatedAt = serverTime;
+        if (current.ratingSource === 'episodes' && rating !== current.rating) {
+            update.ratingSource = 'manual';
+        }
+
+        await ratingRef.update(update);
+        return { id: ratingId, ...update };
+    }
+
+    /**
+     * Deletes the given ratings one by one; a rating that is already gone counts as deleted.
+     * @param {Array<string>} ratingIds
+     * @param {string} currentAdminId
+     * @returns {Promise<{deletedIds: Array<string>, errors: Array<{ratingId: string, error: string}>}>}
+     */
+    async bulkDeleteRatingsAsAdmin(ratingIds, currentAdminId) {
+        const isAdmin = await this.isUserAdmin(currentAdminId);
+        if (!isAdmin) {
+            throw new Error('Unauthorized: Admin access required');
+        }
+
+        const result = { deletedIds: [], errors: [] };
+        for (const ratingId of ratingIds) {
+            try {
+                await this.db.collection('ratings').doc(ratingId).delete();
+                result.deletedIds.push(ratingId);
+            } catch (error) {
+                console.error(`[AdminService] Error deleting rating ${ratingId}:`, error);
+                result.errors.push({ ratingId, error: error.message });
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Delete one rating as admin. Only the rating document is removed.
      * @param {string} ratingId - Rating document ID
      * @param {string} currentAdminId - ID of admin performing the deletion
      * @returns {Promise<Object>} - Deletion summary
@@ -506,31 +590,9 @@ class AdminService {
                 success: false
             };
 
-            // Delete rating from Firestore
+            // Only the rating document goes. Collections live in the author's own browser
+            // storage; touching CollectionService here would edit the admin's collections.
             await ratingRef.delete();
-
-            // Try to remove movie from user's collections
-            // Note: Collections are stored in chrome.storage.sync (browser-local)
-            // This only works if we're in the user's browser context
-            // For admin panel, we attempt this but it may not work for other users
-            try {
-                if (typeof CollectionService !== 'undefined' && chrome && chrome.storage) {
-                    const collectionService = new CollectionService();
-                    const collections = await collectionService.getCollections();
-                    
-                    let updatedCollections = 0;
-                    for (const collection of collections) {
-                        if (collection.movieIds && collection.movieIds.includes(movieId)) {
-                            await collectionService.removeMovieFromCollection(collection.id, movieId);
-                            updatedCollections++;
-                        }
-                    }
-                    deletionStats.collectionsUpdated = updatedCollections;
-                }
-            } catch (collectionError) {
-                console.warn('Could not update collections (may be expected if admin is deleting another user\'s rating):', collectionError);
-                // Continue anyway - rating deletion succeeded
-            }
 
             deletionStats.success = true;
             return deletionStats;
