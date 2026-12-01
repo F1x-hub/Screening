@@ -79,6 +79,8 @@ const captureDir = process.env.TORRENT_CAPTURE_DIR || os.tmpdir();
                         leechers: 2,
                         sizeBytes: (i + 2) * 1024 ** 3
                     }));
+                    // «Кинозал»: every release is the second screen, behind the three cards.
+                    panel.torrentPanelView = 'all';
                     panel.renderTorrentSources(panel.torrentSources);
                     window.torrentLayoutPanel = panel;
                 }, theme);
@@ -106,16 +108,17 @@ const captureDir = process.env.TORRENT_CAPTURE_DIR || os.tmpdir();
                 assert.equal(geometry.rowOverflow, false, `release row overflows ${context}`);
                 assert.ok(geometry.listScrolls, `the list must scroll itself ${context}`);
                 assert.ok(geometry.listHeight >= 120, `the list has room for releases ${context}`);
-                if (width >= 900) {
-                    assert.ok(geometry.panel.left >= geometry.modal.right, `panel overlaps the player ${context}`);
-                    assert.ok(Math.abs(geometry.panel.height - geometry.modal.height) <= 1, `panel and player differ in height ${context}`);
-                    assert.ok(Math.abs(geometry.panel.width - 400) <= 1, `panel keeps its width ${context}`);
+                // «Кинозал»: the releases open over the picture; a small window gives them the screen.
+                const fits = (inner, outer, slack = 2) => inner.left >= outer.left - slack && inner.right <= outer.right + slack
+                    && inner.top >= outer.top - slack && inner.bottom <= outer.bottom + slack;
+                const viewport = { left: 0, top: 0, right: width, bottom: height };
+                if (width >= 900 && height > 640) {
+                    assert.ok(fits(geometry.panel, geometry.video) && fits(geometry.video, geometry.panel), `the releases cover the picture exactly ${context}`);
                     assert.ok(geometry.modal.top >= 0 && geometry.modal.bottom <= height + 1, `player exceeds viewport ${context}`);
-                    assert.ok(geometry.video.top >= geometry.modal.top && geometry.video.bottom <= geometry.modal.bottom + 1, `video is clipped ${context}`);
                 } else {
-                    assert.ok(geometry.panel.top >= geometry.modal.bottom, `narrow panel must follow the player ${context}`);
-                    assert.ok(geometry.video.top >= 0 && geometry.video.bottom <= height, `video is clipped on a narrow screen ${context}`);
+                    assert.ok(fits(geometry.panel, viewport), `the releases fit the small window ${context}`);
                 }
+                assert.ok(fits(geometry.video, viewport), `video is clipped ${context}`);
                 if (width === 1440) {
                     const shot = name => path.join(captureDir, `torrent-${name}-${theme}.png`);
                     await page.screenshot({ path: shot('list') });
@@ -124,6 +127,34 @@ const captureDir = process.env.TORRENT_CAPTURE_DIR || os.tmpdir();
                 if (width === 390) {
                     await page.screenshot({ path: path.join(captureDir, `torrent-narrow-${theme}.png`) });
                 }
+                // The first screen: three cards side by side, or one under another in a narrow one.
+                const picks = await page.evaluate(() => {
+                    window.torrentLayoutPanel.setTorrentPanelView('picks');
+                    const element = document.querySelector('#torrentSourcePanel');
+                    const box = element.getBoundingClientRect();
+                    const cards = [...document.querySelectorAll('#torrentSourceList .torrent-pick')];
+                    return {
+                        view: element.dataset.view,
+                        cards: cards.length,
+                        overflow: cards.some(card => card.scrollWidth > card.clientWidth + 1),
+                        outside: cards.some(card => {
+                            const rect = card.getBoundingClientRect();
+                            return rect.left < box.left - 1 || rect.right > box.right + 1;
+                        }),
+                        hello: getComputedStyle(element.querySelector('.torrent-hello')).display,
+                        tabs: getComputedStyle(element.querySelector('.torrent-panel-tabs')).display
+                    };
+                });
+                const picksContext = `${theme} ${width}x${height}: ${JSON.stringify(picks)}`;
+                assert.equal(picks.view, 'picks', picksContext);
+                assert.equal(picks.cards, 3, `three cards ${picksContext}`);
+                assert.equal(picks.overflow || picks.outside, false, `the cards fit ${picksContext}`);
+                assert.equal(picks.hello, 'grid', `the greeting heads the cards ${picksContext}`);
+                assert.equal(picks.tabs, 'none', `the tabs belong to every release ${picksContext}`);
+                if (width === 1440 || width === 390) {
+                    await page.screenshot({ path: path.join(captureDir, `torrent-picks-${theme}-${width}.png`) });
+                }
+                await page.evaluate(() => window.torrentLayoutPanel.setTorrentPanelView('all'));
                 await page.evaluate(() => {
                     window.torrentLayoutPanel.showTorrentFileSelection('fixture', [1, 2, 3].map(episode => ({
                         fileId: String(episode), name: `Series.S01E0${episode}.2160p.WEB-DL.MultiAudio.mkv`,
@@ -215,10 +246,11 @@ const captureDir = process.env.TORRENT_CAPTURE_DIR || os.tmpdir();
                 await page.waitForTimeout(320);
                 const closed = await page.evaluate(() => ({
                     modalWidth: document.querySelector('#videoPlayerModal .video-modal').getBoundingClientRect().width,
-                    expected: Math.min(window.innerWidth * 0.94, 1180, window.innerHeight * 1.7778 - 320)
+                    // «Кинозал»: the dialog is the 16:9 picture with no header or toolbar above it.
+                    expected: Math.min(window.innerWidth - 44, (window.innerHeight - 44) * 16 / 9)
                 }));
-                // Below the side-by-side width the player keeps its size either way.
-                if (width >= 900) {
+                // The picture keeps its size whether the releases are open or not.
+                {
                     assert.ok(Math.abs(closed.modalWidth - closed.expected) <= 2, `closing returns the full player width ${JSON.stringify(closed)}`);
                 }
                 console.log(`PASS ${theme} ${width}x${height}`);

@@ -59,7 +59,7 @@ test('a film shows no episode arrows, and the player asks the host for its word'
 test('the host state shows the arrows, disables «back» on the first episode and routes clicks to the host', t => {
     const h = boot(t);
     h.fromHost({ type: 'PLAYER_EPISODE_NAVIGATION_STATE', enabled: true, hasPrevious: false, hasNext: true });
-    assert.deepEqual({ ...h.api.getHostEpisodeNavigation() }, { enabled: true, hasPrevious: false, hasNext: true });
+    assert.deepEqual({ ...h.api.getHostEpisodeNavigation() }, { enabled: true, hasPrevious: false, hasNext: true, picker: false });
     assert.equal(h.prev.style.display, '', 'shown: the dock\'s own display applies again');
     assert.equal(h.next.style.display, '');
     assert.equal(h.prev.disabled, true, 'there is nothing before the first episode');

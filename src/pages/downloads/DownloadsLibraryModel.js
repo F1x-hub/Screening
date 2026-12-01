@@ -191,6 +191,39 @@
         };
     }
 
+    /**
+     * The page's two sections: «Качаются и ждут» holds every entry with a shown
+     * record that is not finished; «Готовы к просмотру» the entries whose shown
+     * records are all complete. Order inside each stays as given.
+     */
+    function splitEntries(entries) {
+        const pending = [];
+        const ready = [];
+        for (const entry of Array.isArray(entries) ? entries : []) {
+            const done = entry.records.length > 0 && entry.records.every(record => record?.status === 'complete');
+            (done ? ready : pending).push(entry);
+        }
+        return { pending, ready };
+    }
+
+    /**
+     * Bytes of the downloads by kind: finished files, the part of unfinished ones
+     * already on disk, and what those still have to fetch.
+     */
+    function storageBreakdown(items) {
+        const result = { readyBytes: 0, partialBytes: 0, leftBytes: 0 };
+        for (const record of items.flatMap(item => item.records)) {
+            if (record.status === 'complete') {
+                result.readyBytes += downloadedBytes(record);
+                continue;
+            }
+            const have = downloadedBytes(record);
+            result.partialBytes += have;
+            result.leftBytes += Math.max(0, totalBytes(record) - have);
+        }
+        return result;
+    }
+
     /** Selected ids that still exist among the visible records, in display order. */
     function pruneSelection(selectedIds, entries) {
         const visible = entries.flatMap(entry => entry.records.map(record => record.id));
@@ -236,6 +269,8 @@
         filterCounts,
         visibleEntries,
         summarize,
+        splitEntries,
+        storageBreakdown,
         pruneSelection,
         selectionSummary,
         selectionState,

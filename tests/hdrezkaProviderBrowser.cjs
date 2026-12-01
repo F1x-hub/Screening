@@ -152,19 +152,17 @@ async function main() {
         await page.waitForFunction(() => !document.querySelector('video[data-progress-owner="canonical"]').seeking && document.querySelector('video[data-progress-owner="canonical"]').currentTime > 3.1);
         const position = await page.locator('video[data-progress-owner="canonical"]').evaluate(video => { video.pause(); return video.currentTime; });
         await page.locator('.player-settings-button').click();
-        await page.locator('.player-settings-menu').getByText('Качество', { exact: true }).click();
+        await page.locator('.player-settings-menu [data-section="quality"]').click();
         // Navigate synchronously before the quality view's delayed refresh can
         // run, then prove that its stale timer cannot replace the voice menu.
         await page.evaluate(() => {
             const menu = document.querySelector('.player-settings-menu');
             [...menu.querySelectorAll('[role="menuitemradio"]')].find(node => node.textContent.trim() === '720p').click();
-            menu.querySelector('.player-settings-menu__back').click();
-            [...menu.querySelectorAll('.player-settings-menu__item')]
-                .find(node => node.querySelector('.player-settings-menu__label')?.textContent === 'Озвучка').click();
+            menu.querySelector('[data-section="voiceover"]').click();
         });
-        assert.equal(await page.locator('.player-settings-menu__back').innerText(), 'Озвучка');
+        assert.equal(await page.locator('.player-settings-menu__heading').innerText(), 'Озвучка');
         await page.waitForTimeout(250);
-        assert.equal(await page.locator('.player-settings-menu__back').innerText(), 'Озвучка', 'an old quality refresh must preserve the newer voice view');
+        assert.equal(await page.locator('.player-settings-menu__heading').innerText(), 'Озвучка', 'an old quality refresh must preserve the newer voice view');
         assert.deepEqual(await page.locator('.player-settings-menu [role="menuitemradio"]').allTextContents(), ['Дубляж', 'Киномания']);
         await page.keyboard.press('Escape');
         await page.waitForFunction(time => {
@@ -195,7 +193,7 @@ async function main() {
         });
         assert.equal(await page.locator('#sourceDubControl').isVisible(), false, 'HDRezka dubbing belongs only to player settings');
         await page.locator('.player-settings-button').click();
-        await page.locator('.player-settings-menu').getByText('Озвучка', { exact: true }).click();
+        await page.locator('.player-settings-menu [data-section="voiceover"]').click();
         await page.locator('.player-settings-menu').getByRole('menuitemradio', { name: 'Киномания', exact: true }).click();
         await page.waitForFunction(time => {
             const video = document.querySelector('video[data-progress-owner="canonical"]');
@@ -228,7 +226,7 @@ async function main() {
                 await page.setViewportSize({ width, height: 850 });
                 assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'source toolbar fits the viewport');
                 await page.locator('.player-settings-button').click();
-                await page.locator('.player-settings-menu').getByText('Озвучка', { exact: true }).click();
+                await page.locator('.player-settings-menu [data-section="voiceover"]').click();
                 assert.equal(await page.locator('.player-settings-menu [role="menuitemradio"][aria-checked="true"]').innerText(), 'Киномания');
                 await page.screenshot({ path: path.join(__dirname, `../artifacts/hdrezka-provider/fixture-${theme}-${width}.png`), fullPage: true, animations: 'disabled' });
                 await page.keyboard.press('Escape');

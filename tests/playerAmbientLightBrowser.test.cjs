@@ -247,10 +247,10 @@ function serve(routes) {
             return value;
         };
         assert.equal(await openAmbient(), 'Вкл');
-        await page.locator('#videoContainer .player-settings-menu__option', { hasText: 'Откл' }).click();
+        await page.locator('#videoContainer .player-settings-menu__option', { hasText: 'Выкл' }).click();
         await waitForLight(state => !state.lit && state.status === 'off', 'off from the page menu');
         await page.keyboard.press('Escape');
-        assert.equal(await openAmbient(), 'Откл');
+        assert.equal(await openAmbient(), 'Выкл');
         await page.locator('#videoContainer .player-settings-menu__option', { hasText: 'Вкл' }).click();
         await waitForLight(state => state.lit && state.status === 'on', 'on from the page menu');
 

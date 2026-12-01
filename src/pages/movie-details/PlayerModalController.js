@@ -44,6 +44,11 @@ class MovieDetailsPlayerModal {
         return Boolean(this.getModal()?.classList?.contains('minimized-overlay'));
     }
 
+    /** «Кинозал»: minimised to a small window in the corner that keeps playing. */
+    isMini() {
+        return Boolean(this.getModal()?.classList?.contains('mini-overlay'));
+    }
+
     /** Shown means visible to the user: not hidden and not minimized/PiP. */
     isShown() {
         const modal = this.getModal();
@@ -58,9 +63,16 @@ class MovieDetailsPlayerModal {
         this.setBodyLocked(true);
     }
 
-    async minimize({ pause = true } = {}) {
+    async minimize({ pause = true, mini = false } = {}) {
         const modal = this.getModal();
         if (!modal) return;
+        if (mini) {
+            // The picture stays on screen in the corner and keeps playing; the page is free.
+            modal.classList.add('minimized-overlay', 'mini-overlay');
+            this.setBodyLocked(false);
+            this.hideRestoreDock();
+            return;
+        }
         if (pause) {
             try {
                 const result = await this.pausePlayback();
@@ -85,7 +97,7 @@ class MovieDetailsPlayerModal {
     restore() {
         const modal = this.getModal();
         if (!modal) return;
-        modal.classList.remove('minimized-overlay');
+        modal.classList.remove('minimized-overlay', 'mini-overlay');
         this.panel?.classList.remove('minimized', 'pip-hidden');
         this.setBodyLocked(true);
         this.getCloseButton()?.focus?.();
@@ -96,7 +108,7 @@ class MovieDetailsPlayerModal {
     hide({ restoreFocus = false } = {}) {
         const modal = this.getModal();
         if (!modal) return;
-        modal.classList.remove('minimized-overlay');
+        modal.classList.remove('minimized-overlay', 'mini-overlay');
         this.panel?.classList.remove('minimized', 'pip-hidden');
         if (restoreFocus && this.closeDialog) this.closeDialog(modal);
         else modal.style.display = 'none';

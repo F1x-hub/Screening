@@ -256,7 +256,21 @@ manager.torrentSearchState = { status: 'completed', found: 21 };
 manager.setTorrentSourceStatus = (message) => {
     manager.elements.torrentSourceStatus.textContent = message;
 };
+// «Кинозал» opens on three cards and «Все раздачи (N) ›»; every release is the second screen.
 manager.renderTorrentSources(manager.torrentSources);
+{
+    const list = manager.elements.torrentSourceList;
+    assert.equal(manager.elements.torrentSourcePanel.dataset.view, 'picks');
+    assert.equal(list.querySelectorAll('.torrent-pick').length, 3, 'three choices first');
+    assert.equal(list.querySelectorAll('.torrent-source-card').length, 0, 'the full list waits behind «Все раздачи»');
+    assert.deepEqual([...list.querySelectorAll('.torrent-pick__label')].map(node => node.textContent),
+        ['Быстрый старт', 'Лучшее качество', 'Экономно']);
+    assert.ok(list.querySelector('.torrent-pick--best .torrent-pick__watch[data-source-id]'), 'each card starts its release');
+    assert.equal(list.querySelector('[data-torrent-view="all"]').textContent, 'Все раздачи (21) ›');
+}
+manager.setTorrentPanelView('all');
+assert.equal(manager.elements.torrentSourcePanel.dataset.view, 'all');
+assert.equal(manager.elements.torrentSourcePanel.dataset.hasPicks, 'true', '«Назад» leads back to the cards');
 assert.equal(
     manager.elements.torrentSourceList.querySelectorAll('.torrent-source-card__select').length,
     21,

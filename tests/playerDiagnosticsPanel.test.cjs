@@ -208,7 +208,7 @@ test('real native cleaner menu opens the host dialog and leaves iframe controls 
             const menu = player.querySelector('.player-settings-menu');
             const item = menu.querySelector('[data-action="diagnostics"]');
             assert.equal(menu.querySelectorAll('[data-action="diagnostics"]').length, 1);
-            assert.equal(menu.lastElementChild, item);
+            assert.equal(menu.querySelector('.player-settings-menu__cats').lastElementChild, item);
             item.click(); await tick();
             assert.equal(panel.dialog.open, true);
             assert.equal(menu.style.display, 'none');
@@ -307,7 +307,7 @@ test('real provider cleaner requires a trusted host opt-in and sends only the di
         gear.click();
         const item = window.document.querySelector('[data-action="diagnostics"]');
         assert.ok(item); item.click();
-        assert.equal(item.parentElement.style.display, 'none');
+        assert.equal(item.closest('.player-settings-menu').style.display, 'none');
         assert.equal(messages.at(-1).data.type, 'PLAYER_DIAGNOSTICS_OPEN');
         assert.equal(messages.at(-1).data.requestId, 123);
         assert.equal(window.document.querySelector('dialog'), null, 'only the extension host owns the report');

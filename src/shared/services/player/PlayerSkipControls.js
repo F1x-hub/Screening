@@ -62,38 +62,51 @@
     }
 
     const STYLE_ID = 'movie-extension-skip-controls-style';
+    // «Тишина»: the one button that changes with the chapter. It stands in the controls row,
+    // just left of the row's right-hand buttons (the cleaner sets --player-skip-right), and
+    // stays there when the rest of the controls fade out, so an opening can be skipped without
+    // moving the mouse. Over the shade it is a light plate; over the bare picture a dark one.
     const STYLE = `
         .player-skip {
-            position: absolute; right: 24px; bottom: 84px; z-index: 60;
-            display: flex; align-items: stretch; gap: 4px;
-            pointer-events: auto; font: 600 15px/1.2 system-ui, sans-serif;
+            position: absolute; right: var(--player-skip-right, 14px); bottom: 10px; z-index: 2147483630;
+            display: flex; align-items: stretch; gap: 4px; height: 36px; box-sizing: border-box !important;
+            pointer-events: auto; font: 600 13px/1.2 Inter, system-ui, "Segoe UI", sans-serif;
             animation: playerSkipIn 200ms cubic-bezier(0.16, 1, 0.3, 1);
         }
-        .player-skip[hidden] { display: none !important; }
+        .player-skip[hidden], .player-skip__close[hidden] { display: none !important; }
         .player-skip__action, .player-skip__close {
-            position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 8px;
-            border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 10px;
-            background: rgba(15, 15, 18, 0.86); color: #fff;
+            position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 6px;
+            margin: 0; border: 0; border-radius: 8px; box-sizing: border-box !important;
+            background: rgba(18, 18, 21, 0.72); color: #f4f4f5;
             backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
             font: inherit; cursor: var(--cursor-pointer, pointer);
-            transition: background-color 160ms ease, border-color 160ms ease;
+            transition: background-color 120ms cubic-bezier(.2, .8, .2, 1), transform 80ms ease;
         }
-        .player-skip__action { padding: 11px 18px; }
-        .player-skip__close { padding: 0 12px; font-size: 18px; line-height: 1; }
-        .player-skip__action:hover, .player-skip__close:hover { background: rgba(40, 40, 46, 0.92); border-color: rgba(255, 255, 255, 0.3); }
-        .player-skip__action:focus-visible, .player-skip__close:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-        .player-skip__action svg { width: 18px; height: 18px; flex: none; }
-        .player-skip__label { position: relative; }
+        .controls-visible > .player-skip .player-skip__action, .controls-visible > .player-skip .player-skip__close {
+            background: rgba(255, 255, 255, 0.12); backdrop-filter: none; -webkit-backdrop-filter: none;
+        }
+        .player-skip__action { padding: 0 12px; }
+        .player-skip__close { padding: 0 10px; font-size: 18px; line-height: 1; }
+        .player-skip__action:hover, .player-skip__close:hover,
+        .controls-visible > .player-skip .player-skip__action:hover,
+        .controls-visible > .player-skip .player-skip__close:hover { background: rgba(255, 255, 255, 0.2); }
+        .player-skip__action:active, .player-skip__close:active { transform: scale(.96); }
+        .player-skip__action:focus-visible, .player-skip__close:focus-visible { outline: 2px solid #f4f4f5; outline-offset: 2px; }
+        .player-skip__action svg { width: 20px; height: 20px; flex: none; order: 2; }
+        .player-skip__label { position: relative; white-space: nowrap; }
         .player-skip__progress {
             position: absolute; inset: 0; transform-origin: left center; transform: scaleX(var(--player-skip-progress, 0));
             background: rgba(255, 255, 255, 0.18); pointer-events: none;
         }
-        @keyframes playerSkipIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-        @media (max-width: 640px) { .player-skip { right: 12px; bottom: 72px; font-size: 13px; } }
-        @media (prefers-reduced-motion: reduce) { .player-skip { animation: none; } }
+        @keyframes playerSkipIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+        /* A narrow player has no room in the row: the button waits above the bar. */
+        @media (max-width: 600px) {
+            .player-skip { right: 8px; bottom: 8px; height: 32px; font-size: 12px; }
+            .controls-visible > .player-skip { bottom: 58px; }
+        }
+        @media (prefers-reduced-motion: reduce) { .player-skip { animation: none; } .player-skip__action, .player-skip__close { transition: none; } }
     `;
-    const SKIP_ICON = '<svg data-icon="SKIP" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M3 4.3C3 3.3 3.9 2.7 4.7 3.3L12.2 8.9C13 9.5 13 10.5 12.2 11.1L4.7 16.7C3.9 17.3 3 16.7 3 15.7ZM14.8 3H15.2A0.8 0.8 0 0 1 16 3.8V16.2A0.8 0.8 0 0 1 15.2 17H14.8A0.8 0.8 0 0 1 14 16.2V3.8A0.8 0.8 0 0 1 14.8 3Z"/></svg>';
+    const SKIP_ICON = '<svg data-icon="SKIP_INTRO" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.5 5.5L9.5 10L3.5 14.5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.5 5.5L16.5 10L10.5 14.5Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10.5 5.5L16.5 10L10.5 14.5Z"/></svg>';
 
     function readStorage() {
         return new Promise(resolve => {
@@ -111,8 +124,9 @@
      * @param {() => void} options.goNext opens the next episode the way the player's own arrow does
      * @param {() => boolean} [options.isBlocked] true in a broadcast or a watch room: nothing automatic
      * @param {(key: string, fallback: string) => string} [options.t]
+     * @param {(segments: object|null) => void} [options.onSegments] the episode's segments changed (chapters on the bar)
      */
-    function create({ container, getVideo, hasNext, goNext, isBlocked = () => false, t = (_key, fallback) => fallback }) {
+    function create({ container, getVideo, hasNext, goNext, isBlocked = () => false, t = (_key, fallback) => fallback, onSegments = () => {} }) {
         const doc = container.ownerDocument;
         if (!doc.getElementById(STYLE_ID)) {
             const style = doc.createElement('style');
@@ -267,6 +281,7 @@
                 autoSkipped = new Set();
                 hide();
                 refresh();
+                onSegments(episodic ? segments : null);
             },
             /** The episode changed: forget what was offered for the previous one. */
             reset() {
@@ -274,7 +289,16 @@
                 dismissed = new Set();
                 autoSkipped = new Set();
                 hide();
+                onSegments(null);
             },
+            /** Presses the button shown now (the S key); false when nothing is offered. */
+            performCurrent() {
+                if (!current || root.hidden) return false;
+                perform();
+                return true;
+            },
+            getSegments: () => (episodic ? segments : null),
+            isAnime: () => anime,
             /** A seek back before a segment offers it again. */
             seeked(time) {
                 for (const kind of ['intro', 'recap', 'credits']) {

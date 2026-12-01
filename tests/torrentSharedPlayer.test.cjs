@@ -42,14 +42,13 @@ const { chromium } = require('playwright');
         assert.equal(await page.evaluate(() => testVideo.controls), false);
         assert.equal(await page.evaluate(() => testVideo.autoplay), false);
         await page.getByTitle('Настройки', { exact: true }).click();
-        await page.getByRole('menuitem', { name: /Озвучка/ }).click();
+        await page.getByRole('tab', { name: /Озвучка/ }).click();
         await page.getByRole('menuitemradio', { name: 'English', exact: true }).click();
         assert.equal(await page.evaluate(() => testVideo._movieExtensionHls.audioTrack), 1);
-        await page.locator('.player-settings-menu__back').click();
-        await page.getByRole('menuitem', { name: /Субтитры/ }).click();
+        await page.getByRole('tab', { name: /Субтитры/ }).click();
         await page.getByRole('menuitemradio', { name: 'Русские', exact: true }).click();
         assert.equal(await page.evaluate(() => testVideo._movieExtensionHls.subtitleTrack), 0);
-        await page.getByRole('menuitemradio', { name: 'Откл', exact: true }).click();
+        await page.getByRole('menuitemradio', { name: 'Выкл', exact: true }).click();
         assert.equal(await page.evaluate(() => testVideo._movieExtensionHls.subtitleDisplay), false);
         assert.equal(await page.evaluate(() => _iframeGhostPlayer._getCurrentUrl()), 'http://localhost/current/master.m3u8');
         const result = await page.evaluate(() => {

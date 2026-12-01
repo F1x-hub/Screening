@@ -90,113 +90,8 @@
     <!-- Video Player Modal -->
     <div id="videoPlayerModal" class="modal-overlay movie-details-modal-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="videoTitle" tabindex="-1">
         <div class="player-workspace" id="playerWorkspace">
-        <div class="modal video-modal">
-            <div class="modal-header video-header">
-                <div class="video-heading">
-                    <span class="video-heading__mark" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" fill="none"><path d="M8.75 7.55v8.9L16.2 12 8.75 7.55Z" fill="currentColor"/><circle cx="12" cy="12" r="9.25" stroke="currentColor" stroke-width="1.5"/></svg>
-                    </span>
-                    <div class="video-heading__text-group">
-                        <h2 class="modal-title" id="videoTitle" data-i18n="movie_details.watch_movie">Watch Movie</h2>
-                        <div class="video-subtitle" id="videoSubtitle" style="display: none;"></div>
-                    </div>
-                </div>
-                <div class="video-header__actions">
-                    <div class="watch-room-controls" id="watchRoomControls" role="group" aria-label="Совместный просмотр">
-                        <button class="player-nav-btn watch-room-controls__button" id="createWatchRoomBtn" type="button" data-watch-room-action="create" title="Создать комнату совместного просмотра">
-                            <svg data-icon="PLUS" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 4V16M4 10H16"/></svg><span class="player-nav-btn__label">Создать</span>
-                        </button>
-                        <button class="player-nav-btn watch-room-controls__button" id="joinWatchRoomBtn" type="button" data-watch-room-action="join" title="Войти в комнату по коду приглашения" aria-expanded="false" aria-controls="watchRoomInvitePopover" aria-haspopup="dialog">
-                            <svg data-icon="LOGIN" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3H14A3 3 0 0 1 17 6V14A3 3 0 0 1 14 17H12M3 10H11M7.6 6.4L11.2 10L7.6 13.6"/></svg><span class="player-nav-btn__label">Войти</span>
-                        </button>
-                        <button class="player-nav-btn watch-room-controls__button" id="copyWatchRoomCodeBtn" type="button" data-watch-room-action="copy-code" title="Показать код приглашения" aria-expanded="false" aria-controls="watchRoomInvitePopover" aria-haspopup="dialog" hidden>
-                            <svg data-icon="COPY" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 13H5A2 2 0 0 1 3 11V5A2 2 0 0 1 5 3H11A2 2 0 0 1 13 5V6"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10.5 8H15.5A2.5 2.5 0 0 1 18 10.5V15.5A2.5 2.5 0 0 1 15.5 18H10.5A2.5 2.5 0 0 1 8 15.5V10.5A2.5 2.5 0 0 1 10.5 8Z"/></svg><span class="player-nav-btn__label">Код</span>
-                        </button>
-                        <button class="player-nav-btn watch-room-controls__button" id="watchRoomMembersBtn" type="button" data-watch-room-action="toggle-members" title="Участники комнаты" aria-expanded="false" aria-controls="watchRoomMembersPopover" hidden>
-                            <svg data-icon="USERS" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M7.5 2.5A3.5 3.5 0 1 0 7.5 9.5A3.5 3.5 0 1 0 7.5 2.5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 12C10.4 12 12.4 13.6 13 16C13.1 16.6 12.7 17 12.1 17H2.9C2.3 17 1.9 16.6 2 16C2.6 13.6 4.6 12 7.5 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.4 3.2A3 3 0 0 1 13.4 8.8M15.6 12.4C17.2 13.2 18 14.6 18.2 16.4"/></svg><span class="player-nav-btn__label" id="watchRoomParticipantCount">0</span>
-                        </button>
-                        <button class="player-nav-btn watch-room-controls__button" id="leaveWatchRoomBtn" type="button" data-watch-room-action="leave" title="Выйти из комнаты" hidden>
-                            <svg data-icon="LOGOUT" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 3H6A3 3 0 0 0 3 6V14A3 3 0 0 0 6 17H8M9 10H17M13.6 6.4L17.2 10L13.6 13.6"/></svg><span class="player-nav-btn__label" id="leaveWatchRoomLabel">Выйти</span>
-                        </button>
-                        <button class="player-nav-btn watch-room-controls__button" id="extendWatchRoomBtn" type="button" data-watch-room-action="extend" title="Продлить комнату на 2 часа" hidden>
-                            <svg data-icon="TIMER" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 5A6 6 0 1 0 10 17A6 6 0 1 0 10 5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 8V11M10 2V4M15.6 4.6L16.4 5.4"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M8 1H12A1 1 0 0 1 13 2V2A1 1 0 0 1 12 3H8A1 1 0 0 1 7 2V2A1 1 0 0 1 8 1Z"/></svg><span class="player-nav-btn__label">Продлить</span>
-                        </button>
-                        <button class="player-nav-btn watch-room-controls__button" id="resumeWatchRoomPlaybackBtn" type="button" data-watch-room-action="resume-playback" title="Браузер не дал запустить видео автоматически" hidden>
-                            <svg data-icon="PLAY" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3.9C5 2.9 5.9 2.3 6.7 2.9L16.2 8.9C17 9.5 17 10.5 16.2 11.1L6.7 17.1C5.9 17.7 5 17.1 5 16.1Z"/></svg><span class="player-nav-btn__label">Включить просмотр</span>
-                        </button>
-                        <span class="watch-room-controls__status" id="watchRoomStatus" role="status" aria-live="polite"></span>
-                        <div class="watch-room-members-popover" id="watchRoomMembersPopover" role="dialog" aria-label="Участники комнаты" hidden>
-                            <div class="watch-room-members-popover__title">В комнате</div>
-                            <ul class="watch-room-members-popover__list" id="watchRoomMembersList"></ul>
-                        </div>
-                        <form class="watch-room-members-popover watch-room-invite-popover" id="watchRoomInvitePopover" role="dialog" aria-labelledby="watchRoomInviteTitle" novalidate hidden>
-                            <div class="watch-room-members-popover__title" id="watchRoomInviteTitle">Код приглашения</div>
-                            <p class="watch-room-invite-popover__hint" id="watchRoomInviteHint"></p>
-                            <input class="watch-room-invite-popover__input" id="watchRoomInviteInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200" aria-labelledby="watchRoomInviteTitle" aria-describedby="watchRoomInviteHint watchRoomInviteError">
-                            <p class="watch-room-invite-popover__error" id="watchRoomInviteError" role="alert" hidden></p>
-                            <div class="watch-room-invite-popover__actions">
-                                <button class="watch-room-invite-popover__button" id="watchRoomInviteCancelBtn" type="button" data-watch-room-action="close-invite">Отмена</button>
-                                <button class="watch-room-invite-popover__button watch-room-invite-popover__button--primary" id="watchRoomInviteSubmitBtn" type="submit">Войти</button>
-                            </div>
-                        </form>
-                    </div>
-                    <div class="player-nav-controls" id="playerNavControls" style="display: none;" role="group" aria-label="Навигация по сериям">
-                        <button class="player-nav-btn player-nav-btn--prev" id="playerPrevEpisodeBtn" type="button" aria-label="Предыдущая серия" title="Предыдущая серия" data-action="player-prev-episode" disabled>
-                            <svg data-icon="CHEVRON_LEFT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12.5 5L7.5 10L12.5 15"/></svg>
-                            <span class="player-nav-btn__label">Предыдущая</span>
-                        </button>
-                        <button class="player-nav-btn player-nav-btn--episodes" id="playerEpisodesListBtn" type="button" aria-label="Выбор серии" title="Выбор серии" aria-expanded="false" aria-controls="playerEpisodePickerPopover" aria-haspopup="dialog" data-action="toggle-episode-picker">
-                            <svg data-icon="LIST" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M4 3.5A1.5 1.5 0 1 0 4 6.5A1.5 1.5 0 1 0 4 3.5ZM4 8.5A1.5 1.5 0 1 0 4 11.5A1.5 1.5 0 1 0 4 8.5ZM4 13.5A1.5 1.5 0 1 0 4 16.5A1.5 1.5 0 1 0 4 13.5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H17M9 10H17M9 15H17"/></svg>
-                            <span class="player-nav-btn__label" id="playerEpisodesListBtnLabel">Серии</span>
-                        </button>
-                        <button class="player-nav-btn player-nav-btn--next" id="playerNextEpisodeBtn" type="button" aria-label="Следующая серия" title="Следующая серия" data-action="player-next-episode" disabled>
-                            <span class="player-nav-btn__label">Следующая</span>
-                            <svg data-icon="CHEVRON_RIGHT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 5L12.5 10L7.5 15"/></svg>
-                        </button>
-                    </div>
-                    <button class="modal-close player-minimize-btn" id="minimizeVideoBtn" type="button" aria-label="Свернуть плеер" title="Свернуть плеер">
-                        <svg data-icon="MINUS" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10H16"/></svg>
-                    </button>
-                    <button class="modal-close" id="closeVideoBtn" type="button" data-dialog-initial-focus aria-label="Закрыть плеер" title="Закрыть плеер (Esc)">
-                        <svg data-icon="CLOSE" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg>
-                    </button>
-                </div>
-            </div>
-            <!-- Compact Season/Episode Picker (Phase 5B) -->
-            <div class="popover-surface player-episode-picker" id="playerEpisodePickerPopover" role="dialog" aria-modal="false" aria-label="Выбор сезона и серии" style="display: none;">
-                <div class="player-episode-picker__header">
-                    <span class="player-episode-picker__title">Выбор серии</span>
-                    <button class="player-episode-picker__close" id="playerEpisodePickerCloseBtn" type="button" aria-label="Закрыть выбор серии" title="Закрыть">
-                        <svg data-icon="CLOSE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg>
-                    </button>
-                </div>
-                <div class="player-episode-picker__body">
-                    <div class="player-episode-picker__section" id="pickerSeasonsSection">
-                        <div class="player-episode-picker__label">Сезон</div>
-                        <div class="player-episode-picker__seasons" id="pickerSeasonsList" role="tablist" aria-label="Сезоны"></div>
-                    </div>
-                    <div class="player-episode-picker__section">
-                        <div class="player-episode-picker__episodes-head">
-                            <div class="player-episode-picker__label" id="pickerEpisodesLabel" aria-live="polite">Серия</div>
-                            <div class="player-episode-picker__search" hidden>
-                                <input class="player-episode-picker__search-input" id="pickerEpisodeSearch" type="number" inputmode="numeric" min="1" placeholder="№" aria-label="Серия по номеру: Enter — открыть" aria-describedby="pickerEpisodeSearchHint">
-                            </div>
-                        </div>
-                        <div class="player-episode-picker__hint" id="pickerEpisodeSearchHint" role="status" aria-live="polite" hidden></div>
-                        <div class="player-episode-picker__ranges" id="pickerEpisodeRanges" role="group" aria-label="Диапазоны серий" hidden></div>
-                        <div class="player-episode-picker__episodes" id="pickerEpisodesList" role="group" aria-label="Серии"></div>
-                    </div>
-                </div>
-            </div>
+        <div class="modal video-modal cinema">
             <div class="modal-body video-body">
-                <div class="source-toolbar">
-                    <span class="source-toolbar__label" id="sourceToolbarLabel">Источник</span>
-                    <div class="source-buttons-container" id="sourceButtonsContainer" role="toolbar" aria-label="Источники видео" aria-controls="videoContainer"></div>
-                    <label class="source-toolbar__dub" id="sourceDubControl" hidden>
-                        <span class="source-toolbar__dub-label">Озвучка</span>
-                        <select class="source-toolbar__dub-select" id="sourceDubSelect" aria-controls="videoContainer"></select>
-                    </label>
-                </div>
                 <div class="player-source-guidance" id="playerSourceGuidance" style="display: none;" role="status" aria-live="polite">
                     <span class="player-source-guidance__icon" aria-hidden="true">
                         <svg data-icon="INFO" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 3H14A3 3 0 0 1 17 6V14A3 3 0 0 1 14 17H6A3 3 0 0 1 3 14V6A3 3 0 0 1 6 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 10V13.4"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 5.5A1.3 1.3 0 1 0 10 8.1A1.3 1.3 0 1 0 10 5.5Z"/></svg>
@@ -229,82 +124,242 @@
                         <b>Выберите раздачу</b>
                         <span>Фильм начнётся здесь, а загрузка будет видна в панели.</span>
                     </div>
+                    <!-- «Кинозал»: the title, the episode switch and the source sit in the picture; they fade with the player's controls. -->
+                    <div class="modal-header video-header cinema-top" id="playerTopBar">
+                        <div class="video-heading cinema-top__title">
+                            <h2 class="modal-title" id="videoTitle" data-i18n="movie_details.watch_movie">Watch Movie</h2>
+                            <div class="video-subtitle" id="videoSubtitle" style="display: none;"></div>
+                            <div class="player-nav-controls" id="playerNavControls" style="display: none;" role="group" aria-label="Навигация по сериям">
+                                <button class="player-nav-btn player-nav-btn--prev" id="playerPrevEpisodeBtn" type="button" aria-label="Предыдущая серия" title="Предыдущая серия" data-action="player-prev-episode" disabled>
+                                    <svg data-icon="CHEVRON_LEFT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12.5 5L7.5 10L12.5 15"/></svg>
+                                    <span class="player-nav-btn__label">Предыдущая</span>
+                                </button>
+                                <button class="player-nav-btn player-nav-btn--episodes" id="playerEpisodesListBtn" type="button" aria-label="Выбор серии" title="Выбор серии" aria-expanded="false" aria-controls="playerEpisodePickerPopover" aria-haspopup="dialog" data-action="toggle-episode-picker">
+                                    <svg data-icon="LIST" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M4 3.5A1.5 1.5 0 1 0 4 6.5A1.5 1.5 0 1 0 4 3.5ZM4 8.5A1.5 1.5 0 1 0 4 11.5A1.5 1.5 0 1 0 4 8.5ZM4 13.5A1.5 1.5 0 1 0 4 16.5A1.5 1.5 0 1 0 4 13.5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H17M9 10H17M9 15H17"/></svg>
+                                    <span class="player-nav-btn__label" id="playerEpisodesListBtnLabel">Серии</span>
+                                </button>
+                                <button class="player-nav-btn player-nav-btn--next" id="playerNextEpisodeBtn" type="button" aria-label="Следующая серия" title="Следующая серия" data-action="player-next-episode" disabled>
+                                    <span class="player-nav-btn__label">Следующая</span>
+                                    <svg data-icon="CHEVRON_RIGHT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 5L12.5 10L7.5 15"/></svg>
+                                </button>
+                            </div>
+                            <div class="source-toolbar">
+                                <span class="source-toolbar__label" id="sourceToolbarLabel">Источник</span>
+                                <div class="source-buttons-container" id="sourceButtonsContainer" role="toolbar" aria-label="Источники видео" aria-controls="videoContainer"></div>
+                                <label class="source-toolbar__dub" id="sourceDubControl" hidden>
+                                    <span class="source-toolbar__dub-label">Озвучка</span>
+                                    <select class="source-toolbar__dub-select" id="sourceDubSelect" aria-controls="videoContainer"></select>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="video-header__actions cinema-top__actions">
+                            <!-- «Скачано 38%»: the torrent's download while it plays; a press opens its small window. -->
+                            <div class="torrent-download-pill" id="torrentDownloadPillGroup" hidden>
+                                <button type="button" class="torrent-download-pill__button" id="torrentDownloadPill" aria-expanded="false" aria-controls="torrentDownloadPopover" aria-haspopup="dialog">
+                                    <span class="torrent-download-pill__ring" id="torrentDownloadPillRing" aria-hidden="true"></span><span id="torrentDownloadPillLabel">Скачано 0%</span>
+                                </button>
+                                <div class="torrent-download-popover popover-surface" id="torrentDownloadPopover" role="dialog" aria-labelledby="torrentDownloadPopoverFilm" hidden>
+                                    <div class="torrent-download-popover__head">
+                                        <b id="torrentDownloadPopoverFilm"></b>
+                                        <small class="torrent-download-popover__title" id="torrentDownloadPopoverTitle"></small>
+                                    </div>
+                                    <div class="torrent-download-popover__bar" aria-hidden="true"><i id="torrentDownloadPopoverBar"></i></div>
+                                    <small class="torrent-download-popover__meta" id="torrentDownloadPopoverMeta"></small>
+                                    <small class="torrent-download-popover__meta">Загрузка продолжится, даже если закрыть плеер.</small>
+                                    <div class="torrent-download-popover__actions">
+                                        <button type="button" data-torrent-pill-action="pause" id="torrentDownloadPopoverPause">Пауза</button>
+                                        <button type="button" data-torrent-pill-action="delete">Удалить</button>
+                                        <button type="button" class="torrent-download-popover__all" data-torrent-pill-action="downloads">Все загрузки<svg data-icon="CHEVRON_RIGHT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 5L12.5 10L7.5 15"/></svg></button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="cinema-together">
+                                <button class="cinema-together__btn" id="watchRoomTogetherBtn" type="button" aria-expanded="false" aria-controls="watchRoomControls" aria-haspopup="dialog">
+                                    <svg data-icon="USERS" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M7.5 2.5A3.5 3.5 0 1 0 7.5 9.5A3.5 3.5 0 1 0 7.5 2.5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 12C10.4 12 12.4 13.6 13 16C13.1 16.6 12.7 17 12.1 17H2.9C2.3 17 1.9 16.6 2 16C2.6 13.6 4.6 12 7.5 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.4 3.2A3 3 0 0 1 13.4 8.8M15.6 12.4C17.2 13.2 18 14.6 18.2 16.4"/></svg><span id="watchRoomTogetherLabel">Вместе</span>
+                                </button>
+                                <div class="watch-room-controls cinema-room-panel popover-surface" id="watchRoomControls" role="dialog" aria-labelledby="watchRoomPanelTitle" hidden>
+                                    <div class="cinema-room-panel__title" id="watchRoomPanelTitle">Смотреть вместе</div>
+                                    <p class="cinema-room-panel__hint" id="watchRoomPanelHint">Пауза, перемотка и серия общие для всех. Звук, субтитры и качество у каждого свои.</p>
+                                    <button class="player-nav-btn watch-room-controls__button" id="createWatchRoomBtn" type="button" data-watch-room-action="create" title="Создать комнату совместного просмотра">
+                                        <svg data-icon="PLUS" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 4V16M4 10H16"/></svg><span class="player-nav-btn__label">Создать комнату</span>
+                                    </button>
+                                    <button class="player-nav-btn watch-room-controls__button" id="joinWatchRoomBtn" type="button" data-watch-room-action="join" title="Войти в комнату по коду приглашения" aria-expanded="false" aria-controls="watchRoomInvitePopover" aria-haspopup="dialog">
+                                        <svg data-icon="LOGIN" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3H14A3 3 0 0 1 17 6V14A3 3 0 0 1 14 17H12M3 10H11M7.6 6.4L11.2 10L7.6 13.6"/></svg><span class="player-nav-btn__label">Войти</span>
+                                    </button>
+                                    <button class="player-nav-btn watch-room-controls__button" id="copyWatchRoomCodeBtn" type="button" data-watch-room-action="copy-code" title="Показать код приглашения" aria-expanded="false" aria-controls="watchRoomInvitePopover" aria-haspopup="dialog" hidden>
+                                        <svg data-icon="COPY" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 13H5A2 2 0 0 1 3 11V5A2 2 0 0 1 5 3H11A2 2 0 0 1 13 5V6"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10.5 8H15.5A2.5 2.5 0 0 1 18 10.5V15.5A2.5 2.5 0 0 1 15.5 18H10.5A2.5 2.5 0 0 1 8 15.5V10.5A2.5 2.5 0 0 1 10.5 8Z"/></svg><span class="player-nav-btn__label">Код</span>
+                                    </button>
+                                    <button class="player-nav-btn watch-room-controls__button" id="watchRoomMembersBtn" type="button" data-watch-room-action="toggle-members" title="Участники комнаты" aria-expanded="false" aria-controls="watchRoomMembersPopover" hidden>
+                                        <svg data-icon="USERS" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M7.5 2.5A3.5 3.5 0 1 0 7.5 9.5A3.5 3.5 0 1 0 7.5 2.5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 12C10.4 12 12.4 13.6 13 16C13.1 16.6 12.7 17 12.1 17H2.9C2.3 17 1.9 16.6 2 16C2.6 13.6 4.6 12 7.5 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.4 3.2A3 3 0 0 1 13.4 8.8M15.6 12.4C17.2 13.2 18 14.6 18.2 16.4"/></svg><span class="player-nav-btn__label" id="watchRoomParticipantCount">0</span>
+                                    </button>
+                                    <button class="player-nav-btn watch-room-controls__button" id="leaveWatchRoomBtn" type="button" data-watch-room-action="leave" title="Выйти из комнаты" hidden>
+                                        <svg data-icon="LOGOUT" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 3H6A3 3 0 0 0 3 6V14A3 3 0 0 0 6 17H8M9 10H17M13.6 6.4L17.2 10L13.6 13.6"/></svg><span class="player-nav-btn__label" id="leaveWatchRoomLabel">Выйти</span>
+                                    </button>
+                                    <button class="player-nav-btn watch-room-controls__button" id="extendWatchRoomBtn" type="button" data-watch-room-action="extend" title="Продлить комнату на 2 часа" hidden>
+                                        <svg data-icon="TIMER" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 5A6 6 0 1 0 10 17A6 6 0 1 0 10 5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 8V11M10 2V4M15.6 4.6L16.4 5.4"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M8 1H12A1 1 0 0 1 13 2V2A1 1 0 0 1 12 3H8A1 1 0 0 1 7 2V2A1 1 0 0 1 8 1Z"/></svg><span class="player-nav-btn__label">Продлить на 2 часа</span>
+                                    </button>
+                                    <button class="player-nav-btn watch-room-controls__button" id="resumeWatchRoomPlaybackBtn" type="button" data-watch-room-action="resume-playback" title="Браузер не дал запустить видео автоматически" hidden>
+                                        <svg data-icon="PLAY" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3.9C5 2.9 5.9 2.3 6.7 2.9L16.2 8.9C17 9.5 17 10.5 16.2 11.1L6.7 17.1C5.9 17.7 5 17.1 5 16.1Z"/></svg><span class="player-nav-btn__label">Включить просмотр</span>
+                                    </button>
+                                    <span class="watch-room-controls__status" id="watchRoomStatus" role="status" aria-live="polite"></span>
+                                    <div class="watch-room-members-popover" id="watchRoomMembersPopover" role="dialog" aria-label="Участники комнаты" hidden>
+                                        <div class="watch-room-members-popover__title">В комнате</div>
+                                        <ul class="watch-room-members-popover__list" id="watchRoomMembersList"></ul>
+                                    </div>
+                                    <form class="watch-room-members-popover watch-room-invite-popover" id="watchRoomInvitePopover" role="dialog" aria-labelledby="watchRoomInviteTitle" novalidate hidden>
+                                        <div class="watch-room-members-popover__title" id="watchRoomInviteTitle">Код приглашения</div>
+                                        <p class="watch-room-invite-popover__hint" id="watchRoomInviteHint"></p>
+                                        <input class="watch-room-invite-popover__input" id="watchRoomInviteInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200" aria-labelledby="watchRoomInviteTitle" aria-describedby="watchRoomInviteHint watchRoomInviteError">
+                                        <p class="watch-room-invite-popover__error" id="watchRoomInviteError" role="alert" hidden></p>
+                                        <div class="watch-room-invite-popover__actions">
+                                            <button class="watch-room-invite-popover__button" id="watchRoomInviteCancelBtn" type="button" data-watch-room-action="close-invite">Отмена</button>
+                                            <button class="watch-room-invite-popover__button watch-room-invite-popover__button--primary" id="watchRoomInviteSubmitBtn" type="submit">Войти</button>
+                                        </div>
+                                    </form>
+                                </div>
+                            </div>
+                            <button class="modal-close player-minimize-btn" id="minimizeVideoBtn" type="button" aria-label="Свернуть плеер" title="Свернуть плеер">
+                                <svg data-icon="FULLSCREEN" class="player-minimize-btn__expand" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7V5A2 2 0 0 1 5 3H7M13 3H15A2 2 0 0 1 17 5V7M17 13V15A2 2 0 0 1 15 17H13M7 17H5A2 2 0 0 1 3 15V13"/></svg><svg data-icon="MINUS" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10H16"/></svg>
+                            </button>
+                            <button class="modal-close" id="closeVideoBtn" type="button" data-dialog-initial-focus aria-label="Закрыть плеер" title="Закрыть плеер (Esc)">
+                                <svg data-icon="CLOSE" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg>
+                            </button>
+                        </div>
+                    </div>
+                    <!-- The torrent is just a source: its releases open over the picture. -->
+                    <section class="torrent-source-panel" id="torrentSourcePanel" hidden aria-label="Торрент-раздачи" tabindex="-1">
+                        <header class="torrent-source-panel__header">
+                            <button class="torrent-back" type="button" data-torrent-view="picks" aria-label="Назад к трём раздачам"><svg data-icon="CHEVRON_LEFT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12.5 5L7.5 10L12.5 15"/></svg><span>Назад</span></button>
+                            <h3 class="torrent-all-title" id="torrentAllTitle">Все раздачи</h3>
+                            <div class="torrent-hello">
+                                <h3 class="torrent-hello__title">Смотреть через торрент</h3>
+                                <p class="torrent-hello__text">Фильм скачивается на компьютер и начинает играть почти сразу, не дожидаясь конца загрузки.</p>
+                            </div>
+                            <div class="torrent-panel-tabs" role="tablist" aria-label="Раздел панели">
+                                <button class="torrent-panel-tab" id="torrentTabSources" type="button" role="tab" aria-selected="true" aria-controls="torrentSourcesPane" data-torrent-tab="sources">Раздачи <span class="torrent-panel-tab__count" data-torrent-tab-count></span></button>
+                                <button class="torrent-panel-tab" id="torrentTabDownloads" type="button" role="tab" aria-selected="false" aria-controls="torrentDownloadLibrary" tabindex="-1" data-torrent-tab="downloads">Загрузки <span class="torrent-panel-tab__count" data-torrent-tab-count></span></button>
+                            </div>
+                            <button class="torrent-panel-icon" id="torrentSourceSearchBtn" type="button" hidden aria-label="Искать раздачи заново" title="Искать заново">
+                                <svg data-icon="REFRESH" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg>
+                            </button>
+                            <button class="torrent-panel-icon" id="torrentSourceCloseBtn" type="button" aria-label="Закрыть панель раздач" title="Закрыть">
+                                <svg data-icon="CLOSE" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg>
+                            </button>
+                        </header>
+                        <div class="torrent-panel-progress" aria-hidden="true"><span></span></div>
+                        <div class="torrent-source-panel__status" id="torrentSourceStatus" role="status" aria-live="polite"></div>
+                        <section class="torrent-prep-card" id="torrentPrepCard" hidden aria-labelledby="torrentPrepTitle" aria-live="polite">
+                            <h4 class="torrent-prep-card__title" id="torrentPrepTitle">Готовим просмотр</h4>
+                            <ol class="torrent-prep-card__steps" id="torrentPrepSteps"></ol>
+                            <p class="torrent-prep-card__note" id="torrentPrepNote"></p>
+                            <div class="torrent-prep-card__actions">
+                                <button type="button" data-torrent-prep-other>Выбрать другую раздачу</button>
+                            </div>
+                        </section>
+                        <section class="torrent-playback-status" id="torrentPlaybackStatus" hidden aria-labelledby="torrentPlaybackTitle"></section>
+                        <div class="torrent-download-current" id="torrentCurrentDownload" hidden aria-label="Текущая загрузка"></div>
+                        <section class="torrent-file-picker" id="torrentFilePicker" hidden aria-labelledby="torrentFilePickerTitle" tabindex="-1">
+                            <div class="torrent-file-picker__heading">
+                                <button class="torrent-panel-icon" type="button" data-torrent-files-cancel aria-label="Назад к раздачам" title="Назад к раздачам">
+                                    <svg data-icon="CHEVRON_LEFT" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12.5 5L7.5 10L12.5 15"/></svg>
+                                </button>
+                                <h4 id="torrentFilePickerTitle">Выберите файл</h4>
+                            </div>
+                            <p data-torrent-files-hint></p>
+                            <div class="torrent-file-picker__list" data-torrent-files-list role="list" aria-label="Видеофайлы раздачи"></div>
+                        </section>
+                        <div class="torrent-panel-pane" id="torrentSourcesPane" role="tabpanel" aria-labelledby="torrentTabSources">
+                            <div class="torrent-source-controls" id="torrentSourceControls" hidden>
+                                <div class="torrent-source-controls__filters" role="group" aria-label="Фильтр качества">
+                                    <button class="torrent-quality-chip filter-choice is-active" aria-pressed="true" type="button" data-quality-filter="all">Все</button>
+                                    <button class="torrent-quality-chip filter-choice" aria-pressed="false" type="button" data-quality-filter="4k">4K</button>
+                                    <button class="torrent-quality-chip filter-choice" aria-pressed="false" type="button" data-quality-filter="2k">2K</button>
+                                    <button class="torrent-quality-chip filter-choice" aria-pressed="false" type="button" data-quality-filter="1080p">1080p</button>
+                                    <button class="torrent-quality-chip filter-choice" aria-pressed="false" type="button" data-quality-filter="720p">720p</button>
+                                    <button class="torrent-quality-chip filter-choice" aria-pressed="false" type="button" data-quality-filter="sd">SD</button>
+                                </div>
+                                <div class="torrent-source-controls__selects">
+                                    <label class="torrent-source-controls__sort" for="torrentSourceLanguageFilter">
+                                        <span class="sort-control__label--sr-only">Язык</span>
+                                        <select id="torrentSourceLanguageFilter">
+                                            <option value="all">Все языки</option>
+                                            <option value="ru">Русская озвучка</option>
+                                            <option value="en">Английская озвучка</option>
+                                            <option value="bilingual">RU + EN</option>
+                                            <option value="unknown">Язык не указан</option>
+                                        </select>
+                                    </label>
+                                    <label class="torrent-source-controls__sort">
+                                        <span class="sort-control__label--sr-only">Сортировка</span>
+                                        <select id="torrentSourceSort" data-sort-control>
+                                            <option value="recommended">Рекомендуемые</option>
+                                            <option value="seeders">Сиды: больше</option>
+                                            <option value="quality">Качество: выше</option>
+                                            <option value="size-asc">Размер: меньше</option>
+                                            <option value="size-desc">Размер: больше</option>
+                                        </select>
+                                    </label>
+                                </div>
+                            </div>
+                            <div class="torrent-source-list" id="torrentSourceList" role="list" aria-label="Список торрент-раздач"></div>
+                            <p class="torrent-source-note" id="torrentSourceNote" hidden>Надёжность — сколько людей раздают фильм. Чем выше, тем быстрее начнётся и меньше пауз.</p>
+                            <div class="torrent-source-skeleton" id="torrentSourceSkeleton" hidden aria-hidden="true">
+                                <div><span></span><span></span><span></span></div>
+                                <div><span></span><span></span><span></span></div>
+                                <div><span></span><span></span><span></span></div>
+                                <div><span></span><span></span><span></span></div>
+                            </div>
+                        </div>
+                        <section class="torrent-download-library torrent-panel-pane" id="torrentDownloadLibrary" role="tabpanel" hidden aria-labelledby="torrentTabDownloads">
+                            <p class="torrent-download-library__note">Загрузки продолжаются отдельно от страницы.</p>
+                            <div class="torrent-download-list" id="torrentDownloadList" role="list" aria-label="Сохранённые загрузки фильма"></div>
+                        </section>
+                    </section>
+                    <!-- Episodes of the series, inside the picture (Phase 5B picker) -->
+                    <div class="popover-surface player-episode-picker" id="playerEpisodePickerPopover" role="dialog" aria-modal="false" aria-label="Выбор сезона и серии" style="display: none;">
+                        <div class="player-episode-picker__header">
+                            <div class="player-episode-picker__heading">
+                                <span class="player-episode-picker__title" id="pickerSeriesTitle">Выбор серии</span>
+                                <div class="player-episode-picker__label" id="pickerEpisodesLabel" aria-live="polite">Серия</div>
+                            </div>
+                            <div class="player-episode-picker__section" id="pickerSeasonsSection">
+                                <div class="player-episode-picker__label">Сезон</div>
+                                <div class="player-episode-picker__seasons" id="pickerSeasonsList" role="tablist" aria-label="Сезоны"></div>
+                            </div>
+                            <button class="player-episode-picker__close" id="playerEpisodePickerCloseBtn" type="button" aria-label="Закрыть выбор серии" title="Закрыть">
+                                <svg data-icon="CLOSE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg>
+                            </button>
+                        </div>
+                        <div class="player-episode-picker__body">
+                            <div class="player-episode-picker__section">
+                                <div class="player-episode-picker__episodes-head">
+                                    <div class="player-episode-picker__search" hidden>
+                                        <input class="player-episode-picker__search-input" id="pickerEpisodeSearch" type="number" inputmode="numeric" min="1" placeholder="№" aria-label="Серия по номеру: Enter — открыть" aria-describedby="pickerEpisodeSearchHint">
+                                    </div>
+                                </div>
+                                <div class="player-episode-picker__hint" id="pickerEpisodeSearchHint" role="status" aria-live="polite" hidden></div>
+                                <div class="player-episode-picker__ranges" id="pickerEpisodeRanges" role="group" aria-label="Диапазоны серий" hidden></div>
+                                <div class="player-episode-picker__episodes" id="pickerEpisodesList" role="group" aria-label="Серии"></div>
+                            </div>
+                        </div>
+                        <button class="player-episode-picker__foot" id="pickerAutoNextSwitch" type="button" role="switch" aria-checked="true">
+                            <span>Следующая серия сама, после отсчёта на титрах</span>
+                            <span class="player-episode-picker__switch" aria-hidden="true"></span>
+                        </button>
+                    </div>
+                </div>
+                <!-- «Кинозал» minimised: the picture with a row under it (mockup). -->
+                <div class="cinema-mini-bar" id="cinemaMiniBar" hidden>
+                    <div class="cinema-mini-bar__text">
+                        <b id="cinemaMiniTitle"></b>
+                        <small id="cinemaMiniMeta"></small>
+                    </div>
+                    <button class="cinema-mini-bar__button" id="cinemaMiniPlayBtn" type="button" aria-label="Пауза" title="Пауза"><svg data-icon="PAUSE" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5.2 3H6.8A1.2 1.2 0 0 1 8 4.2V15.8A1.2 1.2 0 0 1 6.8 17H5.2A1.2 1.2 0 0 1 4 15.8V4.2A1.2 1.2 0 0 1 5.2 3ZM13.2 3H14.8A1.2 1.2 0 0 1 16 4.2V15.8A1.2 1.2 0 0 1 14.8 17H13.2A1.2 1.2 0 0 1 12 15.8V4.2A1.2 1.2 0 0 1 13.2 3Z"/></svg><svg data-icon="PLAY" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3.9C5 2.9 5.9 2.3 6.7 2.9L16.2 8.9C17 9.5 17 10.5 16.2 11.1L6.7 17.1C5.9 17.7 5 17.1 5 16.1Z"/></svg></button>
+                    <button class="cinema-mini-bar__button" id="cinemaMiniExpandBtn" type="button" aria-label="Развернуть плеер" title="Развернуть"><svg data-icon="FULLSCREEN" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7V5A2 2 0 0 1 5 3H7M13 3H15A2 2 0 0 1 17 5V7M17 13V15A2 2 0 0 1 15 17H13M7 17H5A2 2 0 0 1 3 15V13"/></svg></button>
+                    <button class="cinema-mini-bar__button" id="cinemaMiniCloseBtn" type="button" aria-label="Закрыть плеер" title="Закрыть"><svg data-icon="CLOSE" width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg></button>
                 </div>
             </div>
         </div>
-            <section class="torrent-source-panel" id="torrentSourcePanel" hidden aria-label="Торрент-раздачи" tabindex="-1">
-                <header class="torrent-source-panel__header">
-                    <div class="torrent-panel-tabs" role="tablist" aria-label="Раздел панели">
-                        <button class="torrent-panel-tab" id="torrentTabSources" type="button" role="tab" aria-selected="true" aria-controls="torrentSourcesPane" data-torrent-tab="sources">Раздачи <span class="torrent-panel-tab__count" data-torrent-tab-count></span></button>
-                        <button class="torrent-panel-tab" id="torrentTabDownloads" type="button" role="tab" aria-selected="false" aria-controls="torrentDownloadLibrary" tabindex="-1" data-torrent-tab="downloads">Загрузки <span class="torrent-panel-tab__count" data-torrent-tab-count></span></button>
-                    </div>
-                    <button class="torrent-panel-icon" id="torrentSourceSearchBtn" type="button" hidden aria-label="Искать раздачи заново" title="Искать заново">
-                        <svg data-icon="REFRESH" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg>
-                    </button>
-                    <button class="torrent-panel-icon" id="torrentSourceCloseBtn" type="button" aria-label="Закрыть панель раздач" title="Закрыть">
-                        <svg data-icon="CLOSE" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg>
-                    </button>
-                </header>
-                <div class="torrent-panel-progress" aria-hidden="true"><span></span></div>
-                <div class="torrent-source-panel__status" id="torrentSourceStatus" role="status" aria-live="polite"></div>
-                <section class="torrent-playback-status" id="torrentPlaybackStatus" hidden aria-labelledby="torrentPlaybackTitle"></section>
-                <div class="torrent-download-current" id="torrentCurrentDownload" hidden aria-label="Текущая загрузка"></div>
-                <section class="torrent-file-picker" id="torrentFilePicker" hidden aria-labelledby="torrentFilePickerTitle" tabindex="-1">
-                    <div class="torrent-file-picker__heading">
-                        <button class="torrent-panel-icon" type="button" data-torrent-files-cancel aria-label="Назад к раздачам" title="Назад к раздачам">
-                            <svg data-icon="CHEVRON_LEFT" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12.5 5L7.5 10L12.5 15"/></svg>
-                        </button>
-                        <h4 id="torrentFilePickerTitle">Выберите файл</h4>
-                    </div>
-                    <p data-torrent-files-hint></p>
-                    <div class="torrent-file-picker__list" data-torrent-files-list role="list" aria-label="Видеофайлы раздачи"></div>
-                </section>
-                <div class="torrent-panel-pane" id="torrentSourcesPane" role="tabpanel" aria-labelledby="torrentTabSources">
-                    <div class="torrent-source-controls" id="torrentSourceControls" hidden>
-                        <div class="torrent-source-controls__filters" role="group" aria-label="Фильтр качества">
-                            <button class="torrent-quality-chip filter-choice is-active" aria-pressed="true" type="button" data-quality-filter="all">Все</button>
-                            <button class="torrent-quality-chip filter-choice" aria-pressed="false" type="button" data-quality-filter="4k">4K</button>
-                            <button class="torrent-quality-chip filter-choice" aria-pressed="false" type="button" data-quality-filter="2k">2K</button>
-                            <button class="torrent-quality-chip filter-choice" aria-pressed="false" type="button" data-quality-filter="1080p">1080p</button>
-                            <button class="torrent-quality-chip filter-choice" aria-pressed="false" type="button" data-quality-filter="720p">720p</button>
-                            <button class="torrent-quality-chip filter-choice" aria-pressed="false" type="button" data-quality-filter="sd">SD</button>
-                        </div>
-                        <div class="torrent-source-controls__selects">
-                            <label class="torrent-source-controls__sort" for="torrentSourceLanguageFilter">
-                                <span class="sort-control__label--sr-only">Язык</span>
-                                <select id="torrentSourceLanguageFilter">
-                                    <option value="all">Все языки</option>
-                                    <option value="ru">Русская озвучка</option>
-                                    <option value="en">Английская озвучка</option>
-                                    <option value="bilingual">RU + EN</option>
-                                    <option value="unknown">Язык не указан</option>
-                                </select>
-                            </label>
-                            <label class="torrent-source-controls__sort">
-                                <span class="sort-control__label--sr-only">Сортировка</span>
-                                <select id="torrentSourceSort" data-sort-control>
-                                    <option value="recommended">Рекомендуемые</option>
-                                    <option value="seeders">Сиды: больше</option>
-                                    <option value="quality">Качество: выше</option>
-                                    <option value="size-asc">Размер: меньше</option>
-                                    <option value="size-desc">Размер: больше</option>
-                                </select>
-                            </label>
-                        </div>
-                    </div>
-                    <div class="torrent-source-list" id="torrentSourceList" role="list" aria-label="Список торрент-раздач"></div>
-                    <div class="torrent-source-skeleton" id="torrentSourceSkeleton" hidden aria-hidden="true">
-                        <div><span></span><span></span><span></span></div>
-                        <div><span></span><span></span><span></span></div>
-                        <div><span></span><span></span><span></span></div>
-                        <div><span></span><span></span><span></span></div>
-                    </div>
-                </div>
-                <section class="torrent-download-library torrent-panel-pane" id="torrentDownloadLibrary" role="tabpanel" hidden aria-labelledby="torrentTabDownloads">
-                    <p class="torrent-download-library__note">Загрузки продолжаются отдельно от страницы.</p>
-                    <div class="torrent-download-list" id="torrentDownloadList" role="list" aria-label="Сохранённые загрузки фильма"></div>
-                </section>
-            </section>
         </div>
     </div>
 

@@ -27,31 +27,31 @@ function boot(t, saved) {
     const video = w.document.querySelector('video');
     const volume = w.document.querySelector('.player-volume-control');
     const track = volume.querySelector('.player-volume-track');
-    track.getBoundingClientRect = () => ({ top: 20, bottom: 100, height: 80, left: 0, right: 4, width: 4 });
-    const mouse = (target, event, y) => target.dispatchEvent(new w.MouseEvent(event, { bubbles: true, clientY: y }));
+    track.getBoundingClientRect = () => ({ left: 20, right: 100, width: 80, top: 0, bottom: 4, height: 4 });
+    const mouse = (target, event, x) => target.dispatchEvent(new w.MouseEvent(event, { bubbles: true, clientX: x }));
     return { w, api, video, volume, track, mouse, fill: track.firstElementChild };
 }
 
 test('saved volume, mute/unmute and clamped pointer range use actual player controls', t => {
     const h = boot(t, '0.35');
     assert.equal(h.video.volume, .35); assert.equal(h.video.muted, false);
-    assert.equal(h.fill.style.height, '35%');
+    assert.equal(h.fill.style.width, '35%');
     const button = h.volume.querySelector('button');
     button.click();
     assert.equal(h.video.volume, 0); assert.equal(h.video.muted, true);
     assert.equal(h.w.localStorage.getItem(VOLUME_KEY), '0');
-    assert.equal(h.fill.style.height, '0%');
+    assert.equal(h.fill.style.width, '0%');
     button.click();
     assert.equal(h.video.volume, .35); assert.equal(h.video.muted, false);
     assert.equal(h.w.localStorage.getItem(VOLUME_KEY), '0.35');
     h.mouse(h.track, 'mousedown', 60);
-    assert.equal(h.video.volume, .5); assert.equal(h.fill.style.height, '50%');
-    h.mouse(h.w.document, 'mousemove', -30);
-    assert.equal(h.video.volume, 1); assert.equal(h.video.muted, false);
+    assert.equal(h.video.volume, .5); assert.equal(h.fill.style.width, '50%');
     h.mouse(h.w.document, 'mousemove', 180);
+    assert.equal(h.video.volume, 1); assert.equal(h.video.muted, false);
+    h.mouse(h.w.document, 'mousemove', -30);
     assert.equal(h.video.volume, 0); assert.equal(h.video.muted, true);
-    h.mouse(h.w.document, 'mouseup', 180);
-    h.mouse(h.w.document, 'mousemove', 20);
+    h.mouse(h.w.document, 'mouseup', -30);
+    h.mouse(h.w.document, 'mousemove', 100);
     assert.equal(h.video.volume, 0, 'mouseup ends volume dragging');
     assert.equal(h.w.localStorage.getItem(VOLUME_KEY), '0');
 });
@@ -71,25 +71,25 @@ test('speed menu invokes actual playbackRate handlers and updates selected state
     assert.ok(speedItem); speedItem.click();
     const options = () => [...h.w.document.querySelectorAll('.player-settings-menu__option')];
     assert.deepEqual(options().map(option => option.querySelector('.player-settings-menu__option-label').textContent),
-        ['0.5x', '0.75x', '1x', '1.25x', '1.5x', '2x']);
-    options().find(option => option.textContent.trim() === '1.5x').click();
+        ['0.5×', '0.75×', '1×', '1.25×', '1.5×', '2×']);
+    options().find(option => option.textContent.trim() === '1.5×').click();
     assert.equal(h.video.playbackRate, 1.5);
-    assert.equal(options().find(option => option.getAttribute('aria-checked') === 'true').textContent.trim(), '1.5x');
-    options().find(option => option.textContent.trim() === '0.5x').click();
+    assert.equal(options().find(option => option.getAttribute('aria-checked') === 'true').textContent.trim(), '1.5×');
+    options().find(option => option.textContent.trim() === '0.5×').click();
     assert.equal(h.video.playbackRate, .5);
     assert.equal(h.w.localStorage.getItem(VOLUME_KEY), null, 'speed selection does not change the volume preference');
 });
 
 test('wrapper teardown removes document drag handlers; rebuilt controls restore persisted volume', t => {
     const h = boot(t, '.4');
-    h.mouse(h.track, 'mousedown', 40);
+    h.mouse(h.track, 'mousedown', 80);
     assert.equal(h.video.volume, .75);
     h.api.teardownActiveWrapper();
     h.mouse(h.w.document, 'mousemove', 100);
     assert.equal(h.video.volume, .75, 'disposed wrapper no longer responds to document dragging');
     const fresh = boot(t, h.w.localStorage.getItem(VOLUME_KEY));
     assert.equal(fresh.video.volume, .75);
-    fresh.mouse(fresh.track, 'mousedown', 80);
+    fresh.mouse(fresh.track, 'mousedown', 40);
     assert.equal(fresh.video.volume, .25, 'new wrapper has a functioning single drag path');
     assert.equal(h.video.volume, .75, 'new wrapper actions leave the disposed video untouched');
 });
@@ -100,7 +100,7 @@ test('existing wrapper rebind preserves rate and volume on a replacement episode
         .find(item => item.querySelector('.player-settings-menu__label')?.textContent === 'Скорость');
     speedItem.click();
     [...h.w.document.querySelectorAll('.player-settings-menu__option')]
-        .find(option => option.textContent.trim() === '1.5x').click();
+        .find(option => option.textContent.trim() === '1.5×').click();
     const replacement = h.w.document.createElement('video');
     replacement.src = 'https://fixture.test/episode-two.mp4';
     h.w.document.getElementById('videoContainer').append(replacement);
@@ -110,7 +110,7 @@ test('existing wrapper rebind preserves rate and volume on a replacement episode
     assert.equal(replacement.playbackRate, 1.5);
     assert.equal(replacement.volume, .4);
     assert.equal(h.video.isConnected, false);
-    h.mouse(h.track, 'mousedown', 80);
+    h.mouse(h.track, 'mousedown', 40);
     assert.equal(replacement.volume, .25, 'existing controls target the replacement media');
     assert.equal(h.video.volume, .4, 'detached media does not receive new control changes');
 });

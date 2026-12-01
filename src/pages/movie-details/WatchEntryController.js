@@ -31,7 +31,8 @@
             this.toggle.setAttribute('aria-haspopup', 'dialog');
             this.toggle.setAttribute('aria-controls', 'sourcePopover');
             this.toggle.setAttribute('aria-expanded', 'false');
-            this.toggle.innerHTML = '<svg data-icon="CHEVRON_DOWN" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 7.5L10 12.5L15 7.5"/></svg>';
+            // «Кинозал»: the toggle is the source pill, «Collaps ▾», in the picture.
+            this.toggle.innerHTML = '<svg data-icon="SIGNAL" class="watch-entry-pill__icon" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 15.5V13.5M8 15.5V10.5M12 15.5V7.5M16 15.5V4.5"/></svg><span class="watch-entry-pill__label"></span><svg data-icon="CHEVRON_DOWN" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 7.5L10 12.5L15 7.5"/></svg>';
             this.torrent = button('torrentEntryBtn', 'Торрент');
             this.torrent.hidden = true;
             this.torrent.setAttribute('aria-controls', 'torrentSourcePanel');
@@ -45,6 +46,21 @@
             group.append(popover);
             this.anchor.after(group);
             popover.append(this.container);
+            // In the «Кинозал» shell the pill is the only way to the sources: the torrent and the
+            // page's own dub choice move into its list.
+            this.cinema = Boolean(this.container.closest?.('.cinema'));
+            if (this.cinema) {
+                group.classList.add('watch-entry-group--pill');
+                // «Смотреть онлайн» over the sources; under them the torrent as its own card.
+                this.heading = doc.createElement('div');
+                this.heading.className = 'watch-source-popover__heading';
+                this.heading.textContent = 'Смотреть онлайн';
+                popover.prepend(this.heading);
+                this.torrent.classList.add('watch-source-torrent');
+                popover.append(this.torrent);
+                const dub = doc.getElementById('sourceDubControl');
+                if (dub) { this.dubHome = dub.parentElement; popover.append(dub); }
+            }
             const listen = (target, name, callback) => {
                 target.addEventListener(name, callback);
                 this.cleanups.push(() => target.removeEventListener(name, callback));
@@ -84,6 +100,29 @@
         }
 
         buttons() { return [...this.container.querySelectorAll('.source-btn')].filter(node => !node.hidden && !node.disabled); }
+        activeButton(value) {
+            const all = [...this.container.querySelectorAll('.source-btn')];
+            return all.find(node => node.classList.contains('active')) || all.find(node => node.dataset.value === value) || null;
+        }
+        /** «Скачать через торрент», or «Сменить раздачу» while a torrent plays: a card under the sources. */
+        renderTorrentCard(isTorrent) {
+            const title = isTorrent ? 'Сменить раздачу' : 'Скачать через торрент';
+            const hint = isTorrent ? 'Загрузка этой не пропадёт' : 'Фильм начнёт играть почти сразу';
+            if (this.torrent.dataset.title === title) return;
+            this.torrent.dataset.title = title;
+            const icons = global.Icons || {};
+            this.torrent.innerHTML = `<span class="watch-source-torrent__icon">${icons.DOWNLOADS || ''}</span><b></b><small></small><span class="watch-source-torrent__chevron">${icons.CHEVRON_RIGHT || ''}</span>`;
+            this.torrent.querySelector('b').textContent = title;
+            this.torrent.querySelector('small').textContent = hint;
+            this.torrent.setAttribute('aria-label', `${title}: ${hint}`);
+        }
+        /** The name on the playing source's button, without its state mark. */
+        activeName(value) {
+            const button = this.activeButton(value);
+            if (!button) return '';
+            return [...button.childNodes].filter(node => !node.classList?.contains('source-btn__state'))
+                .map(node => node.textContent).join('').trim();
+        }
         open(last = false) {
             this.popover.hidden = false;
             this.align();
@@ -114,7 +153,9 @@
             this.ensure();
             this.torrent.hidden = !torrentEligible;
             this.watch.textContent = busy ? this.text('watch_searching', 'Поиск источников…') : this.text('watch', 'Смотреть');
-            this.torrent.textContent = this.text('torrent', 'Торрент');
+            const isTorrent = value === 'mediaplayer:torrent';
+            if (this.cinema) this.renderTorrentCard(isTorrent);
+            else this.torrent.textContent = this.text('torrent', 'Торрент');
             this.toggle.setAttribute('aria-label', this.text('choose_source', 'Выбрать источник'));
             this.popover.setAttribute('aria-label', this.text('video_sources', 'Источники видео'));
             this.watch.setAttribute('aria-busy', String(busy));
@@ -126,9 +167,17 @@
                 this.close(false);
                 if (focusedInside) this.watch.focus();
             }
-            const isTorrent = value === 'mediaplayer:torrent';
             this.torrent.setAttribute('aria-pressed', String(isTorrent));
             this.watch.setAttribute('aria-pressed', String(!isTorrent && Boolean(value)));
+            const pillName = isTorrent ? this.text('torrent', 'Торрент') : this.activeName(value);
+            const pillLabel = this.toggle.querySelector('.watch-entry-pill__label');
+            // «Collaps · 1080p»: the height that source really played for this title, when known.
+            const quality = isTorrent ? '' : this.activeButton(value)?.dataset.quality || '';
+            // While a torrent plays, the panel names its copy there («Торрент · 2160p»).
+            if (pillLabel && !isTorrent) delete pillLabel.dataset.torrentLabel;
+            if (pillLabel && !(isTorrent && pillLabel.dataset.torrentLabel)) {
+                pillLabel.textContent = [pillName || this.text('source', 'Источник'), quality].filter(Boolean).join(' · ');
+            }
             if (!isTorrent && this.buttons().some(node => node.dataset.value === value)) this.watch.dataset.aliasValue = value;
             else if (!this.buttons().some(node => node.dataset.value === this.watch.dataset.aliasValue)) delete this.watch.dataset.aliasValue;
             if (!this.popover.hidden && this.focusedValue) {
@@ -139,6 +188,8 @@
         destroy() {
             this.cleanups.splice(0).forEach(cleanup => cleanup());
             if (this.anchor?.parentNode) this.anchor.after(this.container);
+            const dub = this.doc.getElementById('sourceDubControl');
+            if (this.dubHome && dub) this.dubHome.append(dub);
             this.group?.remove(); this.anchor?.remove();
             this.group = null;
         }

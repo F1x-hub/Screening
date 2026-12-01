@@ -481,6 +481,73 @@ keeps npm-compatible three-component semver metadata.
 
 ### Features
 
+- New player controls («Тишина»), the same in the extension's own player and inside provider
+  frames: no floating card; a shade at the bottom with a full-width bar over one row of plain
+  buttons, and all of it fades while the film plays. The bar of a series episode is cut into
+  chapters (opening, recap, episode, credits) and the time names the one playing. Volume opens
+  a slider with its percentage beside the button; the wheel and ↑/↓ change it by 5%. Settings
+  are one panel: sections with their current value on the left, choices on the right, no
+  nested menus. The skip button stays on screen when the rest fades. A «Серии» button and new
+  keys N (next episode), S (skip the opening) and E (episodes) join the old ones, and letter
+  keys work in the Russian layout. Subtitles moved from the row into the settings panel and C.
+  The skip button's «×» shows only beside «Следующая серия», as intended.
+  The settings button and its sections use the mockup's drawings, added to the icon set
+  (TUNE, QUALITY, MICROPHONE, SPEED, AMBIENT, and SIGNAL for the coming source section).
+  Sources that find a video by its title alone (Rutube) no longer get another episode's
+  opening and chapters: a database without the episode's length matched any video there.
+  Brought closer to the mockup: the time shows the current position bright and names the part
+  («заставка», «до титров 21:10», «титры»); the bar sits closer to the row and thickens on
+  hover; the skip button stands in the row (icon SKIP_INTRO) instead of over the bar; settings
+  mark the chosen value with a check on the left over a glass panel; provider frames no longer
+  swap their own font into the time and the menu. The whole player now uses the mockup's fonts,
+  bundled with the extension (Inter for text, Onest for the title; the rest of the extension
+  stays on Outfit). Settings gained «Источник»: the title's sources with a check on the current
+  one, switching the same way as the source pill. «Выкл» and «1×» replace «Откл» and «1x».
+  Each source there and in the pill's list shows «до 1080p» and a signal of 0–4 bars: the
+  quality the source reports (Rutube's playlist) or showed before for this title, and a signal
+  from this title's search (found, how fast, failures) plus the week's source metrics. A
+  «Запомнить выбор для этого сериала» switch under the settings stops or resumes keeping the
+  title's dub and quality.
+- The player window is now «Кинозал»: the dialog is the picture itself, with no header or source
+  bar above it. The title, the episode switch («‹ Сезон 3, серия 2 ›», which opens the episode
+  list) and the source pill («Collaps ▾», with the torrent and the page's dub choice in its list)
+  sit at the picture's top left, and «Вместе», «Свернуть» and «Закрыть» at its top right; all of
+  it fades with the player's own controls. One «Вместе» button opens the watch room panel
+  (create, join by code, invite code, members, extend, leave) in place of seven buttons. The
+  episode list opens inside the picture with a row per episode: its frame, name, length and air
+  date, «Сейчас» or «Просмотрено», and a progress bar for the episode playing. «Свернуть»
+  keeps the film playing in a small window in the page's corner; the same button brings it back.
+  Brought closer to the mockup: the window fills the screen's height; the source pill names
+  the quality the source showed («KinoGo · 2160p») and its list has a «Смотреть онлайн» heading
+  and a separate torrent card; a film shows «год · длительность» under its title; «Вместе»
+  shows «Создать комнату» with a code field, and inside a room its end time, the code to
+  copy, members, «Продлить на 2 часа» and «Выйти»; the episode list keeps its dark look in the
+  light theme and shows the playing episode's progress from the catalogue length; the small
+  window is 280px with its own row (title, pause, expand, close). The episode list opens above
+  the control row and no longer covers «Вместе»; its header counts watched episodes. Each
+  source in the pill's list shows the quality it gave this title and a reliability bar from the
+  week's source metrics, where known. «Следующая серия сама» under the episode list is the same
+  setting as «Титры: Отсчёт и переход».
+- Torrent inside «Кинозал»: the releases open over the picture with three cards (each with its
+  own «Смотреть», the best quality marked) and «Все раздачи (N) ›» for the full list with its
+  filters; preparation is a card of four steps in the picture. «Все раздачи» lists releases as
+  cards: a quality square, the release type, language and tracker, size, a seeders bar and its
+  own «Смотреть»; the saved downloads moved behind «Уже скачано (N) ›». «Скачать на потом» on a
+  card starts the download without playing it. While a torrent plays, the
+  source pill reads «Торрент · 2160p» and «Скачано N%» with the speed opens a small window:
+  title, quality and size, progress, time left, «Пауза», «Удалить» and «Все загрузки ›», which
+  opens Downloads in a new tab. The film page gets «Скачать в 4K» (the best quality with at
+  least three seeders, found by one background search once MediaPlayer is ready) that opens
+  the player straight on the releases.
+- Downloads page redesigned: a heading with a summary line (count, size on disk, active
+  downloads, speed) and a storage bar (ready, downloading, still to download) with the folder
+  and retention; filters with counts in one row beside search, sort and «Выбрать»; «Качаются и
+  ждут» as rows with progress, speed, time left and peers; «Готовы к просмотру» as a poster
+  grid, a series opening its episodes below its row. Filters, search, sort, bulk actions and
+  the delete confirmation work as before; checkboxes appear after «Выбрать». Rows say «Смотреть с
+  45:00» or «Смотреть S2E5» from the saved position, posters show how much was watched, and an
+  empty page shows one line about retention instead of the storage block.
+
 - A title Kinopoisk knows but has too few votes for (Kinopoisk's «рейтинг формируется») shows
   «КП» with a clock on cards, the vote count in its tooltip, and «Формируется» on the film page,
   instead of «КП —».

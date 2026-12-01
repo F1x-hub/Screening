@@ -44,6 +44,7 @@ const KNOWN_FILM_STORAGE = {
     tmdb_kp_mapping_cache_v2: {
         'movie:157336': { tmdbId: 157336, mediaType: 'movie', kpId: 258687, status: 'resolved', identityStatus: 'VERIFIED', verificationMethod: 'exact_external_tmdb', verificationSource: 'automatic', resolutionSource: 'automatic' }
     },
+    watching_progress_258687: { season: null, episode: null, timestamp: 4325, duration: 10140, completed: false },
     local_movie_cache_258687: {
         id: '258687', kinopoiskId: 258687, name: 'Интерстеллар', alternativeName: 'Interstellar', year: 2014,
         posterUrl: 'https://avatars.mds.yandex.net/get-kinopoisk-image/fixture/600x900',
@@ -51,9 +52,9 @@ const KNOWN_FILM_STORAGE = {
     }
 };
 
-async function mount(browser, { theme = 'dark', width = 1280, height = 1000, enabled = true, serviceDown = false, tmdbDown = false, storage = {} } = {}) {
+async function mount(browser, { theme = 'dark', width = 1280, height = 1000, enabled = true, serviceDown = false, tmdbDown = false, storage = {}, downloads = null } = {}) {
     const page = await browser.newPage({ viewport: { width, height } });
-    const state = { downloads: initialDownloads(), requests: [], serviceDown, errors: [], tmdbRequests: 0 };
+    const state = { downloads: downloads || initialDownloads(), requests: [], serviceDown, errors: [], tmdbRequests: 0 };
     page.on('pageerror', error => state.errors.push(error.message));
 
     await page.route(`${origin}/**`, async (route) => {
@@ -174,19 +175,40 @@ async function settle(page) {
         let { page, state } = await mount(browser, { theme: 'dark' });
         await settle(page);
         await page.waitForFunction(() => document.querySelectorAll('.dl-poster img').length >= 3, null, { timeout: 10000 });
-        assert.equal(await page.locator('#navDownloadsBtn').isVisible(), true, 'the Downloads entry shows once MediaPlayer is connected');
+        assert.equal(await page.locator('#navDownloadsBtn').evaluate(node => node.style.display), 'flex', 'the Downloads entry shows once MediaPlayer is connected');
         assert.equal(await page.locator('#navDownloadsBtn.active').count(), 1, 'and is marked as the current page');
-        assert.equal(await page.locator('.dl-card').count(), 6, 'one card per film, one for the series');
-        assert.equal(await page.locator('.dl-card--series .dl-episode').count(), 2);
+        assert.equal(await page.locator('.dl-item').count(), 6, 'one entry per film, one for the series');
+        assert.equal(await page.locator('#downloadsPending .dl-row').count(), 4, 'unfinished ones are rows in «Качаются и ждут»');
+        assert.equal(await page.locator('#downloadsReady .dl-tile').count(), 2, 'finished ones are posters in «Готовы к просмотру»');
+        assert.equal(await page.locator('.dl-row--series .dl-episode').count(), 2, 'a series with an unfinished episode is a row with its episodes');
+        assert.equal(await page.locator('.dl-select').count(), 0, 'no boxes until «Выбрать»');
         assert.equal(await page.locator('[data-count="all"]').textContent(), '6');
         assert.equal(await page.locator('[data-count="active"]').textContent(), '2');
-        assert.match(await page.locator('.dl-card').first().textContent(), /Дюна|Во все тяжкие/, 'active downloads first');
-        assert.match(await page.locator('#downloadsSummary').textContent(), /6\s*загрузок/);
-        assert.match(await page.locator('#downloadsFolderPath').textContent(), /Фильмы и сериалы/);
+        assert.match(await page.locator('.dl-item').first().textContent(), /Дюна|Во все тяжкие/, 'active downloads first');
+        assert.match(await page.locator('#downloadsSummary').textContent(), /^6 загрузок · .+ на диске · качается 2 · /);
+        assert.equal(await page.locator('#downloadsDiskBar').isVisible(), true, 'the storage bar');
+        assert.match(await page.locator('#downloadsDiskBar').getAttribute('aria-label'), /Загрузки занимают .*, ещё скачается /);
+        assert.equal(await page.locator('[data-filter="error"]').isVisible(), true);
+        assert.equal(await page.locator('#downloadsStorageTitle').textContent(), 'Диск D:', 'the disk the downloads live on');
+        assert.match(await page.locator('#downloadsStorageTitle').getAttribute('title'), /Фильмы и сериалы/, 'the whole path on hover');
+        assert.match(await page.locator('#downloadsUsed').textContent(), /^занято загрузками /);
         assert.match(await page.locator('#downloadsRetention').textContent(), /7 дней/);
-        assert.match(await page.locator('.dl-card', { hasText: 'Planet.Earth' }).textContent(), /не связано с каталогом/);
-        assert.equal(await page.locator('.dl-card', { hasText: 'Planet.Earth' }).locator('[data-action="play-blocked"]').getAttribute('aria-disabled'), 'true');
-        assert.equal(await page.locator('.dl-card', { hasText: 'Бегущий' }).locator('.dl-live[data-state="error"]').count(), 1);
+        assert.match(await page.locator('.dl-item', { hasText: 'Planet.Earth' }).textContent(), /не связано с каталогом/);
+        assert.equal(await page.locator('.dl-item', { hasText: 'Planet.Earth' }).locator('[data-action="play-blocked"]').getAttribute('aria-disabled'), 'true');
+        assert.equal(await page.locator('.dl-item', { hasText: 'Бегущий' }).locator('.dl-live[data-state="error"]').count(), 1);
+        // The «⋯» menu of a poster: the film's page and deletion with its size.
+        await page.locator('.dl-tile', { hasText: 'Интерстеллар' }).locator('.dl-more').click();
+        const menu = page.locator('.dl-menu:popover-open');
+        await menu.waitFor();
+        assert.match(await menu.textContent(), /Страница фильма.*Удалить · 14,6 ГБ/);
+        const menuBox = await menu.boundingBox();
+        const moreBox = await page.locator('.dl-tile', { hasText: 'Интерстеллар' }).locator('.dl-more').boundingBox();
+        assert.ok((Math.abs(menuBox.y - (moreBox.y + moreBox.height)) < 16 || Math.abs(menuBox.y + menuBox.height - moreBox.y) < 16)
+            && (Math.abs(menuBox.x + menuBox.width - (moreBox.x + moreBox.width)) < 1 || Math.abs(menuBox.x - moreBox.x) < 1),
+            `the menu opens beside its button: ${JSON.stringify({ menuBox, moreBox })}`);
+        await page.screenshot({ path: path.join(shots, 'dark-menu.png'), clip: { x: 0, y: Math.max(0, menuBox.y - 40), width: 640, height: 320 } });
+        await page.keyboard.press('Escape');
+        await menu.waitFor({ state: 'hidden' });
         await page.screenshot({ path: path.join(shots, 'dark-1280.png'), fullPage: true });
 
         // Polling keeps the focused control focused.
@@ -197,14 +219,14 @@ async function settle(page) {
 
         // Filter.
         await page.locator('[data-filter="active"]').click();
-        assert.equal(await page.locator('#downloadsTitle').textContent(), 'Качаются');
-        assert.equal(await page.locator('.dl-card').count(), 2);
-        assert.equal(await page.locator('.dl-card--series .dl-episode').count(), 1, 'a filtered series shows only matching episodes');
+        assert.equal(await page.locator('[data-filter="active"]').getAttribute('aria-pressed'), 'true');
+        assert.equal(await page.locator('.dl-item').count(), 2);
+        assert.equal(await page.locator('.dl-row--series .dl-episode').count(), 1, 'a filtered series shows only matching episodes');
         await page.locator('[data-filter="all"]').click();
 
         // Search by the original TMDB title.
         await page.locator('#downloadsSearch').fill('oppenheimer');
-        assert.equal(await page.locator('.dl-card').count(), 1);
+        assert.equal(await page.locator('.dl-item').count(), 1);
         await page.locator('#downloadsSearch').fill('');
 
         // Single pause.
@@ -213,6 +235,8 @@ async function settle(page) {
         assert.ok(state.requests.includes(`POST /api/downloads/${uuid(1)}/pause`));
 
         // Selection and bulk delete.
+        await page.locator('#downloadsSelectBtn').click();
+        assert.equal(await page.locator('#downloadsSelectBtn').getAttribute('aria-pressed'), 'true');
         await page.locator(`input[data-select="${uuid(4)}"]`).check();
         await page.locator(`input[data-select="${uuid(6)}"]`).check();
         assert.equal(await page.locator('#downloadsBulkBar').isVisible(), true);
@@ -221,10 +245,10 @@ async function settle(page) {
         await page.screenshot({ path: path.join(shots, 'dark-selection.png') });
         await page.locator('#downloadsBulkDelete').click();
         await page.locator('.confirm-dialog').waitFor();
-        assert.match(await page.locator('.confirm-dialog').textContent(), /Удалить 2 загрузки\?/);
+        assert.match(await page.locator('.confirm-dialog').textContent(), /Удалить 2 загрузки\?[\s\S]*С диска удалится/);
         await page.screenshot({ path: path.join(shots, 'dark-confirm.png') });
         await page.locator('[data-confirm-dialog="confirm"]').click();
-        await page.waitForFunction(() => document.querySelectorAll('.dl-card').length === 4);
+        await page.waitForFunction(() => document.querySelectorAll('.dl-item').length === 4);
         assert.ok(state.requests.includes(`DELETE /api/downloads/${uuid(4)}`));
         assert.ok(state.requests.includes(`DELETE /api/downloads/${uuid(6)}`));
         assert.equal(await page.locator('#downloadsBulkBar').isVisible(), false, 'the bar leaves with the selection');
@@ -234,6 +258,7 @@ async function settle(page) {
         assert.match(await page.locator('#downloadsBulkCount').textContent(), /Выбрано: 5/, 'all shown records, episodes included');
         await page.locator('body').press('Escape');
         assert.equal(await page.locator('#downloadsBulkBar').isVisible(), false);
+        assert.equal(await page.locator('.dl-select').count(), 0, 'Escape also leaves the selection mode');
 
         // «Смотреть» opens the film page on that copy.
         const navigation = page.waitForRequest(request => request.url().includes('movie-details.html'));
@@ -251,17 +276,20 @@ async function settle(page) {
         // ---------- TMDB down, one film known in this browser ----------
         ({ page, state } = await mount(browser, { theme: 'dark', tmdbDown: true, storage: KNOWN_FILM_STORAGE }));
         await settle(page);
-        const known = page.locator('.dl-card', { hasText: 'Интерстеллар' });
+        const known = page.locator('.dl-item', { hasText: 'Интерстеллар' });
         await known.locator('.dl-poster img').waitFor({ timeout: 10000 });
         assert.ok(state.tmdbRequests > 0, 'TMDB is asked first');
         assert.equal(await known.locator('.dl-poster img').getAttribute('src'),
             KNOWN_FILM_STORAGE.local_movie_cache_258687.posterPreviewUrl, "the film's own card lends its poster");
         assert.match(await known.textContent(), /2014/, 'and its year');
+        await page.waitForFunction(() => /остановились на 1:12:05/.test(document.querySelector('#downloadsReady')?.textContent || ''));
+        assert.match(await known.locator('[data-action="play"]').textContent(), /Продолжить/, 'a poster left part way says «Продолжить»');
+        assert.equal(await known.locator('.dl-tile__seen').count(), 1, 'and how far, along the poster');
         assert.equal(await page.locator('.dl-poster img').count(), 1, 'films unknown here keep the placeholder');
-        const knownLink = new URL(await known.locator('.dl-card__title a').getAttribute('href'));
+        const knownLink = new URL(await known.locator('.dl-title__name a').getAttribute('href'));
         assert.equal(knownLink.searchParams.get('movieId'), '258687', 'a known film opens by its Kinopoisk ID');
         assert.equal(knownLink.searchParams.has('resolveTmdbId'), false);
-        const unknownLink = new URL(await page.locator('.dl-card', { hasText: 'Оппенгеймер' }).locator('.dl-card__title a').getAttribute('href'));
+        const unknownLink = new URL(await page.locator('.dl-item', { hasText: 'Оппенгеймер' }).locator('.dl-title__name a').getAttribute('href'));
         assert.equal(unknownLink.searchParams.get('resolveTmdbId'), '872585', 'an unknown one is still looked up on its page');
         await page.waitForTimeout(600);
         assert.equal(await page.evaluate(() => Object.keys(window.__fixtureStorage.values.downloads_tmdb_meta_v1 || {}).length), 0,
@@ -276,30 +304,45 @@ async function settle(page) {
         assert.equal(knownTarget.searchParams.has('resolveTmdbId'), false);
         await page.close();
 
+        // ---------- Nothing downloaded ----------
+        ({ page, state } = await mount(browser, { theme: 'dark', downloads: [] }));
+        await page.waitForFunction(() => !document.getElementById('downloadsEmpty').hidden);
+        assert.equal(await page.locator('#downloadsSummary').textContent(), 'Пока пусто');
+        assert.equal(await page.locator('#downloadsDiskBar').isVisible(), false, 'no bar without downloads');
+        assert.equal(await page.locator('#downloadsStorageTitle').isVisible(), false, 'nor the disk line');
+        assert.match(await page.locator('#downloadsRetention').textContent(), /7 дней/);
+        assert.equal(await page.locator('#downloadsSettingsLink').isVisible(), true);
+        await page.screenshot({ path: path.join(shots, 'dark-empty.png') });
+        assert.deepEqual(state.errors, []);
+        await page.close();
+
         // ---------- English interface, then Russian from Settings ----------
         ({ page, state } = await mount(browser, { theme: 'dark', storage: { language: 'en' } }));
         await settle(page);
         assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
-        assert.equal(await page.title(), 'Downloads - Movie Ratings');
-        assert.equal(await page.locator('#downloadsTitle').textContent(), 'All downloads');
+        assert.equal(await page.title(), 'Downloads — Screening');
+        assert.equal(await page.locator('#downloadsTitle').textContent(), 'Downloads');
         assert.equal(await page.locator('[data-filter="active"] .downloads-filter__label').textContent(), 'Downloading');
         assert.equal(await page.locator('#downloadsSearch').getAttribute('placeholder'), 'Search downloads...');
         assert.equal(await page.locator('#downloadsSearch').getAttribute('aria-label'), 'Search downloads');
         assert.equal(await page.locator('#downloadsSort option[value="created"]').textContent(), 'Recently added');
-        assert.match(await page.locator('#downloadsSummary').textContent(), /6s*downloads/);
+        assert.match(await page.locator('#downloadsSummary').textContent(), /^6 downloads · /);
         assert.match(await page.locator('#downloadsSummary').textContent(), /on disk/);
         assert.match(await page.locator('#downloadsRetention').textContent(), /kept for 7 days/);
-        assert.match(await page.locator('.dl-card', { hasText: 'Planet.Earth' }).textContent(), /not linked to the catalog/);
-        assert.match(await page.locator('.dl-card--series').textContent(), /2 episodes/);
-        assert.match(await page.locator(`.dl-live[data-id="${uuid(1)}"]`).textContent(), /Downloading · 63%.*GB of .*GB/);
+        assert.match(await page.locator('.dl-item', { hasText: 'Planet.Earth' }).textContent(), /not linked to the catalog/);
+        assert.match(await page.locator('.dl-row--series').textContent(), /2 episodes/);
+        assert.match(await page.locator(`.dl-live[data-id="${uuid(1)}"]`).textContent(), /Downloading63% of 24 GB.*about .* left38 seeders/);
+        assert.match(await page.locator(`.dl-live[data-id="${uuid(1)}"]`).textContent(), /You can watch while it downloads/);
         assert.equal(await page.locator(`[data-action="pause"][data-id="${uuid(1)}"]`).getAttribute('aria-label'), 'Pause: Дюна: Часть вторая');
+        await page.locator('#downloadsSelectBtn').click();
         await page.locator(`input[data-select="${uuid(4)}"]`).check();
         assert.match(await page.locator('#downloadsBulkCount').textContent(), /^Selected: 1 · /);
-        assert.equal(await page.locator('#downloadsBulkResume').textContent(), 'Resume (1)');
+        assert.equal(await page.locator('#downloadsBulkResume').textContent(), 'Resume');
+        assert.equal(await page.locator('#downloadsBulkResume').getAttribute('aria-label'), 'Resume (1)');
         await page.locator('#downloadsBulkDelete').click();
         await page.locator('.confirm-dialog').waitFor();
-        assert.match(await page.locator('.confirm-dialog').textContent(), /Delete download?/);
-        assert.match(await page.locator('.confirm-dialog').textContent(), /deleted from disk: "Оппенгеймер"/);
+        assert.match(await page.locator('.confirm-dialog').textContent(), /Delete "Оппенгеймер"\?/);
+        assert.match(await page.locator('.confirm-dialog').textContent(), /will be freed on disk/);
         await page.locator('[data-confirm-dialog="cancel"]').click();
         await page.locator('.confirm-dialog').waitFor({ state: 'hidden' });
         await page.screenshot({ path: path.join(shots, 'dark-english.png'), fullPage: true });
@@ -308,11 +351,11 @@ async function settle(page) {
             window.__fixtureStorage.values.language = 'ru';
             window.__fixtureMessage({ type: 'SETTINGS_UPDATED', settings: { language: 'ru' } });
         });
-        await page.waitForFunction(() => document.getElementById('downloadsTitle').textContent === 'Все загрузки');
+        await page.waitForFunction(() => document.getElementById('downloadsTitle').textContent === 'Загрузки');
         assert.equal(await page.evaluate(() => document.documentElement.lang), 'ru');
-        assert.equal(await page.title(), 'Загрузки - Movie Ratings');
-        assert.match(await page.locator('#downloadsSummary').textContent(), /6s*загрузок/);
-        assert.match(await page.locator('.dl-card', { hasText: 'Planet.Earth' }).textContent(), /не связано с каталогом/);
+        assert.equal(await page.title(), 'Загрузки — Сеанс');
+        assert.match(await page.locator('#downloadsSummary').textContent(), /^6 загрузок · /);
+        assert.match(await page.locator('.dl-item', { hasText: 'Planet.Earth' }).textContent(), /не связано с каталогом/);
         assert.match(await page.locator('#downloadsBulkCount').textContent(), /^Выбрано: 1 · /);
         assert.equal(await page.locator(`[data-action="pause"][data-id="${uuid(1)}"]`).getAttribute('aria-label'), 'Пауза: Дюна: Часть вторая');
         assert.deepEqual(state.errors, [], `no page errors: ${state.errors.join(' | ')}`);
@@ -321,8 +364,14 @@ async function settle(page) {
         // ---------- Light theme, narrow ----------
         ({ page, state } = await mount(browser, { theme: 'light', width: 1280 }));
         await settle(page);
+        await page.waitForFunction(() => document.querySelectorAll('.dl-poster img').length >= 3, null, { timeout: 10000 });
         await page.waitForTimeout(800);
         await page.screenshot({ path: path.join(shots, 'light-1280.png'), fullPage: true });
+        await page.locator('#downloadsSelectBtn').click();
+        await page.locator(`input[data-select="${uuid(1)}"]`).check();
+        await page.locator(`input[data-select="${uuid(6)}"]`).check();
+        await page.screenshot({ path: path.join(shots, 'light-selection.png'), fullPage: true });
+        await page.locator('#downloadsSelectBtn').click();
         await page.setViewportSize({ width: 390, height: 844 });
         await page.waitForTimeout(300);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no horizontal scroll at 390px');
@@ -335,17 +384,17 @@ async function settle(page) {
         await settle(page);
         assert.equal(await page.locator('#downloadsBanner').isVisible(), true, 'says MediaPlayer does not answer');
         assert.match(await page.locator('#downloadsBanner').textContent(), /MediaPlayer не отвечает/);
-        assert.equal(await page.locator('.dl-card').count(), 0);
-        assert.equal(await page.locator('#navDownloadsBtn').isVisible(), true, 'a connected setup keeps its entry while the service is down');
+        assert.equal(await page.locator('.dl-item').count(), 0);
+        assert.equal(await page.locator('#navDownloadsBtn').evaluate(node => node.style.display), 'flex', 'a connected setup keeps its entry while the service is down');
         state.serviceDown = false;
         await page.locator('#downloadsRetryBtn').click();
-        await page.waitForFunction(() => document.querySelectorAll('.dl-card').length === 6);
+        await page.waitForFunction(() => document.querySelectorAll('.dl-item').length === 6);
         state.serviceDown = true;
         await page.evaluate(() => window.downloadsPage.refreshNow());
         await page.waitForFunction(() => !document.getElementById('downloadsBanner').hidden);
-        assert.equal(await page.locator('.dl-card').count(), 6, 'the last list stays');
+        assert.equal(await page.locator('.dl-item').count(), 6, 'the last list stays');
         assert.equal(await page.locator(`[data-action="pause"][data-id="${uuid(1)}"]`).isDisabled(), true, 'actions wait for the service');
-        assert.match(await page.locator('.dl-card').first().textContent(), /данные устарели/);
+        assert.match(await page.locator('.dl-item').first().textContent(), /данные устарели/);
         await page.screenshot({ path: path.join(shots, 'dark-service-down.png') });
         await page.close();
 
@@ -354,7 +403,7 @@ async function settle(page) {
         await page.waitForFunction(() => !document.getElementById('downloadsEmpty').hidden);
         assert.match(await page.locator('#downloadsEmpty').textContent(), /MediaPlayer не подключён/);
         await page.waitForSelector('#navDownloadsBtn', { state: 'attached' });
-        assert.equal(await page.locator('#navDownloadsBtn').isVisible(), false, 'no Downloads entry without MediaPlayer');
+        assert.equal(await page.locator('#navDownloadsBtn').evaluate(node => node.style.display), 'none', 'no Downloads entry without MediaPlayer');
         assert.equal(state.requests.length, 0, 'nothing asks MediaPlayer when it is not connected');
         await page.screenshot({ path: path.join(shots, 'dark-not-connected.png') });
         // Connecting MediaPlayer in another tab brings the entry and the list.
@@ -362,8 +411,8 @@ async function settle(page) {
             mediaPlayerEnabled: true,
             mediaplayer_setup_v1: { enabled: true, status: 'ready', installPath: 'C:\\Fixture\\MediaPlayer', checks: [] }
         }));
-        await page.waitForFunction(() => document.querySelectorAll('.dl-card').length === 6);
-        assert.equal(await page.locator('#navDownloadsBtn').isVisible(), true);
+        await page.waitForFunction(() => document.querySelectorAll('.dl-item').length === 6);
+        assert.equal(await page.locator('#navDownloadsBtn').evaluate(node => node.style.display), 'flex');
         assert.deepEqual(state.errors, []);
         await page.close();
 

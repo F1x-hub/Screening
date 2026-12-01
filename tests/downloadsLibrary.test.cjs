@@ -109,6 +109,24 @@ assert.equal(Model.canPlay({ status: 'starting' }), true);
 assert.equal(Model.canPlay({ status: 'paused' }), false, 'as in the film panel: paused copies resume first');
 assert.equal(Model.canResume({ status: 'error' }), true);
 
+// ---------- Sections and storage ----------
+
+const sections = Model.splitEntries(Model.visibleEntries(Model.groupDownloads(downloads)));
+assert.ok(sections.pending.every(entry => entry.records.some(record => record.status !== 'complete')),
+    '«Качаются и ждут» holds every entry with an unfinished record');
+assert.ok(sections.ready.length > 0 && sections.ready.every(entry => entry.records.every(record => record.status === 'complete')),
+    '«Готовы к просмотру» holds only finished entries');
+assert.equal(sections.pending.length + sections.ready.length, Model.visibleEntries(Model.groupDownloads(downloads)).length);
+const onlyReadyEpisodes = Model.splitEntries(Model.visibleEntries(Model.groupDownloads(downloads), { filter: 'ready' }));
+assert.equal(onlyReadyEpisodes.pending.length, 0, 'the «Готовы» filter leaves nothing unfinished');
+
+const breakdown = Model.storageBreakdown([{ records: [
+    { status: 'complete', totalBytes: 100 },
+    { status: 'downloading', totalBytes: 200, downloadedBytes: 50 },
+    { status: 'paused', totalBytes: 80, progress: 0.5 }
+] }]);
+assert.deepEqual(breakdown, { readyBytes: 100, partialBytes: 90, leftBytes: 190 });
+
 // ---------- Navigation entry ----------
 
 const ready = { enabled: true, status: 'ready', installPath: 'D:\\MediaPlayer Suite' };
@@ -123,7 +141,7 @@ assert.equal(Navigation.isMediaPlayerSetUp(true, { ...ready, status: 'error', er
     'an installation that never passed verification has no entry');
 
 const navigationSource = fs.readFileSync(path.join(root, 'src/shared/components/Navigation.js'), 'utf8');
-assert.match(navigationSource, /id="navDownloadsBtn"[^>]*style="display: \$\{this\.showDownloads \? 'inline-flex' : 'none'\};"/,
+assert.match(navigationSource, /id="navDownloadsBtn"[^>]*style="display: \$\{this\.showDownloads \? 'flex' : 'none'\};"/,
     'the entry renders hidden unless MediaPlayer is set up, so nothing appears and disappears');
 assert.match(navigationSource, /case 'downloads':\s*return chrome\.runtime\.getURL\('src\/pages\/downloads\/downloads\.html'\)/);
 
@@ -190,7 +208,7 @@ const Manager = context.__MovieDetailsManager;
         const manager = Object.create(Manager.prototype);
         const calls = { play: [], search: 0, tab: [], status: [] };
         manager.selectedMovie = { kinopoiskId: 7, tmdbId: 1396, name: 'Во все тяжкие', type: series ? 'tv-series' : 'movie' };
-        manager.elements = { torrentSourcePanel: { hidden: true } };
+        manager.elements = { torrentSourcePanel: { hidden: true, classList: { add() {}, remove() {}, toggle() {}, contains: () => false } } };
         manager.mediaPlayerService = { getCapabilities: async () => ({ torrents: { movies: { status: 'ready' }, television: { status: 'ready', supported: true } } }) };
         manager.playbackController = { getSelection: () => selection };
         manager.isTorrentMovie = () => !series;
@@ -261,6 +279,58 @@ const Manager = context.__MovieDetailsManager;
     harness.manager.openTorrentPicker = async (args) => { pickerArgs = args; return true; };
     await harness.manager.openTorrentDownloadRoute({ downloadId: id });
     assert.deepEqual({ ...pickerArgs }, { playDownloadId: null }, 'an episode-less series copy only opens the panel');
+
+    // ---------- Hero «Скачать в 4K» ----------
+
+    function heroHarness() {
+        const manager = Object.create(Manager.prototype);
+        const label = { textContent: '' };
+        const button = { hidden: true, dataset: {}, attributes: {}, querySelector: () => label, setAttribute(name, value) { this.attributes[name] = value; } };
+        const searches = [];
+        manager.selectedMovie = { kinopoiskId: 301, tmdbId: 603, name: 'Матрица', type: 'movie', year: 1999 };
+        manager.elements = { movieDetailsContainer: { querySelector: () => button } };
+        manager.mediaPlayerReady = true;
+        manager.isTorrentMovie = () => true;
+        manager.isTorrentAvailable = () => true;
+        manager.playbackController = { getSelection: () => null };
+        manager.mediaPlayerService = {
+            searchMovieSourcesIncrementally: async (args, options) => {
+                searches.push(args);
+                options.onStart?.({ jobId: 'job-1' });
+                const sources = [
+                    { title: 'The Matrix 1999 1080p BDRip', quality: '1080p', seeders: 40 },
+                    { title: 'The Matrix 1999 2160p UHD', quality: '2160p', seeders: 12 },
+                    { title: 'The Matrix 1999 2160p HDR', quality: '2160p', seeders: 1 }
+                ];
+                options.onBatch?.([], { status: 'running', sources: sources.slice(0, 1) });
+                return { sources };
+            },
+            cancelMovieSourceSearch: async () => {}
+        };
+        return { manager, button, label, searches };
+    }
+
+    let hero = heroHarness();
+    hero.manager.syncHeroDownloadButton();
+    assert.equal(hero.button.hidden, false, 'shown once MediaPlayer is ready for this film');
+    assert.equal(hero.label.textContent, 'Скачать', 'just «Скачать» while releases are being looked for');
+    assert.equal(await hero.manager.prefetchHeroTorrentQuality(hero.manager.selectedMovie), true);
+    assert.equal(hero.searches.length, 1);
+    assert.equal(hero.label.textContent, 'Скачать в 4K', 'names the best picture with enough seeders');
+    assert.equal(await hero.manager.prefetchHeroTorrentQuality(hero.manager.selectedMovie), false, 'one quiet search per film');
+    clearTimeout(hero.manager.heroTorrentPreviewTimer?.id);
+
+    hero = heroHarness();
+    hero.manager.torrentSearchKey = hero.manager.getTorrentSearchKey(hero.manager.selectedMovie);
+    hero.manager.torrentSources = [{ title: 'The Matrix 1999 1080p', quality: '1080p', seeders: 30 }];
+    hero.manager.syncHeroDownloadButton();
+    assert.equal(hero.label.textContent, 'Скачать в 1080p', 'the own results of the picker name it when they exist');
+    assert.equal(hero.manager.heroTorrentPreviewTimer, undefined, 'and no quiet search starts then');
+
+    hero = heroHarness();
+    hero.manager.mediaPlayerReady = false;
+    hero.manager.syncHeroDownloadButton();
+    assert.equal(hero.button.hidden, true, 'hidden without MediaPlayer');
 
     console.log('downloadsLibrary tests passed');
 })().catch((error) => {

@@ -97,6 +97,7 @@
                 },
                 onTorrent: () => this.toggleTorrentPanel()
             });
+            this.syncHeroDownloadButton?.();
             this.watchEntryController.sync(this.activeSourceValue, {
                 torrentEligible: Boolean(this.mediaPlayerReady && this.isTorrentMovie()), busy: Boolean(this.watchSearching),
                 sourceLocked: Boolean(this.watchRoomController?.room && !['owner', 'controller'].includes(this.watchRoomController.role))

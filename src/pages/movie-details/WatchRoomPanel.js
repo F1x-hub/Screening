@@ -35,6 +35,8 @@ class MovieDetailsWatchRoomPanelMethods {
     setWatchRoomPlaybackBlocked(blocked) {
         const button = this.elements?.resumeWatchRoomPlaybackBtn;
         if (button) button.hidden = !blocked;
+        // The button lives in the «Вместе» panel: open it so the press is one click away.
+        if (blocked) this.toggleWatchRoomPanel?.(true);
         if (blocked) this.setWatchRoomStatus('Нажмите «Включить просмотр», чтобы присоединиться');
         else if (this.elements?.watchRoomStatus?.textContent === 'Нажмите «Включить просмотр», чтобы присоединиться') {
             this.setWatchRoomStatus('');
@@ -63,6 +65,49 @@ class MovieDetailsWatchRoomPanelMethods {
         } finally {
             if (button) button.disabled = false;
         }
+    }
+
+    /** «Вместе»: one button in the player's corner opens the room panel (create, join, code, members, leave). */
+    toggleWatchRoomPanel(force) {
+        const panel = this.elements?.watchRoomControls;
+        const button = this.elements?.watchRoomTogetherBtn;
+        if (!panel || !button) return;
+        const open = typeof force === 'boolean' ? force : panel.hidden;
+        if (!open) this.closeWatchRoomInvite?.();
+        panel.hidden = !open;
+        button.setAttribute('aria-expanded', String(open));
+        if (open) this.syncWatchRoomPanel?.();
+        if (open) (panel.querySelector('.watch-room-controls__button:not([hidden]):not(:disabled)') || panel).focus?.();
+    }
+
+    /**
+     * The «Вместе» panel as in the mockup: out of a room, «Создать комнату» and the code field
+     * with «Войти» right under it; in a room, the code for friends with «Копировать», the
+     * members, «Продлить» and «Выйти». The invite form is the code row, shown without a press.
+     */
+    syncWatchRoomPanel() {
+        const els = this.elements || {};
+        const panel = els.watchRoomControls;
+        if (!panel) return;
+        const connected = Boolean(this.watchRoomController?.room);
+        const isOwner = this.watchRoomController?.role === 'owner';
+        panel.classList.toggle('is-in-room', connected);
+        if (els.watchRoomPanelTitle) {
+            const expires = Number(this.watchRoomController?.room?.expiresAtMs);
+            const until = connected && Number.isFinite(expires)
+                ? new Date(expires).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : '';
+            els.watchRoomPanelTitle.textContent = connected ? (until ? `Комната до ${until}` : 'Комната') : 'Смотреть вместе';
+        }
+        if (els.watchRoomMembersPopover) els.watchRoomMembersPopover.hidden = !connected;
+        if (panel.hidden) return;
+        const mode = !connected ? 'join' : (isOwner && this.watchRoomJoinCode ? 'share' : null);
+        const form = els.watchRoomInvitePopover;
+        if (!form) return;
+        if (!mode) {
+            if (!form.hidden) this.closeWatchRoomInvite?.();
+            return;
+        }
+        if (form.hidden || this.watchRoomInviteMode !== mode) this.openWatchRoomInvite?.(mode, { focus: false });
     }
 
     handleWatchRoomAction(event) {
@@ -118,10 +163,18 @@ class MovieDetailsWatchRoomPanelMethods {
                 this.elements.leaveWatchRoomLabel.textContent = isOwner ? 'Завершить' : 'Выйти';
             }
         }
+        // The corner button says whether this tab is in a room, and with how many.
+        if (this.elements.watchRoomTogetherLabel) {
+            const count = Number(this.elements.watchRoomParticipantCount?.textContent) || 0;
+            this.elements.watchRoomTogetherLabel.textContent = connected ? (count > 1 ? `В комнате · ${count}` : 'В комнате') : 'Вместе';
+        }
+        this.elements.watchRoomTogetherBtn?.classList.toggle('is-connected', connected);
+        if (this.elements.watchRoomPanelHint) this.elements.watchRoomPanelHint.hidden = connected;
         if (!connected && this.elements.watchRoomMembersPopover) {
             this.elements.watchRoomMembersPopover.hidden = true;
             this.elements.watchRoomMembersBtn?.setAttribute('aria-expanded', 'false');
         }
+        this.syncWatchRoomPanel?.();
     }
 
     renderWatchRoomMembers({ roomId, members = [] } = {}) {
@@ -209,7 +262,7 @@ class MovieDetailsWatchRoomPanelMethods {
 
     // One popover serves both directions: entering a received code ("join")
     // and showing the owner's code ("share").
-    openWatchRoomInvite(mode) {
+    openWatchRoomInvite(mode, { focus = true } = {}) {
         const els = this.elements || {};
         const popover = els.watchRoomInvitePopover;
         const input = els.watchRoomInviteInput;
@@ -222,7 +275,8 @@ class MovieDetailsWatchRoomPanelMethods {
         if (els.watchRoomMembersPopover) els.watchRoomMembersPopover.hidden = true;
         els.watchRoomMembersBtn?.setAttribute('aria-expanded', 'false');
 
-        els.watchRoomInviteTitle.textContent = isJoin ? 'Войти в комнату' : 'Код приглашения';
+        popover.dataset.mode = mode;
+        els.watchRoomInviteTitle.textContent = isJoin ? 'Войти в комнату' : 'Код для друзей';
         els.watchRoomInviteHint.textContent = isJoin
             ? 'Вставьте код от создателя комнаты — нужный фильм откроется сам.'
             : 'Передайте этот код участникам. Фильм в нём уже указан, а после перезагрузки страницы вы вернётесь в комнату автоматически.';
@@ -237,6 +291,7 @@ class MovieDetailsWatchRoomPanelMethods {
         popover.hidden = false;
         els.joinWatchRoomBtn?.setAttribute('aria-expanded', String(isJoin));
         els.copyWatchRoomCodeBtn?.setAttribute('aria-expanded', String(!isJoin));
+        if (!focus) return;
         input.focus();
         if (!isJoin) input.select();
     }

@@ -26,12 +26,10 @@ assert.match(movieHtml, /href="\.\.\/\.\.\/shared\/styles\/components\.css"/);
 assert.doesNotMatch(movieDetailsStyles, /@import\s+url\([^)]*common\.css\)/);
 assert.doesNotMatch(movieDetailsStyles, /@import\s+url\([^)]*components\.css\)/);
 
-const volumeBlock = playerStyles.match(/\.video-container \.player-volume-popover\s*\{([\s\S]*?)\}/)?.[1] || '';
 const settingsBlock = playerStyles.match(/\.video-container \.player-settings-menu\s*\{([\s\S]*?)\}/)?.[1] || '';
 const pickerBlock = playerStyles.match(/\.player-episode-picker\s*\{([\s\S]*?)\}/)?.[1] || '';
 
 for (const [name, block] of [
-    ['volume popover', volumeBlock],
     ['settings menu', settingsBlock],
     ['episode picker', pickerBlock]
 ]) {
@@ -52,7 +50,8 @@ assert.match(
     /\.native-player-wrapper \.popover-surface\s*\{/,
     'iframe-safe cleaner styles must provide the same popover surface contract'
 );
-assert.match(cleaner, /sliderContainer\.className = 'popover-surface player-volume-popover'/);
+// «Тишина»: the volume slider opens beside its button in the row, not as a popover.
+assert.match(cleaner, /sliderContainer\.className = 'player-volume-slider'/);
 assert.match(cleaner, /settingsMenu\.className = 'popover-surface player-settings-menu'/);
 
 for (const forbiddenInlineSurfaceRule of [
@@ -72,8 +71,8 @@ for (const forbiddenInlineSurfaceRule of [
 
 assert.match(
     cleaner,
-    /player-volume-popover\s*\{[\s\S]*?--popover-surface-radius:/,
-    'volume popover must keep only its density-specific surface variant'
+    /player-settings-menu--split\s*\{[\s\S]*?--popover-surface-radius:/,
+    'the settings panel keeps only its density-specific surface variant'
 );
 
 console.log('✅ Player surface contract tests passed!');

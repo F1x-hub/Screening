@@ -188,7 +188,7 @@ function playerNavigateEvent(direction, source, origin) {
         manager.elements = { videoContainer: { querySelectorAll: selector => (selector === 'iframe' ? frames : []) } };
         manager.postToPlayerFrame = (frame, message) => { framePosts.push([frame.id, { ...message }]); return true; };
         manager.publishPlayerEpisodeNavigation({ enabled: true, hasPrevious: false, hasNext: true });
-        const expected = { type: 'PLAYER_EPISODE_NAVIGATION_STATE', enabled: true, hasPrevious: false, hasNext: true };
+        const expected = { type: 'PLAYER_EPISODE_NAVIGATION_STATE', enabled: true, hasPrevious: false, hasNext: true, picker: false };
         assert.deepStrictEqual(framePosts, [['a', expected], ['b', expected]], 'every provider frame gets the state');
         assert.deepStrictEqual(pagePosts.map(post => [{ ...post.message }, post.targetOrigin]), [[expected, 'chrome-extension://test-id']],
             'and so does the page itself, where parser videos play');
@@ -197,7 +197,7 @@ function playerNavigateEvent(direction, source, origin) {
         manager.publishPlayerEpisodeNavigation(undefined, { force: true });
         assert.strictEqual(framePosts.length, 4, 'a request resends the last state');
         manager.publishPlayerEpisodeNavigation({ enabled: false, hasPrevious: true, hasNext: true });
-        assert.deepStrictEqual(framePosts.at(-1)[1], { type: 'PLAYER_EPISODE_NAVIGATION_STATE', enabled: false, hasPrevious: false, hasNext: false },
+        assert.deepStrictEqual(framePosts.at(-1)[1], { type: 'PLAYER_EPISODE_NAVIGATION_STATE', enabled: false, hasPrevious: false, hasNext: false, picker: false },
             'disabled navigation carries no usable arrow');
     }
 
@@ -214,7 +214,7 @@ function playerNavigateEvent(direction, source, origin) {
         harness.manager.publishPlayerEpisodeNavigation({ enabled: true, hasPrevious: true, hasNext: false });
         posts.length = 0;
         await ask(harness.activeFrameWindow);
-        assert.deepStrictEqual(posts, [{ type: 'PLAYER_EPISODE_NAVIGATION_STATE', enabled: true, hasPrevious: true, hasNext: false }],
+        assert.deepStrictEqual(posts, [{ type: 'PLAYER_EPISODE_NAVIGATION_STATE', enabled: true, hasPrevious: true, hasNext: false, picker: false }],
             'a frame that loads after the last change gets the current state');
         assert.strictEqual(recomputed, 2,
             'and the canonical picker mode again: it is sent for 3 s only, and a slow source mounts later');
@@ -244,8 +244,8 @@ function playerNavigateEvent(direction, source, origin) {
         manager.selectedMovie = { kinopoiskId: 2, isSeries: true };
         selection = { seasonNumber: 1, episodeNumber: 1 };
         manager.updatePlayerNavigationControls();
-        assert.deepStrictEqual(published.at(-1), { enabled: true, hasPrevious: false, hasNext: true },
-            'on S1E1 the player\'s «back» is disabled like the header one');
+        assert.deepStrictEqual(published.at(-1), { enabled: true, hasPrevious: false, hasNext: true, picker: true },
+            'on S1E1 the player\'s «back» is disabled like the header one, and its «Серии» opens the list');
         assert.strictEqual(elements.playerPrevEpisodeBtn.disabled, true);
 
         manager.broadcastLock = {};

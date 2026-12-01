@@ -406,7 +406,7 @@ return isTrustedHostMessage;`);
     assert.match(playerCss, /prefers-reduced-motion: reduce\)\s*\{\s*\.source-btn\[data-source-state="loading"\]/);
 
     const cleaner = read('../content-scripts/player-cleaner.js');
-    assert.match(cleaner, /timeDisplay\.textContent = '0:00 \/ 0:00';\s*\/\/[^\n]*\n[^\n]*\n\s*timeDisplay\.style\.visibility = 'hidden';/, 'empty timecode must stay hidden until media has a duration');
+    assert.match(cleaner, /timeDisplay\.append\(timeNow, timeRest\);\s*\/\/[^\n]*\n[^\n]*\n\s*timeDisplay\.style\.visibility = 'hidden';/, 'empty timecode must stay hidden until media has a duration');
     assert.match(cleaner, /syncPendingMediaState\(permanentVideo\);/, 'initial fetching media must show the loader');
     const navBlock = cleaner.slice(cleaner.indexOf("const prevEpisodeBtn = document.createElement('button');"), cleaner.indexOf('leftControls.appendChild(prevEpisodeBtn);'));
     assert.doesNotMatch(navBlock, /\.style\.(?:color|opacity|cursor|background)\s*=/, 'episode arrows must be styled by the cleaner stylesheet');

@@ -23,6 +23,8 @@ import { i18n } from '../../shared/i18n/I18n.js';
     const META_CACHE_KEY = 'downloads_tmdb_meta_v1';
     // MovieCacheService keeps each film page's card in this browser under this key.
     const LOCAL_FILM_PREFIX = 'local_movie_cache_';
+    // ProgressService keeps where a title stopped under this key.
+    const PROGRESS_PREFIX = 'watching_progress_';
     const META_TTL_MS = 30 * 24 * 60 * 60 * 1000;
     const META_LIMIT = 300;
     const META_CONCURRENCY = 4;
@@ -38,6 +40,9 @@ import { i18n } from '../../shared/i18n/I18n.js';
         page: '<svg data-icon="EXTERNAL" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6A2 2 0 0 0 4 7V14A2 2 0 0 0 6 16H13A2 2 0 0 0 15 14V12M9 11L14 6"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M11.4 2H17A1 1 0 0 1 18 3V8.6A.6 .6 0 0 1 17 9L11 3A.6 .6 0 0 1 11.4 2Z"/></svg>',
         chevron: '<svg data-icon="CHEVRON_DOWN" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 7.5L10 12.5L15 7.5"/></svg>',
         film: '<svg data-icon="FILM" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3H15A3 3 0 0 1 18 6V14A3 3 0 0 1 15 17H5A3 3 0 0 1 2 14V6A3 3 0 0 1 5 3ZM7.5 5H12.5A0.5 0.5 0 0 1 13 5.5V8.5A0.5 0.5 0 0 1 12.5 9H7.5A0.5 0.5 0 0 1 7 8.5V5.5A0.5 0.5 0 0 1 7.5 5ZM7.5 11H12.5A0.5 0.5 0 0 1 13 11.5V14.5A0.5 0.5 0 0 1 12.5 15H7.5A0.5 0.5 0 0 1 7 14.5V11.5A0.5 0.5 0 0 1 7.5 11ZM4 5H5A0.5 0.5 0 0 1 5.5 5.5V6.5A0.5 0.5 0 0 1 5 7H4A0.5 0.5 0 0 1 3.5 6.5V5.5A0.5 0.5 0 0 1 4 5ZM4 9H5A0.5 0.5 0 0 1 5.5 9.5V10.5A0.5 0.5 0 0 1 5 11H4A0.5 0.5 0 0 1 3.5 10.5V9.5A0.5 0.5 0 0 1 4 9ZM4 13H5A0.5 0.5 0 0 1 5.5 13.5V14.5A0.5 0.5 0 0 1 5 15H4A0.5 0.5 0 0 1 3.5 14.5V13.5A0.5 0.5 0 0 1 4 13ZM15 5H16A0.5 0.5 0 0 1 16.5 5.5V6.5A0.5 0.5 0 0 1 16 7H15A0.5 0.5 0 0 1 14.5 6.5V5.5A0.5 0.5 0 0 1 15 5ZM15 9H16A0.5 0.5 0 0 1 16.5 9.5V10.5A0.5 0.5 0 0 1 16 11H15A0.5 0.5 0 0 1 14.5 10.5V9.5A0.5 0.5 0 0 1 15 9ZM15 13H16A0.5 0.5 0 0 1 16.5 13.5V14.5A0.5 0.5 0 0 1 16 15H15A0.5 0.5 0 0 1 14.5 14.5V13.5A0.5 0.5 0 0 1 15 13Z"/></svg>',
+        more: '<svg data-icon="MORE" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M4 8.4A1.6 1.6 0 1 0 4 11.6A1.6 1.6 0 1 0 4 8.4ZM10 8.4A1.6 1.6 0 1 0 10 11.6A1.6 1.6 0 1 0 10 8.4ZM16 8.4A1.6 1.6 0 1 0 16 11.6A1.6 1.6 0 1 0 16 8.4Z"/></svg>',
+        check: '<svg data-icon="CHECK" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10.6L8 14.6L16 5.4"/></svg>',
+        downloads: '<svg data-icon="DOWNLOADS" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 13V15A2 2 0 0 0 5 17H15A2 2 0 0 0 17 15V13"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 2H11V7H13.6C14.4 7 14.8 7.9 14.2 8.5L10.7 12.2C10.3 12.6 9.7 12.6 9.3 12.2L5.8 8.5C5.2 7.9 5.6 7 6.4 7H9Z"/></svg>',
         link: '<svg data-icon="LINK" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.4 11.6L11.6 8.4M9.6 5.9L11.2 4.3A3.18 3.18 0 0 1 15.7 8.8L14.1 10.4M10.4 14.1L8.8 15.7A3.18 3.18 0 0 1 4.3 11.2L5.9 9.6"/></svg>',
         plug: '<svg data-icon="PLUG" aria-hidden="true" width="30" height="30" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 2.6V6M13 2.6V6M10 14V17.4"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M4 6H16A1 1 0 0 1 17 7V8A7 7 0 0 1 3 8V7A1 1 0 0 1 4 6Z"/></svg>',
         state: Object.freeze({
@@ -137,6 +142,15 @@ import { i18n } from '../../shared/i18n/I18n.js';
         return new Date(time).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
     }
 
+    /** A playback position as 45:00 or 1:12:05. */
+    function formatPosition(value) {
+        const total = Math.max(0, Math.floor(Number(value) || 0));
+        const hours = Math.floor(total / 3600);
+        const minutes = Math.floor((total % 3600) / 60);
+        const seconds = String(total % 60).padStart(2, '0');
+        return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`;
+    }
+
     function toast(message, type = 'info') {
         if (typeof Utils !== 'undefined' && typeof Utils.showToast === 'function') {
             Utils.showToast(message, type);
@@ -172,8 +186,15 @@ import { i18n } from '../../shared/i18n/I18n.js';
             this.entries = [];
             this.view = { filter: 'all', query: '', sort: 'activity' };
             this.selected = new Set();
+            this.selecting = false;
             this.pending = new Set();
+            // Series rows show their episodes until folded; finished series open theirs on demand.
             this.collapsed = new Set();
+            this.drawers = new Set();
+            this.menuCount = 0;
+            // Where this browser stopped each title (`watching_progress_<Kinopoisk ID>`), read like Home does.
+            this.positions = new Map();
+            this.positionsPending = new Set();
             this.cards = new Map();
             this.cardSignatures = new WeakMap();
             this.meta = new Map();
@@ -210,15 +231,22 @@ import { i18n } from '../../shared/i18n/I18n.js';
                 toolbar: document.getElementById('downloadsToolbar'),
                 selectAll: document.getElementById('downloadsSelectAll'),
                 loader: document.getElementById('downloadsLoader'),
-                list: document.getElementById('downloadsList'),
+                selectBtn: document.getElementById('downloadsSelectBtn'),
+                pendingSection: document.getElementById('downloadsPendingSection'),
+                pendingMeta: document.getElementById('downloadsPendingMeta'),
+                pending: document.getElementById('downloadsPending'),
+                readySection: document.getElementById('downloadsReadySection'),
+                readyMeta: document.getElementById('downloadsReadyMeta'),
+                ready: document.getElementById('downloadsReady'),
                 empty: document.getElementById('downloadsEmpty'),
+                diskBar: document.getElementById('downloadsDiskBar'),
+                storage: document.getElementById('downloadsStorage'),
+                storageTitle: document.getElementById('downloadsStorageTitle'),
                 bulkBar: document.getElementById('downloadsBulkBar'),
                 bulkCount: document.getElementById('downloadsBulkCount'),
                 bulkPause: document.getElementById('downloadsBulkPause'),
                 bulkResume: document.getElementById('downloadsBulkResume'),
                 bulkDelete: document.getElementById('downloadsBulkDelete'),
-                folder: document.getElementById('downloadsFolder'),
-                folderPath: document.getElementById('downloadsFolderPath'),
                 used: document.getElementById('downloadsUsed'),
                 retention: document.getElementById('downloadsRetention'),
                 settingsLink: document.getElementById('downloadsSettingsLink')
@@ -240,7 +268,13 @@ import { i18n } from '../../shared/i18n/I18n.js';
             await this.loadMetaCache();
             await this.applyGate();
             chrome.storage?.onChanged?.addListener((changes, area) => {
-                if (area === 'local' && (changes.mediaPlayerEnabled || changes[SETUP_KEY])) void this.applyGate();
+                if (area !== 'local') return;
+                if (changes.mediaPlayerEnabled || changes[SETUP_KEY]) void this.applyGate();
+                const moved = Object.keys(changes).filter(key => key.startsWith(PROGRESS_PREFIX));
+                if (moved.length) {
+                    moved.forEach(key => this.positions.set(Number(key.slice(PROGRESS_PREFIX.length)), changes[key].newValue || null));
+                    this.render();
+                }
             });
         }
 
@@ -505,6 +539,49 @@ import { i18n } from '../../shared/i18n/I18n.js';
             };
         }
 
+        // ---------- Where the person stopped ----------
+
+        kinopoiskIdOf(item) {
+            return this.identities.get(this.metaKey(item)) || null;
+        }
+
+        /** Reads `watching_progress_<id>` once per title; storage changes keep it fresh. */
+        requestPositions(items) {
+            const ids = items.map(item => this.kinopoiskIdOf(item))
+                .filter(id => id && !this.positions.has(id) && !this.positionsPending.has(id));
+            if (!ids.length) return;
+            ids.forEach(id => this.positionsPending.add(id));
+            void storageGet(ids.map(id => `${PROGRESS_PREFIX}${id}`)).then((values) => {
+                ids.forEach((id) => {
+                    this.positionsPending.delete(id);
+                    this.positions.set(id, values[`${PROGRESS_PREFIX}${id}`] || null);
+                });
+                this.render();
+            });
+        }
+
+        /**
+         * Where a title stopped: `{ season, episode, timestamp, duration, completed, resumable }`
+         * or null. Under a minute, or the last minute, is not a place to return to.
+         */
+        positionFor(item) {
+            const record = this.positions.get(this.kinopoiskIdOf(item));
+            if (!record || typeof record !== 'object') return null;
+            const timestamp = Math.max(0, Math.floor(Number(record.timestamp) || 0));
+            const duration = Math.max(0, Number(record.duration) || 0);
+            const whole = value => (value !== null && value !== undefined && Number.isSafeInteger(Number(value)) ? Number(value) : null);
+            const ended = record.completed === true || (duration > 0 && timestamp >= duration - 60);
+            return { season: whole(record.season), episode: whole(record.episode), timestamp, duration, completed: ended, resumable: !ended && timestamp >= 60 };
+        }
+
+        /** The copy a series row plays: the episode the person stopped on, else the first one ready. */
+        seriesWatchRecord(item, records) {
+            const playable = records.filter(record => Model.canPlay(record) && Model.hasEpisode(record));
+            const position = this.positionFor(item);
+            const stopped = position && playable.find(record => record.seasonNumber === position.season && record.episodeNumber === position.episode);
+            return stopped || playable.find(record => record.status === 'complete') || playable[0] || null;
+        }
+
         // ---------- URLs ----------
 
         movieUrl(item, record = null) {
@@ -547,6 +624,7 @@ import { i18n } from '../../shared/i18n/I18n.js';
                 this.view.sort = Model.SORTS.includes(this.elements.sort.value) ? this.elements.sort.value : 'activity';
                 this.render();
             });
+            this.elements.selectBtn?.addEventListener('click', () => this.setSelecting(!this.selecting));
             this.elements.retry?.addEventListener('click', () => void this.refreshNow());
             this.elements.selectAll?.addEventListener('change', () => {
                 const records = this.entries.flatMap(entry => entry.records);
@@ -555,20 +633,24 @@ import { i18n } from '../../shared/i18n/I18n.js';
                 else records.forEach(record => this.selected.add(record.id));
                 this.render();
             });
-            this.elements.list?.addEventListener('click', (event) => {
-                const action = event.target.closest('[data-action]');
-                if (!action || !this.elements.list.contains(action)) return;
-                if (action.tagName === 'A' && action.dataset.action === 'page') return;
-                if (action.disabled) return;
-                event.preventDefault();
-                void this.handleAction(action.dataset.action, action.dataset.id, action.dataset.key);
-            });
-            this.elements.list?.addEventListener('change', (event) => {
-                const box = event.target.closest('input[type="checkbox"][data-select]');
-                if (!box) return;
-                const ids = String(box.dataset.select).split(',').filter(Boolean);
-                ids.forEach(id => (box.checked ? this.selected.add(id) : this.selected.delete(id)));
-                this.render();
+            [this.elements.pending, this.elements.ready].forEach((list) => {
+                list?.addEventListener('click', (event) => {
+                    const action = event.target.closest('[data-action]');
+                    if (!action || !list.contains(action)) return;
+                    // A menu closes once its item is chosen.
+                    action.closest('[popover]')?.hidePopover?.();
+                    if (action.tagName === 'A' && action.dataset.action === 'page') return;
+                    if (action.disabled) return;
+                    event.preventDefault();
+                    void this.handleAction(action.dataset.action, action.dataset.id, action.dataset.key);
+                });
+                list?.addEventListener('change', (event) => {
+                    const box = event.target.closest('input[type="checkbox"][data-select]');
+                    if (!box) return;
+                    const ids = String(box.dataset.select).split(',').filter(Boolean);
+                    ids.forEach(id => (box.checked ? this.selected.add(id) : this.selected.delete(id)));
+                    this.render();
+                });
             });
             this.elements.empty?.addEventListener('click', (event) => {
                 if (event.target.closest('[data-action="show-all"]')) {
@@ -583,11 +665,11 @@ import { i18n } from '../../shared/i18n/I18n.js';
                 void this.handleBulk(button.dataset.bulk);
             });
             document.addEventListener('keydown', (event) => {
-                if (event.key !== 'Escape' || !this.selected.size || window.ConfirmDialog?.isOpen?.()) return;
-                // Escape in the search field or the sort menu belongs to that control.
-                if (event.target.closest?.('input:not([type="checkbox"]), select, textarea, [role="combobox"], [role="listbox"]')) return;
-                this.selected.clear();
-                this.render();
+                if (event.key !== 'Escape' || !this.selecting || window.ConfirmDialog?.isOpen?.()) return;
+                // Escape in the search field, the sort menu or an open menu belongs to that control.
+                if (event.target.closest?.('input:not([type="checkbox"]), select, textarea, [role="combobox"], [role="listbox"], [popover]')) return;
+                if (document.querySelector('.dl-menu:popover-open')) return;
+                this.setSelecting(false);
             });
             document.addEventListener('visibilitychange', () => {
                 if (document.hidden || !this.waitingForVisible) return;
@@ -606,11 +688,13 @@ import { i18n } from '../../shared/i18n/I18n.js';
 
         setFilter(filter) {
             this.view.filter = Model.FILTERS.includes(filter) ? filter : 'all';
-            this.elements.filters?.querySelectorAll('[data-filter]').forEach((button) => {
-                const active = button.dataset.filter === this.view.filter;
-                button.classList.toggle('is-active', active);
-                button.setAttribute('aria-pressed', String(active));
-            });
+            this.render();
+        }
+
+        /** «Выбрать» shows the boxes; leaving the mode drops the selection. */
+        setSelecting(on) {
+            this.selecting = Boolean(on);
+            if (!this.selecting) this.selected.clear();
             this.render();
         }
 
@@ -640,9 +724,10 @@ import { i18n } from '../../shared/i18n/I18n.js';
         }
 
         async handleAction(action, id, key) {
-            if (action === 'toggle') {
-                if (this.collapsed.has(key)) this.collapsed.delete(key);
-                else this.collapsed.add(key);
+            if (action === 'toggle' || action === 'drawer') {
+                const set = action === 'toggle' ? this.collapsed : this.drawers;
+                if (set.has(key)) set.delete(key);
+                else set.add(key);
                 this.render();
                 return;
             }
@@ -693,7 +778,7 @@ import { i18n } from '../../shared/i18n/I18n.js';
             }
             const count = records.length;
             if (seriesTitle) return t('confirm.what_episodes', { count, episodes: plural(count, 'episode'), title: seriesTitle });
-            return t('confirm.what_downloads', { count, downloads: plural(count, 'download') });
+            return t('confirm.what_downloads', { count, downloads: plural(count, 'download_acc') });
         }
 
         async deleteRecords(records, { seriesTitle = '' } = {}) {
@@ -701,15 +786,14 @@ import { i18n } from '../../shared/i18n/I18n.js';
             const bytes = records.reduce((sum, record) => sum + Model.downloadedBytes(record), 0);
             const unfinished = records.some(record => record.status !== 'complete');
             const what = this.describeRecords(records, seriesTitle);
-            const message = t('confirm.message', { what, size: formatBytes(bytes) })
+            const message = t('confirm.message', { size: formatBytes(bytes) })
                 + (unfinished ? t('confirm.unfinished') : '') + t('confirm.keep');
+            // As in the mockup: the size and the way back are said; the button is the page's main one.
             const confirmed = await window.ConfirmDialog?.confirm({
-                title: records.length === 1
-                    ? t('confirm.title_one')
-                    : t('confirm.title_many', { count: records.length, downloads: plural(records.length, 'download_acc') }),
+                title: t('confirm.title', { what }),
                 message,
                 confirmLabel: t('confirm.confirm'),
-                danger: true
+                danger: false
             });
             if (!confirmed) return false;
 
@@ -748,8 +832,7 @@ import { i18n } from '../../shared/i18n/I18n.js';
 
         async handleBulk(action) {
             if (action === 'clear') {
-                this.selected.clear();
-                this.render();
+                this.setSelecting(false);
                 return;
             }
             const summary = Model.selectionSummary(this.selected, this.entries);
@@ -801,73 +884,77 @@ import { i18n } from '../../shared/i18n/I18n.js';
                     return [meta?.name || item.title, meta?.alternativeName].filter(Boolean);
                 }
             });
-            this.selected = Model.pruneSelection(this.selected, this.entries);
-            if (open) this.requestMeta(this.items);
-
-            const counts = Model.filterCounts(this.items);
-            elements.filters?.querySelectorAll('[data-count]').forEach((node) => {
-                node.textContent = String(counts[node.dataset.count] || 0);
-            });
-            if (elements.title) elements.title.textContent = t(`titles.${this.view.filter}`);
+            this.selected = this.selecting ? Model.pruneSelection(this.selected, this.entries) : new Set();
+            if (open) {
+                this.requestMeta(this.items);
+                this.requestPositions(this.items);
+            }
 
             const waiting = this.gate === 'checking' || (open && !this.loaded);
             const hasAny = this.items.length > 0;
             if (elements.loader) elements.loader.hidden = !waiting;
             if (elements.controls) elements.controls.hidden = !open || !hasAny;
-            this.renderSummary(open && hasAny);
+            this.renderFilters();
+            this.renderSummary(open && this.loaded && this.health === 'healthy', hasAny);
             this.renderBanner(open && this.loaded);
             this.renderStorage();
+            this.renderSelectButton();
 
-            if (!open || !this.loaded) {
-                this.clearList();
-                if (elements.toolbar) elements.toolbar.hidden = true;
-                this.renderEmpty(this.gate === 'off' ? 'off' : null);
-                this.renderBulkBar();
-                return;
-            }
-            if (!hasAny) {
-                this.clearList();
-                if (elements.toolbar) elements.toolbar.hidden = true;
-                this.renderEmpty(this.health === 'healthy' ? 'none' : null);
-                this.renderBulkBar();
-                return;
-            }
-            if (!this.entries.length) {
-                this.clearList();
-                if (elements.toolbar) elements.toolbar.hidden = true;
-                this.renderEmpty(this.view.query.trim() ? 'search' : 'filter');
-                this.renderBulkBar();
-                return;
-            }
-            this.renderEmpty(null);
-            this.renderToolbar();
-            this.renderList();
+            let emptyKind = null;
+            if (!open || !this.loaded) emptyKind = this.gate === 'off' ? 'off' : null;
+            else if (!hasAny) emptyKind = this.health === 'healthy' ? 'none' : null;
+            else if (!this.entries.length) emptyKind = this.view.query.trim() ? 'search' : 'filter';
+
+            const showList = open && this.loaded && this.entries.length > 0;
+            const { pending, ready } = showList ? Model.splitEntries(this.entries) : { pending: [], ready: [] };
+            this.renderEmpty(emptyKind);
+            this.renderToolbar(showList);
+            this.renderSection('pending', pending);
+            this.renderSection('ready', ready);
             this.renderBulkBar();
         }
 
-        clearList() {
-            this.cards.forEach(card => card.remove());
-            this.cards.clear();
+        renderFilters() {
+            const counts = Model.filterCounts(this.items);
+            this.elements.filters?.querySelectorAll('[data-filter]').forEach((button) => {
+                const filter = button.dataset.filter;
+                const active = filter === this.view.filter;
+                button.classList.toggle('is-active', active);
+                button.setAttribute('aria-pressed', String(active));
+                // Empty sections stay out of the way, unless one is the current view.
+                button.hidden = filter !== 'all' && !active && !counts[filter];
+                const count = button.querySelector('[data-count]');
+                if (count) count.textContent = String(counts[filter] || 0);
+            });
         }
 
-        renderSummary(visible) {
+        renderSelectButton() {
+            const button = this.elements.selectBtn;
+            if (!button) return;
+            button.textContent = this.selecting ? t('controls.select_done') : t('controls.select');
+            button.setAttribute('aria-pressed', String(this.selecting));
+            button.classList.toggle('is-active', this.selecting);
+        }
+
+        renderSummary(visible, hasAny) {
             const node = this.elements.summary;
             if (!node) return;
-            node.hidden = !visible;
-            if (!visible) return;
+            node.hidden = !visible && !hasAny;
+            if (node.hidden) return;
+            if (!hasAny) {
+                node.textContent = t('summary.empty');
+                return;
+            }
             const summary = Model.summarize(this.items);
             const stale = this.health !== 'healthy';
-            const cells = [
-                [String(summary.cards), plural(summary.cards, 'download')],
-                [formatBytes(summary.onDiskBytes), t('summary.on_disk')],
-                [String(summary.activeCount), t('summary.active')],
-                [stale ? '—' : formatRate(summary.downloadSpeed), t('summary.speed')]
+            const parts = [
+                `${summary.cards} ${plural(summary.cards, 'download')}`,
+                t('summary.on_disk_line', { size: formatBytes(summary.onDiskBytes) })
             ];
-            node.replaceChildren(...cells.map(([value, label]) => {
-                const cell = el('div', 'downloads-summary__item');
-                cell.append(el('span', 'downloads-summary__value', value), el('span', 'downloads-summary__label', label));
-                return cell;
-            }));
+            if (summary.activeCount && !stale) {
+                parts.push(t('summary.active_line', { count: summary.activeCount }), formatRate(summary.downloadSpeed));
+            }
+            node.textContent = parts.join(' · ');
         }
 
         renderBanner(visible) {
@@ -888,18 +975,39 @@ import { i18n } from '../../shared/i18n/I18n.js';
             }
         }
 
+        /**
+         * The storage block: the disk the downloads live on, a bar of what they hold, how
+         * long finished ones stay. MediaPlayer does not report the disk's size or free
+         * space, so the bar shows the downloads alone: finished, the part of unfinished
+         * ones already here, and what they still need. With no downloads only the
+         * retention line and the settings link are left.
+         */
         renderStorage() {
-            const { folder, folderPath, used, retention } = this.elements;
+            const { storage, storageTitle, used, retention, diskBar } = this.elements;
             const info = this.gate === 'open' ? this.storageInfo : null;
-            if (folder && folderPath) {
-                folder.hidden = !info?.folder;
-                folderPath.textContent = info?.folder || '';
-                folder.title = info?.folder || '';
+            const known = this.gate === 'open' && this.loaded && this.health !== 'failed';
+            const parts = known ? Model.storageBreakdown(this.items) : null;
+            const have = parts ? parts.readyBytes + parts.partialBytes : 0;
+            const total = parts ? have + parts.leftBytes : 0;
+            if (storage) storage.dataset.empty = String(!this.items.length);
+            if (storageTitle) {
+                const letter = /^([a-z]):/i.exec(String(info?.folder || ''))?.[1];
+                storageTitle.textContent = letter ? t('storage.disk', { letter: letter.toUpperCase() }) : t('storage.title');
+                storageTitle.title = info?.folder || '';
             }
-            if (used) {
-                used.textContent = this.gate === 'open' && this.loaded && this.health !== 'failed'
-                    ? formatBytes(Model.summarize(this.items).onDiskBytes)
-                    : '—';
+            if (used) used.textContent = parts && this.items.length ? t('storage.used_line', { size: formatBytes(have) }) : '';
+            if (diskBar) {
+                diskBar.hidden = !total;
+                if (total) {
+                    diskBar.querySelectorAll('[data-part]').forEach((part) => {
+                        const bytes = parts[`${part.dataset.part}Bytes`] || 0;
+                        part.style.flexGrow = String(bytes);
+                        part.hidden = bytes <= 0;
+                    });
+                    const label = t('storage.bar_label', { have: formatBytes(have), left: formatBytes(parts.leftBytes) });
+                    diskBar.setAttribute('aria-label', label);
+                    diskBar.title = label;
+                }
             }
             if (retention) {
                 const days = Number(info?.retentionDays);
@@ -916,60 +1024,61 @@ import { i18n } from '../../shared/i18n/I18n.js';
             if (!kind) {
                 node.hidden = true;
                 node.replaceChildren();
+                delete node.dataset.kind;
                 return;
             }
+            if (node.dataset.kind === kind && !node.hidden) return;
+            const showAll = (label) => {
+                const button = el('button', 'btn btn-secondary empty-state-btn', label);
+                button.type = 'button';
+                button.dataset.action = 'show-all';
+                return button;
+            };
             const content = {
                 off: {
                     icon: ICONS.plug,
                     title: t('empty.off_title'),
                     text: t('empty.off_text'),
                     action: () => {
-                        const link = el('a', 'btn btn-primary', t('empty.off_action'));
+                        const link = el('a', 'btn btn-primary empty-state-btn', t('empty.off_action'));
                         link.href = this.settingsUrl();
                         return link;
                     }
                 },
                 none: {
-                    icon: ICONS.film,
+                    icon: ICONS.downloads,
                     title: t('empty.none_title'),
-                    text: t('empty.none_text')
-                },
-                filter: {
-                    icon: ICONS.film,
-                    title: t('empty.filter_title'),
-                    text: t('empty.filter_text'),
+                    text: t('empty.none_text'),
+                    steps: [t('empty.none_step_film'), t('empty.none_step_player')],
                     action: () => {
-                        const button = el('button', 'btn btn-secondary', t('empty.filter_action'));
-                        button.type = 'button';
-                        button.dataset.action = 'show-all';
-                        return button;
+                        const link = el('a', 'btn btn-primary empty-state-btn', t('empty.none_action'));
+                        link.href = chrome.runtime.getURL('src/pages/catalog/catalog.html');
+                        return link;
                     }
                 },
-                search: {
-                    icon: ICONS.film,
-                    title: t('empty.search_title'),
-                    text: t('empty.search_text'),
-                    action: () => {
-                        const button = el('button', 'btn btn-secondary', t('empty.search_action'));
-                        button.type = 'button';
-                        button.dataset.action = 'show-all';
-                        return button;
-                    }
-                }
+                filter: { icon: ICONS.film, title: t('empty.filter_title'), text: t('empty.filter_text'), action: () => showAll(t('empty.filter_action')) },
+                search: { icon: ICONS.film, title: t('empty.search_title'), text: t('empty.search_text'), action: () => showAll(t('empty.search_action')) }
             }[kind];
-            if (node.dataset.kind === kind && !node.hidden) return;
-            const badge = el('div', 'downloads-empty__icon');
+            const state = el('div', 'empty-state');
+            const badge = el('div', 'empty-state-icon');
             badge.append(icon(content.icon));
-            node.replaceChildren(badge, el('h3', '', content.title), el('p', '', content.text));
-            if (content.action) node.append(content.action());
+            state.append(badge, el('h3', 'empty-state-title', content.title), el('p', 'empty-state-text', content.text));
+            if (content.steps) {
+                const list = el('ol', 'downloads-empty__steps');
+                content.steps.forEach(step => list.append(el('li', '', step)));
+                state.append(list);
+            }
+            if (content.action) state.append(content.action());
+            node.replaceChildren(state);
             node.dataset.kind = kind;
             node.hidden = false;
         }
 
-        renderToolbar() {
+        renderToolbar(visible) {
             const { toolbar, selectAll } = this.elements;
             if (!toolbar || !selectAll) return;
-            toolbar.hidden = false;
+            toolbar.hidden = !visible || !this.selecting;
+            if (toolbar.hidden) return;
             const records = this.entries.flatMap(entry => entry.records);
             const state = Model.selectionState(records, this.selected);
             selectAll.checked = state === 'all';
@@ -985,9 +1094,12 @@ import { i18n } from '../../shared/i18n/I18n.js';
             if (!summary.count) return;
             const offline = this.health !== 'healthy';
             bulkCount.textContent = t('bulk.selected', { count: summary.count, size: formatBytes(summary.bytes) });
-            bulkPause.textContent = summary.pausable.length ? t('bulk.pause_count', { count: summary.pausable.length }) : t('bulk.pause');
-            bulkResume.textContent = summary.resumable.length ? t('bulk.resume_count', { count: summary.resumable.length }) : t('bulk.resume');
-            bulkDelete.textContent = t('bulk.delete_count', { count: summary.count });
+            bulkPause.textContent = t('bulk.pause');
+            bulkResume.textContent = t('bulk.resume');
+            bulkDelete.textContent = t('bulk.delete');
+            bulkPause.setAttribute('aria-label', t('bulk.pause_count', { count: summary.pausable.length }));
+            bulkResume.setAttribute('aria-label', t('bulk.resume_count', { count: summary.resumable.length }));
+            bulkDelete.setAttribute('aria-label', t('bulk.delete_count', { count: summary.count }));
             bulkPause.disabled = offline || this.bulkBusy || !summary.pausable.length;
             bulkResume.disabled = offline || this.bulkBusy || !summary.resumable.length;
             bulkDelete.disabled = offline || this.bulkBusy;
@@ -995,61 +1107,80 @@ import { i18n } from '../../shared/i18n/I18n.js';
             bulkResume.title = offline ? t('actions.offline') : (summary.resumable.length ? '' : t('bulk.no_resumable'));
         }
 
-        renderList() {
-            const list = this.elements.list;
+        /**
+         * One section's list, rebuilt per entry only when what it shows changes, so
+         * polling neither moves focus nor closes an open menu; the live numbers are
+         * written into the kept elements.
+         */
+        renderSection(name, entries) {
+            const list = this.elements[name];
+            const section = this.elements[`${name}Section`];
+            const meta = this.elements[`${name}Meta`];
+            if (!list) return;
+            if (section) section.hidden = !entries.length;
+            if (meta && entries.length) {
+                const bytes = entries.reduce((sum, entry) => sum + entry.records.reduce((total, record) => total + Model.totalBytes(record), 0), 0);
+                meta.textContent = name === 'ready' ? `${entries.length} · ${formatBytes(bytes)}` : String(entries.length);
+            }
             const focusKey = list.contains(document.activeElement) ? document.activeElement?.dataset?.focusKey : null;
             const keep = new Set();
-            this.entries.forEach((entry, index) => {
-                const key = entry.item.key;
+            entries.forEach((entry, index) => {
+                const key = `${name}:${entry.item.key}`;
                 keep.add(key);
-                let card = this.cards.get(key);
-                const signature = this.cardSignature(entry);
-                if (!card || this.cardSignatures.get(card) !== signature) {
-                    const next = entry.item.kind === 'series' ? this.buildSeriesCard(entry) : this.buildMovieCard(entry);
+                let node = this.cards.get(key);
+                const signature = this.cardSignature(entry, name);
+                if (!node || this.cardSignatures.get(node) !== signature) {
+                    const next = name === 'ready' ? this.buildTile(entry) : this.buildRow(entry);
                     this.cardSignatures.set(next, signature);
-                    if (card) card.replaceWith(next);
-                    card = next;
-                    this.cards.set(key, card);
+                    if (node) node.replaceWith(next);
+                    node = next;
+                    this.cards.set(key, node);
                 }
-                entry.records.forEach(record => this.fillLive(card, record));
-                if (list.children[index] !== card) list.insertBefore(card, list.children[index] || null);
+                this.fillEntry(node, entry);
+                if (list.children[index] !== node) list.insertBefore(node, list.children[index] || null);
             });
-            this.cards.forEach((card, key) => {
-                if (keep.has(key)) return;
-                card.remove();
+            this.cards.forEach((node, key) => {
+                if (!key.startsWith(`${name}:`) || keep.has(key)) return;
+                node.remove();
                 this.cards.delete(key);
             });
-            while (list.children.length > this.entries.length) list.lastElementChild.remove();
+            while (list.children.length > entries.length) list.lastElementChild.remove();
             if (focusKey && document.activeElement?.dataset?.focusKey !== focusKey) {
                 const target = [...list.querySelectorAll('[data-focus-key]')].find(node => node.dataset.focusKey === focusKey);
                 target?.focus({ preventScroll: true });
             }
         }
 
-        /** Everything a card shows except the numbers that change on each poll. */
-        cardSignature(entry) {
+        /** Everything an entry shows except the numbers that change on each poll. */
+        cardSignature(entry, section) {
             const { item, records } = entry;
             const meta = this.metaFor(item);
             return JSON.stringify([
                 i18n.currentLocale,
+                section,
                 item.kind,
                 this.displayTitle(item),
                 meta?.year || 0,
                 meta?.posterUrl || '',
                 this.identities.get(this.metaKey(item)) || 0,
+                this.positionFor(item),
                 item.linked,
                 this.collapsed.has(item.key),
+                this.drawers.has(item.key),
+                this.selecting,
                 this.health,
                 this.bulkBusy,
                 item.records.length,
                 item.records.map(record => record.status),
                 records.map(record => [
-                    record.id, record.status, record.quality, record.provider,
+                    record.id, record.status, record.quality, record.provider, record.completedAt,
                     this.selected.has(record.id), this.pending.has(record.id),
                     record.seasonNumber, record.episodeNumber
                 ])
             ]);
         }
+
+        // ---------- Building blocks ----------
 
         buildCheckbox(ids, label, state) {
             const wrap = el('label', 'dl-select');
@@ -1083,9 +1214,9 @@ import { i18n } from '../../shared/i18n/I18n.js';
             return poster;
         }
 
-        buildTitle(item, fallbackSub) {
-            const head = el('div', 'dl-card__head');
-            const title = el('h3', 'dl-card__title');
+        buildTitle(item, sub) {
+            const head = el('div', 'dl-title');
+            const title = el('h3', 'dl-title__name');
             const text = this.displayTitle(item);
             if (item.linked) {
                 const link = el('a', '', text);
@@ -1096,120 +1227,82 @@ import { i18n } from '../../shared/i18n/I18n.js';
             } else {
                 title.textContent = text;
             }
-            const year = this.metaFor(item)?.year;
-            head.append(title, el('span', 'dl-card__sub', [year || '', fallbackSub].filter(Boolean).join(' · ')));
+            head.append(title);
+            if (sub) {
+                const line = el('span', 'dl-title__sub', sub);
+                line.title = sub;
+                head.append(line);
+            }
             return head;
         }
 
-        buildMovieCard(entry) {
-            const { item } = entry;
-            const record = entry.records[0];
-            const title = this.displayTitle(item);
-            const card = el('article', 'dl-card');
-            card.setAttribute('role', 'listitem');
-            card.dataset.key = item.key;
-            card.dataset.selected = String(this.selected.has(record.id));
-            card.append(
-                this.buildCheckbox([record.id], t('card.select', { title }), this.selected.has(record.id) ? 'all' : 'none'),
-                this.buildPoster(item)
-            );
-
-            const body = el('div', 'dl-card__body');
-            const kind = item.linked ? t(item.mediaType === 'tv' ? 'card.kind_series' : 'card.kind_movie') : t('card.unlinked');
-            body.append(this.buildTitle(item, kind));
-            const release = [record.quality || t('card.quality_unknown'), record.provider].filter(Boolean).join(' · ');
-            const releaseLine = el('div', 'dl-card__release', release);
-            releaseLine.title = release;
-            body.append(releaseLine, this.buildLive(record));
-            if (!item.linked) {
-                const note = el('span', 'dl-note');
-                note.append(icon(ICONS.link), document.createTextNode(t('card.unlinked_note')));
-                body.append(note);
+        /** «Год · качество · трекер» under a title; a series names its episodes instead. */
+        subline(item, records) {
+            const year = this.metaFor(item)?.year;
+            if (item.kind === 'series') {
+                const all = item.records;
+                const ready = all.filter(record => record.status === 'complete').length;
+                return [year || '', t('card.kind_series'),
+                    t('card.episodes', { count: all.length, episodes: plural(all.length, 'episode') }),
+                    t('card.ready', { ready, total: all.length })].filter(Boolean).join(' · ');
             }
-            card.append(body, this.buildActions(item, record, { compact: false, title }));
-            return card;
+            const record = records[0];
+            const kind = item.linked ? '' : t('card.unlinked');
+            return [year || '', kind, record.quality || t('card.quality_unknown'), record.provider].filter(Boolean).join(' · ');
         }
 
-        buildSeriesCard(entry) {
-            const { item, records } = entry;
-            const title = this.displayTitle(item);
-            const selection = Model.selectionState(records, this.selected);
-            const card = el('article', 'dl-card dl-card--series');
-            card.setAttribute('role', 'listitem');
-            card.dataset.key = item.key;
-            card.dataset.selected = String(selection !== 'none');
-            card.append(
-                this.buildCheckbox(records.map(record => record.id), t('card.select_series', { title }), selection),
-                this.buildPoster(item)
-            );
-
-            const all = item.records;
-            const ready = all.filter(record => record.status === 'complete').length;
-            const active = all.filter(Model.isActive).length;
-            const size = all.reduce((sum, record) => sum + Model.totalBytes(record), 0);
-            const parts = [
-                t('card.episodes', { count: all.length, episodes: plural(all.length, 'episode') }),
-                formatBytes(size),
-                t('card.ready', { ready, total: all.length })
-            ];
-            if (active) parts.push(t('card.downloading', { count: active }));
-
-            const body = el('div', 'dl-card__body');
-            body.append(this.buildTitle(item, t('card.kind_series')), el('div', 'dl-card__release', parts.join(' · ')));
-            const collapsed = this.collapsed.has(item.key);
-            const toggle = el('button', 'dl-toggle');
-            toggle.type = 'button';
-            toggle.dataset.action = 'toggle';
-            toggle.dataset.key = item.key;
-            toggle.dataset.focusKey = `toggle:${item.key}`;
-            toggle.setAttribute('aria-expanded', String(!collapsed));
-            toggle.append(icon(ICONS.chevron), document.createTextNode(collapsed ? t('card.show_episodes', { count: records.length }) : t('card.hide_episodes')));
-            body.append(toggle);
-
-            const actions = el('div', 'dl-actions');
-            actions.append(this.pageLink(item, t('card.series_page')));
-            const removeAll = this.iconButton('delete-series', '', t('card.delete_series', { title }), ICONS.delete, {
-                danger: true,
-                disabled: this.health !== 'healthy' || this.bulkBusy,
-                reason: t('actions.offline'),
-                key: item.key
-            });
-            actions.append(removeAll);
-            card.append(body, actions);
-
-            const episodes = el('div', 'dl-episodes');
-            episodes.hidden = collapsed;
-            episodes.id = `episodes-${item.key.replace(/[^a-z0-9-]/gi, '-')}`;
-            toggle.setAttribute('aria-controls', episodes.id);
-            records.forEach((record) => {
-                const code = Model.episodeCode(record);
-                const row = el('div', 'dl-episode');
-                row.dataset.id = record.id;
-                const label = code ? `${title}, ${code}` : title;
-                row.append(
-                    this.buildCheckbox([record.id], t('card.select', { title: label }), this.selected.has(record.id) ? 'all' : 'none'),
-                    el('span', 'dl-episode__code', code || t('card.file'))
-                );
-                const rowBody = el('div', 'dl-episode__body');
-                const name = [record.selectedFile?.name && !code ? record.selectedFile.name : '', record.quality, record.provider]
-                    .filter(Boolean).join(' · ');
-                rowBody.append(el('div', 'dl-episode__name', name || t('card.quality_unknown')), this.buildLive(record));
-                row.append(rowBody, this.buildActions(item, record, { compact: true, title: label }));
-                episodes.append(row);
-            });
-            card.append(episodes);
-            return card;
+        unlinkedNote() {
+            const note = el('span', 'dl-note');
+            note.append(icon(ICONS.link), document.createTextNode(t('card.unlinked_note')));
+            return note;
         }
 
-        pageLink(item, label) {
-            const link = el('a', 'dl-icon-btn');
-            link.href = this.movieUrl(item);
-            link.dataset.action = 'page';
-            link.dataset.focusKey = `page:${item.key}`;
-            link.title = label;
-            link.setAttribute('aria-label', t('card.page_label', { label, title: this.displayTitle(item) }));
-            link.append(icon(ICONS.page));
-            return link;
+        /** The «⋯» menu: the title's page and deletion, in a popover beside its button. */
+        buildMenu(item, { record = null, label, dark = false } = {}) {
+            const index = ++this.menuCount;
+            const id = `dl-menu-${index}`;
+            const anchor = `--dl-menu-${index}`;
+            const offline = this.health !== 'healthy';
+            const busy = this.bulkBusy || (record && this.pending.has(record.id));
+            const button = el('button', `dl-icon-btn dl-more${dark ? ' dl-more--over' : ''}`);
+            button.type = 'button';
+            button.setAttribute('popovertarget', id);
+            button.setAttribute('aria-label', t('menu.more', { title: label }));
+            button.title = t('menu.more_short');
+            button.dataset.focusKey = `menu:${item.key}:${record?.id || ''}`;
+            button.style.setProperty('anchor-name', anchor);
+            button.append(icon(ICONS.more));
+
+            const menu = el('div', 'dl-menu');
+            menu.id = id;
+            menu.setAttribute('popover', '');
+            menu.setAttribute('role', 'menu');
+            menu.style.setProperty('position-anchor', anchor);
+            if (item.linked) {
+                const link = el('a', 'dl-menu__item');
+                link.setAttribute('role', 'menuitem');
+                link.href = this.movieUrl(item);
+                link.dataset.action = 'page';
+                link.append(icon(ICONS.page), document.createTextNode(t(item.kind === 'series' ? 'card.series_page' : 'card.movie_page')));
+                menu.append(link);
+            }
+            const remove = el('button', 'dl-menu__item dl-menu__item--danger');
+            remove.type = 'button';
+            remove.setAttribute('role', 'menuitem');
+            const records = record ? [record] : item.records;
+            const bytes = records.reduce((sum, value) => sum + Model.downloadedBytes(value), 0);
+            if (record) {
+                remove.dataset.action = 'delete';
+                remove.dataset.id = record.id;
+            } else {
+                remove.dataset.action = 'delete-series';
+                remove.dataset.key = item.key;
+            }
+            remove.disabled = offline || Boolean(busy);
+            if (remove.disabled) remove.title = offline ? t('actions.offline') : t('actions.busy');
+            remove.append(icon(ICONS.delete), document.createTextNode(t(record ? 'menu.delete' : 'menu.delete_all', { size: formatBytes(bytes) })));
+            menu.append(remove);
+            return [button, menu];
         }
 
         iconButton(action, id, label, markup, { danger = false, disabled = false, reason = '', key = '' } = {}) {
@@ -1227,7 +1320,7 @@ import { i18n } from '../../shared/i18n/I18n.js';
             return button;
         }
 
-        textButton(action, id, label, markup, { primary = false, disabled = false, reason = '' } = {}) {
+        textButton(action, id, label, markup, { primary = false, disabled = false, reason = '', aria = '' } = {}) {
             const button = el('button', `btn btn-sm ${primary ? 'btn-primary' : 'btn-secondary'}`);
             button.type = 'button';
             button.dataset.action = action;
@@ -1235,61 +1328,265 @@ import { i18n } from '../../shared/i18n/I18n.js';
             button.dataset.focusKey = `${action}:${id}`;
             button.disabled = disabled;
             if (disabled && reason) button.title = reason;
+            if (aria) button.setAttribute('aria-label', aria);
             button.append(icon(markup), document.createTextNode(label));
             return button;
         }
 
-        buildActions(item, record, { compact, title }) {
-            const actions = el('div', 'dl-actions');
+        /** «Смотреть», or the same button saying why it cannot open a player from here. */
+        watchButton(item, record, { compact, title, label = '' }) {
+            const offline = this.health !== 'healthy';
+            const episodeKnown = item.mediaType !== 'tv' || Model.hasEpisode(record);
+            if (!item.linked || !episodeKnown) {
+                const reason = !item.linked ? t('actions.not_linked') : t('actions.episode_unknown');
+                const play = compact
+                    ? this.iconButton('play-blocked', record.id, t('actions.watch_blocked', { title, reason }), ICONS.play)
+                    : this.textButton('play-blocked', record.id, t('actions.watch'), ICONS.play);
+                play.setAttribute('aria-disabled', 'true');
+                play.title = reason;
+                return play;
+            }
+            return compact
+                ? this.iconButton('play', record.id, t('actions.watch_title', { title }), ICONS.play, { disabled: offline, reason: t('actions.offline') })
+                : this.textButton('play', record.id, label || t('actions.watch'), ICONS.play, { primary: true, disabled: offline, reason: t('actions.offline'), aria: t('actions.watch_title', { title }) });
+        }
+
+        /** «Смотреть с 45:00» when the film was left part way through. */
+        movieWatchLabel(item) {
+            const position = item.kind === 'movie' ? this.positionFor(item) : null;
+            return position?.resumable ? t('actions.watch_from', { time: formatPosition(position.timestamp) }) : '';
+        }
+
+        /** Watch, pause or resume, as a row's buttons (or the icons of an episode line). */
+        recordActions(item, record, { compact, title }) {
+            const actions = [];
             const offline = this.health !== 'healthy';
             const busy = this.pending.has(record.id) || this.bulkBusy;
             const reason = offline ? t('actions.offline') : (busy ? t('actions.busy') : '');
             const blocked = offline || busy;
-            const episodeKnown = item.mediaType !== 'tv' || Model.hasEpisode(record);
-
-            if (Model.canPlay(record)) {
-                if (!item.linked || !episodeKnown) {
-                    const play = this.textButton('play-blocked', record.id, t('actions.watch'), ICONS.play);
-                    play.setAttribute('aria-disabled', 'true');
-                    play.title = !item.linked ? t('actions.not_linked') : t('actions.episode_unknown');
-                    if (compact) {
-                        play.className = 'dl-icon-btn';
-                        play.replaceChildren(icon(ICONS.play));
-                        play.setAttribute('aria-label', t('actions.watch_blocked', { title, reason: play.title }));
-                    }
-                    actions.append(play);
-                } else if (compact) {
-                    actions.append(this.iconButton('play', record.id, t('actions.watch_title', { title }), ICONS.play, { disabled: offline, reason }));
-                } else {
-                    actions.append(this.textButton('play', record.id, t('actions.watch'), ICONS.play, { primary: true, disabled: offline, reason }));
-                }
-            }
+            if (Model.canPlay(record)) actions.push(this.watchButton(item, record, { compact, title, label: compact ? '' : this.movieWatchLabel(item) }));
             if (Model.canPause(record)) {
-                actions.append(this.iconButton('pause', record.id, t('actions.pause_title', { title }), ICONS.pause, { disabled: blocked, reason }));
+                actions.push(compact
+                    ? this.iconButton('pause', record.id, t('actions.pause_title', { title }), ICONS.pause, { disabled: blocked, reason })
+                    : this.textButton('pause', record.id, t('actions.pause'), ICONS.pause, { disabled: blocked, reason, aria: t('actions.pause_title', { title }) }));
             } else if (Model.canResume(record)) {
                 const label = record.status === 'error' ? t('actions.retry') : t('actions.resume');
                 const markup = record.status === 'error' ? ICONS.retry : ICONS.resume;
-                actions.append(compact
+                actions.push(compact
                     ? this.iconButton('resume', record.id, t('actions.action_title', { label, title }), markup, { disabled: blocked, reason })
-                    : this.textButton('resume', record.id, label, markup, { disabled: blocked, reason }));
+                    : this.textButton('resume', record.id, label, markup, { primary: true, disabled: blocked, reason, aria: t('actions.action_title', { label, title }) }));
             }
-            if (!compact && item.linked) actions.append(this.pageLink(item, t(item.mediaType === 'tv' ? 'card.series_page' : 'card.movie_page')));
-            actions.append(this.iconButton('delete', record.id, t('actions.delete_title', { title }), ICONS.delete, { danger: true, disabled: blocked, reason }));
+            if (compact) {
+                actions.push(this.iconButton('delete', record.id, t('actions.delete_title', { title }), ICONS.delete, { danger: true, disabled: blocked, reason }));
+            }
             return actions;
         }
 
-        buildLive(record) {
-            const live = el('div', 'dl-live');
+        /** The episodes of a series: code, file, its own progress, its buttons. */
+        buildEpisodes(item, records, title) {
+            const episodes = el('div', 'dl-episodes');
+            episodes.id = `episodes-${item.key.replace(/[^a-z0-9-]/gi, '-')}`;
+            records.forEach((record) => {
+                const code = Model.episodeCode(record);
+                const row = el('div', 'dl-episode');
+                row.dataset.id = record.id;
+                const label = code ? `${title}, ${code}` : title;
+                if (this.selecting) {
+                    row.append(this.buildCheckbox([record.id], t('card.select', { title: label }), this.selected.has(record.id) ? 'all' : 'none'));
+                }
+                row.append(el('span', 'dl-episode__code', code || t('card.file')));
+                const body = el('div', 'dl-episode__body');
+                const name = [record.selectedFile?.name && !code ? record.selectedFile.name : '', record.quality, record.provider]
+                    .filter(Boolean).join(' · ');
+                body.append(el('div', 'dl-episode__name', name || t('card.quality_unknown')), this.buildLive(record, 'compact'));
+                const actions = el('div', 'dl-actions');
+                actions.append(...this.recordActions(item, record, { compact: true, title: label }));
+                row.append(body, actions);
+                episodes.append(row);
+            });
+            return episodes;
+        }
+
+        /** «Качаются и ждут»: a wide row with the progress and the speed. */
+        buildRow(entry) {
+            const { item, records } = entry;
+            const title = this.displayTitle(item);
+            const series = item.kind === 'series';
+            const selection = Model.selectionState(records, this.selected);
+            const row = el('article', `dl-item dl-row${series ? ' dl-row--series' : ''}`);
+            row.setAttribute('role', 'listitem');
+            row.dataset.key = item.key;
+            row.dataset.selected = String(selection !== 'none');
+            if (this.selecting) {
+                row.append(series
+                    ? this.buildCheckbox(records.map(record => record.id), t('card.select_series', { title }), selection)
+                    : this.buildCheckbox([records[0].id], t('card.select', { title }), selection));
+            }
+            row.append(this.buildPoster(item));
+
+            const body = el('div', 'dl-row__body');
+            body.append(this.buildTitle(item, this.subline(item, records)));
+            body.append(series ? this.buildSeriesLive(item) : this.buildLive(records[0], 'row'));
+            if (!item.linked) body.append(this.unlinkedNote());
+            row.append(body);
+
+            const actions = el('div', 'dl-actions');
+            if (series) {
+                const collapsed = this.collapsed.has(item.key);
+                const toggle = el('button', 'btn btn-sm btn-secondary dl-toggle');
+                toggle.type = 'button';
+                toggle.dataset.action = 'toggle';
+                toggle.dataset.key = item.key;
+                toggle.dataset.focusKey = `toggle:${item.key}`;
+                toggle.setAttribute('aria-expanded', String(!collapsed));
+                toggle.append(icon(ICONS.chevron), document.createTextNode(collapsed
+                    ? t('card.show_episodes', { count: records.length })
+                    : t('card.hide_episodes')));
+                const target = this.seriesWatchRecord(item, records);
+                if (target) {
+                    const code = `S${target.seasonNumber}E${target.episodeNumber}`;
+                    actions.append(this.watchButton(item, target, { compact: false, title: `${title}, ${code}`, label: t('actions.watch_episode', { code }) }));
+                }
+                actions.append(toggle, ...this.buildMenu(item, { label: title }));
+                row.append(actions);
+                const episodes = this.buildEpisodes(item, records, title);
+                episodes.hidden = collapsed;
+                toggle.setAttribute('aria-controls', episodes.id);
+                row.append(episodes);
+            } else {
+                actions.append(...this.recordActions(item, records[0], { compact: false, title }), ...this.buildMenu(item, { record: records[0], label: title }));
+                row.append(actions);
+            }
+            return row;
+        }
+
+        /** «Готовы к просмотру»: the poster first, as in the catalogue. */
+        buildTile(entry) {
+            const { item, records } = entry;
+            const title = this.displayTitle(item);
+            const series = item.kind === 'series';
+            const selection = Model.selectionState(records, this.selected);
+            const cell = el('div', 'dl-cell');
+            cell.setAttribute('role', 'listitem');
+            const tile = el('article', `dl-item dl-tile${series ? ' dl-tile--series' : ''}`);
+            tile.dataset.key = item.key;
+            tile.dataset.selected = String(selection !== 'none');
+
+            const cover = el('div', 'dl-tile__cover');
+            cover.append(this.buildPoster(item));
+            if (this.selecting) {
+                cover.append(series
+                    ? this.buildCheckbox(records.map(record => record.id), t('card.select_series', { title }), selection)
+                    : this.buildCheckbox([records[0].id], t('card.select', { title }), selection));
+            } else {
+                const badge = series
+                    ? t('card.episodes', { count: records.length, episodes: plural(records.length, 'episode') })
+                    : (records[0].quality || '');
+                if (badge) cover.append(el('span', 'dl-tile__badge', badge));
+                const [more, menu] = this.buildMenu(item, { record: series ? null : records[0], label: title, dark: true });
+                cover.append(more, menu);
+            }
+            const action = el('div', 'dl-tile__action');
+            if (series) {
+                const open = this.drawers.has(item.key);
+                const toggle = el('button', 'btn btn-sm btn-primary dl-drawer-toggle');
+                toggle.type = 'button';
+                toggle.dataset.action = 'drawer';
+                toggle.dataset.key = item.key;
+                toggle.dataset.focusKey = `drawer:${item.key}`;
+                toggle.setAttribute('aria-expanded', String(open));
+                toggle.append(icon(ICONS.chevron), document.createTextNode(open
+                    ? t('card.hide_episodes')
+                    : t('card.show_episodes', { count: records.length })));
+                action.append(toggle);
+                if (open) action.dataset.open = 'true';
+            } else {
+                action.append(this.watchButton(item, records[0], { compact: false, title, label: this.positionFor(item)?.resumable ? t('actions.continue_watching') : '' }));
+                const position = this.positionFor(item);
+                if (position?.resumable && position.duration > 0) {
+                    const seen = el('span', 'dl-tile__seen');
+                    const fill = el('i');
+                    fill.style.width = `${Math.min(100, (position.timestamp / position.duration) * 100).toFixed(1)}%`;
+                    seen.append(fill);
+                    cover.querySelector('.dl-poster')?.append(seen);
+                }
+            }
+            cover.append(action);
+            tile.append(cover);
+
+            const sizeBytes = records.reduce((sum, record) => sum + Model.totalBytes(record), 0);
+            const year = this.metaFor(item)?.year;
+            const sub = series
+                ? [year || '', formatBytes(sizeBytes)].filter(Boolean).join(' · ')
+                : [year || '', item.linked ? '' : t('card.unlinked'), records[0].quality, formatBytes(sizeBytes)].filter(Boolean).join(' · ');
+            tile.append(this.buildTitle(item, sub));
+            const latest = records.map(record => record.completedAt).filter(Boolean).sort().pop();
+            const ago = formatAgo(latest);
+            const position = series ? null : this.positionFor(item);
+            const seenText = position?.completed ? t('live.watched')
+                : position?.resumable ? t('live.stopped_at', { time: formatPosition(position.timestamp) }) : '';
+            const line = el('span', 'dl-tile__line', [seenText, ago ? t('live.downloaded_ago', { ago }) : '']
+                .filter(Boolean).join(' · '));
+            if (line.textContent) tile.append(line);
+            cell.append(tile);
+
+            if (series && this.drawers.has(item.key)) {
+                const drawer = el('div', 'dl-drawer');
+                drawer.append(el('h3', 'dl-drawer__title', title), this.buildEpisodes(item, records, title));
+                cell.append(drawer);
+                action.querySelector('[data-action="drawer"]')?.setAttribute('aria-controls', drawer.lastElementChild.id);
+            }
+            return cell;
+        }
+
+        buildLive(record, kind) {
+            const live = el('div', `dl-live dl-live--${kind}`);
             live.dataset.id = record.id;
             return live;
         }
 
+        buildSeriesLive(item) {
+            const live = el('div', 'dl-live dl-live--row');
+            live.dataset.series = item.key;
+            return live;
+        }
+
+        fillEntry(node, entry) {
+            entry.item.records.forEach(record => this.fillLive(node, record));
+            const series = node.querySelector(`.dl-live[data-series]`);
+            if (series) this.fillSeriesLive(series, entry.item);
+        }
+
+        progressBar(live, value, label) {
+            const bar = el('div', 'dl-progress');
+            bar.setAttribute('role', 'progressbar');
+            bar.setAttribute('aria-valuemin', '0');
+            bar.setAttribute('aria-valuemax', '100');
+            bar.setAttribute('aria-valuenow', String(Math.round(value)));
+            bar.setAttribute('aria-label', label);
+            const fill = el('span');
+            const width = `${Math.max(0, Math.min(100, value)).toFixed(2)}%`;
+            // Keep the old width for one frame so the bar slides instead of jumping.
+            const previous = live.querySelector('.dl-progress span')?.style.width;
+            fill.style.width = previous || width;
+            if (previous && previous !== width) requestAnimationFrame(() => { fill.style.width = width; });
+            bar.append(fill);
+            return bar;
+        }
+
+        stateLabel(status, text) {
+            const state = el('span', 'dl-status__state');
+            state.append(icon(ICONS.state[status] || ICONS.state.error), document.createTextNode(text));
+            return state;
+        }
+
         /** The per-poll part of a record: state, sizes, speed, progress. Holds nothing focusable. */
-        fillLive(card, record) {
-            const live = [...card.querySelectorAll('.dl-live')].find(node => node.dataset.id === record.id);
+        fillLive(node, record) {
+            const live = [...node.querySelectorAll('.dl-live[data-id]')].find(candidate => candidate.dataset.id === record.id);
             if (!live) return;
             const stale = this.health !== 'healthy';
-            const percent = Math.round(Model.percent(record));
+            const value = Model.percent(record);
+            const percent = Math.round(value);
             const total = Model.totalBytes(record);
             const have = Model.downloadedBytes(record);
             const status = String(record.status || 'error');
@@ -1297,55 +1594,59 @@ import { i18n } from '../../shared/i18n/I18n.js';
             live.dataset.stale = String(stale);
 
             const line = el('div', 'dl-status');
-            const state = el('span', 'dl-status__state');
-            state.append(icon(ICONS.state[status] || ICONS.state.error));
             const label = t(STATUSES.includes(status) ? `status.${status}` : 'status.unknown');
-            state.append(document.createTextNode(status === 'complete' ? label : `${label} · ${percent}%`));
-            line.append(state);
-
+            line.append(this.stateLabel(status, label));
             const details = [];
             if (status === 'complete') {
                 details.push(formatBytes(total));
-                const ago = formatAgo(record.completedAt);
-                if (ago) details.push(t('live.downloaded_ago', { ago }));
             } else {
-                details.push(total ? t('live.progress', { have: formatBytes(have), total: formatBytes(total) }) : formatBytes(have));
+                details.push(total ? t('live.percent_of', { percent, total: formatBytes(total) }) : formatBytes(have));
                 if (!stale && Model.isActive(record)) {
                     details.push(formatRate(record.downloadSpeedBytesPerSecond));
-                    details.push(t('live.peers', { count: Math.max(0, Number(record.peers) || 0) }));
                     const eta = formatEta(record.timeRemainingSeconds);
                     if (eta) details.push(t('live.remaining', { eta }));
+                    const peers = Math.max(0, Number(record.peers) || 0);
+                    details.push(t('live.peers', { count: peers, peers: plural(peers, 'peer') }));
                 }
             }
             if (stale) details.push(t('live.stale'));
-            line.append(el('span', '', details.join(' · ')));
+            details.forEach(text => line.append(el('span', 'dl-status__part', text)));
+            if (Model.isActive(record) && !stale && record.playable) {
+                line.append(el('span', 'dl-tag', t('live.playable')));
+            }
             if (status === 'error') {
                 line.append(el('span', 'dl-status__error', record.errorMessage || t('live.error_default')));
             }
-
-            const parts = [line];
-            if (status !== 'complete') {
-                const bar = el('div', 'dl-progress');
-                bar.setAttribute('role', 'progressbar');
-                bar.setAttribute('aria-valuemin', '0');
-                bar.setAttribute('aria-valuemax', '100');
-                bar.setAttribute('aria-valuenow', String(percent));
-                bar.setAttribute('aria-label', t('live.progress_label', { percent }));
-                const fill = el('span');
-                fill.style.width = `${Model.percent(record).toFixed(2)}%`;
-                // Keep the old width for one frame so the bar slides instead of jumping.
-                const previous = live.querySelector('.dl-progress span')?.style.width;
-                if (previous) {
-                    fill.style.width = previous;
-                    requestAnimationFrame(() => { fill.style.width = `${Model.percent(record).toFixed(2)}%`; });
-                }
-                bar.append(fill);
-                parts.push(bar);
-            }
-            if (Model.isActive(record) && !stale && record.playable) {
-                parts.push(el('span', 'dl-note', t('live.playable')));
-            }
+            const parts = [];
+            if (status !== 'complete') parts.push(this.progressBar(live, value, t('live.progress_label', { percent })));
+            parts.push(line);
             live.replaceChildren(...parts);
+        }
+
+        /** A series row's own line: how many episodes are ready, and what is moving now. */
+        fillSeriesLive(live, item) {
+            const stale = this.health !== 'healthy';
+            const records = item.records;
+            const total = records.reduce((sum, record) => sum + Model.totalBytes(record), 0);
+            const have = records.reduce((sum, record) => sum + Model.downloadedBytes(record), 0);
+            const value = total ? (have / total) * 100 : 0;
+            const active = records.filter(Model.isActive);
+            const status = active.length ? 'downloading'
+                : records.some(record => record.status === 'error') ? 'error'
+                    : records.some(record => record.status === 'paused') ? 'paused' : 'complete';
+            live.dataset.state = status;
+            live.dataset.stale = String(stale);
+            const line = el('div', 'dl-status');
+            line.append(this.stateLabel(status, t(`status.${status}`)));
+            const ready = records.filter(record => record.status === 'complete').length;
+            const details = [t('card.ready', { ready, total: records.length }), t('live.percent_of', { percent: Math.round(value), total: formatBytes(total) })];
+            if (active.length && !stale) {
+                details.push(t('card.downloading', { count: active.length }));
+                details.push(formatRate(active.reduce((sum, record) => sum + Math.max(0, Number(record.downloadSpeedBytesPerSecond) || 0), 0)));
+            }
+            if (stale) details.push(t('live.stale'));
+            details.forEach(text => line.append(el('span', 'dl-status__part', text)));
+            live.replaceChildren(this.progressBar(live, value, t('live.progress_label', { percent: Math.round(value) })), line);
         }
     }
 

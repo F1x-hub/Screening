@@ -549,6 +549,65 @@ checklist; `npm run test:visual-design` enforces much of it.
   is otherwise sent only for 3 s after an update and missed by a slow KinoGo mount. Dock controls
   are `display: grid !important`, so an arrow is hidden only by an inline `!important`
   (`setEpisodeArrowVisible`).
+- The player chrome («Тишина», approved 2026-12-01) is one layer for every source: the
+  `<style>` that `player-cleaner.js` injects is the only styling inside a provider frame (no
+  `player.css` there), and `player.css` repeats it for extension pages. Provider resets
+  (Allplay) force `border-box`, so a sized piece sets `box-sizing` with `!important`. The dock
+  is a shade with `pointer-events: none` (a click on it pauses the film); its children take
+  clicks only while it has `.is-shown`. The centre button shows only on a stopped film.
+- Chapters on the bar come from `PlayerSkipControls`' segments (`onSegments`): cuts are a
+  `mask-image` on `.player-progress-track`, so fill, buffer and torrent parts follow them, and
+  the time reads «0:42 / 47:12 · Заставка». No segments, one piece. The skip button stays on
+  screen when the row fades and sits above the bar while it shows.
+- Settings are one two-column panel (`PlayerSettingsMenu.layout`): sections with their value
+  (`data-section`, role `tab`) and the open section's choices. A choice dispatches
+  `player-settings-change`, which redraws only the values (`renderMainView(false)`);
+  `refreshCurrentSettingsView` compares the pane's first child, so a late provider refresh
+  never replaces a newer section.
+- The player's «Серии» and E open the host's list: the host adds `picker` to
+  `PLAYER_EPISODE_NAVIGATION_STATE`, the player posts `PLAYER_EPISODE_PICKER_TOGGLE`. A new
+  frame message type must also go into `isTrustedPlayerMessage`, or the host drops it.
+  Shortcuts N, S and E join the old ones; letters are read by `event.code`
+  (`shortcutKeyOf` in the cleaner, `playerShortcutKey` on the host), so the Russian layout works.
+- Rutube needs no wrapper: the manifest injects `player-cleaner` into `rutube.ru/play/embed/*`,
+  so its embed gets «Тишина» once Rutube creates its `<video>` (its direct HLS plays on the page
+  anyway). A transparent stand-in over the embed was tried on 2026-12-01 and dropped: two
+  chromes stacked and some videos never started. Veoveo (`player.shortener2.link`) holds a plain
+  `<video>` in its own frame but loads it only after its own start click; it is not in the
+  cleaner's matches yet (deferred).
+- «Кинозал» (movie-details.html): `.video-modal.cinema` holds only the stage; the old header
+  (`#playerTopBar`, title, `#playerNavControls`, the source toolbar, `#watchRoomControls`,
+  `#minimizeVideoBtn`, `#closeVideoBtn`) and the episode picker live inside `#playerStage`, over
+  the picture, with every id kept. The bar fades through `.player-stage.is-quiet`, set by the
+  player's `PLAYER_CONTROLS_VISIBILITY` and cleared whenever a new source loads (a frame
+  without our controls never reports). The stage redefines the `--ui-*` and `--theme-*` tokens
+  to dark values: the player is dark in both themes. `WatchEntryController` turns its toggle
+  into the source pill and, inside `.cinema`, moves `#torrentEntryBtn` and `#sourceDubControl`
+  into the pill's list. The room controls are the `#watchRoomControls` panel opened by
+  `#watchRoomTogetherBtn` (`toggleWatchRoomPanel`); a blocked autoplay opens it. «Свернуть» is
+  `toggleMiniPlayer`: `PlayerModalController.minimize({ mini: true })` adds `mini-overlay` to
+  `minimized-overlay` (so the dialog stack treats it as closed), keeps playing and unlocks the
+  page; movie-details.css fades minimised dialogs, player.css keeps the mini one opaque.
+  Episode rows read `seasonsBrowserCache` and load a missing season once
+  (`getPickerSeasonDetails`). The source pill's quality comes from `SourceQualityMemory` (what
+  the source showed for this title) and updates when the frame reports another. The skip button
+  of «Тишина» stands in the control row and moves over the bar only below 600px.
+- Player fonts: Inter (400/500/600, OFL) and Onest (600, OFL) live in `src/shared/assets/fonts/`
+  (already web-accessible). `player.css` declares them and `#playerStage` overrides
+  `--font-family`; `player-cleaner` loads the same files into provider frames as bytes through
+  `document.fonts`, so a provider's CSP cannot block them. Only the player uses them.
+- Settings «Источник»: the frame sends `PLAYER_SOURCE_LIST_REQUEST` and `PLAYER_SOURCE_SELECT`;
+  `PlayerHost` answers `PLAYER_SOURCE_LIST` from the source pill's own buttons and clicks the
+  chosen one, so switching takes the normal path. No list outside Movie Details, empty on live.
+  Each item carries `quality` and `signal` (0–4) from the pill buttons' `data-quality` and
+  `data-signal` (`PlayerSources.refreshSourceButtonStates`); never invent either: search
+  results report no quality except Rutube, the rest comes from `SourceQualityMemory`.
+- «Запомнить выбор»: `watchPrefs_<kinopoiskId>.rememberOff` (`WatchPreferences.remembers`,
+  `patch({ remember })`); while off, dub and quality are neither applied nor written, old ones
+  stay. The frame asks with `PLAYER_SOURCE_LIST_REQUEST`, the host answers
+  `PLAYER_REMEMBER_STATE`, the switch sends `PLAYER_REMEMBER_SET`.
+- `answerSkipSegmentsRequest` answers «not episodic» for an `OPAQUE` source: it finds videos by
+  title, and a database without a reference length would accept any video.
 - `player-cleaner` keys local resume positions by the embed path in provider frames (without
   Cinemar's `/+…` segment, a token that changes on every load), by
   `token_movie` in Allplay frames (they all sit at `/`) and by `<html data-player-progress-scope>`
@@ -857,6 +916,18 @@ checklist; `npm run test:visual-design` enforces much of it.
   `PlayerMediaControls.Timeline.describe` is its only reader
   (`node tests/torrentTimelineBrowser.test.cjs`). Panel layout:
   `node tests/torrentModalLayout.test.cjs`.
+- Torrent in «Кинозал»: `#torrentSourcePanel` lives in `#playerStage` over the picture (picks
+  screen, then «Все раздачи» with filters). `closeTorrentPicker` cancels the request and
+  monitoring, so once the video plays the panel only gets `.is-collapsed`; the torrent button
+  expands it again. «Скачано N%» (`#torrentDownloadPillGroup`, `syncTorrentDownloadPill`) shows
+  only while `torrentPlaybackVideo` is connected. The hero «Скачать в …»
+  (`syncHeroDownloadButton`) runs one background search after MediaPlayer readiness that never
+  touches the picker's state and is dropped for another film or a picker search.
+  MediaPlayer reports neither disk size nor free space (and `chrome.system.storage` free space
+  is dev-channel only): the Downloads storage bar shows only the downloads themselves until
+  `/api/settings` returns `storage.totalBytes`/`freeBytes`. MediaPlayer has no download-only
+  call: «Скачать на потом» opens a playback session and revokes it at once; the download goes
+  on, as after closing the player.
 - The Downloads page (`src/pages/downloads/`) keeps its DOM-free rules in
   `DownloadsLibraryModel.js`. «Смотреть» never plays there: it opens Movie Details with the
   `torrentDownload` parameters, and a torrent request is stale only for another `kinopoiskId` or

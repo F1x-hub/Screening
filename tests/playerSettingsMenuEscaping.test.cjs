@@ -33,7 +33,8 @@ try {
         .find(item => item.querySelector('.player-settings-menu__label').textContent === 'Субтитры');
     assert.equal(subtitleItem.querySelector('.player-settings-menu__value').textContent, payload);
     assert.equal(window.__pwn, undefined);
-    assert.equal(subtitleItem.querySelectorAll('svg.player-settings-menu__chevron').length, 1);
+    assert.equal(subtitleItem.querySelectorAll('.player-settings-menu__icon svg[data-icon="SUBTITLES"]').length, 1,
+        'a settings section keeps its constant icon');
     assert.doesNotMatch(source, /header\.innerHTML\s*=[^;]*\$\{title\}/,
         'submenu title must not interpolate into HTML');
     window.MovieExtension_PlayerCleaner._test.teardownActiveWrapper();

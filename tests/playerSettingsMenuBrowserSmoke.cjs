@@ -49,8 +49,8 @@ async function main() {
                 assert.equal(await menu.locator('button').first().evaluate(node => node === document.activeElement), true, 'opening the menu focuses its first action');
                 assert.equal(await menu.locator('img').count(), 0);
                 assert.equal(await page.evaluate(() => window.__pwn), undefined);
-                assert.equal(await menu.locator('.player-settings-menu__item:not([data-action="diagnostics"])').last()
-                    .locator('.player-settings-menu__value').textContent(), '<img src=x onerror="window.__pwn=1"> & English');
+                assert.equal(await menu.locator('[data-section="subtitles"] .player-settings-menu__value').textContent(),
+                    '<img src=x onerror="window.__pwn=1"> & English');
                 const box = await menu.boundingBox();
                 assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, 'settings menu fits fixture viewport');
                 const playerBox = await page.locator('.native-player-wrapper').boundingBox();

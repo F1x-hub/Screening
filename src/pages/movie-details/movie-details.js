@@ -35,7 +35,13 @@ const MEDIA_PLAYER_TORRENT_SOURCE = 'mediaplayer:torrent';
  */
 class MovieDetailsManager {
     // Mirrors the shortcuts content-scripts/player-cleaner.js handles in the frame.
-    static PLAYER_SHORTCUT_KEYS = new Set([' ', 'k', 'j', 'l', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'f', 'm', 'c', '<', '>', '?']);
+    static PLAYER_SHORTCUT_KEYS = new Set([' ', 'k', 'j', 'l', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'f', 'm', 'c', 'n', 's', 'e', '<', '>', '?']);
+    /** A letter shortcut by its key on the keyboard, so it works in the Russian layout too. */
+    static playerShortcutKey(event) {
+        const letter = /^Key([A-Z])$/.exec(String(event?.code || ''))?.[1]?.toLowerCase();
+        if (letter && MovieDetailsManager.PLAYER_SHORTCUT_KEYS.has(letter) && !event.shiftKey) return letter;
+        return String(event?.key || '').toLowerCase();
+    }
 
     constructor() {
         this.elements = this.initializeElements();
@@ -416,6 +422,24 @@ class MovieDetailsManager {
             watchRoomInviteCancelBtn: document.getElementById('watchRoomInviteCancelBtn'),
             watchRoomInviteSubmitBtn: document.getElementById('watchRoomInviteSubmitBtn'),
             watchRoomControls: document.getElementById('watchRoomControls'),
+            watchRoomTogetherBtn: document.getElementById('watchRoomTogetherBtn'),
+            torrentDownloadPillGroup: document.getElementById('torrentDownloadPillGroup'),
+            torrentDownloadPill: document.getElementById('torrentDownloadPill'),
+            torrentDownloadPillLabel: document.getElementById('torrentDownloadPillLabel'),
+            torrentDownloadPopover: document.getElementById('torrentDownloadPopover'),
+            torrentDownloadPopoverTitle: document.getElementById('torrentDownloadPopoverTitle'),
+            torrentDownloadPopoverBar: document.getElementById('torrentDownloadPopoverBar'),
+            torrentDownloadPopoverMeta: document.getElementById('torrentDownloadPopoverMeta'),
+            torrentDownloadPopoverPause: document.getElementById('torrentDownloadPopoverPause'),
+            torrentDownloadPopoverFilm: document.getElementById('torrentDownloadPopoverFilm'),
+            torrentDownloadPillRing: document.getElementById('torrentDownloadPillRing'),
+            torrentPrepCard: document.getElementById('torrentPrepCard'),
+            torrentPrepSteps: document.getElementById('torrentPrepSteps'),
+            torrentPrepNote: document.getElementById('torrentPrepNote'),
+            watchRoomTogetherLabel: document.getElementById('watchRoomTogetherLabel'),
+            watchRoomPanelHint: document.getElementById('watchRoomPanelHint'),
+            watchRoomPanelTitle: document.getElementById('watchRoomPanelTitle'),
+            playerStage: document.getElementById('playerStage'),
             watchRoomStatus: document.getElementById('watchRoomStatus'),
 
             // Auto-Next Prompt Overlay (Phase 3G)
@@ -490,12 +514,33 @@ class MovieDetailsManager {
             this.elements.closeVideoBtn.addEventListener('click', () => this.closeVideoModal());
         }
         if (this.elements.minimizeVideoBtn) {
-            this.elements.minimizeVideoBtn.addEventListener('click', () => this.minimizePlayer());
+            this.elements.minimizeVideoBtn.addEventListener('click', () => this.toggleMiniPlayer());
         }
         if (this.elements.watchRoomControls) {
             // Capture the action before a stale page-level listener can handle
             // the same click as a different room action after an extension reload.
             this.elements.watchRoomControls.addEventListener('click', (event) => this.handleWatchRoomAction(event), true);
+        }
+        if (this.elements.watchRoomTogetherBtn) {
+            this.elements.watchRoomTogetherBtn.addEventListener('click', (event) => {
+                event.stopPropagation();
+                this.toggleWatchRoomPanel();
+            });
+            document.addEventListener('pointerdown', (event) => {
+                const panel = this.elements.watchRoomControls;
+                if (!panel || panel.hidden || panel.contains(event.target) || this.elements.watchRoomTogetherBtn.contains(event.target)) return;
+                this.toggleWatchRoomPanel(false);
+            });
+            this.elements.watchRoomControls?.addEventListener('keydown', (event) => {
+                if (event.key !== 'Escape') return;
+                // The page's dialog stack listens further up and would close the player too.
+                event.preventDefault();
+                event.stopPropagation();
+                if (!this.closeWatchRoomInvite({ restoreFocus: true })) {
+                    this.toggleWatchRoomPanel(false);
+                    this.elements.watchRoomTogetherBtn.focus();
+                }
+            });
         }
         if (this.elements.watchRoomInvitePopover) {
             this.elements.watchRoomInvitePopover.addEventListener('submit', (event) => {
@@ -508,6 +553,11 @@ class MovieDetailsManager {
             // path; mirror it onto the active source button.
             new MutationObserver(() => {
                 this.refreshSourceButtonStates();
+                // A new source starts with the title bar shown; its player hides it again
+                // (PLAYER_CONTROLS_VISIBILITY), a frame without our controls never does.
+                if (this.elements.videoContainer.getAttribute('data-source-state') !== 'ready') {
+                    this.elements.playerStage?.classList.remove('is-quiet');
+                }
                 // A ready player is the earliest moment a saved watch room
                 // can be rejoined after a reload or an invite hand-off.
                 if (this.elements.videoContainer.getAttribute('data-source-state') === 'ready') {
@@ -604,6 +654,21 @@ class MovieDetailsManager {
                 void this.searchTorrentSources();
             });
         }
+        if (this.elements.torrentDownloadPill) {
+            this.elements.torrentDownloadPill.addEventListener('click', (event) => {
+                event.stopPropagation();
+                this.syncTorrentDownloadPill();
+                this.toggleTorrentDownloadPopover();
+            });
+            this.elements.torrentDownloadPopover?.addEventListener('click', (event) => {
+                const action = event.target.closest('[data-torrent-pill-action]')?.dataset.torrentPillAction;
+                if (action) void this.handleTorrentDownloadPillAction(action);
+            });
+            document.addEventListener('pointerdown', (event) => {
+                const group = this.elements.torrentDownloadPillGroup;
+                if (group && !group.contains(event.target)) this.toggleTorrentDownloadPopover(false);
+            });
+        }
         if (this.elements.torrentSourcePanel) {
             this.elements.torrentSourcePanel.addEventListener('keydown', (event) => {
                 if (!['ArrowLeft', 'ArrowRight'].includes(event.key) || !event.target.closest('[data-torrent-tab]')) return;
@@ -622,6 +687,21 @@ class MovieDetailsManager {
                 }
                 if (event.target.closest('[data-torrent-reset-filters]')) {
                     this.resetTorrentFilters();
+                    return;
+                }
+                // «Кинозал»: the three releases or all of them; the preparation card steps aside.
+                const view = event.target.closest('[data-torrent-view]');
+                if (view) {
+                    this.setTorrentPanelView(view.getAttribute('data-torrent-view'), { tab: view.getAttribute('data-torrent-view-tab') });
+                    return;
+                }
+                if (event.target.closest('[data-torrent-prep-other]')) {
+                    this.dismissTorrentPrep();
+                    return;
+                }
+                const later = event.target.closest('[data-torrent-later]');
+                if (later) {
+                    void this.downloadTorrentForLater(later.getAttribute('data-torrent-later'));
                     return;
                 }
 
@@ -896,6 +976,11 @@ class MovieDetailsManager {
                 if (this.selectedMovie) {
                     this.handleWatchClick();
                 }
+            }
+
+            if (e.target.closest?.('.hero-download-btn')) {
+                e.stopPropagation();
+                if (this.selectedMovie) void this.openHeroTorrent();
             }
 
             if (e.target.classList.contains('announce-movie-btn') || e.target.closest('.announce-movie-btn')) {

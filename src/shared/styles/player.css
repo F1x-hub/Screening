@@ -1079,30 +1079,91 @@ body.player-modal-open {
     transform: translateX(1px);
 }
 
+/* The player's own faces (approved mockup): Inter for its text, Onest for the title. The rest
+   of the extension stays on Outfit. Provider frames get the same files from player-cleaner.js
+   (FontFace from chrome.runtime.getURL). Licences: OFL.txt beside the files. The 600 file also
+   draws 700: the extension ships no bolder Inter. */
+@font-face {
+    font-family: "Inter";
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url('../assets/fonts/inter/Inter-Regular.woff2') format('woff2');
+}
+
+@font-face {
+    font-family: "Inter";
+    font-style: normal;
+    font-weight: 500;
+    font-display: swap;
+    src: url('../assets/fonts/inter/Inter-Medium.woff2') format('woff2');
+}
+
+@font-face {
+    font-family: "Inter";
+    font-style: normal;
+    font-weight: 600 700;
+    font-display: swap;
+    src: url('../assets/fonts/inter/Inter-SemiBold.woff2') format('woff2');
+}
+
+@font-face {
+    font-family: "Onest";
+    font-style: normal;
+    font-weight: 600 700;
+    font-display: swap;
+    src: url('../assets/fonts/onest/Onest-cyrillic-600.woff2') format('woff2');
+    unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+    font-family: "Onest";
+    font-style: normal;
+    font-weight: 600 700;
+    font-display: swap;
+    src: url('../assets/fonts/onest/Onest-latin-600.woff2') format('woff2');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* «Тишина»: no card. A shade rises from the bottom edge, the bar runs the whole width over
+   one row of plain buttons, and all of it fades out while the film plays. player-cleaner.js
+   injects the same rules into provider frames, where this file does not load. */
 .video-container .player-control-dock {
-    min-height: 52px;
-    padding: 8px 10px !important;
-    gap: 8px !important;
-    background: rgba(18, 18, 20, 0.88) !important;
-    border: 1px solid rgba(255, 255, 255, 0.1) !important;
-    border-radius: var(--radius-xl, 16px) !important;
-    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.42), inset 0 1px rgba(255, 255, 255, 0.05) !important;
-    backdrop-filter: blur(18px) saturate(130%) !important;
-    transition: opacity 280ms cubic-bezier(0.4, 0, 0.2, 1), transform 340ms cubic-bezier(0.4, 0, 0.2, 1) !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 100% !important;
+    padding: 30px 14px 10px !important;
+    gap: 6px 2px !important;
+    background: linear-gradient(transparent, rgba(0, 0, 0, 0.42) 40%, rgba(0, 0, 0, 0.78)) !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    transition: opacity 260ms cubic-bezier(0.4, 0, 0.2, 1), transform 300ms cubic-bezier(0.4, 0, 0.2, 1) !important;
 }
 
 .video-container .controls-visible .player-control-dock,
 .video-container.controls-visible .player-control-dock {
-    transition: opacity 200ms ease-out, transform 380ms cubic-bezier(0.16, 1, 0.3, 1) !important;
+    transition: opacity 180ms ease-out, transform 260ms cubic-bezier(0.16, 1, 0.3, 1) !important;
 }
 
 .video-container .player-progress-track {
-    bottom: 62px !important;
-    left: 12px !important;
-    right: 12px !important;
-    height: 3px !important;
-    background-color: rgba(255, 255, 255, 0.2) !important;
+    margin: 0 2px;
+    height: 4px !important;
+    border-top-width: 10px !important;
+    border-bottom-width: 6px !important;
+    background-color: rgba(255, 255, 255, 0.18) !important;
     border-radius: var(--radius-pill, 999px) !important;
+    transition: height 120ms cubic-bezier(0.2, 0.8, 0.2, 1), border-width 120ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* The bar thickens under the pointer; the borders give the 2px back, so the row stays put. */
+.video-container .player-progress-track:hover {
+    height: 6px !important;
+    border-top-width: 9px !important;
+    border-bottom-width: 5px !important;
 }
 
 .video-container .player-progress-fill {
@@ -1114,12 +1175,12 @@ body.player-modal-open {
     content: '';
     position: absolute;
     top: 50%;
-    right: -5px;
-    width: 10px;
-    height: 10px;
+    right: -6px;
+    width: 12px;
+    height: 12px;
     border-radius: var(--radius-xs, 2px);
-    background: #f4f4f5;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+    background: #fff;
+    box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.25);
     opacity: 0;
     transform: translateY(-50%) scale(0.8);
     transition: opacity 140ms ease, transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
@@ -1131,7 +1192,7 @@ body.player-modal-open {
 }
 
 .video-container .player-controls-group {
-    gap: 6px !important;
+    gap: 2px !important;
 }
 
 .video-container .player-control-dock .player-control-button {
@@ -1140,23 +1201,38 @@ body.player-modal-open {
     display: grid !important;
     place-items: center;
     padding: 6px !important;
-    color: rgba(255, 255, 255, 0.82) !important;
+    color: #f4f4f5 !important;
     background: transparent !important;
     border: 1px solid transparent !important;
     border-radius: var(--radius-md, 8px) !important;
     opacity: 1 !important;
-    transition: color 160ms ease, background-color 160ms ease,
-        border-color 160ms ease, transform 120ms cubic-bezier(0.23, 1, 0.32, 1) !important;
+    transition: color 120ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color 120ms cubic-bezier(0.2, 0.8, 0.2, 1),
+        border-color 120ms ease, transform 80ms ease !important;
 }
 
 .video-container .player-control-dock .player-control-button:hover {
     color: #fff !important;
-    background: rgba(255, 255, 255, 0.1) !important;
-    border-color: rgba(255, 255, 255, 0.1) !important;
+    background: rgba(255, 255, 255, 0.08) !important;
+    border-color: transparent !important;
+}
+
+/* The button whose panel is open stays lit. */
+.video-container .player-control-dock .player-control-button[aria-expanded="true"],
+.video-container .native-player-wrapper:has(> .player-settings-menu[style*="display: grid"]) .player-settings-button {
+    background: rgba(255, 255, 255, 0.12) !important;
+}
+
+/* In «Кинозал» the previous episode is the arrow beside the title; the row keeps «next». */
+.video-container .player-control-dock [data-player-episode-action="previous"][data-in-title="true"] {
+    display: none !important;
+}
+
+.video-container .player-control-dock .player-control-button[hidden] {
+    display: none !important;
 }
 
 .video-container .player-control-dock .player-control-button:active {
-    transform: scale(0.94);
+    transform: scale(0.96);
 }
 
 .video-container .player-control-dock .player-control-button svg {
@@ -1184,23 +1260,19 @@ body.player-modal-open {
     padding: 0 !important;
 }
 
+/* «1:02 / 45:12 · заставка»: the moment bright, the rest grey. */
 .video-container .player-timecode {
-    margin-left: 2px;
-    color: rgba(255, 255, 255, 0.86) !important;
+    margin-left: 6px;
+    color: #a1a1aa !important;
     font-family: var(--font-family) !important;
-    font-size: var(--font-size-xs, 12px) !important;
+    font-size: var(--font-size-sm, 13px) !important;
+    font-weight: 400 !important;
     font-variant-numeric: tabular-nums;
-    letter-spacing: 0.01em;
 }
 
-.video-container .player-volume-popover {
-    bottom: 42px !important;
-    width: 38px !important;
-    --popover-surface-bg: rgba(24, 24, 27, 0.94);
-    --popover-surface-border: rgba(255, 255, 255, 0.1);
-    --popover-surface-radius: var(--radius-lg, 12px);
-    --popover-surface-shadow: 0 16px 36px rgba(0, 0, 0, 0.42);
-    --popover-surface-backdrop: blur(16px);
+.video-container .player-timecode__now {
+    color: #f4f4f5;
+    font-weight: 500;
 }
 
 .video-container .player-settings-menu {
@@ -1211,6 +1283,13 @@ body.player-modal-open {
     --popover-surface-backdrop: blur(18px) saturate(130%);
 }
 
+/* The two-column panel is glass over the picture, as in the approved mockup. */
+.video-container .player-settings-menu.player-settings-menu--split {
+    --popover-surface-bg: rgba(18, 18, 21, 0.82);
+    --popover-surface-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+    font-family: var(--font-family) !important;
+}
+
 @media (max-width: 600px) {
     .video-container .player-center-action {
         width: 58px !important;
@@ -1219,11 +1298,8 @@ body.player-modal-open {
     }
 
     .video-container .player-control-dock {
-        left: 8px !important;
-        bottom: 8px !important;
-        width: calc(100% - 16px) !important;
-        padding: 4px 8px !important;
-        gap: 3px !important;
+        padding: 26px 8px 6px !important;
+        gap: 4px 0 !important;
     }
 
     .video-container .player-control-dock .player-control-button {
@@ -1238,12 +1314,6 @@ body.player-modal-open {
 
     .video-container .player-timecode {
         font-size: var(--font-size-2xs, 11px) !important;
-    }
-
-    .video-container .player-progress-track {
-        bottom: 54px !important;
-        left: 8px !important;
-        right: 8px !important;
     }
 }
 
@@ -2067,4 +2137,2100 @@ body.player-modal-open {
 :fullscreen * {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
+}
+
+/* ---------------------------------------------------------------------------------------
+   «Кинозал» (approved mockup 2026-12-01): the dialog is the picture itself. The title, the
+   episode switch and the source pill sit at its top left; «Вместе», «Свернуть» and
+   «Закрыть» at its top right. All of it fades with the player's own controls
+   (PLAYER_CONTROLS_VISIBILITY sets .player-stage.is-quiet). The player is dark in both
+   themes, so its tokens are dark here whatever the page theme is.
+   --------------------------------------------------------------------------------------- */
+.video-modal.cinema {
+    /* The picture takes the whole window but a 22px margin, as in the mockup. */
+    width: min(calc(100vw - 44px), calc((100dvh - 44px) * 16 / 9));
+    max-width: none;
+    max-height: none;
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-lg, 12px) !important;
+    box-shadow: 0 32px 90px rgba(0, 0, 0, 0.62);
+    overflow: visible !important;
+    /* No transform: it would make the dialog the frame of the releases sheet (position: fixed). */
+    transform: none;
+}
+
+.light-theme .video-modal.cinema {
+    background: transparent;
+    box-shadow: 0 32px 90px rgba(9, 9, 11, 0.32);
+}
+
+.video-modal.cinema > .video-body {
+    gap: 8px;
+    padding: 0;
+    overflow: visible !important;
+    scrollbar-gutter: auto;
+    border-radius: 0;
+}
+
+.video-modal.cinema .player-stage {
+    color-scheme: dark;
+    --ui-color-page: #0b0b0d;
+    --ui-color-surface: #18181b;
+    --ui-color-surface-muted: rgba(255, 255, 255, 0.06);
+    --ui-color-surface-card: #1f1f23;
+    --ui-color-content: #f4f4f5;
+    --ui-color-content-muted: #a1a1aa;
+    --ui-color-content-subtle: #71717a;
+    --ui-color-border: rgba(255, 255, 255, 0.1);
+    --ui-color-border-hover: rgba(255, 255, 255, 0.2);
+    --ui-color-interactive: #f4f4f5;
+    --ui-color-interactive-hover: #ffffff;
+    --theme-text-primary: #f4f4f5;
+    --theme-text-secondary: #a1a1aa;
+    --theme-text-muted: #71717a;
+    --theme-border: rgba(255, 255, 255, 0.1);
+    --theme-border-hover: rgba(255, 255, 255, 0.2);
+    --theme-surface-elevated: #18181b;
+    --theme-bg-primary: #18181b;
+    --popover-surface-bg: rgba(24, 24, 27, 0.96);
+    --popover-surface-border: rgba(255, 255, 255, 0.1);
+    --popover-surface-radius: var(--radius-lg, 12px);
+    --popover-surface-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+    --popover-surface-backdrop: blur(18px) saturate(130%);
+    color: #f4f4f5;
+}
+
+.video-modal.cinema .video-container {
+    border: 0;
+    border-radius: var(--radius-lg, 12px);
+    box-shadow: none;
+}
+
+.video-modal.cinema .video-container iframe,
+.video-modal.cinema .video-container video:not(.ghost-video),
+.video-modal.cinema .video-container .native-player-wrapper,
+.video-modal.cinema .video-container .player-surface__content,
+.video-modal.cinema .video-container .player-surface__poster {
+    border-radius: var(--radius-lg, 12px);
+}
+
+/* The title bar: a shade from the top edge; only its controls take clicks. */
+.video-modal.cinema .cinema-top {
+    position: absolute;
+    inset: 0 0 auto 0;
+    z-index: 30;
+    min-height: 0;
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 12px 36px 16px;
+    background: linear-gradient(rgba(0, 0, 0, 0.62), transparent);
+    border: 0;
+    border-radius: var(--radius-lg, 12px) var(--radius-lg, 12px) 0 0;
+    pointer-events: none;
+    transition: opacity 250ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.video-modal.cinema .cinema-top > * {
+    pointer-events: auto;
+}
+
+.player-stage.is-quiet .cinema-top:not(:hover):not(:has(:focus-visible)):not(:has([aria-expanded="true"])) {
+    opacity: 0;
+}
+
+.player-stage.is-quiet .cinema-top:not(:hover):not(:has(:focus-visible)):not(:has([aria-expanded="true"])) > * {
+    pointer-events: none;
+}
+
+/* One face for the whole player: the stage swaps the page's Outfit for Inter, the title is Onest. */
+#playerStage {
+    --font-family: Inter, system-ui, "Segoe UI", sans-serif;
+    font-family: var(--font-family);
+}
+
+#playerStage .cinema-top .modal-title {
+    font-family: Onest, Inter, system-ui, "Segoe UI", sans-serif;
+}
+
+.video-modal.cinema .cinema-top__title {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: grid;
+    justify-items: start;
+    gap: 2px;
+}
+
+.video-modal.cinema .cinema-top .modal-title {
+    max-width: 100%;
+    color: #ffffff;
+    font-size: 17px;
+    font-weight: 600;
+    text-shadow: 0 1px 8px rgba(0, 0, 0, 0.5);
+}
+
+/* With an episode switch the switch names the episode; without one the subtitle does. */
+.video-modal.cinema .video-subtitle {
+    color: rgba(255, 255, 255, 0.78);
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.video-modal.cinema .cinema-top__title:has(#playerNavControls[style*="flex"]) .video-subtitle {
+    display: none !important;
+}
+
+.video-modal.cinema #playerNavControls {
+    gap: 2px;
+    margin-left: -8px;
+}
+
+.video-modal.cinema #playerNavControls .player-nav-btn {
+    height: 28px;
+    padding: 0 6px;
+    color: rgba(255, 255, 255, 0.85);
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-md, 8px);
+    transform: none;
+}
+
+.video-modal.cinema #playerNavControls .player-nav-btn:hover:not(:disabled) {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.12);
+}
+
+.video-modal.cinema #playerNavControls .player-nav-btn:disabled {
+    color: rgba(255, 255, 255, 0.35);
+    background: transparent;
+}
+
+.video-modal.cinema #playerNavControls .player-nav-btn--prev .player-nav-btn__label,
+.video-modal.cinema #playerNavControls .player-nav-btn--next .player-nav-btn__label,
+.video-modal.cinema #playerNavControls .player-nav-btn--episodes svg {
+    display: none;
+}
+
+.video-modal.cinema #playerNavControls .player-nav-btn--episodes {
+    max-width: 300px;
+    padding: 4px 8px;
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.video-modal.cinema #playerNavControls .player-nav-btn--episodes .player-nav-btn__label {
+    display: inline;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.video-modal.cinema #playerNavControls .player-nav-btn--episodes[aria-expanded="true"] {
+    background: rgba(255, 255, 255, 0.14);
+}
+
+/* The source pill under the title: right under the episode switch, a little lower under a film's
+   meta line. */
+.video-modal.cinema .source-toolbar {
+    min-height: 0;
+    margin-top: 6px;
+    padding: 0;
+    gap: 6px;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+}
+
+.video-modal.cinema .cinema-top__title:has(#playerNavControls[style*="flex"]) .source-toolbar {
+    margin-top: 2px;
+}
+
+.video-modal.cinema .source-toolbar__label,
+.video-modal.cinema .watch-entry-group--pill #watchEntryBtn {
+    display: none !important;
+}
+
+.video-modal.cinema .watch-entry-group--pill #sourcePopoverToggle {
+    width: auto;
+    min-width: 0;
+    min-height: 0;
+    flex: 0 0 auto;
+    height: 30px;
+    gap: 6px;
+    padding: 0 8px;
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.14);
+    border: 0;
+    border-radius: var(--radius-md, 8px);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.video-modal.cinema .watch-entry-group--pill #sourcePopoverToggle:hover,
+.video-modal.cinema .watch-entry-group--pill #sourcePopoverToggle[aria-expanded="true"] {
+    background: rgba(255, 255, 255, 0.24);
+}
+
+.video-modal.cinema .watch-entry-group--pill #sourcePopoverToggle svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+}
+
+.video-modal.cinema .watch-entry-pill__label {
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.video-modal.cinema .watch-entry-group--pill .watch-source-popover {
+    display: grid;
+    gap: 8px;
+}
+
+.video-modal.cinema .watch-entry-group--pill .watch-source-popover[hidden] {
+    display: none;
+}
+
+/* One source per row: a check marks the playing one, its picture on the right. Under them the
+   torrent is a card of its own. */
+.video-modal.cinema .watch-entry-group--pill .watch-source-popover {
+    width: min(350px, calc(100vw - 40px));
+    max-height: min(480px, calc(100dvh - 150px));
+    gap: 2px;
+    padding: 6px;
+}
+
+.watch-source-popover__heading {
+    margin: 6px 10px;
+    color: #71717a;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.video-modal.cinema .watch-source-popover .source-buttons-container {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 2px;
+}
+
+.video-modal.cinema .watch-source-popover .source-btn {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    width: 100%;
+    min-height: 38px;
+    padding: 0 10px 0 36px;
+    color: #f4f4f5;
+    background: transparent !important;
+    border: 0 !important;
+    border-radius: var(--radius-md, 8px);
+    box-shadow: none !important;
+    font-size: 14px;
+    font-weight: 500;
+    transform: none;
+}
+
+.video-modal.cinema .watch-source-popover .source-btn:hover {
+    background: rgba(255, 255, 255, 0.08) !important;
+}
+
+.video-modal.cinema .watch-source-popover .source-btn.active {
+    color: #f4f4f5 !important;
+    font-weight: 600;
+}
+
+/* The playing source: a check where the others have nothing; loading and failure keep their marks. */
+.video-modal.cinema .watch-source-popover .source-btn:not([data-source-state="loading"]):not([data-source-state="unavailable"])::before {
+    display: none;
+}
+
+.video-modal.cinema .watch-source-popover .source-btn.active:not([data-source-state="loading"]):not([data-source-state="unavailable"])::before {
+    content: '';
+    display: block;
+    left: 15px;
+    top: 47%;
+    width: 5px;
+    height: 10px;
+    background: none;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    border-radius: 0 0 1px 0;
+    opacity: 1;
+    box-shadow: none;
+    transform: translateY(-50%) rotate(45deg);
+}
+
+.video-modal.cinema .watch-source-popover .source-btn[data-source-state="loading"]::before {
+    left: 14px;
+}
+
+.video-modal.cinema .watch-source-popover .source-btn[data-source-state="unavailable"]::before {
+    left: 15px;
+}
+
+/* Right of the name: the picture it reached for this title («до 1080p») and its reliability. */
+.video-modal.cinema .watch-source-popover .source-btn .source-btn__health {
+    order: 2;
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 12px;
+    margin-left: 8px;
+}
+
+.video-modal.cinema .watch-source-popover .source-btn:not([data-quality]) .source-btn__health {
+    margin-left: auto;
+}
+
+.source-btn__health i {
+    width: 3px;
+    background: rgba(255, 255, 255, 0.2);
+    border-radius: 1px;
+}
+
+.source-btn__health i:nth-child(1) { height: 4px; }
+.source-btn__health i:nth-child(2) { height: 7px; }
+.source-btn__health i:nth-child(3) { height: 10px; }
+.source-btn__health i:nth-child(4) { height: 12px; }
+
+.source-btn__health i.is-on {
+    background: currentColor;
+}
+
+/* Outside the «Кинозал» list the bars are not drawn. */
+.source-btn__health {
+    display: none;
+}
+
+.video-modal.cinema .watch-source-popover .source-btn[data-quality]::after {
+    content: 'до ' attr(data-quality);
+    order: 1;
+    margin-left: auto;
+    color: #71717a;
+    font-size: 12px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+}
+
+/* The torrent is not one of the online sources: it has its own card below them. */
+.video-modal.cinema .watch-source-popover .source-btn[data-value="mediaplayer:torrent"] {
+    display: none;
+}
+
+.video-modal.cinema .watch-source-popover .watch-source-torrent {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 2px 10px;
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    margin-top: 6px;
+    padding: 12px 10px;
+    color: #f4f4f5;
+    text-align: left;
+    background: rgba(255, 255, 255, 0.1);
+    border: 0;
+    border-radius: var(--radius-md, 8px);
+    font-size: 14px;
+    line-height: 1.35;
+    white-space: normal;
+}
+
+.video-modal.cinema .watch-source-popover .watch-source-torrent[hidden] {
+    display: none;
+}
+
+.video-modal.cinema .watch-source-popover .watch-source-torrent:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.16);
+}
+
+.watch-source-torrent__icon,
+.watch-source-torrent__chevron {
+    display: grid;
+    grid-row: span 2;
+    color: #a1a1aa;
+}
+
+.watch-source-torrent__icon {
+    color: #f4f4f5;
+}
+
+.watch-source-torrent__icon svg,
+.watch-source-torrent__chevron svg {
+    width: 20px;
+    height: 20px;
+}
+
+.watch-source-torrent b {
+    font-weight: 600;
+}
+
+.watch-source-torrent small {
+    grid-column: 2;
+    color: #a1a1aa;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.video-modal.cinema .watch-source-popover .source-toolbar__dub {
+    display: grid;
+    gap: 4px;
+}
+
+.video-modal.cinema .watch-source-popover .source-toolbar__dub[hidden] {
+    display: none;
+}
+
+/* Right: «Вместе», «Свернуть», «Закрыть». */
+.video-modal.cinema .cinema-top__actions {
+    flex: none;
+    gap: 2px;
+}
+
+.cinema-together {
+    position: relative;
+}
+
+.cinema-together__btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    margin-right: 4px;
+    padding: 0 12px;
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.12);
+    border: 0;
+    border-radius: var(--radius-md, 8px);
+    font-family: var(--font-family);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: var(--cursor-pointer, pointer);
+    transition: background-color 160ms ease;
+}
+
+.cinema-together__btn:hover,
+.cinema-together__btn[aria-expanded="true"] {
+    background: rgba(255, 255, 255, 0.2);
+}
+
+.cinema-together__btn svg {
+    width: 18px;
+    height: 18px;
+    flex: none;
+}
+
+.video-modal.cinema .cinema-top .modal-close {
+    width: 36px;
+    height: 36px;
+    flex: 0 0 36px;
+    color: #ffffff;
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-md, 8px);
+}
+
+.video-modal.cinema .cinema-top .modal-close:hover {
+    background: rgba(255, 255, 255, 0.12);
+}
+
+/* The «Вместе» panel (mockup): out of a room «Создать комнату» and the code field with «Войти»;
+   in a room the code for friends, the members, «Продлить на 2 часа» and «Выйти». It opens at
+   the picture's top right, under the bar. */
+.video-modal.cinema .cinema-together {
+    position: static;
+}
+
+.video-modal.cinema .cinema-room-panel {
+    position: absolute;
+    top: 58px;
+    right: 12px;
+    z-index: 40;
+    width: min(340px, calc(100% - 24px));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: stretch;
+    gap: 12px 6px;
+    padding: 14px;
+}
+
+.video-modal.cinema .cinema-room-panel > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+}
+
+.video-modal.cinema .cinema-room-panel[hidden] {
+    display: none !important;
+}
+
+.cinema-room-panel__title {
+    order: 0;
+    font-family: var(--font-family-heading, var(--font-family));
+    font-size: 16px;
+    font-weight: 600;
+}
+
+.cinema-room-panel__hint {
+    order: 1;
+    margin: 0;
+    color: #a1a1aa;
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+.video-modal.cinema .cinema-room-panel .watch-room-controls__button {
+    justify-content: center;
+    width: 100%;
+    height: 38px;
+    padding: 0 12px;
+    color: #f4f4f5;
+    background: rgba(255, 255, 255, 0.1);
+    border: 0;
+    border-radius: var(--radius-md, 8px);
+    font-size: 13px;
+    font-weight: 600;
+    transform: none;
+}
+
+.video-modal.cinema .cinema-room-panel .watch-room-controls__button[hidden] {
+    display: none;
+}
+
+.video-modal.cinema .cinema-room-panel .watch-room-controls__button:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.16);
+}
+
+.video-modal.cinema .cinema-room-panel .watch-room-controls__button svg {
+    display: none;
+}
+
+.video-modal.cinema .cinema-room-panel #createWatchRoomBtn {
+    order: 2;
+    height: 40px;
+    color: #0b0b0d;
+    background: #f4f4f5;
+    font-size: 14px;
+}
+
+.video-modal.cinema .cinema-room-panel #createWatchRoomBtn:hover:not(:disabled) {
+    background: #ffffff;
+}
+
+/* The code row replaces these buttons in this panel. */
+.video-modal.cinema .cinema-room-panel :is(#joinWatchRoomBtn, #copyWatchRoomCodeBtn, #watchRoomMembersBtn) {
+    display: none;
+}
+
+.video-modal.cinema .cinema-room-panel #resumeWatchRoomPlaybackBtn {
+    order: 5;
+    color: #0b0b0d;
+    background: #f4f4f5;
+}
+
+.video-modal.cinema .cinema-room-panel #extendWatchRoomBtn {
+    order: 6;
+    grid-column: auto;
+}
+
+.video-modal.cinema .cinema-room-panel #leaveWatchRoomBtn {
+    order: 7;
+    grid-column: auto;
+}
+
+.video-modal.cinema .cinema-room-panel:has(#extendWatchRoomBtn[hidden]) #leaveWatchRoomBtn {
+    grid-column: 1 / -1;
+}
+
+.video-modal.cinema .cinema-room-panel .player-nav-btn__label {
+    display: inline;
+}
+
+.video-modal.cinema .cinema-room-panel .watch-room-controls__status {
+    order: 8;
+    max-width: none;
+    color: #a1a1aa;
+    font-size: 12px;
+    white-space: normal;
+}
+
+.video-modal.cinema .cinema-room-panel .watch-room-controls__status:empty {
+    display: none;
+}
+
+/* The code row: a field and «Войти» side by side; in a room, the code in large type with «Копировать». */
+.video-modal.cinema .cinema-room-panel .watch-room-invite-popover {
+    order: 3;
+    position: static;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px;
+    width: auto;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+.video-modal.cinema .cinema-room-panel .watch-room-invite-popover[hidden] {
+    display: none;
+}
+
+.video-modal.cinema .cinema-room-panel .watch-room-invite-popover > * {
+    grid-column: 1;
+}
+
+.video-modal.cinema .cinema-room-panel .watch-room-invite-popover__hint,
+.video-modal.cinema .cinema-room-panel #watchRoomInviteCancelBtn {
+    display: none;
+}
+
+.video-modal.cinema .cinema-room-panel .watch-room-invite-popover[data-mode="join"] .watch-room-members-popover__title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+.video-modal.cinema .cinema-room-panel .watch-room-invite-popover__input {
+    height: 38px;
+    padding: 0 10px;
+    color: #f4f4f5;
+    background: rgba(0, 0, 0, 0.25);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: var(--radius-md, 8px);
+    letter-spacing: 0.06em;
+}
+
+.video-modal.cinema .cinema-room-panel .watch-room-invite-popover__input::placeholder {
+    color: #71717a;
+    letter-spacing: normal;
+}
+
+.video-modal.cinema .cinema-room-panel .watch-room-invite-popover__actions {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+}
+
+.video-modal.cinema .cinema-room-panel .watch-room-invite-popover[data-mode="join"] .watch-room-invite-popover__actions {
+    grid-row: 1;
+}
+
+.video-modal.cinema .cinema-room-panel .watch-room-invite-popover__error {
+    grid-column: 1 / -1;
+}
+
+.video-modal.cinema .cinema-room-panel .watch-room-invite-popover__button {
+    height: 38px;
+    padding: 0 12px;
+    color: #f4f4f5;
+    background: rgba(255, 255, 255, 0.1);
+    border: 0;
+    border-radius: var(--radius-md, 8px);
+    font-size: 13px;
+}
+
+.video-modal.cinema .cinema-room-panel .watch-room-invite-popover__button:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.16);
+}
+
+.video-modal.cinema .cinema-room-panel .watch-room-invite-popover[data-mode="share"] {
+    grid-template-rows: auto auto;
+    gap: 0 10px;
+    padding: 10px 12px;
+    background: rgba(255, 255, 255, 0.07);
+    border-radius: var(--radius-md, 8px);
+}
+
+.video-modal.cinema .cinema-room-panel .watch-room-invite-popover[data-mode="share"] .watch-room-members-popover__title {
+    color: #71717a;
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: normal;
+    text-transform: none;
+}
+
+.video-modal.cinema .cinema-room-panel .watch-room-invite-popover[data-mode="share"] .watch-room-invite-popover__input {
+    height: auto;
+    padding: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-family: var(--font-family-heading, var(--font-family));
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    background: transparent;
+    border: 0;
+}
+
+/* The members: one row each, who leads on the right. */
+.video-modal.cinema .cinema-room-panel .watch-room-members-popover:not(.watch-room-invite-popover) {
+    order: 4;
+    position: static;
+    width: auto;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+.video-modal.cinema .cinema-room-panel .watch-room-members-popover:not(.watch-room-invite-popover)[hidden] {
+    display: none;
+}
+
+.video-modal.cinema .cinema-room-panel .watch-room-members-popover:not(.watch-room-invite-popover) > .watch-room-members-popover__title {
+    display: none;
+}
+
+.video-modal.cinema .cinema-room-panel .watch-room-members-popover__list {
+    gap: 6px;
+}
+
+.video-modal.cinema .cinema-room-panel .watch-room-member {
+    gap: 10px;
+    color: #f4f4f5;
+    font-size: 13px;
+}
+
+.video-modal.cinema .cinema-room-panel .watch-room-member__role {
+    color: #71717a;
+    font-size: 12px;
+}
+
+/* The episodes of the series open inside the picture, at its bottom right. */
+.video-modal.cinema .player-episode-picker {
+    top: auto;
+    right: 12px;
+    bottom: 64px;
+    z-index: 35;
+    width: min(500px, calc(100% - 24px));
+    max-width: none;
+    /* Right above the controls, and below the bar at the top: «Вместе» stays in reach. */
+    max-height: calc(100% - 128px);
+}
+
+@media (max-width: 600px) {
+    .video-modal.cinema .cinema-top {
+        padding: 8px 8px 28px 10px;
+    }
+
+    .cinema-together__btn span {
+        display: none;
+    }
+
+    .video-modal.cinema .cinema-top .modal-title {
+        font-size: 15px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .video-modal.cinema .cinema-top {
+        transition: none;
+    }
+}
+
+/* «Кинозал» minimised (mockup): a 280px window in the corner that keeps playing, the picture
+   with a row under it: the title, the episode or the year, pause, «Развернуть», «Закрыть».
+   The page around it stays usable; the picture takes no clicks, so the player's controls sleep. */
+.player-minimize-btn__expand,
+#videoPlayerModal.mini-overlay .player-minimize-btn svg[data-icon="MINUS"] {
+    display: none;
+}
+
+#videoPlayerModal.mini-overlay .player-minimize-btn__expand {
+    display: block;
+}
+
+#videoPlayerModal.modal-overlay.minimized-overlay.mini-overlay {
+    display: block !important;
+    top: auto;
+    left: auto;
+    right: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    width: min(280px, calc(100vw - 32px));
+    background: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    pointer-events: none;
+}
+
+/* movie-details.css fades a minimised dialog out; the corner window stays. */
+#videoPlayerModal.modal-overlay.minimized-overlay.mini-overlay {
+    opacity: 1;
+}
+
+#videoPlayerModal.mini-overlay .player-workspace {
+    display: block;
+    transform: none;
+}
+
+#videoPlayerModal.mini-overlay .video-modal.cinema {
+    width: 100%;
+    max-height: none;
+    overflow: hidden !important;
+    background: #161619;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: var(--radius-lg, 12px) !important;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    pointer-events: auto;
+}
+
+#videoPlayerModal.mini-overlay .video-modal.cinema > .video-body {
+    gap: 0;
+}
+
+#videoPlayerModal.mini-overlay .torrent-source-panel,
+#videoPlayerModal.mini-overlay .player-source-guidance,
+#videoPlayerModal.mini-overlay .player-episode-picker,
+#videoPlayerModal.mini-overlay .cinema-top,
+#videoPlayerModal.mini-overlay .player-autonext-prompt,
+#videoPlayerModal.mini-overlay .player-resume-hint,
+#videoPlayerModal.mini-overlay .player-diagnostics-trigger {
+    display: none !important;
+}
+
+#videoPlayerModal.mini-overlay .player-stage {
+    min-height: 0;
+}
+
+#videoPlayerModal.mini-overlay .video-container {
+    pointer-events: none;
+}
+
+#videoPlayerModal.mini-overlay .video-modal.cinema .video-container,
+#videoPlayerModal.mini-overlay .video-modal.cinema .video-container :is(iframe, video:not(.ghost-video), .native-player-wrapper, .player-surface__content, .player-surface__poster) {
+    border-radius: 0;
+}
+
+.cinema-mini-bar {
+    display: none;
+}
+
+#videoPlayerModal.mini-overlay .cinema-mini-bar:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 6px 6px 6px 12px;
+    color: #f4f4f5;
+}
+
+.cinema-mini-bar__text {
+    display: grid;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.cinema-mini-bar__text b {
+    overflow: hidden;
+    font-size: 13px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cinema-mini-bar__text small {
+    overflow: hidden;
+    color: #a1a1aa;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cinema-mini-bar__text small:empty {
+    display: none;
+}
+
+.cinema-mini-bar__button {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    color: #f4f4f5;
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-md, 8px);
+    cursor: var(--cursor-pointer, pointer);
+    transition: background-color 120ms ease;
+}
+
+.cinema-mini-bar__button:hover {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.cinema-mini-bar__button:focus-visible {
+    outline: 2px solid #f4f4f5;
+    outline-offset: -2px;
+}
+
+.cinema-mini-bar__button svg {
+    width: 20px;
+    height: 20px;
+}
+
+#cinemaMiniPlayBtn svg[data-icon="PLAY"],
+#cinemaMiniPlayBtn[data-paused="true"] svg[data-icon="PAUSE"] {
+    display: none;
+}
+
+#cinemaMiniPlayBtn[data-paused="true"] svg[data-icon="PLAY"] {
+    display: block;
+}
+
+/* «Кинозал» episodes: one row per episode (frame, name, length and date, a mark). */
+.video-modal.cinema .player-episode-picker {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    overflow: hidden;
+}
+
+.video-modal.cinema .player-episode-picker[style*="display: none"] {
+    display: none !important;
+}
+
+/* The foot: «Следующая серия сама» and its switch (the credits' countdown setting). */
+.player-episode-picker__foot {
+    display: none;
+}
+
+.video-modal.cinema .player-episode-picker__foot:not([hidden]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    padding: 10px 14px;
+    color: #a1a1aa;
+    text-align: left;
+    background: transparent;
+    border: 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    font-family: var(--font-family);
+    font-size: 13px;
+    cursor: var(--cursor-pointer, pointer);
+}
+
+.video-modal.cinema .player-episode-picker__foot:hover {
+    color: #f4f4f5;
+}
+
+.video-modal.cinema .player-episode-picker__foot:focus-visible {
+    outline: 2px solid #f4f4f5;
+    outline-offset: -2px;
+}
+
+.player-episode-picker__switch {
+    position: relative;
+    flex: none;
+    width: 36px;
+    height: 22px;
+    background: rgba(255, 255, 255, 0.16);
+    border-radius: 6px;
+    transition: background-color 150ms ease;
+}
+
+.player-episode-picker__switch::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 16px;
+    height: 16px;
+    background: #f4f4f5;
+    border-radius: var(--radius-sm, 4px);
+    transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color 150ms ease;
+}
+
+.player-episode-picker__foot[aria-checked="true"] .player-episode-picker__switch {
+    background: #f4f4f5;
+}
+
+.player-episode-picker__foot[aria-checked="true"] .player-episode-picker__switch::after {
+    background: #0b0b0d;
+    transform: translateX(14px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .player-episode-picker__switch,
+    .player-episode-picker__switch::after {
+        transition: none;
+    }
+}
+
+/* Dark in both themes, like the rest of the player. */
+.video-modal.cinema .player-episode-picker,
+.light-theme .video-modal.cinema .player-episode-picker {
+    --popover-surface-bg: rgba(18, 18, 21, 0.9);
+    --popover-surface-border: rgba(255, 255, 255, 0.1);
+    --popover-surface-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+    --popover-surface-backdrop: blur(18px) saturate(130%);
+    color: #f4f4f5;
+    animation: none;
+}
+
+/* The head: the series and where this episode is on the left, the seasons on the right. */
+.video-modal.cinema .player-episode-picker__header,
+.light-theme .video-modal.cinema .player-episode-picker__header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 10px 10px 16px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.player-episode-picker__heading {
+    display: grid;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.video-modal.cinema .player-episode-picker__title {
+    overflow: hidden;
+    color: #f4f4f5;
+    font-family: var(--font-family-heading, var(--font-family));
+    font-size: 15px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.video-modal.cinema .player-episode-picker__heading .player-episode-picker__label {
+    color: #71717a;
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: normal;
+    text-transform: none;
+}
+
+.video-modal.cinema .player-episode-picker__header .player-episode-picker__section {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 65%;
+}
+
+.video-modal.cinema .player-episode-picker__header .player-episode-picker__section > .player-episode-picker__label {
+    display: none;
+}
+
+.video-modal.cinema .player-episode-picker__seasons {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: 100%;
+    overflow: visible;
+    gap: 2px;
+    padding: 3px;
+    background: rgba(255, 255, 255, 0.06);
+    border-radius: var(--radius-md, 8px);
+}
+
+.video-modal.cinema .picker-season-btn,
+.light-theme .video-modal.cinema .picker-season-btn {
+    min-width: 30px;
+    padding: 6px 9px;
+    color: #a1a1aa;
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+}
+
+.video-modal.cinema .picker-season-btn:hover,
+.light-theme .video-modal.cinema .picker-season-btn:hover {
+    color: #f4f4f5;
+    background: transparent;
+}
+
+.video-modal.cinema .picker-season-btn.active,
+.light-theme .video-modal.cinema .picker-season-btn.active {
+    color: #0b0b0d;
+    background: #f4f4f5;
+}
+
+.video-modal.cinema .player-episode-picker__close,
+.light-theme .video-modal.cinema .player-episode-picker__close {
+    flex: none;
+    margin: 0;
+    color: #a1a1aa;
+}
+
+.video-modal.cinema .player-episode-picker__close:hover,
+.light-theme .video-modal.cinema .player-episode-picker__close:hover {
+    color: #f4f4f5;
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.video-modal.cinema .player-episode-picker__body {
+    min-height: 0;
+    max-height: none;
+    gap: 6px;
+    padding: 6px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.video-modal.cinema .player-episode-picker__episodes-head:not(:has(.player-episode-picker__search:not([hidden]))) {
+    display: none;
+}
+
+.player-episode-picker__episodes.player-episode-picker__episodes--rows {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    max-height: none;
+    overflow: visible;
+    padding-right: 0;
+}
+
+.picker-episode-btn.picker-episode-row {
+    display: grid;
+    grid-template-columns: 104px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    padding: 6px;
+    color: #f4f4f5;
+    text-align: left;
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-md, 8px);
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.light-theme .picker-episode-btn.picker-episode-row {
+    color: #f4f4f5;
+    background: transparent;
+}
+
+.picker-episode-btn.picker-episode-row:hover,
+.light-theme .picker-episode-btn.picker-episode-row:hover {
+    background: rgba(255, 255, 255, 0.08);
+    transform: none;
+}
+
+/* The episode playing now: a light row, not the white of the old tiles (.picker-episode-btn--active). */
+.player-episode-picker__episodes--rows .picker-episode-btn.picker-episode-row.picker-episode-btn--active,
+.player-episode-picker__episodes--rows .picker-episode-btn.picker-episode-row[aria-current="true"] {
+    color: #f4f4f5 !important;
+    background: rgba(255, 255, 255, 0.1) !important;
+    border-color: transparent !important;
+    box-shadow: none;
+}
+
+.picker-episode-row__still {
+    position: relative;
+    display: grid;
+    place-items: center;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    color: #71717a;
+    background: rgba(255, 255, 255, 0.06);
+    border-radius: var(--radius-md, 8px);
+    font-weight: 600;
+}
+
+.picker-episode-row__still img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.picker-episode-row__bar {
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    bottom: 5px;
+    height: 3px;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.3);
+    border-radius: 999px;
+}
+
+.picker-episode-row__bar i {
+    display: block;
+    height: 100%;
+    background: #ffffff;
+}
+
+.picker-episode-row__text {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+.picker-episode-row__text b {
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.picker-episode-row__text small {
+    color: #71717a;
+    font-size: 12px;
+}
+
+.picker-episode-row__tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: #a1a1aa;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.picker-episode-row__tag svg {
+    width: 16px;
+    height: 16px;
+}
+
+.picker-episode-row__tag--now {
+    padding: 2px 7px;
+    color: #0b0b0d;
+    background: #f4f4f5;
+    border-radius: var(--radius-sm, 4px);
+}
+
+/* The old corner badges of the tiles are not drawn on a row. */
+.picker-episode-row .picker-episode-btn__watched,
+.picker-episode-row .picker-episode-btn__filler {
+    display: none;
+}
+
+@media (max-width: 600px) {
+    .picker-episode-btn.picker-episode-row {
+        grid-template-columns: 72px minmax(0, 1fr) auto;
+        gap: 8px;
+    }
+}
+
+/* ---------------------------------------------------------------------------------------
+   Torrent in «Кинозал» (mockup): «Смотреть через торрент» covers the whole picture with three
+   cards and «Все раздачи (N) ›»; every release with its filters is a second screen with
+   «Назад». A chosen release shows its steps in a card at the picture's centre; once the film
+   plays the releases step aside (.is-collapsed) and «Скачано N%» at the top right opens a
+   small window for the download.
+   --------------------------------------------------------------------------------------- */
+.video-modal.cinema .torrent-source-panel {
+    position: absolute;
+    inset: 0;
+    z-index: 35;
+    flex: none;
+    width: auto;
+    height: auto;
+    contain: none;
+    justify-content: safe center;
+    gap: 16px;
+    padding: 22px max(22px, calc((100% - 700px) / 2));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: rgba(6, 6, 8, 0.84);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    border: 0;
+    border-radius: var(--radius-lg, 12px);
+    box-shadow: none;
+    animation: none;
+}
+
+.video-modal.cinema .torrent-source-panel[hidden],
+.video-modal.cinema .torrent-source-panel.is-collapsed {
+    display: none;
+}
+
+/* The torrent screen covers the picture and says it all itself. */
+.video-modal.cinema .torrent-player-hint {
+    display: none;
+}
+
+/* A small window has no room for the releases inside the picture: they take the screen. */
+@media (max-width: 899px), (max-height: 640px) {
+    .video-modal.cinema .torrent-source-panel {
+        position: fixed;
+        inset: 12px;
+        z-index: 60;
+        padding: 16px;
+        background: rgba(9, 9, 11, 0.97);
+    }
+}
+
+/* The head: the greeting and «Закрыть» over the three cards; «Назад», the tabs, «Искать заново»
+   and «Закрыть» over every release. */
+.video-modal.cinema .torrent-source-panel__header {
+    position: relative;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 0;
+    border-bottom: 0;
+}
+
+.torrent-back,
+.torrent-hello {
+    display: none;
+}
+
+.video-modal.cinema .torrent-source-panel[data-view="picks"] .torrent-hello {
+    display: grid;
+    flex: 1 1 auto;
+    gap: 6px;
+    min-width: 0;
+    padding-right: 40px;
+}
+
+.torrent-hello__title {
+    margin: 0;
+    color: #f4f4f5;
+    font-family: var(--font-family-heading, var(--font-family));
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1.2;
+}
+
+.torrent-hello__text {
+    max-width: 58ch;
+    margin: 0;
+    color: #a1a1aa;
+    font-size: 15px;
+    line-height: 1.55;
+}
+
+.video-modal.cinema .torrent-source-panel[data-view="picks"] :is(.torrent-panel-tabs, #torrentSourceSearchBtn, #torrentSourceControls) {
+    display: none;
+}
+
+.video-modal.cinema .torrent-source-panel[data-view="all"][data-has-picks="true"] .torrent-back {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    height: 32px;
+    padding: 0 10px 0 4px;
+    color: #f4f4f5;
+    background: rgba(255, 255, 255, 0.1);
+    border: 0;
+    border-radius: var(--radius-md, 8px);
+    font-family: var(--font-family);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: var(--cursor-pointer, pointer);
+}
+
+.video-modal.cinema .torrent-back:hover {
+    background: rgba(255, 255, 255, 0.16);
+}
+
+.torrent-back svg {
+    width: 18px;
+    height: 18px;
+}
+
+.video-modal.cinema .torrent-source-panel #torrentSourceCloseBtn {
+    margin-left: auto;
+}
+
+.video-modal.cinema .torrent-source-panel[data-view="picks"] #torrentSourceCloseBtn {
+    position: absolute;
+    top: -8px;
+    right: -8px;
+}
+
+.video-modal.cinema .torrent-source-panel :is(.torrent-panel-progress, .torrent-source-panel__status) {
+    flex: none;
+}
+
+.video-modal.cinema .torrent-source-panel .torrent-source-panel__status {
+    padding: 0;
+}
+
+/* The three cards: what each is for, the picture, size and dub, its swarm, why, «Смотреть». */
+.video-modal.cinema .torrent-source-panel[data-view="picks"] :is(#torrentSourcesPane, .torrent-source-list) {
+    flex: none;
+    min-height: 0;
+    overflow: visible;
+    padding: 0;
+}
+
+.torrent-picks {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.torrent-pick {
+    display: grid;
+    align-content: start;
+    gap: 6px;
+    min-width: 0;
+    padding: 14px;
+    color: #f4f4f5;
+    text-align: left;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: var(--radius-lg, 12px);
+    font-family: var(--font-family);
+}
+
+.torrent-pick--best {
+    background: rgba(255, 255, 255, 0.1);
+    border-color: rgba(255, 255, 255, 0.5);
+}
+
+.torrent-pick__label {
+    color: #a1a1aa;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.torrent-pick__quality {
+    font-family: var(--font-family-heading, var(--font-family));
+    font-size: 28px;
+    font-weight: 600;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+}
+
+.torrent-pick__facts {
+    overflow: hidden;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.torrent-pick__reason {
+    min-height: 2.8em;
+    color: #71717a;
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.torrent-pick__watch {
+    padding: 9px;
+    color: #f4f4f5;
+    background: rgba(255, 255, 255, 0.12);
+    border: 0;
+    border-radius: var(--radius-md, 8px);
+    font-family: var(--font-family);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: var(--cursor-pointer, pointer);
+    transition: background-color 160ms ease;
+}
+
+.torrent-pick__watch:hover {
+    background: rgba(255, 255, 255, 0.18);
+}
+
+.torrent-pick__later {
+    justify-self: center;
+    padding: 2px;
+    color: #a1a1aa;
+    background: none;
+    border: 0;
+    font-family: var(--font-family);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: var(--cursor-pointer, pointer);
+}
+
+.torrent-pick__later:hover:not(:disabled) {
+    color: #f4f4f5;
+}
+
+.torrent-pick__later:disabled {
+    cursor: var(--cursor-default, default);
+}
+
+.torrent-pick__later:focus-visible {
+    outline: 2px solid #f4f4f5;
+    outline-offset: 2px;
+}
+
+.torrent-pick--best .torrent-pick__watch {
+    color: #0b0b0d;
+    background: #f4f4f5;
+}
+
+.torrent-pick--best .torrent-pick__watch:hover {
+    background: #ffffff;
+}
+
+.torrent-pick__watch:focus-visible,
+.torrent-picks__all:focus-visible,
+.torrent-back:focus-visible,
+.torrent-prep-card button:focus-visible,
+.torrent-download-pill__button:focus-visible,
+.torrent-download-popover button:focus-visible {
+    outline: 2px solid #f4f4f5;
+    outline-offset: 2px;
+}
+
+.torrent-picks__more {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 18px;
+    margin-top: 16px;
+}
+
+.torrent-picks__all {
+    padding: 4px 0;
+    color: #a1a1aa;
+    background: none;
+    border: 0;
+    font-family: var(--font-family);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: var(--cursor-pointer, pointer);
+}
+
+.torrent-picks__all:hover {
+    color: #f4f4f5;
+}
+
+/* Nothing plays yet (the film page's «Скачать»): the screen lies on the dark stage, the page
+   does not show through. */
+.video-modal.cinema .player-stage:not(:has(#videoContainer :is(video:not(.ghost-video), iframe))) .torrent-source-panel:not([data-preparing="true"]) {
+    background: #0b0b0d;
+}
+
+/* «Все раздачи» (mockup): «Назад» and the title, a compact quality switch and the dub, then one
+   card per release: its picture in a square, the release and its tags, size and reliability,
+   how many share it and «Смотреть»; a note on reliability below. */
+.torrent-all-title {
+    display: none;
+}
+
+.video-modal.cinema .torrent-source-panel[data-view="all"] .torrent-all-title {
+    display: block;
+    flex: 1 1 auto;
+    align-self: center;
+    min-width: 0;
+    margin: 0;
+    color: #f4f4f5;
+    font-family: var(--font-family-heading, var(--font-family));
+    font-size: 19px;
+    font-weight: 600;
+}
+
+.video-modal.cinema .torrent-source-panel .torrent-panel-tabs {
+    display: none;
+}
+
+.video-modal.cinema .torrent-source-panel .torrent-source-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 0 0 12px;
+}
+
+.video-modal.cinema .torrent-source-panel .torrent-source-controls[hidden] {
+    display: none;
+}
+
+.video-modal.cinema .torrent-source-controls__filters.filter-choices {
+    display: inline-flex;
+    flex: none;
+    width: auto;
+    padding: 3px;
+    background: rgba(255, 255, 255, 0.06);
+    border-radius: var(--radius-md, 8px);
+}
+
+.video-modal.cinema .torrent-source-controls__filters .torrent-quality-chip {
+    flex: none;
+    min-height: 0;
+    height: auto;
+    padding: 7px 8px;
+    color: #a1a1aa;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+}
+
+.video-modal.cinema .torrent-source-controls__filters .torrent-quality-chip[hidden] {
+    display: none;
+}
+
+.video-modal.cinema .torrent-source-controls__filters .torrent-quality-chip:hover {
+    color: #f4f4f5;
+}
+
+.video-modal.cinema .torrent-source-controls__filters .torrent-quality-chip.is-active {
+    color: #0b0b0d;
+    background: #f4f4f5;
+    font-weight: 600;
+}
+
+.video-modal.cinema .torrent-source-controls__selects {
+    display: flex;
+    gap: 8px;
+}
+
+/* One choice beside the quality, as in the mockup: the dub. The list keeps its recommended order. */
+.video-modal.cinema .torrent-source-controls__sort:has(#torrentSourceSort) {
+    display: none;
+}
+
+.video-modal.cinema .torrent-source-controls__sort .sort-control__trigger {
+    min-height: 36px;
+    color: #f4f4f5;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    font-size: 13px;
+}
+
+.video-modal.cinema .torrent-source-panel[data-view="all"] .torrent-source-list {
+    display: grid;
+    align-content: start;
+    gap: 4px;
+    padding: 0;
+}
+
+.video-modal.cinema .torrent-source-card {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr) auto auto auto;
+    align-items: center;
+    gap: 14px;
+    padding: 8px 10px;
+    color: #f4f4f5;
+    background: rgba(255, 255, 255, 0.04);
+    border-radius: var(--radius-md, 8px);
+}
+
+.video-modal.cinema .torrent-source-card::after {
+    display: none;
+}
+
+.video-modal.cinema .torrent-source-card:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.video-modal.cinema .torrent-source-card.is-current {
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.torrent-source-card__square {
+    display: grid;
+    place-items: center;
+    height: 40px;
+    overflow: hidden;
+    color: #f4f4f5;
+    background: rgba(255, 255, 255, 0.1);
+    border-radius: var(--radius-md, 8px);
+    font-size: 13px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.torrent-source-card__square.is-top {
+    color: #0b0b0d;
+    background: #f4f4f5;
+}
+
+.video-modal.cinema .torrent-source-card__head {
+    font-size: 14px;
+}
+
+/* The square shows the picture: the name leads with the release kind («Remux · HEVC · HDR»). */
+.video-modal.cinema .torrent-source-card__lead.is-repeated {
+    display: none;
+}
+
+.video-modal.cinema .torrent-source-card__quality {
+    color: #f4f4f5;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.torrent-source-card__line {
+    display: block;
+    overflow: hidden;
+    color: #a1a1aa;
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.video-modal.cinema .torrent-source-card__line :is(.torrent-source-card__meta, .torrent-source-card__title) {
+    color: inherit;
+    font-size: inherit;
+}
+
+.torrent-source-card__side {
+    display: grid;
+    justify-items: end;
+    gap: 4px;
+    font-size: 13px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* Reliability: four bars by how many share the release. */
+.torrent-health {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 12px;
+}
+
+.torrent-health i {
+    width: 3px;
+    background: rgba(255, 255, 255, 0.2);
+    border-radius: 1px;
+}
+
+.torrent-health i:nth-child(1) { height: 4px; }
+.torrent-health i:nth-child(2) { height: 7px; }
+.torrent-health i:nth-child(3) { height: 10px; }
+.torrent-health i:nth-child(4) { height: 12px; }
+
+.torrent-health i.is-on {
+    background: #f4f4f5;
+}
+
+.torrent-source-card__start {
+    display: grid;
+    justify-items: end;
+    color: #71717a;
+    font-size: 12px;
+    line-height: 1.3;
+    white-space: nowrap;
+}
+
+.video-modal.cinema .torrent-source-card__seeds {
+    padding: 0;
+    color: #a1a1aa;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.torrent-source-card__watch {
+    padding: 7px 12px;
+    color: #0b0b0d;
+    background: #f4f4f5;
+    border-radius: var(--radius-md, 8px);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.torrent-source-note {
+    margin: 12px 0 0;
+    color: #71717a;
+    font-size: 12px;
+}
+
+.torrent-source-note[hidden],
+.video-modal.cinema .torrent-source-panel[data-view="picks"] .torrent-source-note {
+    display: none;
+}
+
+@container (max-width: 560px) {
+    .video-modal.cinema .torrent-source-card {
+        grid-template-columns: 40px minmax(0, 1fr) auto;
+        gap: 10px;
+    }
+
+    .video-modal.cinema :is(.torrent-source-card__side, .torrent-source-card__start) {
+        display: none;
+    }
+}
+
+/* The cards stand side by side while the screen has room for them. */
+.video-modal.cinema .torrent-source-panel {
+    container-type: inline-size;
+}
+
+@container (max-width: 560px) {
+    .torrent-picks {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* While a release gets ready: only its steps, in a card at the picture's centre; the bar above
+   stays, so the player can still be closed or minimised. */
+.video-modal.cinema .torrent-source-panel[data-preparing="true"] {
+    z-index: 25;
+    justify-content: center;
+    align-items: center;
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    pointer-events: none;
+}
+
+.video-modal.cinema .torrent-source-panel[data-preparing="true"] > :not(.torrent-prep-card) {
+    display: none;
+}
+
+.torrent-prep-card[hidden] {
+    display: none;
+}
+
+.torrent-prep-card {
+    display: grid;
+    gap: 12px;
+    width: min(380px, 80%);
+    padding: 16px;
+    color: #f4f4f5;
+    background: rgba(18, 18, 21, 0.82);
+    backdrop-filter: blur(18px) saturate(130%);
+    -webkit-backdrop-filter: blur(18px) saturate(130%);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: var(--radius-lg, 12px);
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+    pointer-events: auto;
+}
+
+.torrent-prep-card__title {
+    margin: 0;
+    font-family: var(--font-family-heading, var(--font-family));
+    font-size: 16px;
+    font-weight: 600;
+}
+
+.torrent-prep-card__steps {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.torrent-prep-card__steps li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: #71717a;
+    font-size: 13px;
+}
+
+.torrent-prep-card__steps li.is-done {
+    color: #a1a1aa;
+}
+
+.torrent-prep-card__steps li.is-now {
+    color: #f4f4f5;
+    font-weight: 600;
+}
+
+.torrent-prep-card__steps svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+}
+
+.torrent-prep-card__dot {
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    flex: none;
+}
+
+.torrent-prep-card__dot::after {
+    content: '';
+    width: 6px;
+    height: 6px;
+    background: currentColor;
+    border-radius: var(--radius-xs, 2px);
+}
+
+.torrent-prep-card__note {
+    margin: 0;
+    color: #71717a;
+    font-size: 12px;
+}
+
+.torrent-prep-card__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.torrent-prep-card__actions button {
+    padding: 8px 12px;
+    color: #f4f4f5;
+    background: rgba(255, 255, 255, 0.1);
+    border: 0;
+    border-radius: var(--radius-md, 8px);
+    font-family: var(--font-family);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: var(--cursor-pointer, pointer);
+}
+
+.torrent-prep-card__actions button:hover {
+    background: rgba(255, 255, 255, 0.16);
+}
+
+/* «Скачано 38% · 4,2 МБ/с» at the picture's top right, before «Вместе». */
+.video-modal.cinema .torrent-download-pill {
+    position: static;
+    margin-right: 4px;
+}
+
+.torrent-download-pill[hidden] {
+    display: none;
+}
+
+.torrent-download-pill__button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 12px;
+    color: #ffffff;
+    background: rgba(0, 0, 0, 0.45);
+    border: 0;
+    border-radius: var(--radius-md, 8px);
+    font-family: var(--font-family);
+    font-size: 13px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    cursor: var(--cursor-pointer, pointer);
+}
+
+.torrent-download-pill__button:hover,
+.torrent-download-pill__button[aria-expanded="true"] {
+    background: rgba(0, 0, 0, 0.6);
+}
+
+/* A square that fills as the file arrives. */
+.torrent-download-pill__ring {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    background: conic-gradient(#f4f4f5 var(--dl, 0%), rgba(255, 255, 255, 0.2) 0);
+    border-radius: var(--radius-sm, 4px);
+}
+
+/* The download's small window: the film, its copy, progress, pause, delete, all downloads. */
+.torrent-download-popover {
+    position: absolute;
+    top: 58px;
+    right: 12px;
+    z-index: 60;
+    width: min(330px, calc(100% - 24px));
+    display: grid;
+    gap: 10px;
+    padding: 14px;
+    color: #f4f4f5;
+}
+
+.torrent-download-popover[hidden] {
+    display: none;
+}
+
+.torrent-download-popover__head {
+    display: grid;
+    gap: 2px;
+}
+
+.torrent-download-popover__head b {
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.torrent-download-popover__title,
+.torrent-download-popover__meta {
+    color: #a1a1aa;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.torrent-download-popover__bar {
+    height: 4px;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.16);
+    border-radius: 999px;
+}
+
+.torrent-download-popover__bar i {
+    display: block;
+    height: 100%;
+    background: #f4f4f5;
+}
+
+.torrent-download-popover__actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.torrent-download-popover__actions button {
+    height: 32px;
+    padding: 0 11px;
+    color: #f4f4f5;
+    background: rgba(255, 255, 255, 0.1);
+    border: 0;
+    border-radius: var(--radius-md, 8px);
+    font-family: var(--font-family);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: var(--cursor-pointer, pointer);
+}
+
+.torrent-download-popover__actions button:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.16);
+}
+
+.torrent-download-popover__actions button:disabled {
+    opacity: 0.45;
+    cursor: var(--cursor-default, default);
+}
+
+.torrent-download-popover__actions .torrent-download-popover__all {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: auto;
+    padding: 0 4px;
+    color: #a1a1aa;
+    background: none;
+}
+
+.torrent-download-popover__actions .torrent-download-popover__all:hover {
+    color: #f4f4f5;
+    background: none;
+}
+
+.torrent-download-popover__all svg {
+    width: 16px;
+    height: 16px;
+}
+
+#videoPlayerModal.mini-overlay .torrent-download-pill {
+    display: none !important;
+}
+
+@media (max-width: 600px) {
+    .torrent-download-pill__button span:last-child {
+        display: none;
+    }
 }

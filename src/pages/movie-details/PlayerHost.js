@@ -55,11 +55,24 @@ class MovieDetailsPlayerHostMethods {
                 subtitleEl.textContent = epText;
                 subtitleEl.style.display = 'block';
             }
-        } else {
-            if (subtitleEl) {
-                subtitleEl.textContent = '';
-                subtitleEl.style.display = 'none';
-            }
+        } else if (subtitleEl) {
+            // «Кинозал»: a film names its year and length under the title («2014 · 2 ч 49 мин»).
+            const minutes = Math.round(Number(this.selectedMovie.duration || this.selectedMovie.movieLength) || 0);
+            const length = minutes > 0
+                ? [Math.floor(minutes / 60) ? `${Math.floor(minutes / 60)} ч` : '', minutes % 60 ? `${minutes % 60} мин` : ''].filter(Boolean).join(' ')
+                : '';
+            const meta = [this.selectedMovie.year, length].filter(Boolean).join(' · ');
+            subtitleEl.textContent = meta;
+            subtitleEl.style.display = meta ? 'block' : 'none';
+        }
+        // «Кинозал»: the episode switch names the episode; a press opens the episode list.
+        const episodeLabel = this.elements?.playerEpisodesListBtnLabel;
+        if (episodeLabel) {
+            const season = Number(selection?.seasonNumber);
+            const episode = Number(selection?.episodeNumber);
+            episodeLabel.textContent = selection?.seasonNumber != null && selection?.episodeNumber != null
+                ? (season === 0 ? `Спецвыпуск ${episode}` : `Сезон ${season}, серия ${episode}`)
+                : 'Серии';
         }
 
         this.updatePlayerNavigationControls();
@@ -241,7 +254,9 @@ class MovieDetailsPlayerHostMethods {
                 this.notePlaybackStartProgress?.();
             } else if (event.data.type === 'PLAYER_PLAYBACK_QUALITY') {
                 // The height the active frame's film settled on: SourceQualityMemory.
-                this.noteSourceQuality?.(this.playbackController?.getActiveProvider?.() || this.activePlayerId, event.data.height);
+                const qualityProvider = this.playbackController?.getActiveProvider?.() || this.activePlayerId;
+                this.noteSourceQuality?.(qualityProvider, event.data.height);
+                this.markSourceQuality?.(qualityProvider, event.data.height);
             } else if (event.data.type === 'PLAYER_EPISODE_ENDED') {
                 // A native-bridge frame saw the confirmed episode end: the same countdown
                 // as a reliable source's `ended` (subscribeEnded → AutoNextCoordinator).
@@ -272,6 +287,28 @@ class MovieDetailsPlayerHostMethods {
                 }
             } else if (event.data.type === 'PLAYER_EPISODE_NAVIGATE') {
                 await this.requestPlayerEpisodeNavigation(event.data.direction);
+            } else if (event.data.type === 'PLAYER_CONTROLS_VISIBILITY') {
+                // «Кинозал»: the title bar fades with the player's own controls.
+                this.elements?.playerStage?.classList.toggle('is-quiet', event.data.visible === false);
+            } else if (event.data.type === 'PLAYER_EPISODE_PICKER_TOGGLE') {
+                // The player's «Серии» button and its E key: the list in the header.
+                if (!this.broadcastEpisode && this.playerEpisodeNavigation?.picker === true) this.toggleEpisodePicker();
+            } else if (event.data.type === 'PLAYER_SOURCE_LIST_REQUEST') {
+                // The player's settings opened: its «Источник» section lists the source pill's choices.
+                this.publishPlayerSourceList();
+                void this.publishPlayerRememberState();
+            } else if (event.data.type === 'PLAYER_REMEMBER_SET') {
+                // «Запомнить выбор для этого сериала»: keep or stop keeping the title's dub and quality.
+                const id = this.selectedMovie?.kinopoiskId;
+                if (this.broadcastEpisode || !id || typeof event.data.enabled !== 'boolean' || !globalThis.WatchPreferences) return;
+                await globalThis.WatchPreferences.patch(id, { remember: event.data.enabled });
+                await this.publishPlayerRememberState();
+            } else if (event.data.type === 'PLAYER_SOURCE_SELECT') {
+                // A choice in that section is a press on the pill's button: the same switch path.
+                if (this.broadcastEpisode || typeof event.data.value !== 'string') return;
+                const button = [...(this.elements.sourceButtonsContainer?.querySelectorAll('.source-btn') || [])]
+                    .find(node => node.dataset.value === event.data.value && !node.hidden && !node.disabled);
+                button?.click();
             } else if (event.data.type === 'PLAYER_SKIP_SEGMENTS_REQUEST') {
                 await this.answerSkipSegmentsRequest(event);
             } else if (event.data.type === 'UPDATE_WATCHING_PROGRESS') {
@@ -469,7 +506,7 @@ class MovieDetailsPlayerHostMethods {
         stage.dataset.shortcutForwarding = 'true';
         stage.addEventListener('keydown', (event) => {
             if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
-            const key = String(event.key || '').toLowerCase();
+            const key = MovieDetailsManager.playerShortcutKey(event);
             if (!MovieDetailsManager.PLAYER_SHORTCUT_KEYS.has(key)) return;
             const target = event.target;
             if (target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"]),dialog,[role="menu"]')) return;
@@ -503,6 +540,11 @@ class MovieDetailsPlayerHostMethods {
             'PLAYER_EPISODE_RESUMED',
             'PLAYER_RESUMED',
             'PLAYER_EPISODE_NAVIGATE',
+            'PLAYER_EPISODE_PICKER_TOGGLE',
+            'PLAYER_SOURCE_LIST_REQUEST',
+            'PLAYER_SOURCE_SELECT',
+            'PLAYER_REMEMBER_SET',
+            'PLAYER_CONTROLS_VISIBILITY',
             'PLAYER_EPISODE_NAVIGATION_REQUEST',
             'PLAYER_SKIP_SEGMENTS_REQUEST',
             'UPDATE_WATCHING_PROGRESS',
@@ -542,6 +584,47 @@ class MovieDetailsPlayerHostMethods {
         return !!video
             && event.source === window
             && event.origin === window.location.origin;
+    }
+
+    /**
+     * The title's sources for the player's «Источник» settings section, read from the source
+     * pill's buttons (name without the state mark, the playing one marked). A broadcast sends
+     * none: its source is not the viewer's to change.
+     */
+    publishPlayerSourceList() {
+        const buttons = [...(this.elements?.sourceButtonsContainer?.querySelectorAll?.('.source-btn') || [])]
+            .filter(node => !node.hidden && !node.disabled && node.dataset.value);
+        const sources = this.broadcastEpisode ? [] : buttons.map(node => ({
+            value: node.dataset.value,
+            active: node.classList.contains('active'),
+            label: [...node.childNodes].filter(child => !child.classList?.contains('source-btn__state'))
+                .map(child => child.textContent).join('').trim(),
+            // The same «до 1080p» and bars as the pill's list (PlayerSources.refreshSourceButtonStates).
+            quality: /^\d{3,4}p$/.test(node.dataset.quality || '') ? node.dataset.quality : null,
+            signal: /^[0-4]$/.test(node.dataset.signal || '') ? Number(node.dataset.signal) : null
+        })).filter(source => source.label);
+        const message = { type: 'PLAYER_SOURCE_LIST', sources };
+        const frames = this.elements?.videoContainer?.querySelectorAll?.('iframe') || [];
+        Array.from(frames).forEach(frame => this.postToPlayerFrame(frame, message));
+        if (typeof window !== 'undefined' && typeof window.postMessage === 'function' && window.location?.origin) {
+            try { window.postMessage(message, window.location.origin); } catch { /* the page is closing */ }
+        }
+    }
+
+    /** Whether this title keeps the viewer's choice, for the switch under the player's settings. */
+    async publishPlayerRememberState() {
+        const movie = this.selectedMovie;
+        const id = movie?.kinopoiskId;
+        const prefs = globalThis.WatchPreferences;
+        const series = Boolean(movie?.isSeries || ['tv-series', 'mini-series', 'animated-series', 'tv'].includes(movie?.type));
+        const message = this.broadcastEpisode || !id || !prefs
+            ? { type: 'PLAYER_REMEMBER_STATE', enabled: null }
+            : { type: 'PLAYER_REMEMBER_STATE', enabled: await prefs.remembers(id), series };
+        const frames = this.elements?.videoContainer?.querySelectorAll?.('iframe') || [];
+        Array.from(frames).forEach(frame => this.postToPlayerFrame(frame, message));
+        if (typeof window !== 'undefined' && typeof window.postMessage === 'function' && window.location?.origin) {
+            try { window.postMessage(message, window.location.origin); } catch { /* the page is closing */ }
+        }
     }
 
     showVideoModal() {
@@ -593,7 +676,12 @@ class MovieDetailsPlayerHostMethods {
         const anime = Boolean(this.getWatchRankOptions?.().anime);
         // Nothing automatic where others watch along: a broadcast or a watch room.
         const automatic = !this.watchRoomController?.room && !this.broadcastEpisode;
-        if (!target) {
+        // A source that finds videos by the title alone (Rutube, OPAQUE) may play another
+        // episode or a cut of another length; a database without a reference length would then
+        // put the opening and the chapters in the wrong place.
+        const activeProvider = this.playbackController?.getActiveProvider?.() || this.activePlayerId;
+        const opaque = this.playbackController?.getAdapter?.(activeProvider)?.getProgressConfidence?.() === 'OPAQUE';
+        if (!target || opaque) {
             reply({ episodic: false, segments: null });
             return;
         }
@@ -664,8 +752,95 @@ class MovieDetailsPlayerHostMethods {
         return true;
     }
 
-    async minimizePlayer(shouldPause = true) {
-        await this.getPlayerModal().minimize({ pause: shouldPause });
+    async minimizePlayer(shouldPause = true, { mini = false } = {}) {
+        this.closeEpisodePicker?.();
+        await this.getPlayerModal().minimize({ pause: shouldPause, mini });
+        this.syncMiniPlayerButton();
+    }
+
+    /** «Свернуть» shrinks the player to the corner without pausing; the same button brings it back. */
+    toggleMiniPlayer() {
+        if (this.getPlayerModal().isMini?.()) this.restorePlayer();
+        else void this.minimizePlayer(false, { mini: true });
+    }
+
+    /** The playing source's button learns the height its film reached; the pill shows it at once. */
+    markSourceQuality(providerId, height) {
+        const value = window.SourceQualityMemory?.normalizeHeight?.(height) || 0;
+        if (!value || typeof providerId !== 'string' || !providerId) return;
+        const button = [...(this.elements?.sourceButtonsContainer?.querySelectorAll?.('.source-btn') || [])]
+            .find(node => node.dataset.value === `parser:${providerId}`);
+        if (!button || parseInt(button.dataset.quality, 10) >= value) return;
+        button.dataset.quality = `${value}p`;
+        const entry = this.watchEntryController;
+        if (entry?.lastOptions) entry.sync(entry.lastValue, entry.lastOptions);
+    }
+
+    syncMiniPlayerButton() {
+        const button = this.elements?.minimizeVideoBtn;
+        if (!button) return;
+        const mini = Boolean(this.getPlayerModal().isMini?.());
+        const label = mini ? 'Развернуть плеер' : 'Свернуть плеер';
+        button.setAttribute('aria-label', label);
+        button.title = label;
+        this.syncCinemaMiniBar(mini);
+    }
+
+    /**
+     * The mini window's row under the picture (mockup): the title, the episode or the year,
+     * pause or play, «Развернуть», «Закрыть». The picture itself takes no clicks there, so
+     * the player's own controls stay asleep.
+     */
+    syncCinemaMiniBar(mini = Boolean(this.getPlayerModal().isMini?.())) {
+        const doc = typeof document !== 'undefined' ? document : null;
+        const bar = doc?.getElementById('cinemaMiniBar');
+        if (!bar) return;
+        bar.hidden = !mini;
+        if (!bar.dataset.bound) {
+            bar.dataset.bound = 'true';
+            doc.getElementById('cinemaMiniExpandBtn')?.addEventListener('click', () => this.restorePlayer());
+            doc.getElementById('cinemaMiniCloseBtn')?.addEventListener('click', () => this.closeVideoModal());
+            doc.getElementById('cinemaMiniPlayBtn')?.addEventListener('click', () => this.toggleCinemaMiniPlayback());
+        }
+        if (!mini) return;
+        this.cinemaMiniPaused = false;
+        const title = doc.getElementById('cinemaMiniTitle');
+        if (title) title.textContent = this.elements?.videoTitle?.textContent || '';
+        const meta = doc.getElementById('cinemaMiniMeta');
+        if (meta) {
+            const episodes = this.elements?.playerNavControls?.style?.display === 'flex';
+            meta.textContent = (episodes ? this.elements?.playerEpisodesListBtnLabel?.textContent
+                : this.elements?.videoSubtitle?.textContent) || '';
+        }
+        this.syncCinemaMiniPlayButton();
+    }
+
+    syncCinemaMiniPlayButton() {
+        const button = typeof document !== 'undefined' ? document.getElementById('cinemaMiniPlayBtn') : null;
+        if (!button) return;
+        const video = this.elements?.videoContainer?.querySelector('video:not(.ghost-video)');
+        const paused = video ? video.paused : Boolean(this.cinemaMiniPaused);
+        button.dataset.paused = String(paused);
+        const label = paused ? 'Смотреть' : 'Пауза';
+        button.setAttribute('aria-label', label);
+        button.title = label;
+    }
+
+    /** A video of this page is asked directly; a provider's frame gets PAUSE or PLAYER_START. */
+    async toggleCinemaMiniPlayback() {
+        const video = this.elements?.videoContainer?.querySelector('video:not(.ghost-video)');
+        if (video) {
+            if (video.paused) await video.play().catch(() => {});
+            else video.pause();
+        } else {
+            const iframe = this.elements?.videoContainer?.querySelector('iframe[data-player-source-active="true"]')
+                || this.elements?.videoContainer?.querySelector('iframe');
+            if (!iframe) return;
+            if (this.cinemaMiniPaused) this.postToPlayerFrame(iframe, { type: 'PLAYER_START' });
+            else await this.tryPauseVideo();
+            this.cinemaMiniPaused = !this.cinemaMiniPaused;
+        }
+        this.syncCinemaMiniPlayButton();
     }
 
     async tryPauseVideo() {
@@ -757,6 +932,7 @@ class MovieDetailsPlayerHostMethods {
 
     restorePlayer() {
         this.getPlayerModal().restore();
+        this.syncMiniPlayerButton?.();
     }
 
     destroyPlayer() {
@@ -766,6 +942,7 @@ class MovieDetailsPlayerHostMethods {
         this.closeTorrentPicker();
         this.resetHlsRecoveryState();
         this.torrentActiveContext = null;
+        this.syncTorrentDownloadPill?.();
         this.torrentHasPlaybackSnapshot = false;
         this.latestTorrentPlaybackProgress = { state: 'starting' };
         this.torrentPlaybackAvailableDurationSeconds = null;

@@ -42,6 +42,17 @@ const { create } = require('../src/shared/services/player/WatchPreferences.js');
     await readOnlyStorage.patch(123, { innerId: 'parser:seasonvar' });
     await readOnlyStorage.patch(123, { providers: { animego: { qualityHeight: 2160 } } });
     assert.equal((await readOnlyStorage.get(123)).innerId, 'parser:seasonvar', 'failed writes are not overwritten by stale persisted data');
+    // «Запомнить выбор» off: dub and quality are neither offered nor written; on brings them back.
+    const remember = create({ storage, locks: null });
+    await remember.patch(126, { innerId: 'parser:animego', providers: { animego: { translationId: '7' } } });
+    assert.equal(await remember.remembers(126), true);
+    await remember.patch(126, { remember: false });
+    assert.equal(await remember.remembers(126), false);
+    assert.deepEqual(await remember.get(126), { innerId: 'parser:animego', rememberOff: true });
+    await remember.patch(126, { providers: { animego: { translationId: '9' } } });
+    await remember.patch(126, { remember: true });
+    assert.deepEqual(await remember.get(126), { innerId: 'parser:animego', providers: { animego: { translationId: '7' } } });
+    assert.equal(data.watchPrefs_126.rememberOff, undefined, 'on is the default and is not stored');
     let lockCount = 0;
     const locked = create({ storage, locks: { request: async (name, task) => { assert.match(name, /^movie-watch-preferences:watchPrefs_\d+$/); lockCount++; return task(); } } });
     await locked.patch(125, { innerId: 'parser:animego' });

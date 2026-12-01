@@ -27,6 +27,8 @@
         pause: '<svg data-icon="PAUSE" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5.2 3H6.8A1.2 1.2 0 0 1 8 4.2V15.8A1.2 1.2 0 0 1 6.8 17H5.2A1.2 1.2 0 0 1 4 15.8V4.2A1.2 1.2 0 0 1 5.2 3ZM13.2 3H14.8A1.2 1.2 0 0 1 16 4.2V15.8A1.2 1.2 0 0 1 14.8 17H13.2A1.2 1.2 0 0 1 12 15.8V4.2A1.2 1.2 0 0 1 13.2 3Z"/></svg>',
         prev: '<svg data-icon="CHEVRON_LEFT" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12.5 5L7.5 10L12.5 15"/></svg>',
         next: '<svg data-icon="CHEVRON_RIGHT" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 5L12.5 10L7.5 15"/></svg>',
+        // «Следующая серия» in the row: a play triangle against a bar.
+        nextEpisode: '<svg data-icon="SKIP" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M3 4.3C3 3.3 3.9 2.7 4.7 3.3L12.2 8.9C13 9.5 13 10.5 12.2 11.1L4.7 16.7C3.9 17.3 3 16.7 3 15.7ZM14.8 3H15.2A0.8 0.8 0 0 1 16 3.8V16.2A0.8 0.8 0 0 1 15.2 17H14.8A0.8 0.8 0 0 1 14 16.2V3.8A0.8 0.8 0 0 1 14.8 3Z"/></svg>',
         volumeHigh: '<svg data-icon="VOLUME_HIGH" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.4A3.8 3.8 0 0 1 13.6 12.6M15.8 4.6A7.6 7.6 0 0 1 15.8 15.4"/></svg>',
         volumeLow: '<svg data-icon="VOLUME_LOW" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.4A3.8 3.8 0 0 1 13.6 12.6"/></svg>',
         volumeMute: '<svg data-icon="VOLUME_MUTE" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.8L18 12.2M18 7.8L13.6 12.2"/></svg>',
@@ -34,8 +36,19 @@
         subtitlesOn: '<svg data-icon="SUBTITLES_FILLED" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.5 4H14.5A2.5 2.5 0 0 1 17 6.5V13.5A2.5 2.5 0 0 1 14.5 16H5.5A2.5 2.5 0 0 1 3 13.5V6.5A2.5 2.5 0 0 1 5.5 4Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5.5 4H14.5A2.5 2.5 0 0 1 17 6.5V13.5A2.5 2.5 0 0 1 14.5 16H5.5A2.5 2.5 0 0 1 3 13.5V6.5A2.5 2.5 0 0 1 5.5 4ZM6 7H7A1 1 0 0 1 8 8V8A1 1 0 0 1 7 9H6A1 1 0 0 1 5 8V8A1 1 0 0 1 6 7ZM10 7H14A1 1 0 0 1 15 8V8A1 1 0 0 1 14 9H10A1 1 0 0 1 9 8V8A1 1 0 0 1 10 7ZM6 11H10A1 1 0 0 1 11 12V12A1 1 0 0 1 10 13H6A1 1 0 0 1 5 12V12A1 1 0 0 1 6 11ZM13 11H14A1 1 0 0 1 15 12V12A1 1 0 0 1 14 13H13A1 1 0 0 1 12 12V12A1 1 0 0 1 13 11Z"/></svg>',
         pip:'<svg data-icon="PIP" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H5A2 2 0 0 1 3 14V6A2 2 0 0 1 5 4H15A2 2 0 0 1 17 6V8"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M12 10H16A2 2 0 0 1 18 12V15A2 2 0 0 1 16 17H12A2 2 0 0 1 10 15V12A2 2 0 0 1 12 10Z"/></svg>',
         pipActive: '<svg data-icon="PIP_EXIT" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.5 4H14.5A2.5 2.5 0 0 1 17 6.5V13.5A2.5 2.5 0 0 1 14.5 16H5.5A2.5 2.5 0 0 1 3 13.5V6.5A2.5 2.5 0 0 1 5.5 4Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M7 7H13A1 1 0 0 1 14 8V12A1 1 0 0 1 13 13H7A1 1 0 0 1 6 12V8A1 1 0 0 1 7 7Z"/></svg>',
-        settings: '<svg data-icon="SETTINGS" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10.58 1.22C10.96 1.25 11.41 1.12 11.58 2.04C11.76 2.97 11.88 3.57 12.13 3.71C12.39 3.85 12.66 3.96 12.94 4.04C13.22 4.13 13.73 3.78 14.51 3.25C15.29 2.73 15.51 3.14 15.8 3.38C16.1 3.63 16.37 3.9 16.62 4.2C16.86 4.49 17.27 4.71 16.75 5.49C16.22 6.27 15.87 6.78 15.96 7.06C16.04 7.34 16.15 7.61 16.29 7.87C16.43 8.12 17.03 8.24 17.96 8.42C18.88 8.59 18.75 9.04 18.78 9.42C18.82 9.81 18.82 10.19 18.78 10.58C18.75 10.96 18.88 11.41 17.96 11.58C17.03 11.76 16.43 11.88 16.29 12.13C16.15 12.39 16.04 12.66 15.96 12.94C15.87 13.22 16.22 13.73 16.75 14.51C17.27 15.29 16.86 15.51 16.62 15.8C16.37 16.1 16.1 16.37 15.8 16.62C15.51 16.86 15.29 17.27 14.51 16.75C13.73 16.22 13.22 15.87 12.94 15.96C12.66 16.04 12.39 16.15 12.13 16.29C11.88 16.43 11.76 17.03 11.58 17.96C11.41 18.88 10.96 18.75 10.58 18.78C10.19 18.82 9.81 18.82 9.42 18.78C9.04 18.75 8.59 18.88 8.42 17.96C8.24 17.03 8.12 16.43 7.87 16.29C7.61 16.15 7.34 16.04 7.06 15.96C6.78 15.87 6.27 16.22 5.49 16.75C4.71 17.27 4.49 16.86 4.2 16.62C3.9 16.37 3.63 16.1 3.38 15.8C3.14 15.51 2.73 15.29 3.25 14.51C3.78 13.73 4.13 13.22 4.04 12.94C3.96 12.66 3.85 12.39 3.71 12.13C3.57 11.88 2.97 11.76 2.04 11.58C1.12 11.41 1.25 10.96 1.22 10.58C1.18 10.19 1.18 9.81 1.22 9.42C1.25 9.04 1.12 8.59 2.04 8.42C2.97 8.24 3.57 8.12 3.71 7.87C3.85 7.61 3.96 7.34 4.04 7.06C4.13 6.78 3.78 6.27 3.25 5.49C2.73 4.71 3.14 4.49 3.38 4.2C3.63 3.9 3.9 3.63 4.2 3.38C4.49 3.14 4.71 2.73 5.49 3.25C6.27 3.78 6.78 4.13 7.06 4.04C7.34 3.96 7.61 3.85 7.87 3.71C8.12 3.57 8.24 2.97 8.42 2.04C8.59 1.12 9.04 1.25 9.42 1.22C9.81 1.18 10.19 1.18 10.58 1.22ZM10 6.8A3.2 3.2 0 1 0 10 13.2A3.2 3.2 0 1 0 10 6.8Z"/></svg>',
+        settings: '<svg data-icon="TUNE" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 6H11M15 6H17M13 4V8M3 14H5M9 14H17M7 12V16"/></svg>',
         fullscreen: '<svg data-icon="FULLSCREEN" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7V5A2 2 0 0 1 5 3H7M13 3H15A2 2 0 0 1 17 5V7M17 13V15A2 2 0 0 1 15 17H13M7 17H5A2 2 0 0 1 3 15V13"/></svg>',
+        episodes: '<svg data-icon="LIST" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M4 3.5A1.5 1.5 0 1 0 4 6.5A1.5 1.5 0 1 0 4 3.5ZM4 8.5A1.5 1.5 0 1 0 4 11.5A1.5 1.5 0 1 0 4 8.5ZM4 13.5A1.5 1.5 0 1 0 4 16.5A1.5 1.5 0 1 0 4 13.5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H17M9 10H17M9 15H17"/></svg>',
+        // Sections of the settings panel.
+        sectionQuality: '<svg data-icon="QUALITY" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4.5 4.5H15.5A2 2 0 0 1 17.5 6.5V13.5A2 2 0 0 1 15.5 15.5H4.5A2 2 0 0 1 2.5 13.5V6.5A2 2 0 0 1 4.5 4.5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 8V12M6 10H8.5M8.5 8V12M11.5 8V12H13A2 2 0 0 0 13 8Z"/></svg>',
+        sectionVoiceover: '<svg data-icon="MICROPHONE" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 2.5H10A3 3 0 0 1 13 5.5V9.5A3 3 0 0 1 10 12.5H10A3 3 0 0 1 7 9.5V5.5A3 3 0 0 1 10 2.5Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 2.5L10 12.5C11.66 12.5 13 11.16 13 9.5L13 5.5C13 3.84 11.66 2.5 10 2.5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4.5 9.5A5.5 5.5 0 0 0 15.5 9.5M10 15V17.5"/></svg>',
+        sectionEdition: '<svg data-icon="LIST" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M4 3.5A1.5 1.5 0 1 0 4 6.5A1.5 1.5 0 1 0 4 3.5ZM4 8.5A1.5 1.5 0 1 0 4 11.5A1.5 1.5 0 1 0 4 8.5ZM4 13.5A1.5 1.5 0 1 0 4 16.5A1.5 1.5 0 1 0 4 13.5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H17M9 10H17M9 15H17"/></svg>',
+        sectionSpeed: '<svg data-icon="SPEED" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.5 13.5A6.5 6.5 0 1 1 16.5 13.5M10 13.5L13 9"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 11.9A1.6 1.6 0 1 0 10 15.1A1.6 1.6 0 1 0 10 11.9Z"/></svg>',
+        sectionSubtitles: '<svg data-icon="SUBTITLES" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.5 4H14.5A2.5 2.5 0 0 1 17 6.5V13.5A2.5 2.5 0 0 1 14.5 16H5.5A2.5 2.5 0 0 1 3 13.5V6.5A2.5 2.5 0 0 1 5.5 4Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 8H7M10 8H14M6 12H10M13 12H14"/></svg>',
+        sectionIntro: '<svg data-icon="SKIP_INTRO" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.5 5.5L9.5 10L3.5 14.5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.5 5.5L16.5 10L10.5 14.5Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10.5 5.5L16.5 10L10.5 14.5Z"/></svg>',
+        sectionCredits: '<svg data-icon="TIMER" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 5A6 6 0 1 0 10 17A6 6 0 1 0 10 5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 8V11M10 2V4M15.6 4.6L16.4 5.4"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M8 1H12A1 1 0 0 1 13 2V2A1 1 0 0 1 12 3H8A1 1 0 0 1 7 2V2A1 1 0 0 1 8 1Z"/></svg>',
+        sectionSource: '<svg data-icon="SIGNAL" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 15.5V13.5M8 15.5V10.5M12 15.5V7.5M16 15.5V4.5"/></svg>',
+        sectionAmbient: '<svg data-icon="AMBIENT" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 6H12A2 2 0 0 1 14 8V12A2 2 0 0 1 12 14H8A2 2 0 0 1 6 12V8A2 2 0 0 1 8 6Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 6L10 14L12 14C13.1 14 14 13.1 14 12L14 8C14 6.9 13.1 6 12 6L10 6Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 2.5V4M10 16V17.5M2.5 10H4M16 10H17.5"/></svg>',
         fullscreenExit: '<svg data-icon="FULLSCREEN_EXIT" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 3V5A2 2 0 0 1 5 7H3M13 3V5A2 2 0 0 0 15 7H17M17 13H15A2 2 0 0 0 13 15V17M7 17V15A2 2 0 0 0 5 13H3"/></svg>'
     };
 
@@ -82,8 +95,26 @@
     // does); from then on it decides the player's own arrows.
     let hostEpisodeNavigation = null;
     let refreshEpisodeNavigation = () => {};
+    // The title's sources as the film page lists them ({ value, label, active }), for the
+    // settings' «Источник» section. Only the film page sends it (PLAYER_SOURCE_LIST), so a
+    // frame anywhere else has no such section.
+    let hostSourceList = null;
+    let refreshSourceSection = () => {};
+    // «Запомнить выбор для этого сериала»: { enabled, series } from the film page
+    // (PLAYER_REMEMBER_STATE). Null elsewhere: no switch, and the frame keeps dubs as before.
+    let hostRememberChoice = null;
+    let refreshRememberSwitch = () => {};
     // The player's own «next episode» arrow, for the skip controls' «Следующая серия».
     let nextEpisodeControl = () => null;
+    // Shows or hides the row's «Серии» once the host says whether this series has a list.
+    let syncEpisodesButton = () => {};
+    /** The host page's episode list (E, «Серии»); a fullscreen player steps out first, the list is on the page. */
+    function openHostEpisodes() {
+        if (hostEpisodeNavigation?.picker !== true || broadcastState) return false;
+        if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+        postToHost({ type: 'PLAYER_EPISODE_PICKER_TOGGLE' });
+        return true;
+    }
     let providerContentErrorReported = false;
     let selectionOperationGeneration = 0;
     let nativeSelectionReportTimer = null;
@@ -116,6 +147,31 @@
     // not be able to drive the cleaner through postMessage.
     function isExtensionPageContext() {
         return window.location.protocol === 'chrome-extension:';
+    }
+
+    // The player's faces (approved mockup): Inter for text, Onest for titles. player.css declares
+    // them on our pages; a provider frame gets the same files here. They are read as bytes, so a
+    // provider's font-src policy cannot block them, and a failure leaves the system fallback.
+    let playerFontsRequested = false;
+    const PLAYER_FONTS = [
+        ['Inter', 'inter/Inter-Regular.woff2', { weight: '400' }],
+        ['Inter', 'inter/Inter-Medium.woff2', { weight: '500' }],
+        ['Inter', 'inter/Inter-SemiBold.woff2', { weight: '600 700' }],
+        ['Onest', 'onest/Onest-cyrillic-600.woff2', { weight: '600 700', unicodeRange: 'U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116' }],
+        ['Onest', 'onest/Onest-latin-600.woff2', { weight: '600 700', unicodeRange: 'U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD' }]
+    ];
+    function loadPlayerFonts() {
+        if (playerFontsRequested || isExtensionPageContext() || typeof FontFace !== 'function' || !document.fonts) return;
+        playerFontsRequested = true;
+        for (const [family, file, descriptors] of PLAYER_FONTS) {
+            let url;
+            try { url = chrome.runtime.getURL(`src/shared/assets/fonts/${file}`); } catch { return; }
+            fetch(url)
+                .then(response => (response.ok ? response.arrayBuffer() : Promise.reject(new Error(String(response.status)))))
+                .then(bytes => new FontFace(family, bytes, { style: 'normal', display: 'swap', ...descriptors }).load())
+                .then(face => document.fonts.add(face))
+                .catch(() => { /* The system font stands in. */ });
+        }
     }
 
     function getHostWindow() {
@@ -1300,15 +1356,34 @@
             canonicalSelectionAppliedAt = 0;
             canonicalSelectionReapplies = 0;
             lastNativeSelectionKey = null;
+        } else if (event.data?.type === 'PLAYER_SOURCE_LIST') {
+            hostSourceList = Array.isArray(event.data.sources)
+                ? event.data.sources
+                    .filter(source => source && typeof source.value === 'string' && typeof source.label === 'string')
+                    .slice(0, 40)
+                    .map(source => ({
+                        value: source.value, label: source.label.slice(0, 80), active: source.active === true,
+                        quality: typeof source.quality === 'string' && /^[\w.+-]{1,12}$/.test(source.quality) ? source.quality : null,
+                        signal: Number.isInteger(source.signal) && source.signal >= 0 && source.signal <= 4 ? source.signal : null
+                    }))
+                : null;
+            refreshSourceSection();
+        } else if (event.data?.type === 'PLAYER_REMEMBER_STATE') {
+            hostRememberChoice = typeof event.data.enabled === 'boolean'
+                ? { enabled: event.data.enabled, series: event.data.series === true }
+                : null;
+            refreshRememberSwitch();
         } else if (event.data?.type === 'SEASONVAR_PLAYBACK_STATE') {
             structuredPlaybackState = event.data;
         } else if (event.data?.type === 'PLAYER_EPISODE_NAVIGATION_STATE') {
             hostEpisodeNavigation = {
                 enabled: event.data.enabled === true,
                 hasPrevious: event.data.hasPrevious === true,
-                hasNext: event.data.hasNext === true
+                hasNext: event.data.hasNext === true,
+                picker: event.data.picker === true
             };
             if (event.data.enabled !== true && event.data.film === true) hostEpisodeNavigation.film = true;
+            syncEpisodesButton();
             applyCanonicalPickerVisibility();
             refreshEpisodeNavigation();
             openFirstFilmPart();
@@ -1629,6 +1704,7 @@
         activeSubtitleAppearanceWrapper?.classList?.remove('movie-extension-subtitle-host');
         activeSubtitleAppearanceWrapper = null;
         activeSubtitleControlsDock = null;
+        syncEpisodesButton = () => {};
         if (subtitleAppearanceSaveTimer) {
             clearTimeout(subtitleAppearanceSaveTimer);
             subtitleAppearanceSaveTimer = null;
@@ -1693,7 +1769,13 @@
         return removed;
     }
 
-    const PLAYER_SHORTCUT_KEYS = new Set([' ', 'k', 'j', 'l', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'f', 'm', 'c', '<', '>', '?']);
+    const PLAYER_SHORTCUT_KEYS = new Set([' ', 'k', 'j', 'l', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'f', 'm', 'c', 'n', 's', 'e', '<', '>', '?']);
+    /** Letters by their key on the keyboard (event.code), so the Russian layout works too. */
+    const shortcutKeyOf = event => {
+        const letter = /^Key([A-Z])$/.exec(String(event?.code || ''))?.[1]?.toLowerCase();
+        if (letter && PLAYER_SHORTCUT_KEYS.has(letter) && !event.shiftKey) return letter;
+        return String(event?.key || '').toLowerCase();
+    };
 
     // Clicks that belong to a control rather than to the picture.
     const PICTURE_CLICK_EXCLUDED = 'button, a, input, select, textarea, [role="button"], [role="slider"], [role="menu"], '
@@ -1731,7 +1813,7 @@
         });
     }
 
-    function bindPlayerAccessibility({ container, getVideo, scope, slider, toggleFullscreen, toggleSubtitles, onSeek, onVolume, setVolume, getVolume, toggleMute }) {
+    function bindPlayerAccessibility({ container, getVideo, scope, slider, toggleFullscreen, toggleSubtitles, onSeek, onVolume, setVolume, getVolume, toggleMute, nextEpisode, skipNow, toggleEpisodes }) {
         // Text fields, menus and dialogs keep their own keys. Player buttons do not
         // swallow shortcuts: arrows and letters always reach the player, and only a
         // keyboard-focused (Tab) control keeps Space/Enter as its own activation.
@@ -1750,7 +1832,7 @@
         const help = document.createElement('div');
         help.className = 'player-shortcut-help'; help.hidden = true;
         help.setAttribute('role', 'status'); help.setAttribute('aria-live', 'polite');
-        help.textContent = pt('shortcut_help', 'Пробел/K — пауза; J/L — ±10 с; ←/→ — ±5 с; F — полный экран; M — звук; C — субтитры; </> — скорость; ? — подсказка.');
+        help.textContent = pt('shortcut_help', 'Пробел/K — пауза; J/L — ±10 с; ←/→ — ±5 с; ↑/↓ — громкость; F — полный экран; M — звук; C — субтитры; N — следующая серия; S — пропустить заставку; E — серии; </> — скорость; ? — подсказка.');
         container.appendChild(help);
         /** Runs one shortcut; returns false when the key is not a player shortcut. */
         const runShortcut = rawKey => {
@@ -1772,6 +1854,9 @@
             else if (key === 'f') toggleFullscreen?.();
             else if (key === 'm') { if (toggleMute) toggleMute(); else media.muted = !media.muted; }
             else if (key === 'c') toggleSubtitles?.();
+            else if (key === 'n') nextEpisode?.();
+            else if (key === 's') skipNow?.();
+            else if (key === 'e') toggleEpisodes?.();
             else if (key === '<' || key === '>') window.PlayerMediaControls.PlaybackRate.step(media, key === '>' ? 1 : -1);
             else if (key === '?') help.hidden = !help.hidden;
             return true;
@@ -1781,7 +1866,7 @@
         // play/pause would cancel each other out.
         scope.listen(window, 'keydown', event => {
             if (!container.isConnected || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || ignored(event.target)) return;
-            const key = event.key.toLowerCase();
+            const key = shortcutKeyOf(event);
             if ((key === ' ' || key === 'enter') && keyboardFocusedControl(event.target)) return;
             if (!PLAYER_SHORTCUT_KEYS.has(key) || !getVideo()) return;
             event.preventDefault(); event.stopImmediatePropagation();
@@ -1790,7 +1875,7 @@
         // Swallow the matching keyup too: some providers toggle on keyup instead.
         scope.listen(window, 'keyup', event => {
             if (!container.isConnected || event.ctrlKey || event.altKey || event.metaKey || ignored(event.target)) return;
-            const key = event.key.toLowerCase();
+            const key = shortcutKeyOf(event);
             if ((key === ' ' || key === 'enter') && keyboardFocusedControl(event.target)) return;
             if (!PLAYER_SHORTCUT_KEYS.has(key) || !getVideo()) return;
             event.preventDefault(); event.stopImmediatePropagation();
@@ -1837,8 +1922,23 @@
         }
         scope.listen(container, 'keydown', event => {
             const menu = event.target.closest?.('.player-settings-menu');
-            if (!menu || !['ArrowDown', 'ArrowUp', 'Home', 'End', 'Escape'].includes(event.key)) return;
-            const items = [...menu.querySelectorAll('button,[role="button"],input,select')].filter(item => !item.disabled && !item.hidden);
+            if (!menu || !['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Escape'].includes(event.key)) return;
+            // Two columns: ↑/↓/Home/End move within the focused column; → goes from the
+            // sections to the open section's choices, ← back to its section.
+            const cats = menu.querySelector(':scope > .player-settings-menu__cats');
+            const pane = menu.querySelector(':scope > .player-settings-menu__pane');
+            const usable = root => [...root.querySelectorAll('button,[role="button"],input,select')].filter(item => !item.disabled && !item.hidden);
+            if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+                if (!cats || !pane || event.target.matches?.('input,select')) return;
+                const target = event.key === 'ArrowRight' && cats.contains(event.target)
+                    ? (pane.querySelector('[aria-checked="true"]') || usable(pane)[0])
+                    : event.key === 'ArrowLeft' && pane.contains(event.target) ? cats.querySelector('.is-current') : null;
+                target?.focus();
+                event.preventDefault(); event.stopPropagation();
+                return;
+            }
+            const column = (cats && cats.contains(event.target) && cats) || (pane && pane.contains(event.target) && pane) || menu;
+            const items = usable(column);
             if (event.key === 'Escape') { menu.style.display = 'none'; container.querySelector('.player-settings-button')?.focus(); }
             else if (items.length) {
                 const index = items.indexOf(document.activeElement);
@@ -2668,10 +2768,14 @@
             leftSeekIndicator.style.top = '50%';
             leftSeekIndicator.style.left = '15%';
             leftSeekIndicator.style.transform = 'translate(-50%, -50%)';
-            leftSeekIndicator.style.fontSize = '48px';
-            leftSeekIndicator.style.fontWeight = 'bold';
+            leftSeekIndicator.style.fontSize = '20px';
+            leftSeekIndicator.style.fontWeight = '600';
+            leftSeekIndicator.style.fontFamily = 'system-ui, sans-serif';
             leftSeekIndicator.style.color = '#ffffff';
-            leftSeekIndicator.style.textShadow = '0 0 10px rgba(0,0,0,0.8)';
+            leftSeekIndicator.style.padding = '10px 14px';
+            leftSeekIndicator.style.borderRadius = '12px';
+            leftSeekIndicator.style.background = 'rgba(24, 24, 27, 0.72)';
+            leftSeekIndicator.style.backdropFilter = 'blur(12px)';
             leftSeekIndicator.style.opacity = '0';
             leftSeekIndicator.style.pointerEvents = 'none';
             leftSeekIndicator.style.zIndex = '2147483648';
@@ -2684,10 +2788,14 @@
             rightSeekIndicator.style.top = '50%';
             rightSeekIndicator.style.right = '15%';
             rightSeekIndicator.style.transform = 'translate(50%, -50%)';
-            rightSeekIndicator.style.fontSize = '48px';
-            rightSeekIndicator.style.fontWeight = 'bold';
+            rightSeekIndicator.style.fontSize = '20px';
+            rightSeekIndicator.style.fontWeight = '600';
+            rightSeekIndicator.style.fontFamily = 'system-ui, sans-serif';
             rightSeekIndicator.style.color = '#ffffff';
-            rightSeekIndicator.style.textShadow = '0 0 10px rgba(0,0,0,0.8)';
+            rightSeekIndicator.style.padding = '10px 14px';
+            rightSeekIndicator.style.borderRadius = '12px';
+            rightSeekIndicator.style.background = 'rgba(24, 24, 27, 0.72)';
+            rightSeekIndicator.style.backdropFilter = 'blur(12px)';
             rightSeekIndicator.style.opacity = '0';
             rightSeekIndicator.style.pointerEvents = 'none';
             rightSeekIndicator.style.zIndex = '2147483648';
@@ -2734,14 +2842,17 @@
             // Volume Indicator (top-center)
             const volumeIndicator = document.createElement('div');
             volumeIndicator.style.position = 'absolute';
-            volumeIndicator.style.top = '30px';
+            volumeIndicator.style.top = '16px';
             volumeIndicator.style.left = '50%';
             volumeIndicator.style.transform = 'translateX(-50%)';
-            volumeIndicator.style.fontSize = '28px';
-            volumeIndicator.style.fontWeight = 'bold';
+            volumeIndicator.style.fontSize = '13px';
+            volumeIndicator.style.fontWeight = '600';
+            volumeIndicator.style.fontFamily = 'system-ui, sans-serif';
+            volumeIndicator.style.fontVariantNumeric = 'tabular-nums';
             volumeIndicator.style.color = '#ffffff';
-            volumeIndicator.style.backgroundColor = 'rgba(0, 0, 0, 0.7)';
-            volumeIndicator.style.padding = '8px 20px';
+            volumeIndicator.style.backgroundColor = 'rgba(24, 24, 27, 0.72)';
+            volumeIndicator.style.backdropFilter = 'blur(12px)';
+            volumeIndicator.style.padding = '8px 14px';
             volumeIndicator.style.borderRadius = '8px';
             volumeIndicator.style.opacity = '0';
             volumeIndicator.style.pointerEvents = 'none';
@@ -2759,7 +2870,8 @@
             // between updates) and restarts the 1.5 s hide timer each time.
             const showVolumeIndicator = (volumePercent) => {
                 clearTimeout(volumeIndicatorTimeout);
-                volumeIndicator.textContent = Math.round(volumePercent) + '%';
+                const rounded = Math.round(volumePercent);
+                volumeIndicator.textContent = rounded === 0 ? pt('volume_off', 'Звук выключен') : `${pt('volume', 'Громкость')} ${rounded}%`;
                 volumeIndicator.style.opacity = '1';
                 volumeIndicatorTimeout = setTimeout(() => {
                     volumeIndicator.style.opacity = '0';
@@ -2807,13 +2919,13 @@
             subParams.textContent = `
                 /* Consistent keyboard focus for cleaner-owned controls */
                 .native-player-wrapper button:focus-visible {
-                    outline: 3px solid #fff !important;
-                    outline-offset: 3px !important;
+                    outline: 2px solid #f4f4f5 !important;
+                    outline-offset: 2px !important;
                 }
 
                 .native-player-wrapper .player-keyboard-action:focus-visible {
-                    outline: 3px solid #fff !important;
-                    outline-offset: 3px !important;
+                    outline: 2px solid #f4f4f5 !important;
+                    outline-offset: 2px !important;
                 }
 
                 /* Obsidian-zinc cleaner controls (iframe-safe visual contract). */
@@ -2835,22 +2947,44 @@
                 .native-player-wrapper .player-center-action[data-icon="play"] svg {
                     transform: translateX(1px) !important;
                 }
+                /* «Тишина»: no card. A shade rises from the bottom edge; the bar runs the whole
+                   width over one row of plain buttons; all of it fades out while the film plays. */
                 .native-player-wrapper .player-control-dock {
-                    min-height: 52px;
-                    padding: 7px 10px !important;
-                    gap: 8px !important;
-                    background: rgba(18, 18, 20, .76) !important;
-                    border: 1px solid rgba(255, 255, 255, .1) !important;
-                    border-radius: 16px !important;
-                    box-shadow: 0 18px 48px rgba(0, 0, 0, .42), inset 0 1px rgba(255, 255, 255, .05) !important;
-                    backdrop-filter: blur(18px) saturate(130%) !important;
-                    /* Hiding: the dock eases down and fades out unhurriedly. */
-                    transition: opacity 280ms cubic-bezier(.4, 0, .2, 1), transform 340ms cubic-bezier(.4, 0, .2, 1) !important;
+                    left: 0 !important;
+                    right: 0 !important;
+                    bottom: 0 !important;
+                    width: 100% !important;
+                    min-height: 0;
+                    padding: 30px 14px 10px !important;
+                    display: flex !important;
+                    flex-wrap: wrap !important;
+                    align-items: center;
+                    gap: 6px 2px !important;
+                    background: linear-gradient(transparent, rgba(0, 0, 0, .42) 40%, rgba(0, 0, 0, .78)) !important;
+                    font-family: Inter, system-ui, "Segoe UI", sans-serif !important;
+                    border: 0 !important;
+                    border-radius: 0 !important;
+                    box-shadow: none !important;
+                    backdrop-filter: none !important;
+                    -webkit-backdrop-filter: none !important;
+                    /* The shade never takes a click (a click pauses the film); its controls do. */
+                    pointer-events: none !important;
+                    transition: opacity 260ms cubic-bezier(.4, 0, .2, 1), transform 300ms cubic-bezier(.4, 0, .2, 1) !important;
                     will-change: opacity, transform;
                 }
-                /* Showing: quicker, with a soft settle at the end. */
+                .native-player-wrapper .player-control-dock.is-shown > * {
+                    pointer-events: auto;
+                }
                 .native-player-wrapper.controls-visible .player-control-dock {
-                    transition: opacity 200ms ease-out, transform 380ms cubic-bezier(.16, 1, .3, 1) !important;
+                    transition: opacity 180ms ease-out, transform 260ms cubic-bezier(.16, 1, .3, 1) !important;
+                }
+                .native-player-wrapper .player-controls-group--left {
+                    flex: 1 1 auto;
+                    min-width: 0;
+                }
+                .native-player-wrapper .player-controls-group--right {
+                    flex: none;
+                    margin-left: auto;
                 }
                 @keyframes mre-icon-swap {
                     from { opacity: 0; scale: .72; }
@@ -2864,31 +2998,50 @@
                     animation: mre-icon-swap 200ms cubic-bezier(.16, 1, .3, 1);
                 }
                 .native-player-wrapper .player-progress-track {
-                    bottom: 62px !important;
-                    left: 12px !important;
-                    right: 12px !important;
-                    height: 3px !important;
+                    position: relative !important;
+                    bottom: auto !important;
+                    left: auto !important;
+                    right: auto !important;
+                    flex: 1 0 100% !important;
+                    margin: 0 2px;
+                    height: 4px !important;
                     /* Provider resets (Allplay) force border-box, which lets the
                        transparent hit-area borders swallow the 3px bar. */
                     box-sizing: content-box !important;
-                    background-color: rgba(255, 255, 255, .2) !important;
+                    border-top-width: 10px !important;
+                    border-bottom-width: 6px !important;
+                    background-color: rgba(255, 255, 255, .18) !important;
                     border-radius: 999px !important;
+                    transition: height 120ms cubic-bezier(.2, .8, .2, 1), border-width 120ms cubic-bezier(.2, .8, .2, 1);
+                }
+                /* The bar thickens under the pointer; the borders give the 2px back, so the row stays put. */
+                .native-player-wrapper .player-progress-track:hover {
+                    height: 6px !important;
+                    border-top-width: 9px !important;
+                    border-bottom-width: 5px !important;
+                }
+                .native-player-wrapper .native-buffer-container > div {
+                    background-color: rgba(255, 255, 255, .32) !important;
                 }
                 .native-player-wrapper .player-progress-fill {
                     background-color: #f4f4f5 !important;
                     border-radius: 999px !important;
-                    box-shadow: 0 0 14px rgba(255, 255, 255, .2);
+                }
+                /* Chapter cuts are a mask over the whole track, its hit-area borders too, so the
+                   knob shows on a cut bar as well; only inside a 3px cut is it trimmed. */
+                .native-player-wrapper .player-progress-track--chapters .player-progress-fill {
+                    border-radius: 0 !important;
                 }
                 .native-player-wrapper .player-progress-fill::after {
                     content: '';
                     position: absolute;
                     top: 50%;
-                    right: -5px;
-                    width: 10px;
-                    height: 10px;
+                    right: -6px;
+                    width: 12px;
+                    height: 12px;
                     border-radius: 2px;
-                    background: #f4f4f5;
-                    box-shadow: 0 2px 10px rgba(0, 0, 0, .45);
+                    background: #fff;
+                    box-shadow: 0 0 0 3px rgba(0, 0, 0, .25);
                     opacity: 0;
                     transform: translateY(-50%) scale(.8);
                     transition: opacity 140ms ease, transform 140ms cubic-bezier(.23, 1, .32, 1);
@@ -2927,7 +3080,7 @@
                     cursor: not-allowed !important;
                 }
                 .native-player-wrapper .player-controls-group {
-                    gap: 6px !important;
+                    gap: 2px !important;
                 }
                 .native-player-wrapper .player-control-dock .player-control-button {
                     width: 36px !important;
@@ -2935,13 +3088,13 @@
                     display: grid !important;
                     place-items: center;
                     padding: 6px !important;
-                    color: rgba(255, 255, 255, .82) !important;
+                    color: #f4f4f5 !important;
                     background: transparent !important;
                     border: 1px solid transparent !important;
-                    border-radius: 10px !important;
+                    border-radius: 8px !important;
                     opacity: 1 !important;
-                    transition: color 160ms ease, background-color 160ms ease,
-                        border-color 160ms ease, transform 120ms cubic-bezier(.23, 1, .32, 1) !important;
+                    transition: color 120ms cubic-bezier(.2, .8, .2, 1), background-color 120ms cubic-bezier(.2, .8, .2, 1),
+                        border-color 120ms ease, transform 80ms ease !important;
                 }
                 .native-player-wrapper .player-control-dock .player-control-button--primary svg {
                     display: block;
@@ -2961,11 +3114,23 @@
                 }
                 .native-player-wrapper .player-control-dock .player-control-button:hover {
                     color: #fff !important;
-                    background: rgba(255, 255, 255, .1) !important;
-                    border-color: rgba(255, 255, 255, .1) !important;
+                    background: rgba(255, 255, 255, .08) !important;
+                    border-color: transparent !important;
+                }
+                /* The button whose panel is open stays lit. */
+                .native-player-wrapper .player-control-dock .player-control-button[aria-expanded="true"],
+                .native-player-wrapper:has(> .player-settings-menu[style*="display: grid"]) .player-settings-button {
+                    background: rgba(255, 255, 255, .12) !important;
+                }
+                .native-player-wrapper .player-control-dock .player-control-button[hidden] {
+                    display: none !important;
                 }
                 .native-player-wrapper .player-control-dock .player-control-button:active {
-                    transform: scale(.94);
+                    transform: scale(.96);
+                }
+                /* In «Кинозал» the previous episode is the arrow beside the title; the row keeps «next». */
+                .native-player-wrapper .player-control-dock [data-player-episode-action="previous"][data-in-title="true"] {
+                    display: none !important;
                 }
                 /* The rules above are !important, so without this a disabled control (an
                    episode arrow with nothing behind it) looked and hovered like a live one.
@@ -2983,12 +3148,26 @@
                     width: 20px !important;
                     height: 20px !important;
                 }
+                /* «1:02 / 45:12 · заставка»: the moment bright, the rest grey. */
                 .native-player-wrapper .player-timecode {
-                    margin-left: 2px;
-                    color: rgba(255, 255, 255, .86) !important;
-                    font: 500 12px/1.2 system-ui, sans-serif !important;
+                    margin-left: 6px;
+                    overflow: hidden;
+                    min-width: 0;
+                    color: #a1a1aa !important;
+                    white-space: nowrap;
+                    text-overflow: ellipsis;
+                    font: 400 13px/1.2 Inter, system-ui, "Segoe UI", sans-serif !important;
                     font-variant-numeric: tabular-nums;
-                    letter-spacing: .01em;
+                }
+                .native-player-wrapper .player-timecode__now {
+                    color: #f4f4f5;
+                    font-weight: 500;
+                }
+                /* Providers style bare spans and buttons (Alloha: Verdana); our text keeps one face. */
+                .native-player-wrapper .player-timecode *,
+                .native-player-wrapper .player-settings-menu *,
+                .native-player-wrapper .player-volume-value {
+                    font-family: inherit !important;
                 }
                 .native-player-wrapper .popover-surface {
                     --popover-surface-bg: rgba(24, 24, 27, .94);
@@ -3015,6 +3194,110 @@
                     color: #f4f4f5;
                     color-scheme: dark;
                     font: 500 14px/1.3 system-ui, sans-serif !important;
+                }
+                /* «Тишина»: one panel, sections left, the open section's choices right. */
+                .native-player-wrapper .player-settings-menu.player-settings-menu--split {
+                    width: min(470px, calc(100% - 24px));
+                    min-width: 0 !important;
+                    max-height: calc(100% - 80px);
+                    padding: 0 !important;
+                    overflow: hidden;
+                    grid-template-columns: minmax(150px, 200px) minmax(0, 1fr);
+                    font: 400 14px/1.45 Inter, system-ui, "Segoe UI", sans-serif !important;
+                    --popover-surface-bg: rgba(18, 18, 21, .82);
+                    --popover-surface-radius: 12px;
+                    --popover-surface-shadow: 0 18px 44px rgba(0, 0, 0, .5);
+                }
+                /* The skip button would show through the open panel. */
+                .native-player-wrapper:has(> .player-settings-menu[style*="display: grid"]) > .player-skip {
+                    visibility: hidden;
+                }
+                .native-player-wrapper .player-settings-menu__cats {
+                    display: grid;
+                    align-content: start;
+                    gap: 2px;
+                    min-height: 0;
+                    padding: 6px;
+                    overflow-y: auto;
+                    overscroll-behavior: contain;
+                    border-right: 1px solid rgba(255, 255, 255, .1);
+                }
+                .native-player-wrapper .player-settings-menu__pane {
+                    display: grid;
+                    align-content: start;
+                    min-width: 0;
+                    min-height: 0;
+                    padding: 6px;
+                    overflow-y: auto;
+                    overscroll-behavior: contain;
+                }
+                .native-player-wrapper .player-settings-menu__heading {
+                    margin: 6px 10px;
+                    color: #71717a;
+                    font-size: 12px;
+                    font-weight: 600;
+                    letter-spacing: .04em;
+                    text-transform: uppercase;
+                }
+                .native-player-wrapper .player-settings-menu__pane .player-settings-menu__list {
+                    max-height: none;
+                    margin-top: 0;
+                    overflow: visible;
+                    scrollbar-gutter: auto;
+                }
+                .native-player-wrapper .player-settings-menu__item.player-settings-menu__item--section {
+                    min-height: 0;
+                    grid-template-columns: 20px minmax(0, 1fr);
+                    gap: 0 10px;
+                    padding: 8px 10px;
+                    border-radius: 8px;
+                }
+                .native-player-wrapper .player-settings-menu__item--section .player-settings-menu__icon {
+                    grid-row: span 2;
+                    display: grid;
+                    color: #a1a1aa;
+                }
+                .native-player-wrapper .player-settings-menu__item--section .player-settings-menu__icon svg {
+                    width: 20px;
+                    height: 20px;
+                }
+                .native-player-wrapper .player-settings-menu__item--section .player-settings-menu__label {
+                    font-size: 13px;
+                    font-weight: 500;
+                    line-height: 1.2;
+                }
+                .native-player-wrapper .player-settings-menu__item--section .player-settings-menu__value {
+                    text-align: left;
+                    line-height: 1.3;
+                }
+                .native-player-wrapper .player-settings-menu__item--section.is-current {
+                    background: rgba(255, 255, 255, .12) !important;
+                }
+                .native-player-wrapper .player-settings-menu__cats .player-settings-menu__diagnostics {
+                    min-height: 36px;
+                    margin-top: 4px;
+                    padding: 8px 10px;
+                    grid-template-columns: minmax(0, 1fr);
+                    color: #a1a1aa;
+                    font-size: 12px;
+                }
+                .native-player-wrapper .player-settings-menu__cats .player-settings-menu__diagnostics .player-settings-menu__value {
+                    display: none;
+                }
+                @media (max-width: 600px) {
+                    .native-player-wrapper .player-settings-menu.player-settings-menu--split {
+                        right: 8px !important;
+                        bottom: 56px !important;
+                        width: calc(100% - 16px);
+                        grid-template-columns: minmax(0, 1fr);
+                        grid-template-rows: auto minmax(0, 1fr);
+                    }
+                    .native-player-wrapper .player-settings-menu__cats {
+                        grid-template-columns: repeat(2, minmax(0, 1fr));
+                        max-height: 40%;
+                        border-right: 0;
+                        border-bottom: 1px solid rgba(255, 255, 255, .1);
+                    }
                 }
                 .native-player-wrapper .player-settings-menu__item,
                 .native-player-wrapper .player-settings-menu__back,
@@ -3047,7 +3330,7 @@
                 .native-player-wrapper .player-settings-menu__item:hover,
                 .native-player-wrapper .player-settings-menu__option:hover,
                 .native-player-wrapper .player-settings-menu__back:hover {
-                    background: rgba(255, 255, 255, .07) !important;
+                    background: rgba(255, 255, 255, .08) !important;
                 }
                 .native-player-wrapper .player-settings-menu__label {
                     color: #a1a1aa;
@@ -3208,16 +3491,17 @@
                     color: #fff;
                     background: rgba(255, 255, 255, .12);
                 }
+                /* A choice: the check before its name, the chosen one bold, no plate. */
                 .native-player-wrapper .player-settings-menu__option {
-                    min-height: 42px;
+                    min-height: 0;
                     display: grid;
-                    grid-template-columns: minmax(0, 1fr) 22px;
+                    grid-template-columns: 16px minmax(0, 1fr);
                     align-items: center;
                     gap: 10px;
-                    padding: 8px 10px;
+                    padding: 9px 10px;
                     background: transparent;
-                    border-radius: 9px;
-                    transition: background-color 160ms ease;
+                    border-radius: 8px;
+                    transition: background-color 120ms cubic-bezier(.2, .8, .2, 1);
                 }
                 .native-player-wrapper .player-settings-menu__option-label {
                     overflow: hidden;
@@ -3225,41 +3509,135 @@
                     white-space: nowrap;
                 }
                 .native-player-wrapper .player-settings-menu__check {
-                    width: 20px;
-                    height: 20px;
+                    order: -1;
+                    width: 16px;
+                    height: 16px;
                     display: grid;
                     place-items: center;
                     color: transparent;
-                    background: transparent;
-                    border: 1px solid transparent;
-                    border-radius: 7px;
-                    font-size: 12px;
-                    font-weight: 800;
+                }
+                .native-player-wrapper .player-settings-menu__check svg {
+                    width: 16px;
+                    height: 16px;
                 }
                 .native-player-wrapper .player-settings-menu__option.is-active {
-                    color: #fafafa;
-                    background: rgba(255, 255, 255, .075);
+                    color: #f4f4f5;
+                    font-weight: 600;
                 }
                 .native-player-wrapper .player-settings-menu__option.is-active .player-settings-menu__check {
-                    color: #18181b;
+                    color: #f4f4f5;
+                }
+                /* A source's «до 1080p» and its signal, right of the name. */
+                .native-player-wrapper .player-settings-menu__option:has(.player-settings-menu__meta) {
+                    grid-template-columns: 16px minmax(0, 1fr) auto;
+                }
+                .native-player-wrapper .player-settings-menu__meta {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 8px;
+                    color: #71717a;
+                    font-size: 12px;
+                    font-weight: 400;
+                    font-variant-numeric: tabular-nums;
+                    white-space: nowrap;
+                }
+                .native-player-wrapper .player-settings-menu__signal {
+                    display: inline-flex;
+                    align-items: flex-end;
+                    gap: 2px;
+                    height: 12px;
+                }
+                .native-player-wrapper .player-settings-menu__signal i {
+                    display: block;
+                    box-sizing: border-box !important;
+                    width: 3px;
+                    border-radius: 1px;
+                    background: rgba(255, 255, 255, .2);
+                }
+                .native-player-wrapper .player-settings-menu__signal i:nth-child(1) { height: 4px; }
+                .native-player-wrapper .player-settings-menu__signal i:nth-child(2) { height: 7px; }
+                .native-player-wrapper .player-settings-menu__signal i:nth-child(3) { height: 10px; }
+                .native-player-wrapper .player-settings-menu__signal i:nth-child(4) { height: 12px; }
+                .native-player-wrapper .player-settings-menu__signal i.is-on {
                     background: #f4f4f5;
-                    border-color: #f4f4f5;
                 }
-                .native-player-wrapper .player-volume-popover {
-                    position: absolute; left: 50%; transform: translateX(-50%); height: 100px; padding: 12px 0;
-                    flex-direction: column; align-items: center; justify-content: center; cursor: default; z-index: 2147483643;
-                    bottom: 42px !important;
-                    width: 38px !important;
-                    --popover-surface-radius: 12px;
-                    --popover-surface-shadow: 0 16px 36px rgba(0, 0, 0, .42);
-                    --popover-surface-backdrop: blur(16px);
+                /* «Запомнить выбор для этого сериала» along the bottom of both columns. */
+                .native-player-wrapper .player-settings-menu--split.player-settings-menu--with-foot {
+                    grid-template-rows: minmax(0, 1fr) auto;
                 }
-                .native-player-wrapper { --mre-control-foreground: #f4f4f5; --mre-control-track: rgba(255,255,255,.2); }
-                .native-player-wrapper .mre-volume-control { position: relative; display: flex; align-items: center; cursor: pointer; }
-                .native-player-wrapper .mre-volume-button { background: none; border: none; cursor: pointer; color: var(--mre-control-foreground); padding: 5px; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; }
-                .native-player-wrapper .mre-volume-track { width: 4px; height: 80px; background: var(--mre-control-track); border-radius: 2px; position: relative; cursor: pointer; }
-                .native-player-wrapper .mre-volume-fill { position: absolute; bottom: 0; left: 0; width: 100%; background: var(--mre-control-foreground); border-radius: 2px; }
-                .native-player-wrapper .mre-volume-knob { width: 12px; height: 12px; background: var(--mre-control-foreground); border-radius: 4px; position: absolute; top: 0; left: 50%; transform: translate(-50%, -50%); }
+                .native-player-wrapper .player-settings-menu__foot {
+                    grid-column: 1 / -1;
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    gap: 12px;
+                    width: 100%;
+                    margin: 0;
+                    padding: 10px 14px;
+                    color: #a1a1aa;
+                    background: transparent;
+                    border: 0;
+                    border-top: 1px solid rgba(255, 255, 255, .1);
+                    border-radius: 0;
+                    font: inherit;
+                    font-size: 13px;
+                    text-align: left;
+                    cursor: var(--cursor-pointer, pointer);
+                }
+                .native-player-wrapper .player-settings-menu__foot:hover {
+                    color: #f4f4f5;
+                }
+                .native-player-wrapper .player-settings-menu__switch {
+                    position: relative;
+                    flex: none;
+                    box-sizing: border-box !important;
+                    width: 36px;
+                    height: 22px;
+                    border-radius: 6px;
+                    background: rgba(255, 255, 255, .16);
+                    transition: background-color 150ms ease;
+                }
+                .native-player-wrapper .player-settings-menu__switch::after {
+                    content: '';
+                    position: absolute;
+                    top: 3px;
+                    left: 3px;
+                    width: 16px;
+                    height: 16px;
+                    border-radius: 4px;
+                    background: #f4f4f5;
+                    transition: transform 180ms cubic-bezier(.2, .8, .2, 1), background-color 150ms ease;
+                }
+                .native-player-wrapper .player-settings-menu__foot[aria-checked="true"] .player-settings-menu__switch {
+                    background: #f4f4f5;
+                }
+                .native-player-wrapper .player-settings-menu__foot[aria-checked="true"] .player-settings-menu__switch::after {
+                    transform: translateX(14px);
+                    background: #0b0b0d;
+                }
+                .native-player-wrapper { --mre-control-foreground: #f4f4f5; --mre-control-track: rgba(255,255,255,.22); }
+                .native-player-wrapper .mre-volume-control { position: relative; display: flex; align-items: center; }
+                .native-player-wrapper .mre-volume-button { background: none; border: none; cursor: var(--cursor-pointer, pointer); color: var(--mre-control-foreground); padding: 5px; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; }
+                .native-player-wrapper .player-volume-slider {
+                    display: flex; align-items: center; gap: 8px; overflow: hidden;
+                    width: 0; opacity: 0; margin: 0;
+                    transition: width 160ms cubic-bezier(.2, .8, .2, 1), opacity 160ms cubic-bezier(.2, .8, .2, 1), margin 160ms cubic-bezier(.2, .8, .2, 1);
+                }
+                .native-player-wrapper .mre-volume-control:hover .player-volume-slider,
+                .native-player-wrapper .mre-volume-control:focus-within .player-volume-slider,
+                .native-player-wrapper .mre-volume-control.is-dragging .player-volume-slider {
+                    width: 134px; opacity: 1; margin: 0 2px 0 4px;
+                }
+                .native-player-wrapper .mre-volume-track {
+                    /* Provider resets (Allplay) force border-box, which would swallow the 4px track. */
+                    flex: none; width: 88px !important; height: 4px !important; box-sizing: content-box !important;
+                    border-block: 8px solid transparent; background: var(--mre-control-track) padding-box;
+                    border-radius: 999px; position: relative; cursor: var(--cursor-pointer, pointer);
+                }
+                .native-player-wrapper .mre-volume-track:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+                .native-player-wrapper .mre-volume-fill { position: absolute; top: 0; bottom: 0; left: 0; height: 100%; background: var(--mre-control-foreground); border-radius: 999px; }
+                .native-player-wrapper .mre-volume-knob { width: 12px; height: 12px; background: var(--mre-control-foreground); border-radius: 4px; position: absolute; top: 50%; right: 0; transform: translate(50%, -50%); box-shadow: 0 0 0 3px rgba(0, 0, 0, .25); }
+                .native-player-wrapper .player-volume-value { flex: none; width: 38px; color: #a1a1aa; font: 400 12px/1 Inter, system-ui, "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
                 @media (max-width: 600px) {
                     .native-player-wrapper .player-center-action {
                         width: 58px !important;
@@ -3267,11 +3645,8 @@
                         border-radius: 17px !important;
                     }
                     .native-player-wrapper .player-control-dock {
-                        left: 8px !important;
-                        bottom: 8px !important;
-                        width: calc(100% - 16px) !important;
-                        padding: 5px 7px !important;
-                        gap: 3px !important;
+                        padding: 26px 8px 6px !important;
+                        gap: 4px 0 !important;
                     }
                     .native-player-wrapper .player-control-dock .player-control-button {
                         width: 32px !important;
@@ -3284,10 +3659,8 @@
                     .native-player-wrapper .player-timecode {
                         font-size: 11px !important;
                     }
-                    .native-player-wrapper .player-progress-track {
-                        bottom: 54px !important;
-                        left: 8px !important;
-                        right: 8px !important;
+                    .native-player-wrapper .player-timecode {
+                        margin-left: 2px;
                     }
                 }
                 @media (prefers-reduced-motion: reduce) {
@@ -3438,38 +3811,36 @@
                 }
             `;
             document.head.appendChild(subParams);
+            loadPlayerFonts();
 
             // Custom Bottom Controls
+            // «Тишина»: no card. A shade rises from the bottom edge; the bar runs the whole
+            // width over one row of plain buttons, and all of it fades away while the film plays.
             const bottomControls = document.createElement('div');
             bottomControls.className = 'player-control-dock';
             bottomControls.style.position = 'absolute';
-            bottomControls.style.bottom = '14px';
-            bottomControls.style.left = '14px';
-            bottomControls.style.width = 'calc(100% - 28px)';
+            bottomControls.style.bottom = '0';
+            bottomControls.style.left = '0';
+            bottomControls.style.width = '100%';
             bottomControls.style.boxSizing = 'border-box'; // Fix overflow due to padding
-            bottomControls.style.padding = '7px 10px';
-            bottomControls.style.background = 'rgba(18, 18, 20, 0.76)';
-            bottomControls.style.border = '1px solid rgba(255, 255, 255, 0.1)';
-            bottomControls.style.borderRadius = '16px';
-            bottomControls.style.boxShadow = '0 18px 48px rgba(0, 0, 0, 0.42), inset 0 1px rgba(255, 255, 255, 0.05)';
-            bottomControls.style.backdropFilter = 'blur(18px) saturate(130%)';
-            bottomControls.style.webkitBackdropFilter = 'blur(18px) saturate(130%)';
+            bottomControls.style.padding = '48px 14px 10px';
+            bottomControls.style.background = 'linear-gradient(to bottom, transparent, rgba(0, 0, 0, 0.45) 45%, rgba(0, 0, 0, 0.74))';
             bottomControls.style.display = 'flex';
+            bottomControls.style.flexWrap = 'wrap';
             bottomControls.style.alignItems = 'center';
-            bottomControls.style.gap = '8px';
+            bottomControls.style.gap = '6px 2px';
             bottomControls.style.opacity = '0';
-            bottomControls.style.transform = 'translateY(16px) scale(.985)';
-            bottomControls.style.transition = 'opacity 280ms cubic-bezier(0.4, 0, 0.2, 1), transform 340ms cubic-bezier(0.4, 0, 0.2, 1)';
-            bottomControls.style.zIndex = '2147483625'; 
+            bottomControls.style.transform = 'translateY(8px)';
+            bottomControls.style.transition = 'opacity 260ms cubic-bezier(0.4, 0, 0.2, 1), transform 300ms cubic-bezier(0.4, 0, 0.2, 1)';
+            bottomControls.style.zIndex = '2147483625';
 
             // --- PROGRESS BAR WITH THUMBNAIL PREVIEW START ---
             const progressContainer = document.createElement('div');
             progressContainer.className = 'player-progress-track';
-            progressContainer.style.position = 'absolute';
-            progressContainer.style.bottom = '62px';
-            progressContainer.style.left = '12px';
-            progressContainer.style.right = '12px';
-            progressContainer.style.height = '3px';
+            // A full row of the dock, above its buttons.
+            progressContainer.style.position = 'relative';
+            progressContainer.style.flex = '1 0 100%';
+            progressContainer.style.height = '4px';
             progressContainer.style.backgroundColor = 'rgba(255, 255, 255, 0.18)';
             progressContainer.style.cursor = 'pointer';
             progressContainer.style.borderRadius = '999px';
@@ -3502,6 +3873,81 @@
             progressFilled.style.zIndex = '2'; // Above buffer
             progressFilled.className = 'native-progress-filled player-progress-fill';
             progressContainer.appendChild(progressFilled);
+
+            // Chapters («Тишина»): the bar of the episode now playing is cut where its opening,
+            // recap and credits start and end (PlayerSkipControls' segments). With none known it
+            // stays one piece. Cuts are a mask, so fill, buffer and torrent parts all follow them.
+            let chapterSegments = null;
+            const chapterList = () => {
+                const media = permanentVideo || video;
+                const duration = window.PlayerMediaControls.Timeline.describe(media).duration;
+                if (!chapterSegments || !(duration > 0)) return null;
+                const at = value => Math.max(0, Math.min(duration, Number(value)));
+                const parts = ['intro', 'recap', 'credits']
+                    .map(kind => ({ kind, part: chapterSegments[kind] }))
+                    .filter(({ part }) => part && Number.isFinite(Number(part.start)))
+                    .map(({ kind, part }) => ({ kind, start: at(part.start),
+                        end: at(Number.isFinite(Number(part.end)) ? part.end : duration) }))
+                    .filter(part => part.end - part.start >= 1)
+                    .sort((left, right) => left.start - right.start);
+                const list = [];
+                let cursor = 0;
+                for (const part of parts) {
+                    if (part.start < cursor) continue;
+                    if (part.start - cursor >= 1) list.push({ kind: 'episode', start: cursor, end: part.start });
+                    list.push(part);
+                    cursor = part.end;
+                }
+                if (duration - cursor >= 1) list.push({ kind: 'episode', start: cursor, end: duration });
+                return list.length > 1 ? { list, duration } : null;
+            };
+            const chapterName = kind => {
+                const anime = skipControls?.isAnime?.() === true;
+                if (kind === 'intro') return anime ? pt('chapter_opening', 'Опенинг') : pt('chapter_intro', 'Заставка');
+                if (kind === 'recap') return pt('chapter_recap', 'Пересказ');
+                if (kind === 'credits') return anime ? pt('chapter_ending', 'Эндинг') : pt('chapter_credits', 'Титры');
+                return pt('chapter_episode', 'Серия');
+            };
+            // What the time display says after the length: «заставка», «до титров 21:10», «титры».
+            const chapterStatus = time => {
+                const chapters = chapterList();
+                if (!chapters) return '';
+                const index = chapters.list.findIndex(part => time >= part.start && time < part.end);
+                const found = chapters.list[index] || chapters.list.at(-1);
+                if (found.kind !== 'episode') return chapterName(found.kind).toLocaleLowerCase();
+                const credits = chapters.list.slice(index + 1).find(part => part.kind === 'credits');
+                if (!credits) return '';
+                const left = window.PlayerMediaControls.Timeline.formatTime(Math.max(0, credits.start - time));
+                return skipControls?.isAnime?.() === true
+                    ? pt('chapter_until_ending', `до эндинга ${left}`, { time: left })
+                    : pt('chapter_until_credits', `до титров ${left}`, { time: left });
+            };
+            const renderChapters = () => {
+                const chapters = chapterList();
+                progressContainer.classList.toggle('player-progress-track--chapters', Boolean(chapters));
+                if (!chapters) {
+                    progressContainer.style.removeProperty('mask-image');
+                    progressContainer.style.removeProperty('-webkit-mask-image');
+                    return;
+                }
+                const stops = chapters.list.slice(1).map(part => {
+                    const percent = ((part.start / chapters.duration) * 100).toFixed(3);
+                    return `#000 calc(${percent}% - 1.5px), transparent calc(${percent}% - 1.5px), transparent calc(${percent}% + 1.5px), #000 calc(${percent}% + 1.5px)`;
+                });
+                const mask = `linear-gradient(90deg, #000 0%, ${stops.join(', ')}, #000 100%)`;
+                progressContainer.style.setProperty('mask-image', mask);
+                progressContainer.style.setProperty('-webkit-mask-image', mask);
+            };
+            // Set where the time display is built: writes «0:42 / 47:12 · Заставка».
+            let renderTimecode = null;
+            const setChapterSegments = segments => {
+                chapterSegments = segments || null;
+                renderChapters();
+                const media = permanentVideo || video;
+                if (media && renderTimecode) renderTimecode(media.currentTime || 0, window.PlayerMediaControls.Timeline.describe(media).duration);
+            };
+            video.addEventListener('durationchange', renderChapters);
+            video.addEventListener('loadedmetadata', renderChapters);
 
             // Progress Bar Logic
             // A torrent being prepared shows what can be watched and what is on disk
@@ -3815,7 +4261,7 @@
 
                      // Update time display immediately (don't wait for timeupdate event)
                      if (timeDisplay) {
-                         timeDisplay.textContent = `${formatTime(newTime)} / ${formatTime(span.duration)}`;
+                         renderTimecode?.(newTime, span.duration);
                      }
                 } else {
                     console.warn('[MovieExtension] Cannot seek - invalid duration:', currentVid.duration);
@@ -3864,6 +4310,7 @@
             let loaderDelayId = null;
             let loaderDueAt = 0;
             let isUserInactive = false;
+            let lastReportedVisibility = null;
             let inactivityTimeout;
             
             const updateVisibility = () => {
@@ -3876,8 +4323,15 @@
                 
                 // Update bottom controls
                 bottomControls.style.opacity = opacity;
-                bottomControls.style.transform = shouldShow ? 'translateY(0) scale(1)' : 'translateY(16px) scale(.985)';
-                bottomControls.style.pointerEvents = shouldShow ? 'auto' : 'none';
+                bottomControls.style.transform = shouldShow ? 'translateY(0)' : 'translateY(8px)';
+                // The shade itself never takes clicks (they pause the film); its controls do while shown.
+                bottomControls.style.pointerEvents = 'none';
+                bottomControls.classList.toggle('is-shown', shouldShow);
+                // «Кинозал»: the host's title bar over the picture fades with this row.
+                if (shouldShow !== lastReportedVisibility) {
+                    lastReportedVisibility = shouldShow;
+                    postToHost({ type: 'PLAYER_CONTROLS_VISIBILITY', visible: shouldShow });
+                }
                 
                 // Toggle class for CSS-based subtitle movement
                 if (shouldShow) {
@@ -3887,10 +4341,12 @@
                 }
                 updateActiveSubtitleAppearance();
                 
-                // Update center button visibility
-                // Hide center button if loading
-                centerPlayBtn.style.opacity = (shouldShow && !isLoading) ? opacity : '0';
-                centerPlayBtn.style.scale = (shouldShow && !isLoading) ? '1' : '0.9';
+                // The centre button is only for a stopped film: while it plays, «Тишина»
+                // keeps the picture clear and the row below has the pause.
+                const showCenter = shouldShow && !isLoading && Boolean(currentVid?.paused);
+                centerPlayBtn.style.opacity = showCenter ? '1' : '0';
+                centerPlayBtn.style.scale = showCenter ? '1' : '0.9';
+                centerPlayBtn.style.pointerEvents = showCenter ? 'auto' : 'none';
 
                 // Also update top-left selector if needed (wrapper)
                 const voiceoverSelect = newContainer.querySelector('#nativeVoiceoverSelect')?.parentElement;
@@ -4240,10 +4696,14 @@
             // Time Display
             const timeDisplay = document.createElement('span');
             timeDisplay.className = 'player-timecode';
-            timeDisplay.style.color = 'white';
-            timeDisplay.style.fontFamily = 'Arial, sans-serif';
-            timeDisplay.style.fontSize = '14px';
-            timeDisplay.textContent = '0:00 / 0:00';
+            // «1:02 / 45:12 · заставка»: the moment is the bright part.
+            const timeNow = document.createElement('span');
+            timeNow.className = 'player-timecode__now';
+            timeNow.textContent = '0:00';
+            const timeRest = document.createElement('span');
+            timeRest.className = 'player-timecode__rest';
+            timeRest.textContent = ' / 0:00';
+            timeDisplay.append(timeNow, timeRest);
             // Hidden until the media reports a duration, so a loading source
             // does not look like an empty 0:00 video.
             timeDisplay.style.visibility = 'hidden';
@@ -4251,6 +4711,13 @@
             timeDisplay.style.position = 'relative';
 
             const formatTime = window.PlayerMediaControls.Timeline.formatTime;
+            renderTimecode = (current, total) => {
+                const chapter = total > 0 ? chapterStatus(current) : '';
+                const now = formatTime(current);
+                const rest = ` / ${formatTime(total)}${chapter ? ` · ${chapter}` : ''}`;
+                if (timeNow.textContent !== now) timeNow.textContent = now;
+                if (timeRest.textContent !== rest) timeRest.textContent = rest;
+            };
             // --- Auto-Play Logic ---
             const checkAutoPlay = () => {
                 const autoPlayFlag = localStorage.getItem('movieExtension_autoplay_next');
@@ -4267,7 +4734,7 @@
             const updateTime = () => {
                 const current = video.currentTime || 0;
                 const total = window.PlayerMediaControls.Timeline.describe(video).duration;
-                timeDisplay.textContent = `${formatTime(current)} / ${formatTime(total)}`;
+                renderTimecode(current, total);
                 if (total > 0) timeDisplay.style.visibility = 'visible';
             };
 
@@ -4500,7 +4967,7 @@
     
                 // Icons
                 prevEpisodeBtn.innerHTML = PLAYER_ICONS.prev;
-                nextEpisodeBtn.innerHTML = PLAYER_ICONS.next;
+                nextEpisodeBtn.innerHTML = PLAYER_ICONS.nextEpisode;
     
                 // Tooltips
                 const createTooltip = (text) => {
@@ -4522,6 +4989,9 @@
                     // The host knows the episode list and its ends; the arrows mirror
                     // its header arrows, so «back» on the first episode is disabled.
                     const filmParts = readFilmParts();
+                    // The host's header («Кинозал») has its own previous/next arrows beside the
+                    // title; the row then keeps only «next». Film parts have no header arrows.
+                    prevEpisodeBtn.dataset.inTitle = String(Boolean(hostEpisodeNavigation?.enabled) && !filmParts);
                     if (filmParts) {
                         setEpisodeArrowVisible(prevEpisodeBtn, true);
                         setEpisodeArrowVisible(nextEpisodeBtn, true);
@@ -5134,24 +5604,33 @@
             updateVolumeIcon();
             volumeContainer.appendChild(volumeBtn);
 
-            // Custom Vertical Slider
+            // «Тишина»: a click mutes and gives the sound back; hovering opens a level slider
+            // beside the button with its percentage; the wheel and ↑/↓ move it by 5%.
             const sliderContainer = document.createElement('div');
-            sliderContainer.className = 'popover-surface player-volume-popover';
-            sliderContainer.style.display = 'none'; 
+            sliderContainer.className = 'player-volume-slider';
 
             const volTrack = document.createElement('div');
             volTrack.className = 'player-volume-track mre-volume-track';
+            volTrack.setAttribute('role', 'slider');
+            volTrack.setAttribute('aria-label', pt('volume', 'Громкость'));
+            volTrack.setAttribute('aria-valuemin', '0');
+            volTrack.setAttribute('aria-valuemax', '100');
+            volTrack.tabIndex = 0;
 
             const volFill = document.createElement('div');
             volFill.className = 'mre-volume-fill';
-            volFill.style.height = (video.volume * 100) + '%';
-            
+            volFill.style.width = (video.volume * 100) + '%';
+
             const volKnob = document.createElement('div');
             volKnob.className = 'mre-volume-knob';
-            
+
             volFill.appendChild(volKnob);
             volTrack.appendChild(volFill);
             sliderContainer.appendChild(volTrack);
+            const volValue = document.createElement('span');
+            volValue.className = 'player-volume-value';
+            volValue.setAttribute('aria-hidden', 'true');
+            sliderContainer.appendChild(volValue);
             volumeContainer.appendChild(sliderContainer);
 
             // Volume Interactions
@@ -5172,7 +5651,11 @@
             const updateVolumeUI = () => {
                 if (!permanentVideo) return;
                 const percent = permanentVideo.muted ? 0 : permanentVideo.volume;
-                volFill.style.height = (percent * 100) + '%';
+                const rounded = Math.round(percent * 100);
+                volFill.style.width = rounded + '%';
+                volValue.textContent = rounded + '%';
+                volTrack.setAttribute('aria-valuenow', String(rounded));
+                volTrack.setAttribute('aria-valuetext', rounded + '%');
                 updateVolumeIcon();
             };
             
@@ -5187,7 +5670,7 @@
                     const current = videoEl.currentTime || 0;
                     // A torrent being prepared shows the whole film's length from the start.
                     const total = window.PlayerMediaControls.Timeline.describe(videoEl).duration;
-                    timeDisplay.textContent = `${formatTime(current)} / ${formatTime(total)}`;
+                    renderTimecode(current, total);
                     timeDisplay.style.visibility = total > 0 ? 'visible' : 'hidden';
                     
                     // Update Progress Bar
@@ -5327,38 +5810,43 @@
                 volumeController.toggle();
             });
 
-            // Hover Logic
-            let volTimeout;
-            volumeContainer.addEventListener('mouseenter', () => {
-                clearTimeout(volTimeout);
-                sliderContainer.style.display = 'flex';
-            });
-            volumeContainer.addEventListener('mouseleave', () => {
-                volTimeout = setTimeout(() => {
-                    sliderContainer.style.display = 'none';
-                }, 200);
-            });
-
-
+            // The slider opens on hover and keyboard focus (CSS); it stays open while dragged.
             // Drag Logic
             const updateVolumeFromEvent = (e) => {
                 const rect = volTrack.getBoundingClientRect();
-                const clientY = e.clientY;
-                // Bottom is 0, Top is height
-                let percent = (rect.bottom - clientY) / rect.height;
+                if (!(rect.width > 0)) return;
+                let percent = (e.clientX - rect.left) / rect.width;
                 percent = Math.max(0, Math.min(1, percent));
-                
+                percent = Math.round(percent * 100) / 100;
+
                 setVolumeSafe(percent, percent === 0);
                 showVolumeIndicator(percent * 100);
+            };
+            const stepVolume = (delta) => {
+                const next = Math.round(Math.max(0, Math.min(1, volumeController.current() + delta)) * 100) / 100;
+                setVolumeSafe(next, next === 0);
+                showVolumeIndicator(next * 100);
             };
 
             let isDraggingVol = false;
             volTrack.addEventListener('mousedown', (e) => {
                 isDraggingVol = true;
+                volumeContainer.classList.add('is-dragging');
                 e.stopPropagation(); // prevent player click
                 updateVolumeFromEvent(e);
             });
-            
+            volTrack.addEventListener('click', (e) => e.stopPropagation());
+            volTrack.addEventListener('keydown', (e) => {
+                const step = { ArrowRight: .05, ArrowUp: .05, ArrowLeft: -.05, ArrowDown: -.05 }[e.key];
+                if (step === undefined) return;
+                e.preventDefault(); e.stopPropagation();
+                stepVolume(step);
+            });
+            volumeContainer.addEventListener('wheel', (e) => {
+                e.preventDefault(); e.stopPropagation();
+                stepVolume(e.deltaY < 0 ? .05 : -.05);
+            }, { passive: false });
+
             listenerScope.listen(document, 'mousemove', (e) => {
                 if (isDraggingVol) {
                     e.preventDefault();
@@ -5368,6 +5856,7 @@
 
             listenerScope.listen(document, 'mouseup', () => {
                 isDraggingVol = false;
+                volumeContainer.classList.remove('is-dragging');
             });
             
             
@@ -5465,7 +5954,8 @@
                 toggleSubtitles();
             });
 
-            rightControls.appendChild(subtitlesBtn);
+            // «Тишина» keeps subtitles in the settings panel and on C: the button is not in the
+            // row, but it still carries the on/off state the rest of the player reads.
 
             // Restore Subtitles State on Load
             const restoreSubtitles = () => {
@@ -5557,11 +6047,12 @@
             }
             // --- PIP BUTTON END ---
 
-            rightControls.appendChild(volumeContainer);
+            // Sound sits with play and the episode arrows, before the time.
+            leftControls.insertBefore(volumeContainer, timeDisplay);
 
             // Settings Button (User Provided)
             const settingsBtn = document.createElement('button');
-            settingsBtn.className = 'player-control-button';
+            settingsBtn.className = 'player-control-button player-settings-button';
             settingsBtn.innerHTML = PLAYER_ICONS.settings;
             settingsBtn.style.background = 'none';
             settingsBtn.style.border = 'none';
@@ -5573,24 +6064,28 @@
             const settingsMenu = document.createElement('div');
             settingsMenu.className = 'popover-surface player-settings-menu';
             settingsMenu.style.position = 'absolute';
-            settingsMenu.style.bottom = '72px';
-            settingsMenu.style.right = '8px';
+            // Just above the bar, as in the approved mockup.
+            settingsMenu.style.bottom = '64px';
+            settingsMenu.style.right = '12px';
             settingsMenu.style.display = 'none';
-            settingsMenu.style.flexDirection = 'column';
             settingsMenu.style.zIndex = '2147483645';
-            settingsMenu.setAttribute('role', 'menu');
+            settingsMenu.setAttribute('role', 'dialog');
+            settingsMenu.setAttribute('aria-label', pt('settings', 'Настройки'));
 
             if (!window.PlayerSettingsMenu) throw new Error('PLAYER_SETTINGS_MENU_DEPENDENCY_MISSING');
-            const createMenuItem = (label, value) => window.PlayerSettingsMenu.createItem(document, label, value);
+            // «Тишина»: sections on the left, the open section's choices on the right.
+            const settingsLayout = window.PlayerSettingsMenu.layout(settingsMenu);
+            const settingsPane = settingsLayout.pane;
+            const createMenuItem = (label, value, icon) => window.PlayerSettingsMenu.createItem(document, label, value, icon);
             const renderSubMenuView = (title, items, activeCondition, onBack = renderMainView) => {
                 window.PlayerSettingsMenu.renderSubmenu({ menu: settingsMenu, title, items, onBack,
                     backLabel: pt('back', `Назад: ${title}`, { title }) });
             };
             const refreshCurrentSettingsView = render => {
-                const view = settingsMenu.firstElementChild;
+                const view = settingsPane.firstElementChild;
                 setTimeout(() => {
                     if (settingsMenu.isConnected && settingsMenu.style.display !== 'none'
-                        && settingsMenu.firstElementChild === view) render();
+                        && settingsPane.firstElementChild === view) { render(); renderMainView(false); }
                 }, 200);
             };
 
@@ -5599,7 +6094,7 @@
                 const currentVid = permanentVideo || video;
                 const rates = window.PlayerMediaControls.PlaybackRate.rates;
                 const items = rates.map(rate => ({
-                    label: rate + 'x',
+                    label: rate + '×',
                     isActive: currentVid.playbackRate === rate,
                     action: () => {
                         window.PlayerMediaControls.PlaybackRate.set(currentVid, rate);
@@ -5610,15 +6105,15 @@
             }
 
             const ambientStatusLabel = status => status === 'off'
-                ? pt('off', 'Откл')
+                ? pt('off', 'Выкл')
                 : status === 'needs-access' ? pt('ambient_needs_access', 'Нужен доступ') : pt('ambient_on', 'Вкл');
 
             // «Вкл» while access is missing asks Chrome for it again.
             // Opening and credits preferences, shared by every player (PlayerSkipControls).
             const skipIntroLabels = () => ({ button: pt('skip_mode_button', 'Кнопка'),
-                auto: pt('skip_mode_auto', 'Автоматически'), off: pt('off', 'Откл') });
+                auto: pt('skip_mode_auto', 'Автоматически'), off: pt('off', 'Выкл') });
             const skipCreditsLabels = () => ({ countdown: pt('skip_mode_countdown', 'Отсчёт и переход'),
-                button: pt('skip_mode_button', 'Кнопка'), off: pt('off', 'Откл') });
+                button: pt('skip_mode_button', 'Кнопка'), off: pt('off', 'Выкл') });
             const renderSkipView = (part) => {
                 const prefs = skipControls?.getPrefs() || window.PlayerSkipControls.DEFAULT_PREFS;
                 const labels = part === 'intro' ? skipIntroLabels() : skipCreditsLabels();
@@ -5635,7 +6130,7 @@
                 const refreshFn = () => refreshCurrentSettingsView(renderAmbientView);
                 renderSubMenuView(pt('ambient_light', 'Подсветка'), [
                     { label: pt('ambient_on', 'Вкл'), isActive: status !== 'off', action: () => setAmbientLight(true), refreshFn },
-                    { label: pt('off', 'Откл'), isActive: status === 'off', action: () => setAmbientLight(false), refreshFn }
+                    { label: pt('off', 'Выкл'), isActive: status === 'off', action: () => setAmbientLight(false), refreshFn }
                 ]);
             };
 
@@ -5654,7 +6149,7 @@
             };
 
             const renderSubtitleAppearanceView = () => {
-                settingsMenu.innerHTML = '';
+                settingsPane.replaceChildren();
 
                 const header = document.createElement('button');
                 header.type = 'button';
@@ -5663,7 +6158,7 @@
                 header.innerHTML = '<svg data-icon="CHEVRON_LEFT" width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12.5 5L7.5 10L12.5 15"/></svg><span>Настройки субтитров</span>';
                 header.querySelector('span').textContent = pt('subtitle_settings', 'Настройки субтитров');
                 header.onclick = (e) => { e.stopPropagation(); renderSubsView(); };
-                settingsMenu.appendChild(header);
+                settingsPane.appendChild(header);
 
                 const body = document.createElement('div');
                 body.className = 'player-subtitle-appearance__body';
@@ -5815,7 +6310,7 @@
                     renderSubtitleAppearanceView();
                 });
                 body.appendChild(reset);
-                settingsMenu.appendChild(body);
+                settingsPane.appendChild(body);
                 updatePreview();
             };
 
@@ -5830,7 +6325,7 @@
                         updateSubBtnState(index >= 0);
                     };
                     renderSubMenuView(pt('subtitles', 'Субтитры'), [
-                        { label: pt('off', 'Откл'), isActive: hls.subtitleTrack < 0 || !hls.subtitleDisplay,
+                        { label: pt('off', 'Выкл'), isActive: hls.subtitleTrack < 0 || !hls.subtitleDisplay,
                             action: () => select(-1), refreshFn: renderSubsView },
                         ...hls.subtitleTracks.map((track, index) => ({
                             label: track.name || track.lang || pt('track', `Дорожка ${index + 1}`, { number: index + 1 }),
@@ -5844,7 +6339,7 @@
                 const tracks = Array.from(currentVid.textTracks || []);
                 // Add "Off" option
                 const items = [{
-                    label: pt('off', 'Откл'),
+                    label: pt('off', 'Выкл'),
                     isActive: tracks.every(t => t.mode === 'disabled' || t.mode === 'hidden'), 
                     action: () => {
                          tracks.forEach(t => t.mode = 'disabled'); // Or hidden
@@ -6192,56 +6687,89 @@
                 if (diagnosticsRequestId !== null) postToHost({ type: 'PLAYER_DIAGNOSTICS_AVAILABLE',
                     requestId: diagnosticsRequestId, available: false });
             });
-            // Main View
-            const renderMainView = () => {
-                settingsMenu.innerHTML = '';
+            // Main View: the sections column. Each section shows its current value; the open
+            // one (the last chosen, else the first) fills the right side with its choices.
+            let openSettingsSection = null;
+            const renderSourceView = () => {
+                const items = (hostSourceList || []).map(source => ({
+                    label: source.label,
+                    // «до 1080p» and the source's signal, when the page knows them.
+                    meta: source.quality ? pt('source_quality_up_to', `до ${source.quality}`, { quality: source.quality }) : '',
+                    signal: source.signal,
+                    isActive: source.active,
+                    action: () => {
+                        if (source.active) return;
+                        settingsMenu.style.display = 'none';
+                        postToHost({ type: 'PLAYER_SOURCE_SELECT', value: source.value });
+                    }
+                }));
+                renderSubMenuView(pt('source', 'Источник'), items);
+            };
+            refreshSourceSection = () => {
+                if (!settingsMenu.isConnected || settingsMenu.style.display === 'none') return;
+                renderMainView(openSettingsSection === 'source');
+            };
+            listenerScope.addDisposer(() => { refreshSourceSection = () => {}; });
+            // The switch along the panel's bottom: whether this title keeps the viewer's dub
+            // and quality. The page stores it (watchPrefs); a broadcast has none.
+            refreshRememberSwitch = () => {
+                window.PlayerSettingsMenu.setFooterSwitch?.(settingsMenu, hostRememberChoice && !broadcastState ? {
+                    label: hostRememberChoice.series
+                        ? pt('remember_choice_series', 'Запомнить выбор для этого сериала')
+                        : pt('remember_choice_film', 'Запомнить выбор для этого фильма'),
+                    checked: hostRememberChoice.enabled,
+                    onToggle: enabled => {
+                        hostRememberChoice = { ...hostRememberChoice, enabled };
+                        postToHost({ type: 'PLAYER_REMEMBER_SET', enabled });
+                    }
+                } : null);
+            };
+            listenerScope.addDisposer(() => { refreshRememberSwitch = () => {}; });
+            const renderMainView = (openPane = true) => {
+                const { cats } = settingsLayout;
+                cats.replaceChildren();
                 const currentVid = permanentVideo || video;
-                
+                const sections = [];
+                const addSection = (key, label, value, icon, open) => {
+                    const item = createMenuItem(label, value, icon);
+                    item.dataset.section = key;
+                    item.onclick = (e) => {
+                        e.stopPropagation();
+                        openSettingsSection = key;
+                        window.PlayerSettingsMenu.select(settingsMenu, item);
+                        open();
+                    };
+                    cats.appendChild(item);
+                    sections.push({ key, item, open });
+                };
+
                 // Get current quality label
                 const qualityOpts = getQualityOptions();
                 const activeQuality = qualityOpts.find(o => o.isActive);
-                const qualityLabel = activeQuality ? activeQuality.label : 'Auto';
+                const qualityLabel = activeQuality ? activeQuality.label : pt('auto', 'Авто');
+                if (qualityOpts.length || currentVid.dataset?.playerProvider !== 'torrent') {
+                    addSection('quality', pt('quality', 'Качество'), qualityLabel, PLAYER_ICONS.sectionQuality, renderQualityView);
+                }
 
-                // Quality Item
-                const qualityItem = createMenuItem(pt('quality', 'Качество'), qualityLabel);
-                qualityItem.onclick = (e) => { e.stopPropagation(); renderQualityView(); };
-                if (qualityOpts.length || currentVid.dataset?.playerProvider !== 'torrent') settingsMenu.appendChild(qualityItem);
-
-                // Voiceover Item (New)
+                // Voiceover
                 const hlsAudio = currentVid._movieExtensionHls?.audioTracks || [];
                 const mediaAudio = currentVid._movieExtensionMediaTracks?.audio || [];
                 if (mediaAudio.length) {
                     const selected = mediaAudio.find(track => track.streamIndex === currentVid._movieExtensionMediaTracks.selectedAudioStreamIndex);
-                    const voiceItem = createMenuItem(pt('voiceover', 'Озвучка'), selected?.label || pt('main_track', 'Основная'));
-                    voiceItem.onclick = e => { e.stopPropagation(); renderVoiceoverView(); };
-                    settingsMenu.appendChild(voiceItem);
+                    addSection('voiceover', pt('voiceover', 'Озвучка'), selected?.label || pt('main_track', 'Основная'), PLAYER_ICONS.sectionVoiceover, renderVoiceoverView);
                 } else if (hlsAudio.length && !hasVoiceoverBridge()) {
                     const selected = hlsAudio[currentVid._movieExtensionHls.audioTrack];
-                    const voiceItem = createMenuItem(pt('voiceover', 'Озвучка'), '');
-                    voiceItem.querySelector('.player-settings-menu__value').textContent = selected?.name || selected?.lang || pt('main_track', 'Основная');
-                    voiceItem.onclick = e => { e.stopPropagation(); renderVoiceoverView(); };
-                    settingsMenu.appendChild(voiceItem);
+                    addSection('voiceover', pt('voiceover', 'Озвучка'), selected?.name || selected?.lang || pt('main_track', 'Основная'), PLAYER_ICONS.sectionVoiceover, renderVoiceoverView);
                 } else if (currentVoiceoverOptions.length > 0 && currentVid.dataset?.playerProvider !== 'torrent') {
                     const activeVoiceover = currentVoiceoverOptions.find(o => o.isActive) || currentVoiceoverOptions[0];
-                    const voiceLabel = activeVoiceover ? activeVoiceover.name : 'Unknown';
-                    
-                    const voiceItem = createMenuItem(pt('voiceover', 'Озвучка'), voiceLabel);
-                    voiceItem.onclick = (e) => { e.stopPropagation(); renderVoiceoverView(); };
-                    settingsMenu.appendChild(voiceItem);
+                    addSection('voiceover', pt('voiceover', 'Озвучка'), activeVoiceover ? activeVoiceover.name : 'Unknown', PLAYER_ICONS.sectionVoiceover, renderVoiceoverView);
                 }
                 if (currentEditionOptions.length > 1 && currentVid.dataset?.playerProvider !== 'torrent') {
                     const edition = currentEditionOptions.find(o => o.isActive) || currentEditionOptions[0];
-                    const editionItem = createMenuItem(pt('edition', 'Версия'), edition.name);
-                    editionItem.onclick = (e) => { e.stopPropagation(); renderEditionView(); };
-                    settingsMenu.appendChild(editionItem);
+                    addSection('edition', pt('edition', 'Версия'), edition.name, PLAYER_ICONS.sectionEdition, renderEditionView);
                 }
 
-                // Speed Item
-                const speedItem = createMenuItem(pt('speed', 'Скорость'), currentVid.playbackRate + 'x');
-                speedItem.onclick = (e) => { e.stopPropagation(); renderSpeedView(); };
-                settingsMenu.appendChild(speedItem);
-
-                // Subtitles Item
+                // Subtitles
                 const tracks = Array.from(currentVid.textTracks || []);
                 const activeTrack = tracks.find(t => t.mode === 'showing');
                 const hlsSubtitleTracks = currentVid._movieExtensionHls?.subtitleTracks || [];
@@ -6254,28 +6782,29 @@
                     ? (activeHlsSubtitle.name || activeHlsSubtitle.lang)
                     : activeTrack
                         ? (activeTrack.label || activeTrack.language)
-                        : pt('off', 'Откл');
-                subLabel = subLabel || pt('off', 'Откл');
-                subLabel = subLabel.replace(/\s*-\s*\d+$/, ''); 
+                        : pt('off', 'Выкл');
+                subLabel = subLabel || pt('off', 'Выкл');
+                subLabel = subLabel.replace(/\s*-\s*\d+$/, '');
+                addSection('subtitles', pt('subtitles', 'Субтитры'), subLabel, PLAYER_ICONS.sectionSubtitles, renderSubsView);
 
-                const subsItem = createMenuItem(pt('subtitles', 'Субтитры'), subLabel);
-                subsItem.onclick = (e) => { e.stopPropagation(); renderSubsView(); };
-                settingsMenu.appendChild(subsItem);
+                // Speed
+                addSection('speed', pt('speed', 'Скорость'), currentVid.playbackRate + '×', PLAYER_ICONS.sectionSpeed, renderSpeedView);
 
                 if (skipControls?.isEpisodic() && window.PlayerSkipControls) {
                     const prefs = skipControls.getPrefs();
-                    const introItem = createMenuItem(pt('skip_intro_setting', 'Заставка'), skipIntroLabels()[prefs.intro]);
-                    introItem.onclick = (e) => { e.stopPropagation(); renderSkipView('intro'); };
-                    const creditsItem = createMenuItem(pt('skip_credits_setting', 'Титры'), skipCreditsLabels()[prefs.credits]);
-                    creditsItem.onclick = (e) => { e.stopPropagation(); renderSkipView('credits'); };
-                    settingsMenu.append(introItem, creditsItem);
+                    addSection('intro', pt('skip_intro_setting', 'Заставка'), skipIntroLabels()[prefs.intro], PLAYER_ICONS.sectionIntro, () => renderSkipView('intro'));
+                    addSection('credits', pt('skip_credits_setting', 'Титры'), skipCreditsLabels()[prefs.credits], PLAYER_ICONS.sectionCredits, () => renderSkipView('credits'));
                 }
 
                 const ambient = readAmbientStatus();
                 if (ambient) {
-                    const ambientItem = createMenuItem(pt('ambient_light', 'Подсветка'), ambientStatusLabel(ambient));
-                    ambientItem.onclick = (e) => { e.stopPropagation(); renderAmbientView(); };
-                    settingsMenu.appendChild(ambientItem);
+                    addSection('ambient', pt('ambient_light', 'Подсветка'), ambientStatusLabel(ambient), PLAYER_ICONS.sectionAmbient, renderAmbientView);
+                }
+                refreshRememberSwitch();
+                // «Источник»: the film page's sources; choosing one asks the page to switch.
+                if (hostSourceList?.length && !broadcastState) {
+                    const playing = hostSourceList.find(source => source.active);
+                    addSection('source', pt('source', 'Источник'), playing?.label || '—', PLAYER_ICONS.sectionSource, renderSourceView);
                 }
                 if ((isExtensionPageContext() && window.PlayerDiagnosticsPanel) || diagnosticsRequestId !== null) {
                     window.PlayerSettingsMenu.appendDiagnostics(settingsMenu, {
@@ -6286,7 +6815,20 @@
                         }
                     });
                 }
+                const open = sections.find(section => section.key === openSettingsSection) || sections[0];
+                if (!open) { settingsPane.replaceChildren(); return; }
+                window.PlayerSettingsMenu.select(settingsMenu, open.item);
+                // A redraw of the values alone leaves the open choices as they are.
+                if (openPane) open.open();
             };
+            // A choice changes the value its section shows: the column is redrawn and the
+            // section stays open.
+            settingsMenu.addEventListener('player-settings-change', () => {
+                const { cats } = settingsLayout;
+                const focused = settingsMenu.contains(document.activeElement);
+                renderMainView(false);
+                if (focused) (settingsPane.querySelector('[aria-checked="true"]') || cats.querySelector('.is-current'))?.focus();
+            });
 
             renderMainView();
             newContainer.appendChild(settingsMenu);
@@ -6310,11 +6852,13 @@
                 if (permanentVideo) permanentVideo.focus(); 
                 
                 if (settingsMenu.style.display === 'none') {
+                    // The film page answers with its sources for «Источник».
+                    postToHost({ type: 'PLAYER_SOURCE_LIST_REQUEST' });
                     // Re-scan voiceovers to ensure freshness before showing
                     findAndRenderVoiceovers(controlsOverlay, newContainer);
-                    renderMainView(); // Reset to main on open.
-                    settingsMenu.style.display = 'flex';
-                    settingsMenu.querySelector('button')?.focus();
+                    renderMainView();
+                    settingsMenu.style.display = 'grid';
+                    (settingsMenu.querySelector('.player-settings-menu__item.is-current') || settingsMenu.querySelector('button'))?.focus();
                 } else {
                     settingsMenu.style.display = 'none';
                     settingsBtn.focus();
@@ -6395,7 +6939,10 @@
                 onVolume: showVolumeIndicator,
                 setVolume: (value, muted) => volumeController.set(value, muted),
                 getVolume: () => volumeController.current(),
-                toggleMute: () => volumeController.toggle() });
+                toggleMute: () => volumeController.toggle(),
+                nextEpisode: () => { const control = nextEpisodeControl(); if (control?.available) control.open(); },
+                skipNow: () => skipControls?.performCurrent?.(),
+                toggleEpisodes: openHostEpisodes });
 
             // === Opening / credits skip (PlayerSkipControls) ===
             skipControls?.dispose();
@@ -6405,24 +6952,52 @@
                 hasNext: () => Boolean(nextEpisodeControl()?.available),
                 goNext: () => nextEpisodeControl()?.open(),
                 isBlocked: () => Boolean(broadcastState) || roomSyncSubscriptionId !== null || skipAutomaticBlocked,
-                t: (key, fallback) => pt(key, fallback)
+                t: (key, fallback) => pt(key, fallback),
+                onSegments: setChapterSegments
             }) || null;
             skipSegmentsRequest = { id: skipSegmentsRequest.id + 1, video: null, src: '' };
             listenerScope.addDisposer(() => { skipControls?.dispose(); skipControls = null; });
             if ((permanentVideo || video)?.readyState >= 1) requestSkipSegments(permanentVideo || video, { force: true });
+            // «Серии»: the host page's episode list, for a series whose source can switch
+            // episodes (the host says so in PLAYER_EPISODE_NAVIGATION_STATE `picker`). E opens it too.
+            const episodesBtn = document.createElement('button');
+            episodesBtn.type = 'button';
+            episodesBtn.className = 'player-control-button player-episodes-button';
+            episodesBtn.innerHTML = PLAYER_ICONS.episodes;
+            episodesBtn.title = pt('episodes', 'Серии');
+            episodesBtn.setAttribute('aria-label', pt('episodes', 'Серии'));
+            episodesBtn.hidden = true;
+            episodesBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                openHostEpisodes();
+            });
+            syncEpisodesButton = () => { episodesBtn.hidden = hostEpisodeNavigation?.picker !== true || Boolean(broadcastState); };
+            syncEpisodesButton();
+
+            const pipControl = rightControls.querySelector('.pip-toggle-btn');
+            rightControls.appendChild(episodesBtn);
             rightControls.appendChild(settingsBtn);
+            if (pipControl) rightControls.appendChild(pipControl);
             rightControls.appendChild(fullscreenBtn);
 
             bottomControls.appendChild(leftControls);
             bottomControls.appendChild(rightControls);
+            // The skip button stands in the row, just left of these buttons (PlayerSkipControls
+            // reads the offset), and stays there when the row fades.
+            if (typeof ResizeObserver === 'function') {
+                const placeSkip = () => newContainer.style.setProperty('--player-skip-right', `${Math.round(rightControls.offsetWidth) + 22}px`);
+                const skipPlacement = new ResizeObserver(placeSkip);
+                skipPlacement.observe(rightControls);
+                listenerScope.addDisposer(() => skipPlacement.disconnect());
+            }
 
             bottomControls.querySelectorAll('button').forEach(button => {
                 button.classList.add('player-control-button');
                 button.style.width = '36px';
                 button.style.height = '36px';
                 // The episode arrows keep their own visibility: a plain assignment
-                // here would replace their inline !important hiding.
-                if (!button.classList.contains('provider-native-episode-nav')) button.style.display = 'grid';
+                // here would replace their inline !important hiding; «Серии» uses `hidden`.
+                if (!button.classList.contains('provider-native-episode-nav') && button !== episodesBtn) button.style.display = 'grid';
                 button.style.placeItems = 'center';
                 button.style.padding = '6px';
                 button.style.color = 'rgba(255, 255, 255, 0.82)';
@@ -6706,6 +7281,8 @@
     }
 
     function readRememberedVoiceover() {
+        // «Запомнить выбор» turned off for this title on the film page.
+        if (hostRememberChoice?.enabled === false) return null;
         const key = voiceoverMemoryKey();
         if (!key) return null;
         try { return localStorage.getItem(key) || null; } catch { return null; }
@@ -6714,7 +7291,7 @@
     function rememberVoiceover(name) {
         const key = voiceoverMemoryKey();
         const clean = cleanVoiceoverName(name);
-        if (!key || !clean || broadcastState) return;
+        if (!key || !clean || broadcastState || hostRememberChoice?.enabled === false) return;
         try { localStorage.setItem(key, clean); } catch { /* The choice is not kept. */ }
     }
 

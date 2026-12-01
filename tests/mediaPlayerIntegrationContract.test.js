@@ -36,7 +36,7 @@ const torrentPanel = torrentDom.window.document.querySelector('#torrentSourcePan
 const playbackStatus = torrentDom.window.document.querySelector('#torrentPlaybackStatus');
 assert.equal(torrentDom.window.document.querySelectorAll('#torrentPlaybackStatus').length, 1);
 assert.equal(playbackStatus?.parentElement, torrentPanel, 'Playback status must live inside the Torrent workspace');
-assert.equal(torrentPanel?.parentElement?.id, 'playerWorkspace', 'The panel sits beside the player, not inside its scrolling body');
+assert.equal(torrentPanel?.parentElement?.id, 'playerStage', 'The releases open over the picture, inside the player stage');
 assert.ok(torrentPanel?.querySelector('[role="tablist"] [data-torrent-tab="downloads"]'), 'Releases and downloads are tabs of one panel');
 assert.equal(torrentDom.window.document.querySelector('#torrentWorkspaceBtn'), null, 'The torrent button itself toggles the panel');
 assert.doesNotMatch(html, /<\/section>\s*<div class="torrent-playback-status"/);

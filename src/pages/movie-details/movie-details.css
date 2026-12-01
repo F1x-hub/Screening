@@ -1350,6 +1350,16 @@
     display: none;
 }
 
+/* «Скачать в 4K»: a full companion of «Смотреть», naming the best picture found. */
+.movie-actions-container .hero-download-btn {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.movie-actions-container .hero-download-btn[hidden] {
+    display: none;
+}
+
 /* Telegram Announce Button */
 .movie-actions-container .announce-movie-btn {
     background: var(--theme-hover-bg) !important;

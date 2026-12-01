@@ -38,7 +38,7 @@ const { chromium } = require('playwright');
         await page.locator('.native-player-wrapper').waitFor({ state: 'attached' });
 
         await page.getByTitle('Настройки', { exact: true }).click();
-        const qualityItem = page.getByRole('menuitem', { name: /Качество/ });
+        const qualityItem = page.getByRole('tab', { name: /Качество/ });
         assert.match(await qualityItem.innerText(), /Авто · 720p/,
             'the settings entry must name the rendition auto mode is playing');
         await qualityItem.click();
@@ -48,8 +48,10 @@ const { chromium } = require('playwright');
 
         // Before the first fragment there is no playing level: keep the plain label.
         await page.evaluate(() => { testVideo._movieExtensionHls.currentLevel = -1; });
-        await page.locator('.player-settings-menu__back').click();
-        assert.match(await page.getByRole('menuitem', { name: /Качество/ }).innerText(), /Автоматически/);
+        // The panel reads every value again when it opens.
+        await page.getByTitle('Настройки', { exact: true }).click();
+        await page.getByTitle('Настройки', { exact: true }).click();
+        assert.match(await page.getByRole('tab', { name: /Качество/ }).innerText(), /Автоматически/);
 
         console.log('✅ player quality label tests passed');
     } finally {

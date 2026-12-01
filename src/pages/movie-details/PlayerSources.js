@@ -62,6 +62,7 @@ class MovieDetailsPlayerSourcesMethods {
             });
             const allSources = [];
             const pendingSourceTasks = [];
+            const searchStartedAt = typeof performance !== 'undefined' ? performance.now() : 0;
             const collectSources = async (result, parser) => {
                 if (!parser || parser.getPlayerType() === 'custom') return;
                 if (!(parser.supportsMedia?.(movie, movieType) ?? (!movieType || parser.supportsType(movieType)))) return;
@@ -90,6 +91,7 @@ class MovieDetailsPlayerSourcesMethods {
                 fallbackTitle: movie.alternativeName,
                 altName: movie.alternativeName || null,
                 onResult: (result, parser) => {
+                    this.noteSourceSearchTime(movie, parser?.id, searchStartedAt);
                     pendingSourceTasks.push(collectSources(result, parser));
                 }
             });
@@ -193,6 +195,7 @@ class MovieDetailsPlayerSourcesMethods {
             }
         };
 
+        const searchStartedAt = typeof performance !== 'undefined' ? performance.now() : 0;
         const searchPromise = this.parserRegistry.searchAll(movie.name || movie.alternativeName, movie.year, {
             mediaType: movieType,
             kinopoiskId: movie.kinopoiskId,
@@ -201,6 +204,7 @@ class MovieDetailsPlayerSourcesMethods {
             onResult: (result, parser) => {
                 const state = states.get(parser.id);
                 if (!state) return;
+                this.noteSourceSearchTime(movie, parser.id, searchStartedAt);
                 state.sourceSettled = false;
                 const sourceTask = collectSources(result, parser);
                 sourceTasks.push(sourceTask);
@@ -476,6 +480,8 @@ class MovieDetailsPlayerSourcesMethods {
             if (requestId !== this.mediaPlayerReadinessRequestId) return false;
             this.mediaPlayerReady = false;
         }
+        // The hero's «Скачать» appears once MediaPlayer is ready.
+        this.syncHeroDownloadButton?.();
         return this.mediaPlayerReady;
     }
 
@@ -624,6 +630,7 @@ class MovieDetailsPlayerSourcesMethods {
             this.updateActiveSourceButton(savedValue);
         }
         this.refreshSourceButtonStates();
+        void this.probeReportedSourceQuality();
         this.syncWatchEntry?.();
     }
 
@@ -823,6 +830,82 @@ class MovieDetailsPlayerSourcesMethods {
         return fillers.size > 0 ? fillers : null;
     }
 
+    /**
+     * The picture a source offers for this title: first what the source itself said for it
+     * (Rutube's playlist lists its renditions), else the height it really played here before
+     * (SourceQualityMemory), else 0. Nothing is guessed.
+     */
+    getSourceQualityHeight(providerId) {
+        const movieId = String(this.selectedMovie?.kinopoiskId || '');
+        const reported = this.sourceReportedQuality?.movieId === movieId ? Number(this.sourceReportedQuality.byProvider?.[providerId]) : 0;
+        if (reported > 0) return reported;
+        const remembered = typeof this.getWatchSourceQuality === 'function' ? Number(this.getWatchSourceQuality()?.[providerId]) : 0;
+        return remembered > 0 ? remembered : 0;
+    }
+
+    /**
+     * Signal, 0-4, from what this page knows about the source for this title, with the
+     * provider's last week as a correction:
+     *   0  it failed for this title on this page (no frame, an error, a stall it gave up on);
+     *   2  it found the title (every listed source did);
+     *   +1 its search answered within 2 s, -1 when it took more than 6 s;
+     *   +1 it plays this title now, or has played it before (a known height);
+     *   +1 / -1 its week in PlayerMetrics (starts against failures, slow starts) at >= 85% / < 50%.
+     * A source that has not failed stays within 1-4; a button without a provider gets null.
+     */
+    getSourceSignal(providerId, button = null, lifecycleState = '') {
+        if (!providerId) return null;
+        const active = Boolean(button?.classList?.contains('active'));
+        if (this.unavailableProviderIds?.has?.(providerId) || (active && ['error', 'unavailable'].includes(lifecycleState))) return 0;
+        let signal = 2;
+        const movieId = String(this.selectedMovie?.kinopoiskId || '');
+        const searchMs = this.sourceSearchTimes?.movieId === movieId ? Number(this.sourceSearchTimes.byProvider?.[providerId]) : NaN;
+        if (Number.isFinite(searchMs)) signal += searchMs <= 2000 ? 1 : searchMs > 6000 ? -1 : 0;
+        const remembered = typeof this.getWatchSourceQuality === 'function' ? Number(this.getWatchSourceQuality()?.[providerId]) : 0;
+        if ((active && lifecycleState === 'ready') || remembered > 0) signal += 1;
+        const week = Number(this.watchSourceHealth?.[providerId]);
+        if (Number.isFinite(week)) signal += week >= 0.85 ? 1 : week < 0.5 ? -1 : 0;
+        return Math.max(1, Math.min(4, signal));
+    }
+
+    /** How long each source's search took for this title (ms), for its signal. */
+    noteSourceSearchTime(movie, providerId, startedAt) {
+        const movieId = String(movie?.kinopoiskId || '');
+        if (!movieId || !providerId || typeof performance === 'undefined') return;
+        if (this.sourceSearchTimes?.movieId !== movieId) this.sourceSearchTimes = { movieId, byProvider: {} };
+        if (!(providerId in this.sourceSearchTimes.byProvider)) {
+            this.sourceSearchTimes.byProvider[providerId] = Math.round(performance.now() - startedAt);
+        }
+    }
+
+    /**
+     * Rutube's own playlist names its renditions: the highest is the picture it offers for this
+     * title. Asked once per title and address; the buttons update when it answers.
+     */
+    async probeReportedSourceQuality() {
+        const movieId = String(this.selectedMovie?.kinopoiskId || '');
+        const source = (this.currentSources || []).find(item => item?.parserId === 'rutube' && item.type === 'hls'
+            && /^https:\/\//.test(String(item.url || '')));
+        if (!movieId || !source || typeof fetch !== 'function') return;
+        const key = `${movieId}|${source.url}`;
+        if (this.sourceQualityProbeKey === key) return;
+        this.sourceQualityProbeKey = key;
+        try {
+            const response = await fetch(source.url, { credentials: 'omit', cache: 'no-store' });
+            if (!response.ok) return;
+            const playlist = await response.text();
+            const heights = [...playlist.matchAll(/RESOLUTION=(\d+)x(\d+)/g)].map(([, width, height]) =>
+                window.SourceQualityMemory?.normalizeHeight?.(Math.max(Number(height), Math.round(Number(width) * 9 / 16))) || 0);
+            const best = Math.max(0, ...heights);
+            if (!best || String(this.selectedMovie?.kinopoiskId || '') !== movieId) return;
+            const known = this.sourceReportedQuality?.movieId === movieId ? this.sourceReportedQuality.byProvider : {};
+            this.sourceReportedQuality = { movieId, byProvider: { ...known, rutube: best } };
+            this.refreshSourceButtonStates();
+            const entry = this.watchEntryController;
+            if (entry?.lastOptions) entry.sync(entry.lastValue, entry.lastOptions);
+        } catch { /* A hint only: the row stays without a height. */ }
+    }
+
     getSourceButtonProviderKey(value) {
         const sourceValue = String(value || '');
         if (sourceValue.startsWith('parser:')) return sourceValue.slice('parser:'.length);
@@ -843,6 +926,26 @@ class MovieDetailsPlayerSourcesMethods {
         };
         container.querySelectorAll('.source-btn').forEach(btn => {
             const providerKey = this.getSourceButtonProviderKey(btn.getAttribute('data-value'));
+            // «Кинозал»: «до 1080p» and four bars, from what is known about this source for this title.
+            const quality = providerKey ? this.getSourceQualityHeight?.(providerKey) || 0 : 0;
+            if (quality > 0) btn.dataset.quality = `${quality}p`;
+            else delete btn.dataset.quality;
+            const signal = providerKey ? this.getSourceSignal?.(providerKey, btn, lifecycleState) ?? null : null;
+            let bars = btn.querySelector('.source-btn__health');
+            if (signal !== null) {
+                btn.dataset.signal = String(signal);
+                if (!bars) {
+                    bars = document.createElement('span');
+                    bars.className = 'source-btn__health';
+                    bars.setAttribute('aria-hidden', 'true');
+                    bars.innerHTML = '<i></i><i></i><i></i><i></i>';
+                    btn.appendChild(bars);
+                }
+                [...bars.children].forEach((bar, index) => bar.classList.toggle('is-on', index < signal));
+            } else {
+                delete btn.dataset.signal;
+                bars?.remove();
+            }
             let state = '';
             if (btn.classList.contains('active')) {
                 if (lifecycleState === 'loading') state = 'loading';

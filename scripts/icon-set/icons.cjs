@@ -244,6 +244,8 @@ icons.PAUSE = fill(box(4, 3, 4, 14, 1.2) + box(12, 3, 4, 14, 1.2));
 icons.STOP = fill(box(4, 4, 12, 12, 2.5));
 icons.SKIP = fill(triangle(3, 10, 7) + box(14, 3, 2, 14, .8));
 icons.FAST_FORWARD = fill(triangle(2, 8, 5.6) + triangle(10, 8, 5.6));
+// «Пропустить заставку» (approved player mockup): an open triangle, then a solid one.
+icons.SKIP_INTRO = stroke('M3.5 5.5L9.5 10L3.5 14.5Z') + stroke('M10.5 5.5L16.5 10L10.5 14.5Z') + fill('M10.5 5.5L16.5 10L10.5 14.5Z');
 const SP = 'M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z';
 icons.VOLUME_HIGH = fill(SP) + stroke('M13.6 7.4A3.8 3.8 0 0 1 13.6 12.6M15.8 4.6A7.6 7.6 0 0 1 15.8 15.4');
 icons.VOLUME_LOW = fill(SP) + stroke('M13.6 7.4A3.8 3.8 0 0 1 13.6 12.6');
@@ -263,6 +265,13 @@ icons.SMILE = stroke(box(3, 3, 14, 14, 5)) + fill(dot(7.4, 8, 1.3) + dot(12.6, 8
 icons.FIRE = half('M10.4 2.6C10.8 5.8 15.8 7.4 15.8 12A5.8 5.6 0 0 1 4.2 12C4.2 10 5.2 8.6 6.4 7.6C6.8 8.8 7.4 9.4 8.2 9.6C9.2 7.6 8.8 4.8 10.4 2.6Z', 10);
 icons.HEADPHONES = stroke('M3 13V10A7 7 0 0 1 17 10V13') + fill(box(2, 11, 4, 6, 1.5) + box(14, 11, 4, 6, 1.5));
 icons.SLIDERS = stroke('M2 6H4M10 6H18M2 14H10M16 14H18') + stroke(dot(7, 6, 2)) + fill(dot(13, 14, 3));
+// The player («Тишина», approved mockup 2026-12-01): its settings button and its sections.
+icons.TUNE = stroke('M3 6H11M15 6H17M13 4V8M3 14H5M9 14H17M7 12V16');
+icons.MICROPHONE = half(box(7, 2.5, 6, 10, 3), 10) + stroke('M4.5 9.5A5.5 5.5 0 0 0 15.5 9.5M10 15V17.5');
+icons.QUALITY = stroke(box(2.5, 4.5, 15, 11, 2)) + stroke('M6 8V12M6 10H8.5M8.5 8V12M11.5 8V12H13A2 2 0 0 0 13 8Z');
+icons.SIGNAL = stroke('M4 15.5V13.5M8 15.5V10.5M12 15.5V7.5M16 15.5V4.5');
+icons.SPEED = stroke('M3.5 13.5A6.5 6.5 0 1 1 16.5 13.5M10 13.5L13 9') + fill(dot(10, 13.5, 1.6));
+icons.AMBIENT = half(box(6, 6, 8, 8, 2), 10) + stroke('M10 2.5V4M10 16V17.5M2.5 10H4M16 10H17.5');
 icons.UPDATE = stroke(box(3, 3, 14, 14, 3)) + stroke('M10 13.4V7M7.2 9.8L10 7L12.8 9.8');
 
 // Games, awards and collections.

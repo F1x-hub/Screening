@@ -22,7 +22,7 @@ export const locales = {
             diagnostics_note: 'Local statistics for 7 days. No URLs, titles or account data. TTFF: exact — first frame; approximate — estimate; unknown — no reliable measurement.',
             diagnostics_loading: 'Loading statistics…', diagnostics_load_failed: 'Could not load local statistics.', diagnostics_copied: 'JSON copied.', diagnostics_copy_failed: 'Could not copy JSON.', diagnostics_reset_done: 'Statistics reset.', diagnostics_reset_failed: 'Could not reset statistics.',
             source_loading: 'loading', source_ready: 'playing', source_unavailable_hint: 'unavailable — select to retry', source_discovered: 'discovered — playback not yet verified', source_pending: 'checked when opened',
-            shortcut_help: 'Space/K — play/pause; J/L — ±10 s; ←/→ — ±5 s; F — fullscreen; M — mute; C — subtitles; </> — speed; ? — help.',
+            shortcut_help: 'Space/K — play/pause; J/L — ±10 s; ←/→ — ±5 s; ↑/↓ — volume; F — fullscreen; M — mute; C — subtitles; N — next episode; S — skip intro; E — episodes; </> — speed; ? — help.',
             timeline_not_downloaded: 'Not downloaded yet', timeline_preparing: 'Downloaded, getting it ready',
             seek: 'Seek', play_pause: 'Play or pause', previous_episode: 'Previous episode', next_episode: 'Next episode', episode: 'Episode',
             subtitles: 'Subtitles', subtitles_pending: 'after download completes', subtitles_unsupported: 'unsupported format', pip: 'Picture in picture', settings: 'Settings', back: 'Back: {title}', speed: 'Speed',
@@ -34,7 +34,8 @@ export const locales = {
             auto: 'Auto', automatic: 'Automatic', quality: 'Quality', voiceover: 'Audio', edition: 'Version', main_track: 'Main', fullscreen: 'Fullscreen',
             player_settings: 'Player settings', toggle_subtitles: 'Toggle subtitles', skip_opening: 'Skip opening', forward: 'Next: {title}',
             skip_intro: 'Skip intro', skip_recap: 'Skip recap', skip_ending: 'Skip ending', skip_credits: 'Skip credits', skip_dismiss: 'Hide',
-            skip_intro_setting: 'Intro', skip_credits_setting: 'Credits', skip_mode_button: 'Button', skip_mode_auto: 'Automatic', skip_mode_countdown: 'Countdown and next'
+            skip_intro_setting: 'Intro', skip_credits_setting: 'Credits', skip_mode_button: 'Button', skip_mode_auto: 'Automatic', skip_mode_countdown: 'Countdown and next',
+            volume: 'Volume', volume_off: 'Sound off', episodes: 'Episodes', chapter_intro: 'Intro', chapter_opening: 'Opening', chapter_recap: 'Recap', chapter_credits: 'Credits', chapter_ending: 'Ending', chapter_episode: 'Episode', chapter_until_credits: '{time} to credits', chapter_until_ending: '{time} to ending', source: 'Source', source_quality_up_to: 'up to {quality}', remember_choice_series: 'Remember choice for this series', remember_choice_film: 'Remember choice for this film'
         },
         filter_controls: { more: 'More ({count})', less: 'Show less', any: 'Any', included_count: 'Included: {count}', excluded_count: 'Excluded: {count}', increase: 'Increase', decrease: 'Decrease' },
         hub_prompt: {
@@ -1466,7 +1467,8 @@ export const locales = {
         },
         downloads: {
             page_title: "Downloads — Screening",
-            sidebar: { label: "Downloads", title: "Downloads", filters_label: "Filter downloads" },
+            heading: "Downloads",
+            sections: { pending: "Downloading and waiting", ready: "Ready to watch" },
             filters: { all: "All", active: "Downloading", ready: "Ready", paused: "Paused", error: "Errors" },
             titles: { all: "All downloads", active: "Downloading", ready: "Ready to watch", paused: "Paused", error: "Errors" },
             storage: {
@@ -1474,7 +1476,13 @@ export const locales = {
                 used: "Downloads take up",
                 settings_link: "Folder and retention",
                 retention_forever: "Finished downloads are kept until you delete them.",
-                retention_days: "Finished downloads are kept for {count} {days}; watching one extends it."
+                retention_days: "Finished downloads are kept for {count} {days}; watching one extends it.",
+                bar_label: "Downloads hold {have} on disk; {left} more to download",
+                disk: "Disk {letter}:",
+                used_line: "{size} used by downloads",
+                legend_ready: "ready {size}",
+                legend_partial: "downloading {size}",
+                legend_left: "{size} still to come"
             },
             controls: {
                 search_placeholder: "Search downloads...",
@@ -1485,13 +1493,17 @@ export const locales = {
                 sort_title: "Title (A–Z)",
                 sort_size: "Size",
                 select_all: "Select all",
+                select: "Select",
+                select_done: "Done",
+                filters_label: "Filter downloads",
                 loading: "Loading the list"
             },
             plural: {
                 download_one: "download", download_few: "downloads", download_many: "downloads",
                 download_acc_one: "download", download_acc_few: "downloads", download_acc_many: "downloads",
                 episode_one: "episode", episode_few: "episodes", episode_many: "episodes",
-                day_one: "day", day_few: "days", day_many: "days"
+                day_one: "day", day_few: "days", day_many: "days",
+                peer_one: "seeder", peer_few: "seeders", peer_many: "seeders"
             },
             units: { b: "B", kb: "KB", mb: "MB", gb: "GB", tb: "TB", rate: "{size}/s" },
             eta: { less_than_minute: "less than a minute", minutes: "{minutes} min", hours: "{hours} h {minutes} min", days: "{days} d" },
@@ -1502,7 +1514,8 @@ export const locales = {
                 unavailable: "MediaPlayer is not responding. Make sure MediaPlayer Suite is running.",
                 action_failed: "MediaPlayer could not complete the action."
             },
-            summary: { on_disk: "on disk", active: "downloading now", speed: "total speed" },
+            summary: { on_disk_line: "{size} on disk", active_line: "{count} downloading", empty: "Nothing yet" },
+            menu: { more: "More: {title}", more_short: "More", delete: "Delete · {size}", delete_all: "Delete all episodes · {size}" },
             banner: {
                 unavailable_title: "MediaPlayer is not responding.",
                 stale_text: "Showing the list as of {time}. Pause, delete and watch will be back once the service responds. Checking again in {seconds} s.",
@@ -1515,7 +1528,10 @@ export const locales = {
                 off_text: "MediaPlayer Suite downloads and keeps torrents on this computer. Connect it in settings and all your downloads will show up here.",
                 off_action: "Open MediaPlayer settings",
                 none_title: "No downloads yet",
-                none_text: "Open a film, choose the \"Torrent\" source and a release, and the download will appear here.",
+                none_text: "A film can be downloaded and watched while it downloads. Here is how:",
+                none_step_film: "open a film and press \"Download\" beside \"Watch\",",
+                none_step_player: "or, in the player, press the source label and choose \"Download via torrent\".",
+                none_action: "Open the catalog",
                 filter_title: "Nothing here",
                 filter_text: "There are no downloads in this section.",
                 filter_action: "Show all",
@@ -1532,7 +1548,7 @@ export const locales = {
                 resume_count: "Resume ({count})",
                 delete: "Delete",
                 delete_count: "Delete ({count})",
-                clear: "Clear selection",
+                clear: "Cancel",
                 no_pausable: "None of the selected downloads is downloading",
                 no_resumable: "None of the selected downloads is paused or failed",
                 paused: "Paused: {done}.",
@@ -1541,9 +1557,8 @@ export const locales = {
                 resumed_partial: "Resumed: {done} of {total}. {error}"
             },
             confirm: {
-                title_one: "Delete download?",
-                title_many: "Delete {count} {downloads}?",
-                message: "This will be deleted from disk: {what} ({size}).",
+                title: "Delete {what}?",
+                message: "{size} will be freed on disk.",
                 unfinished: " Unfinished downloads will stop.",
                 keep: " Everything stays in the catalog, and you can download it again.",
                 confirm: "Delete",
@@ -1586,6 +1601,10 @@ export const locales = {
                 watch_blocked: "Watch: {title} — {reason}",
                 not_linked: "Not linked to a film in the catalog",
                 episode_unknown: "Episode not identified",
+                pause: "Pause",
+                watch_from: "Watch from {time}",
+                continue_watching: "Continue",
+                watch_episode: "Watch {code}",
                 pause_title: "Pause: {title}",
                 retry: "Retry",
                 resume: "Resume",
@@ -1594,9 +1613,12 @@ export const locales = {
             },
             live: {
                 downloaded_ago: "downloaded {ago}",
+                stopped_at: "stopped at {time}",
+                watched: "watched",
                 progress: "{have} of {total}",
-                peers: "peers: {count}",
-                remaining: "{eta} left",
+                percent_of: "{percent}% of {total}",
+                peers: "{count} {peers}",
+                remaining: "about {eta} left",
                 stale: "data is out of date",
                 error_default: "The download stopped. Press \"Retry\".",
                 progress_label: "Downloaded {percent}%",
@@ -3126,6 +3148,8 @@ export const locales = {
             franchise_retry_hint: "The collection could not be loaded. Retry in 30 seconds or reopen this page.",
             continue_watching: "Continue watching",
             continue_episode_aria: "Continue watching {episode}",
+            rewatch_action: "Rewatch",
+            rewatch_episode_aria: "Watch {episode} again: the next episode is not out yet",
             watch_action: "Watch",
             watch_episode_aria: "Watch {episode}",
             next_episode: "Next episode",
@@ -3637,19 +3661,20 @@ export const locales = {
             diagnostics_note: 'Локальная статистика за 7 дней. Без URL, названий и данных аккаунта. TTFF: exact — первый кадр; approximate — приближение; unknown — нет достоверного измерения.',
             diagnostics_loading: 'Загрузка статистики…', diagnostics_load_failed: 'Не удалось загрузить локальную статистику.', diagnostics_copied: 'JSON скопирован.', diagnostics_copy_failed: 'Не удалось скопировать JSON.', diagnostics_reset_done: 'Статистика сброшена.', diagnostics_reset_failed: 'Не удалось сбросить статистику.',
             source_loading: 'загружается', source_ready: 'воспроизводится', source_unavailable_hint: 'недоступен — нажмите, чтобы повторить', source_discovered: 'обнаружен — воспроизведение ещё не проверено', source_pending: 'проверится при запуске',
-            shortcut_help: 'Пробел/K — пауза; J/L — ±10 с; ←/→ — ±5 с; F — полный экран; M — звук; C — субтитры; </> — скорость; ? — подсказка.',
+            shortcut_help: 'Пробел/K — пауза; J/L — ±10 с; ←/→ — ±5 с; ↑/↓ — громкость; F — полный экран; M — звук; C — субтитры; N — следующая серия; S — пропустить заставку; E — серии; </> — скорость; ? — подсказка.',
             timeline_not_downloaded: 'Ещё не скачано', timeline_preparing: 'Скачано, готовим к просмотру',
             seek: 'Перемотка', play_pause: 'Воспроизвести или поставить на паузу', previous_episode: 'Предыдущая серия', next_episode: 'Следующая серия', episode: 'Серия',
             subtitles: 'Субтитры', subtitles_pending: 'после загрузки файла', subtitles_unsupported: 'формат не поддерживается', pip: 'Картинка в картинке', settings: 'Настройки', back: 'Назад: {title}', speed: 'Скорость',
             subtitle_settings: 'Настройки субтитров', subtitle_appearance: 'Настройки оформления субтитров', back_subtitles: 'Назад к дорожкам субтитров',
             subtitle_preview: 'Предпросмотр субтитров', subtitle_sample: 'Пример субтитров', bottom: 'Снизу', top: 'Сверху', none: 'Нет', soft: 'Мягкая', strong: 'Сильная',
             size: 'Размер', text_color: 'Цвет текста', position: 'Расположение', edge_offset: 'Отступ от края', text_background: 'Фон под текстом', text_shadow: 'Тень текста',
-            subtitle_note: 'Изменения применяются сразу и сохраняются для следующих видео.', reset_settings: 'Сбросить настройки', off: 'Откл', track: 'Дорожка {number}',
+            subtitle_note: 'Изменения применяются сразу и сохраняются для следующих видео.', reset_settings: 'Сбросить настройки', off: 'Выкл', track: 'Дорожка {number}',
             ambient_light: 'Подсветка', ambient_on: 'Вкл', ambient_needs_access: 'Нужен доступ',
             auto: 'Авто', automatic: 'Автоматически', quality: 'Качество', voiceover: 'Озвучка', edition: 'Версия', main_track: 'Основная', fullscreen: 'Полный экран',
             player_settings: 'Настройки плеера', toggle_subtitles: 'Включить или выключить субтитры', skip_opening: 'Пропустить опенинг', forward: 'Вперёд: {title}',
             skip_intro: 'Пропустить заставку', skip_recap: 'Пропустить пересказ', skip_ending: 'Пропустить эндинг', skip_credits: 'Пропустить титры', skip_dismiss: 'Скрыть',
-            skip_intro_setting: 'Заставка', skip_credits_setting: 'Титры', skip_mode_button: 'Кнопка', skip_mode_auto: 'Автоматически', skip_mode_countdown: 'Отсчёт и переход'
+            skip_intro_setting: 'Заставка', skip_credits_setting: 'Титры', skip_mode_button: 'Кнопка', skip_mode_auto: 'Автоматически', skip_mode_countdown: 'Отсчёт и переход',
+            volume: 'Громкость', volume_off: 'Звук выключен', episodes: 'Серии', chapter_intro: 'Заставка', chapter_opening: 'Опенинг', chapter_recap: 'Пересказ', chapter_credits: 'Титры', chapter_ending: 'Эндинг', chapter_episode: 'Серия', chapter_until_credits: 'до титров {time}', chapter_until_ending: 'до эндинга {time}', source: 'Источник', source_quality_up_to: 'до {quality}', remember_choice_series: 'Запомнить выбор для этого сериала', remember_choice_film: 'Запомнить выбор для этого фильма'
         },
         filter_controls: { more: 'Ещё ({count})', less: 'Свернуть', any: 'Любые', included_count: 'Включено: {count}', excluded_count: 'Исключено: {count}', increase: 'Увеличить', decrease: 'Уменьшить' },
         hub_prompt: {
@@ -5081,7 +5106,8 @@ export const locales = {
         },
         downloads: {
             page_title: "Загрузки — Сеанс",
-            sidebar: { label: "Загрузки", title: "Загрузки", filters_label: "Фильтр загрузок" },
+            heading: "Загрузки",
+            sections: { pending: "Качаются и ждут", ready: "Готовы к просмотру" },
             filters: { all: "Все", active: "Качаются", ready: "Готовы", paused: "На паузе", error: "Ошибки" },
             titles: { all: "Все загрузки", active: "Качаются", ready: "Готовы к просмотру", paused: "На паузе", error: "Ошибки" },
             storage: {
@@ -5089,7 +5115,13 @@ export const locales = {
                 used: "Загрузки занимают",
                 settings_link: "Папка и срок хранения",
                 retention_forever: "Готовые хранятся, пока вы их не удалите.",
-                retention_days: "Готовые хранятся {count} {days}, просмотр продлевает срок."
+                retention_days: "Готовые хранятся {count} {days}, просмотр продлевает срок.",
+                bar_label: "Загрузки занимают {have}, ещё скачается {left}",
+                disk: "Диск {letter}:",
+                used_line: "занято загрузками {size}",
+                legend_ready: "готово {size}",
+                legend_partial: "качается {size}",
+                legend_left: "ещё скачается {size}"
             },
             controls: {
                 search_placeholder: "Поиск в загрузках...",
@@ -5100,13 +5132,17 @@ export const locales = {
                 sort_title: "Название (А–Я)",
                 sort_size: "Размер",
                 select_all: "Выбрать все",
+                select: "Выбрать",
+                select_done: "Готово",
+                filters_label: "Фильтр загрузок",
                 loading: "Загружаем список"
             },
             plural: {
                 download_one: "загрузка", download_few: "загрузки", download_many: "загрузок",
                 download_acc_one: "загрузку", download_acc_few: "загрузки", download_acc_many: "загрузок",
                 episode_one: "серия", episode_few: "серии", episode_many: "серий",
-                day_one: "день", day_few: "дня", day_many: "дней"
+                day_one: "день", day_few: "дня", day_many: "дней",
+                peer_one: "раздающий", peer_few: "раздающих", peer_many: "раздающих"
             },
             units: { b: "Б", kb: "КБ", mb: "МБ", gb: "ГБ", tb: "ТБ", rate: "{size}/с" },
             eta: { less_than_minute: "меньше минуты", minutes: "{minutes} мин", hours: "{hours} ч {minutes} мин", days: "{days} дн." },
@@ -5117,7 +5153,8 @@ export const locales = {
                 unavailable: "MediaPlayer не отвечает. Проверьте, что MediaPlayer Suite запущен.",
                 action_failed: "MediaPlayer не смог выполнить действие."
             },
-            summary: { on_disk: "на диске", active: "качается сейчас", speed: "общая скорость" },
+            summary: { on_disk_line: "{size} на диске", active_line: "качается {count}", empty: "Пока пусто" },
+            menu: { more: "Ещё: {title}", more_short: "Ещё", delete: "Удалить · {size}", delete_all: "Удалить все серии · {size}" },
             banner: {
                 unavailable_title: "MediaPlayer не отвечает.",
                 stale_text: "Показан список на {time}. Пауза, удаление и просмотр вернутся, когда служба ответит. Повторим проверку через {seconds} с.",
@@ -5130,7 +5167,10 @@ export const locales = {
                 off_text: "Торренты скачивает и хранит MediaPlayer Suite на этом компьютере. Подключите его в настройках, и здесь появятся все загрузки.",
                 off_action: "Открыть настройки MediaPlayer",
                 none_title: "Загрузок пока нет",
-                none_text: "Откройте фильм, выберите источник «Торрент» и раздачу, и загрузка появится здесь.",
+                none_text: "Фильм можно скачать и смотреть, пока он качается. Вот как:",
+                none_step_film: "откройте фильм и нажмите «Скачать» рядом со «Смотреть»,",
+                none_step_player: "или в плеере нажмите на плашку источника и выберите «Скачать через торрент».",
+                none_action: "Открыть каталог",
                 filter_title: "Здесь пусто",
                 filter_text: "В этом разделе нет загрузок.",
                 filter_action: "Показать все",
@@ -5147,7 +5187,7 @@ export const locales = {
                 resume_count: "Продолжить ({count})",
                 delete: "Удалить",
                 delete_count: "Удалить ({count})",
-                clear: "Снять выделение",
+                clear: "Отменить",
                 no_pausable: "Среди выбранных нет загрузок, которые качаются",
                 no_resumable: "Среди выбранных нет загрузок на паузе или с ошибкой",
                 paused: "Поставлено на паузу: {done}.",
@@ -5156,9 +5196,8 @@ export const locales = {
                 resumed_partial: "Возобновлено: {done} из {total}. {error}"
             },
             confirm: {
-                title_one: "Удалить загрузку?",
-                title_many: "Удалить {count} {downloads}?",
-                message: "С диска будет удалено: {what} ({size}).",
+                title: "Удалить {what}?",
+                message: "С диска удалится {size}.",
                 unfinished: " Незавершённые загрузки остановятся.",
                 keep: " В каталоге всё останется, скачать можно заново.",
                 confirm: "Удалить",
@@ -5201,6 +5240,10 @@ export const locales = {
                 watch_blocked: "Смотреть: {title} — {reason}",
                 not_linked: "Не связано с фильмом из каталога",
                 episode_unknown: "Серия не определена",
+                pause: "Пауза",
+                watch_from: "Смотреть с {time}",
+                continue_watching: "Продолжить",
+                watch_episode: "Смотреть {code}",
                 pause_title: "Пауза: {title}",
                 retry: "Повторить",
                 resume: "Продолжить",
@@ -5209,9 +5252,12 @@ export const locales = {
             },
             live: {
                 downloaded_ago: "скачано {ago}",
+                stopped_at: "остановились на {time}",
+                watched: "просмотрено",
                 progress: "{have} из {total}",
-                peers: "пиры: {count}",
-                remaining: "осталось {eta}",
+                percent_of: "{percent}% из {total}",
+                peers: "{count} {peers}",
+                remaining: "осталось ≈ {eta}",
                 stale: "данные устарели",
                 error_default: "Загрузка остановилась. Нажмите «Повторить».",
                 progress_label: "Скачано {percent}%",
@@ -6795,6 +6841,8 @@ export const locales = {
             franchise_retry_hint: "Не удалось загрузить франшизу. Повторите через 30 секунд или откройте страницу заново.",
             continue_watching: "Продолжить просмотр",
             continue_episode_aria: "Продолжить просмотр {episode}",
+            rewatch_action: "Пересмотреть",
+            rewatch_episode_aria: "Пересмотреть {episode}: следующая серия ещё не вышла",
             watch_action: "Смотреть",
             watch_episode_aria: "Смотреть {episode}",
             next_episode: "Следующая серия",

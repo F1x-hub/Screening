@@ -25,6 +25,8 @@
         if (!value || typeof value !== 'object') return clean;
         // Legacy source IDs may be URLs. They are retained only in their existing field.
         if (typeof value.innerId === 'string' && value.innerId.length > 0 && value.innerId.length <= 4096) clean.innerId = value.innerId;
+        // «Запомнить выбор для этого сериала» turned off: stored only when off.
+        if (value.rememberOff === true) clean.rememberOff = true;
         if (value.providers && typeof value.providers === 'object') {
             for (const id of PROVIDERS) {
                 if (!Object.hasOwn(value.providers, id)) continue;
@@ -68,9 +70,17 @@
             next.finally(() => { if (queues.get(key) === next) queues.delete(key); }).catch(() => {});
             return next;
         }
+        /**
+         * The title's preferences. With «Запомнить выбор» off for the title, the per-provider
+         * choices (dub, quality) are left out, so nothing presses them again; they stay stored
+         * and come back when it is turned on.
+         */
         async function get(movieId) {
             const key = storageKey(movieId);
-            return key ? serial(key, () => read(key)) : {};
+            if (!key) return {};
+            const value = await serial(key, () => read(key));
+            if (value.rememberOff) delete value.providers;
+            return value;
         }
         async function patch(movieId, delta) {
             const key = storageKey(movieId);
@@ -81,11 +91,15 @@
                     if (delta.innerId === null) delete current.innerId;
                     else if (typeof delta.innerId === 'string' && delta.innerId.length > 0 && delta.innerId.length <= 4096) current.innerId = delta.innerId;
                 }
+                if (delta.remember === false) current.rememberOff = true;
+                else if (delta.remember === true) delete current.rememberOff;
+                // While off, a new choice is not written (removing an old one still is).
                 if (delta.providers && typeof delta.providers === 'object') {
                     for (const id of PROVIDERS) {
                         if (!Object.hasOwn(delta.providers, id)) continue;
                         const value = delta.providers[id];
                         if (value === null) { if (current.providers) delete current.providers[id]; continue; }
+                        if (current.rememberOff) continue;
                         const merged = { ...(current.providers?.[id] || {}), ...providerFields(value) };
                         if (value && typeof value === 'object') {
                             if (value.translationId === null) delete merged.translationId;
@@ -105,7 +119,12 @@
                 return copy(current);
             });
         }
-        return Object.freeze({ get, patch });
+        /** Whether the title keeps the viewer's dub and quality (true unless turned off). */
+        async function remembers(movieId) {
+            const key = storageKey(movieId);
+            return key ? !(await serial(key, () => read(key))).rememberOff : true;
+        }
+        return Object.freeze({ get, patch, remembers });
     }
     const api = Object.freeze({ ...create(), create });
     global.WatchPreferences = api;

@@ -278,7 +278,9 @@ class MovieDetailsEpisodeNavigationMethods {
         this.publishPlayerEpisodeNavigation({
             enabled: supportsPrevNext,
             hasPrevious: Boolean(prevAdjacent) && !navigationPending,
-            hasNext: Boolean(nextAdjacent) && !navigationPending
+            hasNext: Boolean(nextAdjacent) && !navigationPending,
+            // The player's own «Серии» (and E) open this page's list.
+            picker: Boolean(isSeries && supportsPicker && episodesListBtn)
         });
 
         if (episodesListBtn) {
@@ -309,10 +311,11 @@ class MovieDetailsEpisodeNavigationMethods {
             type: 'PLAYER_EPISODE_NAVIGATION_STATE',
             enabled: state.enabled === true,
             hasPrevious: state.enabled === true && state.hasPrevious === true,
-            hasNext: state.enabled === true && state.hasNext === true
+            hasNext: state.enabled === true && state.hasNext === true,
+            picker: state.picker === true
         };
         if (state.enabled !== true && state.film === true) message.film = true;
-        const key = `${message.enabled}:${message.hasPrevious}:${message.hasNext}:${message.film === true}`;
+        const key = `${message.enabled}:${message.hasPrevious}:${message.hasNext}:${message.film === true}:${message.picker}`;
         if (!force && key === this.playerEpisodeNavigationKey) return;
         this.playerEpisodeNavigation = message;
         this.playerEpisodeNavigationKey = key;
@@ -381,6 +384,11 @@ class MovieDetailsEpisodeNavigationMethods {
             ? document.getElementById('pickerEpisodesList')
             : (this.elements?.pickerEpisodesList || null);
         if (!episodesList) return;
+        // «Кинозал»: the list is headed by the series' name.
+        const seriesTitle = typeof document !== 'undefined' && typeof document.getElementById === 'function'
+            ? document.getElementById('pickerSeriesTitle') : null;
+        if (seriesTitle && this.selectedMovie) seriesTitle.textContent = this.selectedMovie.nameRu || this.selectedMovie.name || 'Серии';
+        void this.syncPickerAutoNextSwitch?.();
 
         const selection = this.playbackController?.getSelection();
         const activePlayingSeason = selection?.seasonNumber || 1;
@@ -466,9 +474,14 @@ class MovieDetailsEpisodeNavigationMethods {
         if (seasonsList && seasonsSection) {
             if (seasons.length > 1) {
                 seasonsSection.style.display = 'flex';
+                // «Кинозал»: beside the series' name, more than three seasons go by their numbers.
+                const short = seasons.length > 3 && Boolean(seasonsList.closest?.('.cinema'));
                 seasonsList.innerHTML = seasons.map(s => {
                     const isSelected = Number(s.seasonNumber) === browsingSeason;
-                    return `<button type="button" class="picker-season-btn ${isSelected ? 'active' : ''}" data-season-number="${s.seasonNumber}" data-season-url="${s.url || ''}" aria-pressed="${isSelected}">${s.name || `${s.seasonNumber} сезон`}</button>`;
+                    const name = s.name || `${s.seasonNumber} сезон`;
+                    const label = short ? (Number(s.seasonNumber) === 0 ? 'Спец.' : String(s.seasonNumber)) : name;
+                    const named = short ? ` aria-label="${name}" title="${name}"` : '';
+                    return `<button type="button" class="picker-season-btn ${isSelected ? 'active' : ''}" data-season-number="${s.seasonNumber}" data-season-url="${s.url || ''}" aria-pressed="${isSelected}"${named}>${label}</button>`;
                 }).join('');
 
                 const activeSeasonButton = seasonsList.querySelector('.picker-season-btn.active');
@@ -654,7 +667,40 @@ class MovieDetailsEpisodeNavigationMethods {
             .replace(/>/g, '&gt;');
         const fillerEpisodes = this.getProviderFillerEpisodes?.(browsingSeason) || null;
         const history = this.currentEpisodeHistory || {};
-        episodesList.innerHTML = visibleEpisodes.map(ep => {
+        // «Кинозал»: one row per episode, a frame, its name, length and date; only the episode
+        // playing now has a progress bar (progress is kept for the current episode only).
+        const rows = Boolean(episodesList.closest?.('.cinema'));
+        episodesList.classList?.toggle?.('player-episode-picker__episodes--rows', rows);
+        const details = rows ? this.getPickerSeasonDetails?.(browsingSeason) : null;
+        const detailOf = number => details?.episodes?.find(item => Number(item.episodeNumber) === Number(number)) || null;
+        const progress = this.currentProgressRecord;
+        const formatDate = value => (value && typeof this.formatDate === 'function' ? this.formatDate(value) : '');
+        if (rows) {
+            episodesList.innerHTML = visibleEpisodes.map(ep => {
+                const detail = detailOf(ep.episodeNumber);
+                const isPlaying = isPlayingSeason && (ep.episodeNumber === activePlayingEpisode);
+                const isFiller = Boolean(fillerEpisodes?.has(Number(ep.episodeNumber)));
+                const isWatched = Boolean(history[`${browsingSeason}:${ep.episodeNumber}`]);
+                const name = detail?.name || ep.name || `${ep.episodeNumber} серия`;
+                const still = detail?.stillUrl || '';
+                const runtime = Number(detail?.runtime) > 0 ? `${Number(detail.runtime)} мин` : '';
+                const meta = [runtime, formatDate(detail?.airDate)].filter(Boolean).join(' · ');
+                // A frame often saves no length: the episode's own runtime stands in for it.
+                const length = Number(progress?.duration) > 0 ? Number(progress.duration) : Number(detail?.runtime) * 60;
+                const position = isPlaying && Number(progress?.season) === Number(browsingSeason) && Number(progress?.episode) === Number(ep.episodeNumber)
+                    && length > 0 ? Math.min(100, Math.max(0, Number(progress.timestamp) / length * 100)) : 0;
+                const tag = isPlaying ? '<span class="picker-episode-row__tag picker-episode-row__tag--now">Сейчас</span>'
+                    : isWatched ? '<span class="picker-episode-row__tag"><svg data-icon="CHECK" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10.6L8 14.6L16 5.4"/></svg>Просмотрено</span>'
+                        : isFiller ? '<span class="picker-episode-row__tag">Филлер</span>' : '';
+                const classes = ['picker-episode-btn', 'picker-episode-row', isPlaying ? 'picker-episode-btn--active' : '',
+                    isFiller ? 'picker-episode-btn--filler' : '', isWatched ? 'picker-episode-btn--watched' : ''].filter(Boolean).join(' ');
+                return `<button type="button" class="${classes}" data-season-number="${browsingSeason}" data-episode-number="${escape(ep.episodeNumber)}" aria-current="${isPlaying ? 'true' : 'false'}">`
+                    + `<span class="picker-episode-row__still">${still ? `<img src="${escape(still)}" alt="" loading="lazy" decoding="async">` : `<span>${escape(ep.episodeNumber)}</span>`}`
+                    + `${position ? `<span class="picker-episode-row__bar" aria-hidden="true"><i style="width:${position.toFixed(1)}%"></i></span>` : ''}</span>`
+                    + `<span class="picker-episode-row__text"><b>${escape(ep.episodeNumber)}. ${escape(name)}</b>${meta ? `<small>${escape(meta)}</small>` : ''}</span>`
+                    + `${tag}</button>`;
+            }).join('');
+        } else episodesList.innerHTML = visibleEpisodes.map(ep => {
             const isPlaying = isPlayingSeason && (ep.episodeNumber === activePlayingEpisode);
             const isFiller = Boolean(fillerEpisodes?.has(Number(ep.episodeNumber)));
             const isWatched = Boolean(history[`${browsingSeason}:${ep.episodeNumber}`]);
@@ -689,6 +735,37 @@ class MovieDetailsEpisodeNavigationMethods {
         if (activeBtn) {
             try { activeBtn.focus(); } catch { /* ignore */ }
         }
+    }
+
+    /**
+     * A season's catalogue details (frames, air dates, lengths) for the episode rows: what the
+     * seasons tab already loaded, else one TMDB request whose answer repaints the open list.
+     * @returns {object|null}
+     */
+    getPickerSeasonDetails(seasonNumber) {
+        const number = Number(seasonNumber);
+        const cached = this.seasonsBrowserCache?.get?.(number);
+        if (cached) return cached;
+        const tmdbId = Number(this.seasonsBrowserTmdbId || this.selectedMovie?.externalId?.tmdb) || null;
+        if (!tmdbId || !Number.isFinite(number)) return null;
+        this.pickerSeasonLoads ||= new Map();
+        if (this.pickerSeasonLoads.has(`${tmdbId}:${number}`)) return null;
+        const tmdb = typeof firebaseManager !== 'undefined' && firebaseManager.getTMDBService
+            ? firebaseManager.getTMDBService() : (this.tmdbService || (typeof TMDBService !== 'undefined' ? new TMDBService() : null));
+        if (!tmdb?.getSeasonDetails) return null;
+        const load = Promise.resolve(tmdb.getSeasonDetails(tmdbId, number)).then(raw => {
+            if (!raw?.episodes?.length) return;
+            this.seasonsBrowserCache ||= new Map();
+            const episodes = typeof this.normalizeBrowserEpisodes === 'function'
+                ? this.normalizeBrowserEpisodes(raw.episodes, number) : raw.episodes;
+            if (!this.seasonsBrowserCache.has(number)) this.seasonsBrowserCache.set(number, { ...raw, episodes });
+            const context = this.pickerEpisodeContext;
+            if (this.isEpisodePickerOpen && context && Number(context.browsingSeason) === number) {
+                this.renderPickerEpisodeButtons(context.episodes, context.activePlayingSeason, context.activePlayingEpisode, context.browsingSeason, { focus: false });
+            }
+        }).catch(() => { /* The rows stay without frames. */ });
+        this.pickerSeasonLoads.set(`${tmdbId}:${number}`, load);
+        return null;
     }
 
     /**
@@ -737,14 +814,51 @@ class MovieDetailsEpisodeNavigationMethods {
         });
     }
 
+    /**
+     * «Следующая серия сама, после отсчёта на титрах» under the episodes: the credits setting of
+     * the player's own settings («Титры: Отсчёт и переход», PlayerSkipControls). On is the
+     * countdown; off leaves the «Следующая серия» button on the credits.
+     */
+    async syncPickerAutoNextSwitch() {
+        const doc = typeof document !== 'undefined' ? document : null;
+        const button = doc?.getElementById?.('pickerAutoNextSwitch');
+        const skip = typeof window !== 'undefined' ? window.PlayerSkipControls : null;
+        if (!button) return;
+        if (!skip) {
+            button.hidden = true;
+            return;
+        }
+        if (!button.dataset.bound) {
+            button.dataset.bound = 'true';
+            button.addEventListener('click', async () => {
+                const prefs = await skip.readPrefs();
+                const saved = skip.savePrefs({ ...prefs, credits: prefs.credits === 'countdown' ? 'button' : 'countdown' });
+                button.setAttribute('aria-checked', String(saved.credits === 'countdown'));
+            });
+        }
+        const prefs = await skip.readPrefs().catch(() => skip.DEFAULT_PREFS);
+        button.setAttribute('aria-checked', String(prefs.credits === 'countdown'));
+    }
+
     updatePickerEpisodeHeader(episodes, playingEpisode, byId) {
         const list = Array.isArray(episodes) ? episodes : [];
         const label = byId('pickerEpisodesLabel');
         if (label) {
             const isListed = playingEpisode != null && list.some(ep => ep.episodeNumber === playingEpisode);
-            label.textContent = isListed
-                ? `Серия ${playingEpisode} из ${list.length}`
-                : (list.length ? `Серий: ${list.length}` : 'Серия');
+            // «Кинозал»: under the series' name, how many episodes this season has and how many are seen.
+            const season = this.pickerEpisodeContext?.browsingSeason;
+            if (label.closest?.('.cinema') && list.length && season != null) {
+                const history = this.currentEpisodeHistory || {};
+                const seen = list.filter(ep => history[`${season}:${ep.episodeNumber}`]).length;
+                const count = list.length;
+                const word = count % 10 === 1 && count % 100 !== 11 ? 'серия'
+                    : [2, 3, 4].includes(count % 10) && ![12, 13, 14].includes(count % 100) ? 'серии' : 'серий';
+                label.textContent = `${count} ${word} · просмотрено ${seen}`;
+            } else {
+                label.textContent = isListed
+                    ? `Серия ${playingEpisode} из ${list.length}`
+                    : (list.length ? `Серий: ${list.length}` : 'Серия');
+            }
         }
 
         const input = byId('pickerEpisodeSearch');

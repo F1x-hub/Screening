@@ -47,8 +47,11 @@ assert.strictEqual(
 );
 assert.match(html, /class="video-container player-surface" id="videoContainer"/);
 assert.match(html, /data-player-bootstrap-loader/, 'initial player loader must hand off to the source lifecycle');
-assert.match(html, /class="video-heading"/, 'player must use the compact cinematic heading');
+assert.match(html, /class="video-heading cinema-top__title"/, '«Кинозал»: the title sits in the picture');
+assert.match(html, /class="modal video-modal cinema"/, 'the player dialog is the «Кинозал» shell');
+assert.match(html, /id="playerStage">[\s\S]*id="playerTopBar"/, 'the title bar lives on the player stage, over the picture');
 assert.match(html, /class="source-toolbar"/, 'sources must live in the shared player toolbar');
+assert.match(html, /id="watchRoomTogetherBtn"[\s\S]*id="watchRoomControls"[^>]*hidden/, 'the room controls open from one «Вместе» button');
 assert.match(html, /id="closeVideoBtn"[^>]*type="button"[^>]*aria-label=/);
 assert.match(html, /id="closeVideoBtn"[\s\S]*?<svg[\s\S]*?<\/button>/, 'player close must use the shared SVG pattern');
 
@@ -72,7 +75,8 @@ assert.doesNotMatch(seasonvar, /addEventListener\('mousedown'/);
 
 assert.match(cleaner, /native-player-wrapper player-surface__content/);
 assert.match(cleaner, /bottomControls\.className = 'player-control-dock'/);
-assert.match(cleaner, /bottomControls\.style\.bottom = '14px'/, 'custom controls must use a floating dock');
+assert.match(cleaner, /bottomControls\.style\.bottom = '0'/, '«Тишина»: the controls are a shade along the bottom edge');
+assert.match(cleaner, /player-settings-menu--split/, 'settings are one two-column panel');
 assert.match(cleaner, /centerPlayBtn\.style\.borderRadius = '20px'/, 'center action must use the modern squircle shape');
 assert.match(cleaner, /centerPlayBtn = document\.createElement\('button'\)/, 'center action must be a native keyboard control');
 assert.match(cleaner, /centerPlayBtn\.style\.top = '50%'/, 'center action must sit halfway down the surface');

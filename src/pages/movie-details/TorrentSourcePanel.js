@@ -102,6 +102,9 @@ class MovieDetailsTorrentPanelMethods {
         }
         if (this.elements?.torrentSourcesPane) this.elements.torrentSourcesPane.hidden = active !== 'sources';
         if (this.elements?.torrentDownloadLibrary) this.elements.torrentDownloadLibrary.hidden = active !== 'downloads';
+        // «Кинозал» names the screen instead of showing tabs: every release, or what is already saved.
+        const title = this.elements?.torrentSourcePanel?.querySelector?.('#torrentAllTitle');
+        if (title) title.textContent = active === 'downloads' ? 'Уже скачано' : 'Все раздачи';
         if (focus) tabs[active]?.focus();
     }
 
@@ -153,6 +156,7 @@ class MovieDetailsTorrentPanelMethods {
         }
         // CSS shows the hint only over the untouched stage, so it can never cover a player.
         if (this.elements?.torrentPlayerHint) this.elements.torrentPlayerHint.hidden = !open;
+        this.syncTorrentPrepCard?.();
     }
 
 
@@ -173,6 +177,11 @@ class MovieDetailsTorrentPanelMethods {
 
     async toggleTorrentPanel() {
         const panel = this.elements?.torrentSourcePanel;
+        if (panel && !panel.hidden && panel.classList.contains('is-collapsed')) {
+            panel.classList.remove('is-collapsed');
+            this.focusTorrentRegion(panel);
+            return true;
+        }
         if (panel && !panel.hidden) {
             this.closeTorrentPicker();
             return false;
@@ -264,6 +273,12 @@ class MovieDetailsTorrentPanelMethods {
             this.latestTorrentPlaybackProgress = { state: 'starting' };
         }
         const reopened = panel.hidden && this.isTorrentSearchReusable(movie);
+        panel.classList.remove('is-collapsed');
+        if (!panel.hidden) {
+            // Already open behind the film: show it again as it was.
+            this.focusTorrentRegion(panel);
+            return true;
+        }
         panel.hidden = false;
         this.focusTorrentRegion(panel);
         this.updateActiveSourceButton(MOVIE_DETAILS_TORRENT_SOURCE);
@@ -280,6 +295,7 @@ class MovieDetailsTorrentPanelMethods {
         this.torrentSearchKey = null;
         this.torrentSearchState = { status: 'idle', found: 0 };
         this.setTorrentPanelTab('sources');
+        this.torrentPanelView = 'picks';
         this.torrentSort = 'recommended';
         this.torrentQualityFilter = 'all';
         this.torrentLanguageFilter = 'all';
@@ -451,7 +467,11 @@ class MovieDetailsTorrentPanelMethods {
 
     closeTorrentPicker() {
         this.clearTorrentFileSelection(false);
-        if (this.elements?.torrentSourcePanel) this.elements.torrentSourcePanel.hidden = true;
+        this.torrentPrepSourceId = null;
+        if (this.elements?.torrentSourcePanel) {
+            this.elements.torrentSourcePanel.hidden = true;
+            this.elements.torrentSourcePanel.classList.remove('is-collapsed');
+        }
         const toggle = this.getTorrentToggleButtons().find(button => !button.hidden);
         this.focusTorrentRegion(toggle || this.elements?.videoContainer);
         this.stopTorrentDownloadMonitoring();
@@ -795,6 +815,8 @@ class MovieDetailsTorrentPanelMethods {
         this.torrentStartingFileId = null;
         const picker = this.elements?.torrentSourcePanel?.querySelector('#torrentFilePicker');
         if (picker) picker.hidden = true;
+        // «Назад» from the files: the release is no longer being prepared.
+        if (!this.torrentPlaybackSession) this.torrentPrepSourceId = null;
         if (!this.torrentPlaybackSession && this.torrentSelectedSourceId) {
             this.torrentSelectedSourceId = null;
             this.renderTorrentSources(this.torrentSources);
@@ -809,6 +831,8 @@ class MovieDetailsTorrentPanelMethods {
         const picker = this.elements?.torrentSourcePanel?.querySelector('#torrentFilePicker');
         if (!picker) return;
         picker.hidden = false;
+        // The file choice comes before the steps: a picked file starts them again.
+        this.syncTorrentPrepCard?.();
         const isMovie = identity.mediaType !== 'tv';
         const recommended = files.some(file => file.fileId === recommendedFileId) ? recommendedFileId : null;
         // A disc release lists menus and extras beside the film: put the service's pick first,
@@ -1134,6 +1158,45 @@ class MovieDetailsTorrentPanelMethods {
         const hasNoFilters = (this.torrentQualityFilter || 'all') === 'all' && (this.torrentLanguageFilter || 'all') === 'all';
         const canRecommend = hasNoFilters && (this.torrentSort || 'recommended') === 'recommended';
         const currentSourceId = this.torrentSelectedSourceId;
+        // «Кинозал»: three choices (fast start, best quality, least space) and «Все раздачи (N) ›»;
+        // every release with its filters is the second screen. The three ignore the filters.
+        const picks = this.getTorrentPicks(availableSources);
+        const showPicks = (this.torrentPanelView || 'picks') === 'picks' && picks.length > 0;
+        const panel = this.elements?.torrentSourcePanel;
+        if (panel?.dataset) {
+            panel.dataset.view = showPicks ? 'picks' : 'all';
+            panel.dataset.hasPicks = String(picks.length > 0);
+        }
+        if (showPicks) {
+            const block = document.createElement('div');
+            block.className = 'torrent-picks';
+            block.setAttribute('role', 'listitem');
+            for (const pick of picks) block.appendChild(this.createTorrentPickCard(pick, currentSourceId));
+            const more = document.createElement('div');
+            more.className = 'torrent-picks__more';
+            more.setAttribute('role', 'listitem');
+            const all = document.createElement('button');
+            all.type = 'button';
+            all.className = 'torrent-picks__all';
+            all.dataset.torrentView = 'all';
+            all.textContent = `Все раздачи (${availableSources.length}) ›`;
+            more.append(all);
+            const saved = this.selectedMovie ? this.getMatchingTorrentDownloads().length : 0;
+            if (saved) {
+                const downloads = document.createElement('button');
+                downloads.type = 'button';
+                downloads.className = 'torrent-picks__all';
+                downloads.dataset.torrentView = 'all';
+                downloads.dataset.torrentViewTab = 'downloads';
+                downloads.textContent = `Уже скачано (${saved}) ›`;
+                more.append(downloads);
+            }
+            list.append(block, more);
+            this.syncTorrentPanelChrome();
+            this.updateTorrentSourceSummary();
+            this.syncHeroDownloadButton?.();
+            return;
+        }
         visibleSources.forEach((source, index) => {
             const sourceId = typeof source?.sourceId === 'string' ? source.sourceId : '';
             if (!sourceId) return;
@@ -1165,7 +1228,11 @@ class MovieDetailsTorrentPanelMethods {
 
             const head = document.createElement('span');
             head.className = 'torrent-source-card__head';
-            head.append(lead);
+            // The square already shows the picture; the row leads with the release kind when known.
+            const leadText = document.createElement('span');
+            leadText.className = `torrent-source-card__lead${detail ? ' is-repeated' : ''}`;
+            leadText.textContent = lead;
+            head.append(leadText);
             if (detail) {
                 const quality = document.createElement('span');
                 quality.className = 'torrent-source-card__quality';
@@ -1180,26 +1247,53 @@ class MovieDetailsTorrentPanelMethods {
                 head.append(badge);
             }
 
+            // «Все раздачи» (mockup): a square with the picture, the release and its tags,
+            // its size and reliability, how many share it, and «Смотреть».
+            const square = document.createElement('span');
+            square.className = `torrent-source-card__square${lead === '4K' ? ' is-top' : ''}`;
+            square.setAttribute('aria-hidden', 'true');
+            square.textContent = /^d{3,4}p$/.test(lead) ? lead.slice(0, -1) : lead;
+
+            const line = document.createElement('span');
+            line.className = 'torrent-source-card__line';
             const meta = document.createElement('span');
             meta.className = 'torrent-source-card__meta';
-            meta.textContent = [language, sizeText, providerName].join(' · ');
-
+            meta.textContent = [language, providerName].join(' · ');
             const title = document.createElement('span');
             title.className = 'torrent-source-card__title';
             title.textContent = releaseTitle;
+            line.append(meta, ' · ', title);
 
-            main.append(head, meta, title);
+            main.append(head, line);
 
+            const side = document.createElement('span');
+            side.className = 'torrent-source-card__side';
+            const size = document.createElement('span');
+            size.className = 'torrent-source-card__size';
+            size.textContent = sizeText;
+            side.append(size, this.createTorrentHealthBars(seeders));
+
+            const start = document.createElement('span');
+            start.className = 'torrent-source-card__start';
+            const startLabel = document.createElement('span');
+            startLabel.textContent = 'раздают';
             const seeds = document.createElement('span');
             seeds.className = `torrent-source-card__seeds${seeders <= 2 ? ' is-low' : ''}`;
             seeds.title = `Сиды: ${seeders}, личеры: ${this.getTorrentNumber(source.leechers, '—')}`;
-            seeds.innerHTML = '<svg data-icon="ARROW_UP" aria-hidden="true" width="14" height="14" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 16V4M5 9L10 4L15 9"/></svg>';
             seeds.append(String(seeders));
+            start.append(startLabel, seeds);
 
-            card.append(main, seeds);
+            const watch = document.createElement('span');
+            watch.className = 'torrent-source-card__watch';
+            watch.setAttribute('aria-hidden', 'true');
+            watch.textContent = sourceId === currentSourceId ? 'Запускаем…' : 'Смотреть';
+
+            card.append(square, main, side, start, watch);
             item.appendChild(card);
             list.appendChild(item);
         });
+        const note = this.elements?.torrentSourcePanel?.querySelector?.('#torrentSourceNote');
+        if (note) note.hidden = !visibleSources.length;
         const searchStatus = this.torrentSearchState?.status;
         if (!visibleSources.length && availableSources.length) {
             list.appendChild(hasNoFilters
@@ -1224,6 +1318,414 @@ class MovieDetailsTorrentPanelMethods {
         }
         this.syncTorrentPanelChrome();
         this.updateTorrentSourceSummary();
+        this.syncHeroDownloadButton?.();
+    }
+
+    /** Four bars for how many share a release: the more, the sooner it starts and the fewer pauses. */
+    createTorrentHealthBars(seeders) {
+        const level = seeders >= 100 ? 4 : seeders >= 30 ? 3 : seeders >= 8 ? 2 : seeders >= 1 ? 1 : 0;
+        const bars = document.createElement('span');
+        bars.className = 'torrent-health';
+        bars.setAttribute('role', 'img');
+        bars.setAttribute('aria-label', `Надёжность ${level} из 4`);
+        for (let index = 1; index <= 4; index += 1) {
+            const bar = document.createElement('i');
+            if (index <= level) bar.className = 'is-on';
+            bars.append(bar);
+        }
+        return bars;
+    }
+
+    /**
+     * The three cards of the torrent picker: the release that starts soonest (most seeders at a
+     * good size), the best picture with enough seeders, and the smallest decent copy. Each
+     * release appears once; a card is left out when nothing fits it.
+     * @returns {Array<{kind:string, label:string, reason:string, source:object}>}
+     */
+    getTorrentPicks(sources = []) {
+        const list = (Array.isArray(sources) ? sources : []).filter(source => typeof source?.sourceId === 'string' && source.sourceId);
+        if (list.length < 2) return [];
+        const seeds = source => this.getTorrentNumber(source.seeders, 0);
+        const rank = source => this.getTorrentQualityRank(source);
+        const size = source => (Number(source.sizeBytes) > 0 ? Number(source.sizeBytes) : Infinity);
+        const alive = list.filter(source => seeds(source) >= 3);
+        const pool = alive.length ? alive : list;
+        const used = new Set();
+        const take = (candidates) => {
+            const pick = candidates.find(source => !used.has(source.sourceId));
+            if (pick) used.add(pick.sourceId);
+            return pick || null;
+        };
+        const decent = pool.filter(source => rank(source) >= 1);
+        const best = take([...pool].filter(source => seeds(source) >= 5 || pool.length === list.length)
+            .sort((a, b) => rank(b) - rank(a) || seeds(b) - seeds(a)));
+        const fast = take([...(decent.length ? decent : pool)].filter(source => size(source) <= 8 * 1024 ** 3 || !decent.length)
+            .sort((a, b) => seeds(b) - seeds(a) || size(a) - size(b)));
+        const small = take([...(decent.length ? decent : pool)].sort((a, b) => size(a) - size(b) || seeds(b) - seeds(a)));
+        return [
+            fast && { kind: 'fast', label: 'Быстрый старт', reason: 'Больше всего сидов: начнётся раньше', source: fast },
+            best && { kind: 'best', label: 'Лучшее качество', reason: 'Самая высокая чёткость', source: best },
+            small && { kind: 'small', label: 'Экономно', reason: 'Меньше всего места на диске', source: small }
+        ].filter(Boolean);
+    }
+
+    /**
+     * One of the three cards (mockup): what it is for, the picture in large type, size and dub,
+     * how many share it, why it was chosen, and «Смотреть». «Лучшее качество» is the marked one.
+     */
+    createTorrentPickCard({ kind, label, reason, source }, currentSourceId = null) {
+        const { lead, detail } = this.getTorrentSourceHeadline(source);
+        const card = document.createElement('div');
+        card.className = `torrent-pick torrent-pick--${kind}`;
+        card.setAttribute('role', 'group');
+        card.setAttribute('aria-label', label);
+        card.title = String(source.title || '');
+        if (source.sourceId === currentSourceId) card.setAttribute('aria-current', 'true');
+        const name = document.createElement('span');
+        name.className = 'torrent-pick__label';
+        name.textContent = label;
+        const quality = document.createElement('b');
+        quality.className = 'torrent-pick__quality';
+        quality.textContent = [lead, /\bHDR\b/i.test(detail) ? 'HDR' : ''].filter(Boolean).join(' ');
+        const facts = document.createElement('span');
+        facts.className = 'torrent-pick__facts';
+        const language = this.getTorrentSourceLanguageLabel(source);
+        facts.textContent = [this.formatTorrentBytes(source.sizeBytes), language === 'Язык не указан' ? '' : language.toLowerCase()]
+            .filter(Boolean).join(' · ');
+        const seeders = this.getTorrentNumber(source.seeders, 0);
+        const swarm = document.createElement('span');
+        swarm.className = 'torrent-pick__facts';
+        swarm.textContent = [detail, `раздают ${seeders}`].filter(Boolean).join(' · ');
+        const why = document.createElement('small');
+        why.className = 'torrent-pick__reason';
+        why.textContent = reason;
+        const watch = document.createElement('button');
+        watch.type = 'button';
+        watch.className = 'torrent-pick__watch torrent-source-card__select';
+        watch.setAttribute('data-source-id', source.sourceId);
+        watch.textContent = source.sourceId === currentSourceId ? 'Запускаем…' : 'Смотреть';
+        watch.setAttribute('aria-label', `Смотреть: ${label}, ${[quality.textContent, facts.textContent, swarm.textContent].filter(Boolean).join(', ')}`);
+        const later = document.createElement('button');
+        later.type = 'button';
+        later.className = 'torrent-pick__later';
+        later.dataset.torrentLater = source.sourceId;
+        later.textContent = 'Скачать на потом';
+        later.setAttribute('aria-label', `Скачать на потом: ${label}, ${quality.textContent}`);
+        card.append(name, quality, facts, swarm, why, watch, later);
+        return card;
+    }
+
+    /**
+     * «Скачать на потом»: the release goes to Downloads without playing here. MediaPlayer starts a
+     * download only with a playback session (POST /api/playback/sessions makes the download
+     * record), so one is opened and revoked at once: the download carries on by itself, as it
+     * does after the player closes. The picker closes and a toast leads to Downloads.
+     */
+    async downloadTorrentForLater(sourceId) {
+        const source = (this.torrentSources || []).find(candidate => candidate?.sourceId === sourceId);
+        const movie = this.selectedMovie;
+        if (!source || !movie || !this.mediaPlayerService || this.torrentLaterSourceId) return false;
+        const button = this.elements?.torrentSourcePanel?.querySelector?.(`[data-torrent-later="${CSS.escape(sourceId)}"]`);
+        this.torrentLaterSourceId = sourceId;
+        if (button) { button.disabled = true; button.textContent = 'Ставим в загрузки…'; }
+        const identity = this.getTorrentPlaybackIdentity(movie);
+        try {
+            let fileId = null;
+            if (this.mediaPlayerService.capabilities?.playback?.fileSelection === true) {
+                const prepared = await this.mediaPlayerService.preparePlayback({ sourceId, ...identity });
+                const exact = identity.mediaType === 'tv' ? prepared.files.filter(file => file.seasonNumber === identity.seasonNumber
+                    && file.episodeNumber === identity.episodeNumber) : [];
+                fileId = identity.mediaType === 'movie'
+                    ? (prepared.files.length === 1 ? prepared.files[0].fileId : prepared.recommendedFileId)
+                    : exact.length === 1 ? exact[0].fileId : null;
+                // Which video of a release with several is not guessed: «Смотреть» asks.
+                if (!fileId) throw new Error('В раздаче несколько видео: нажмите «Смотреть», чтобы выбрать нужное.');
+            }
+            const session = await this.mediaPlayerService.createPlaybackSession({ sourceId, ...identity, fileId });
+            await this.mediaPlayerService.revokePlaybackSession(session.sessionId).catch(() => undefined);
+            this.closeTorrentPicker();
+            const { lead } = this.getTorrentSourceHeadline(source);
+            const openDownloads = () => {
+                const url = typeof chrome !== 'undefined' && chrome.runtime?.getURL ? chrome.runtime.getURL('src/pages/downloads/downloads.html') : '../downloads/downloads.html';
+                if (typeof chrome !== 'undefined' && chrome.tabs?.create) chrome.tabs.create({ url });
+                else window.open(url, '_blank', 'noopener');
+            };
+            window.Utils?.showToast?.(`Скачивается${lead && lead !== 'Качество не указано' ? ` · ${lead}` : ''}`, 'success', 5000,
+                { actionLabel: 'Все загрузки ›', onAction: openDownloads });
+            void this.refreshTorrentDownloads?.();
+            return true;
+        } catch (error) {
+            this.setTorrentSourceStatus(this.formatTorrentError(error), 'error');
+            if (button) { button.disabled = false; button.textContent = 'Скачать на потом'; }
+            return false;
+        } finally {
+            this.torrentLaterSourceId = null;
+        }
+    }
+
+    /** «Все раздачи» and back to the three; `tab` opens the saved downloads at once. */
+    setTorrentPanelView(view, { tab = null } = {}) {
+        this.torrentPanelView = view === 'all' ? 'all' : 'picks';
+        if (this.torrentPanelView === 'all') this.setTorrentPanelTab(tab === 'downloads' ? 'downloads' : 'sources');
+        this.renderTorrentSources(this.torrentSources);
+        const panel = this.elements?.torrentSourcePanel;
+        const target = this.torrentPanelView === 'all'
+            ? panel?.querySelector(tab === 'downloads' ? '#torrentTabDownloads' : '.torrent-back')
+            : panel?.querySelector('.torrent-pick__watch');
+        (target && target.getClientRects?.().length ? target : panel)?.focus?.();
+    }
+
+    /**
+     * The steps while a chosen release gets ready, centred over the picture (mockup): connect,
+     * read the release, check the codecs, prepare the first piece. It goes away once the film
+     * plays, on an error, or on «Выбрать другую раздачу» (the start goes on until another pick).
+     */
+    syncTorrentPrepCard(progress = this.latestTorrentPlaybackProgress || {}) {
+        const card = this.elements?.torrentPrepCard;
+        const panel = this.elements?.torrentSourcePanel;
+        if (!card || !panel) return;
+        const pickingFile = this.elements?.torrentFilePicker ? !this.elements.torrentFilePicker.hidden
+            : panel.querySelector?.('#torrentFilePicker')?.hidden === false;
+        const show = Boolean(this.torrentPrepSourceId) && !this.torrentPrepDismissed && !pickingFile
+            && !panel.classList.contains('is-collapsed');
+        card.hidden = !show;
+        if (panel.dataset) panel.dataset.preparing = String(show);
+        if (!show) return;
+        const state = this.torrentPlaybackSession ? this.getTorrentWorkspaceState(progress) : 'connecting';
+        const step = { connecting: 0, starting: 0, metadata: 1, probing: 2 }[state] ?? 3;
+        const names = ['Подключаемся к раздаче', 'Получаем данные раздачи', 'Проверяем кодеки', 'Готовим первый фрагмент'];
+        const steps = this.elements.torrentPrepSteps;
+        if (steps && steps.dataset.step !== String(step)) {
+            steps.dataset.step = String(step);
+            const check = window.Icons?.CHECK || '';
+            steps.replaceChildren(...names.map((name, index) => {
+                const item = document.createElement('li');
+                item.className = index < step ? 'is-done' : index === step ? 'is-now' : '';
+                item.innerHTML = index < step ? check : '<span class="torrent-prep-card__dot" aria-hidden="true"></span>';
+                item.append(index === step ? `${name}…` : name);
+                return item;
+            }));
+        }
+        const context = this.torrentActiveContext || {};
+        const { lead } = this.getTorrentSourceHeadline({ title: context.title, quality: context.quality });
+        if (this.elements.torrentPrepNote) {
+            this.elements.torrentPrepNote.textContent = [[lead !== 'Качество не указано' ? lead : '', this.formatTorrentBytes(context.sizeBytes)]
+                .filter(Boolean).join(' · '), 'загрузка пойдёт дальше сама'].filter(Boolean).join(' — ');
+        }
+    }
+
+    dismissTorrentPrep() {
+        this.torrentPrepDismissed = true;
+        this.syncTorrentPrepCard();
+        this.elements?.torrentSourcePanel?.querySelector('.torrent-pick__watch, .torrent-source-card__select')?.focus?.();
+    }
+
+    /**
+     * «Скачано 38%» under the source pill while a torrent is the source, and its small window:
+     * the copy, its progress, pause or resume, delete, the releases, all downloads.
+     */
+    syncTorrentDownloadPill() {
+        const group = this.elements?.torrentDownloadPillGroup;
+        if (!group) return;
+        const download = this.getTorrentActiveDownload?.() || null;
+        const progress = download ? this.getTorrentProgressFromDownload(download) : (this.latestTorrentPlaybackProgress || {});
+        // Only while the torrent's own video is on screen; another source hides it.
+        const active = Boolean(this.torrentActiveContext) && Boolean(this.torrentPlaybackVideo?.isConnected);
+        group.hidden = !active;
+        if (!active) {
+            this.toggleTorrentDownloadPopover?.(false);
+            this.syncHeroDownloadButton?.();
+            return;
+        }
+        const raw = Number(progress.progress);
+        const percent = Number.isFinite(raw) ? Math.max(0, Math.min(100, raw <= 1 ? raw * 100 : raw)) : null;
+        const state = this.getTorrentWorkspaceState(progress);
+        const done = percent >= 100 || state === 'complete';
+        const rate = Number(progress.downloadSpeedBytesPerSecond) > 0 ? this.formatTorrentRate(progress.downloadSpeedBytesPerSecond) : '';
+        // «Скачано 38% · 4,2 МБ/с» at the picture's top right, a filling square before it.
+        const label = state === 'paused' ? `Скачано ${Math.floor(percent || 0)}% · пауза`
+            : done ? 'Скачано полностью'
+                : percent === null ? 'Загрузка…' : [`Скачано ${Math.floor(percent)}%`, rate].filter(Boolean).join(' · ');
+        if (this.elements.torrentDownloadPillLabel) this.elements.torrentDownloadPillLabel.textContent = label;
+        this.elements.torrentDownloadPillRing?.style.setProperty('--dl', `${done ? 100 : (percent || 0).toFixed(1)}%`);
+        const context = this.torrentActiveContext || {};
+        if (this.elements.torrentDownloadPopoverFilm) {
+            this.elements.torrentDownloadPopoverFilm.textContent = this.selectedMovie?.nameRu || this.selectedMovie?.name || 'Загрузка';
+        }
+        if (this.elements.torrentDownloadPopoverTitle) {
+            const lead = this.getTorrentSourceHeadline({ title: context.title, quality: context.quality }).lead;
+            this.elements.torrentDownloadPopoverTitle.textContent = [lead === 'Качество не указано' ? '' : lead,
+                this.formatTorrentBytes(context.sizeBytes)].filter(Boolean).join(' · ');
+        }
+        if (this.elements.torrentDownloadPopoverBar) this.elements.torrentDownloadPopoverBar.style.width = `${(percent || 0).toFixed(1)}%`;
+        if (this.elements.torrentDownloadPopoverMeta) {
+            const left = this.formatTorrentTime(progress.timeRemainingSeconds);
+            this.elements.torrentDownloadPopoverMeta.textContent = state === 'paused' ? `Пауза · скачано ${Math.floor(percent || 0)}%`
+                : done ? 'Скачано полностью. Можно смотреть без интернета.'
+                    : [percent === null ? '' : `Скачано ${Math.floor(percent)}%`, rate, left && left !== '—' ? `осталось ≈ ${left}` : '']
+                        .filter(Boolean).join(' · ');
+        }
+        const pause = this.elements.torrentDownloadPopoverPause;
+        if (pause) {
+            pause.textContent = state === 'paused' ? 'Продолжить' : 'Пауза';
+            pause.disabled = !download || percent >= 100;
+        }
+        // The pill under the title names the copy: «Торрент · 2160p».
+        const pillLabel = typeof document !== 'undefined' ? document.querySelector('#sourcePopoverToggle .watch-entry-pill__label') : null;
+        const lead = this.getTorrentSourceHeadline({ title: context.title, quality: context.quality }).lead;
+        if (pillLabel && lead && lead !== 'Качество не указано') {
+            pillLabel.textContent = `Торрент · ${lead === '4K' ? '2160p' : lead}`;
+            pillLabel.dataset.torrentLabel = 'true';
+        }
+    }
+
+    /**
+     * «Скачать в 4K» beside «Смотреть» on a film's page, once MediaPlayer is ready: it names the
+     * best picture a search found for this film («Скачать в 1080p»), or just «Скачать» before one.
+     */
+    syncHeroDownloadButton() {
+        const root = this.elements?.movieDetailsContainer || (typeof document !== 'undefined' ? document : null);
+        const button = root?.querySelector?.('.hero-download-btn');
+        const movie = this.selectedMovie;
+        if (!button) return;
+        const eligible = Boolean(movie && this.mediaPlayerReady && this.isTorrentMovie(movie) && this.isTorrentAvailable?.(movie));
+        button.hidden = !eligible;
+        if (!eligible) return;
+        const key = this.getTorrentSearchKey(movie);
+        // The picker's own search wins; until it runs, a quiet search made for this label.
+        const found = this.torrentSearchKey === key
+            ? this.deduplicateTorrentSources(this.torrentSources)
+            : (this.heroTorrentPreview?.key === key ? this.deduplicateTorrentSources(this.heroTorrentPreview.sources) : []);
+        if (this.torrentSearchKey !== key && this.heroTorrentPreview?.key !== key) this.scheduleHeroTorrentPreview(movie);
+        const best = found.filter(source => this.getTorrentNumber(source.seeders, 0) >= 3)
+            .reduce((top, source) => Math.max(top, this.getTorrentQualityRank(source)), -1);
+        const names = { 4: '4K', 3: '2K', 2: '1080p', 1: '720p' };
+        const label = names[best] ? `Скачать в ${names[best]}` : 'Скачать';
+        const text = button.querySelector('.hero-download-label');
+        if (text) text.textContent = label;
+        button.setAttribute('aria-label', `${label}: выбрать торрент-раздачу`);
+        button.dataset.quality = names[best] || '';
+    }
+
+    /**
+     * One background release search per film for the hero label («Скачать в 4K»), started a
+     * moment after the page settles. It never touches the picker's state: the picker runs its
+     * own search when opened. A newer film, or a picker search, makes it stale and cancels it.
+     */
+    scheduleHeroTorrentPreview(movie) {
+        const key = this.getTorrentSearchKey(movie);
+        if (!key || this.heroTorrentPreviewTimer?.key === key) return;
+        clearTimeout(this.heroTorrentPreviewTimer?.id);
+        this.heroTorrentPreviewTimer = {
+            key,
+            id: setTimeout(() => {
+                this.heroTorrentPreviewTimer = null;
+                if (this.selectedMovie === movie) void this.prefetchHeroTorrentQuality(movie);
+            }, 1200)
+        };
+    }
+
+    async prefetchHeroTorrentQuality(movie) {
+        const key = this.getTorrentSearchKey(movie);
+        const tmdbId = this.getMediaPlayerTmdbId(movie);
+        const service = this.mediaPlayerService;
+        if (!key || !tmdbId || !service?.searchMovieSourcesIncrementally) return false;
+        if (this.heroTorrentPreview?.key === key || this.torrentSearchKey === key) return false;
+        const preview = { key, sources: [], done: false };
+        this.heroTorrentPreview = preview;
+        const args = {
+            ...this.getTorrentPlaybackIdentity(movie),
+            tmdbId,
+            title: movie.name || movie.nameRu || movie.alternativeName,
+            originalTitle: movie.nameEn || movie.originalTitle || movie.alternativeName,
+            year: movie.year
+        };
+        let jobId = null;
+        const stale = () => this.heroTorrentPreview !== preview || this.selectedMovie !== movie
+            || this.torrentSearchState?.status === 'running';
+        const cancel = () => {
+            if (jobId) void service.cancelMovieSourceSearch?.(jobId, args.tmdbId, args.mediaType)?.catch?.(() => undefined);
+            jobId = null;
+        };
+        try {
+            const result = await service.searchMovieSourcesIncrementally(args, {
+                pollIntervalMs: 800,
+                onStart: (job) => {
+                    jobId = job?.jobId || null;
+                    if (stale()) cancel();
+                },
+                onBatch: (_batch, state) => {
+                    if (stale()) { cancel(); return; }
+                    preview.sources = Array.isArray(state?.sources) ? state.sources : [];
+                    this.syncHeroDownloadButton();
+                }
+            });
+            if (stale()) return false;
+            preview.sources = Array.isArray(result?.sources) ? result.sources : preview.sources;
+            preview.done = true;
+            this.syncHeroDownloadButton();
+            return true;
+        } catch {
+            if (!stale()) preview.done = true;
+            return false;
+        }
+    }
+
+    /** The hero's «Скачать»: the player opens straight on the releases. */
+    async openHeroTorrent() {
+        const movie = this.selectedMovie;
+        if (!movie) return false;
+        if (this.playbackController) {
+            this.playbackController.setContainer(this.elements.videoContainer, this.elements.videoPlayerModal);
+            this.playbackController.setSelection({
+                kinopoiskId: movie.kinopoiskId,
+                tmdbId: movie.tmdbId || null,
+                imdbId: movie.externalId?.imdb || movie.imdbId || null,
+                title: movie.name || movie.nameRu || '',
+                mediaType: 'movie',
+                seasonNumber: null,
+                episodeNumber: null,
+                source: 'HERO_WATCH',
+                initialTimestamp: 0
+            });
+        }
+        if (this.getPlayerModal?.().isMinimized?.()) this.restorePlayer();
+        if (!this.getPlayerModal?.().isShown?.()) {
+            this.showVideoModal(movie);
+            this.videoModalMovie = movie;
+            this.populateSourceSelector();
+        }
+        return this.openTorrentPicker();
+    }
+
+    toggleTorrentDownloadPopover(force) {
+        const popover = this.elements?.torrentDownloadPopover;
+        const button = this.elements?.torrentDownloadPill;
+        if (!popover || !button) return;
+        const open = typeof force === 'boolean' ? force : popover.hidden;
+        popover.hidden = !open;
+        button.setAttribute('aria-expanded', String(open));
+    }
+
+    async handleTorrentDownloadPillAction(action) {
+        const download = this.getTorrentActiveDownload?.();
+        if (action === 'pause' && download) {
+            if (this.getTorrentWorkspaceState(this.getTorrentProgressFromDownload(download)) === 'paused') await this.resumeSavedTorrent(download.id);
+            else await this.pauseSavedTorrent(download.id);
+        } else if (action === 'delete' && download) {
+            this.toggleTorrentDownloadPopover(false);
+            await this.deleteSavedTorrent(download.id);
+        } else if (action === 'releases') {
+            this.toggleTorrentDownloadPopover(false);
+            await this.openTorrentPicker();
+        } else if (action === 'downloads') {
+            this.toggleTorrentDownloadPopover(false);
+            // Downloads open beside the film, which keeps playing here.
+            const url = typeof chrome !== 'undefined' && chrome.runtime?.getURL ? chrome.runtime.getURL('src/pages/downloads/downloads.html') : '../downloads/downloads.html';
+            if (typeof chrome !== 'undefined' && chrome.tabs?.create) chrome.tabs.create({ url });
+            else window.open(url, '_blank', 'noopener');
+        }
+        this.syncTorrentDownloadPill();
     }
 
     getMatchingTorrentDownloads(downloads = this.torrentDownloads, movie = this.selectedMovie) {
@@ -1294,6 +1796,7 @@ class MovieDetailsTorrentPanelMethods {
         pinnedSlot?.replaceChildren();
         if (pinnedSlot) pinnedSlot.hidden = true;
         const matching = this.getMatchingTorrentDownloads(downloads);
+        this.syncTorrentDownloadPill();
         const pinsCurrent = (download) => Boolean(pinnedSlot)
             && String(this.torrentActiveContext?.downloadId || '') === String(download.id);
         if (!matching.some(download => !pinsCurrent(download))) {
@@ -1655,6 +2158,8 @@ class MovieDetailsTorrentPanelMethods {
             sizeBytes: source.sizeBytes
         });
         this.cancelActiveTorrentSearch();
+        this.torrentPrepSourceId = sourceId;
+        this.torrentPrepDismissed = false;
         // The list stays usable while connecting: picking another release supersedes
         // this attempt through the playback generation, so a slow swarm cannot trap the panel.
         this.torrentSelectedSourceId = sourceId;
@@ -1709,6 +2214,7 @@ class MovieDetailsTorrentPanelMethods {
         } catch (error) {
             if (!isCurrent()) return false;
             this.torrentStartingFileId = null;
+            this.torrentPrepSourceId = null;
             this.syncTorrentFilePicker();
             this.torrentSelectedSourceId = null;
             this.renderTorrentSources(this.torrentSources);
@@ -1914,7 +2420,9 @@ class MovieDetailsTorrentPanelMethods {
         if (Object.keys(progress).length) this.latestTorrentPlaybackProgress = progress;
         else progress = this.latestTorrentPlaybackProgress || {};
         this.syncTorrentVideoTimeline(this.torrentPlaybackVideo, progress);
+        this.syncTorrentPrepCard(progress);
         const activeDownload = this.getTorrentActiveDownload();
+        this.syncTorrentDownloadPill();
         if (activeDownload) {
             this.renderTorrentDownloads(this.torrentDownloads);
             status.hidden = true;
@@ -2132,6 +2640,16 @@ class MovieDetailsTorrentPanelMethods {
             controller.attachExternalVideo(video, { providerId: MOVIE_DETAILS_TORRENT_SOURCE, selection: controller.getSelection() });
         }
         this.syncTorrentVideoTimeline(video, this.latestTorrentPlaybackProgress || {});
+        // The releases cover the picture while one is chosen and prepared; once the film plays
+        // they step aside (the search and the monitoring go on) and the pill shows the download.
+        const stepAside = () => {
+            if (this.torrentPlaybackVideo !== video) return;
+            this.elements?.torrentSourcePanel?.classList.add('is-collapsed');
+            this.torrentPrepSourceId = null;
+            this.syncTorrentPrepCard();
+            this.syncTorrentDownloadPill();
+        };
+        video.addEventListener('playing', stepAside, { once: true });
         this.applyTorrentTrackSnapshot(video);
         void this.refreshTorrentTracks();
         const updateAvailability = () => this.updateTorrentPlaybackAvailability(video);
@@ -2156,10 +2674,12 @@ class MovieDetailsTorrentPanelMethods {
         this.torrentPlaybackStartTimer = null;
         if (this.torrentPlaybackVideoCleanup) {
             this.torrentPlaybackVideoCleanup();
+            this.syncTorrentDownloadPill?.();
             return;
         }
         this.torrentPlaybackVideo = null;
         this.torrentPlaybackAvailableDurationSeconds = null;
+        this.syncTorrentDownloadPill?.();
     }
 
     disposeTorrentPlaybackVideo() {
