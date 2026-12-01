@@ -1,5 +1,11 @@
 export const whatsNew = [
     {
+        id: '1.5.15', version: '1.5.15', date: '2026-12-02', skipAnnouncement: true,
+        highlights: [
+            { id: 'mediaplayer-downloads', title: { ru: 'Медиаплеер обновлён', en: 'The media player is updated' }, text: { ru: 'Фильм можно скачать на потом без запуска плеера, а в «Загрузках» видно свободное место на диске и сколько дней фильм ещё хранится.', en: 'A film can be downloaded for later without starting the player, and Downloads shows the free disk space and how many days a film stays.' } }
+        ]
+    },
+    {
         id: '1.5.14', version: '1.5.14', date: '2026-12-02',
         highlights: [
             { id: 'kinozal-player', title: { ru: 'Новый плеер «Кинозал»', en: 'A new player' }, text: { ru: 'Окно плеера теперь сама картинка: название, серии, источник и «Вместе» лежат поверх неё и прячутся во время просмотра. Все настройки собраны в одной панели, а «Свернуть» оставляет фильм в маленьком окне в углу.', en: 'The player window is now the picture itself: the title, episodes, source and watch room sit over it and fade while you watch. All settings are in one panel, and minimizing keeps the film playing in a small corner window.' } },

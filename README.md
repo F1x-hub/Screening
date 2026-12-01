@@ -11,7 +11,7 @@ the extension follow the language chosen in its settings.
 
 <p>
   <img src="https://img.shields.io/badge/MANIFEST-V3-1687c9?style=flat-square&logo=googlechrome&logoColor=white" alt="Manifest V3">
-  <img src="https://img.shields.io/badge/VERSION-1.5.14-69b500?style=flat-square" alt="Version 1.5.14">
+  <img src="https://img.shields.io/badge/VERSION-1.5.15-69b500?style=flat-square" alt="Version 1.5.15">
   <img src="https://img.shields.io/badge/JAVASCRIPT-ES6%2B-f0d000?style=flat-square&logo=javascript&logoColor=111827" alt="JavaScript ES6+">
   <img src="https://img.shields.io/badge/VANILLA-ES6%2B-e2c400?style=flat-square" alt="Vanilla ES6+">
   <img src="https://img.shields.io/badge/AUTHOR-FIX-f47721?style=flat-square" alt="Author Fix">
@@ -475,6 +475,20 @@ MIT
 Release entries are intentionally collapsed to keep this page readable.
 The extension manifest is the source of truth for the Chrome build version; `package.json`
 keeps npm-compatible three-component semver metadata.
+
+<details>
+<summary><strong>1.5.15</strong> — MediaPlayer Suite 0.1.9: downloads for later, disk space and days kept</summary>
+
+### Features
+
+- MediaPlayer Suite 0.1.9 ships with this release and turns on what 1.5.14 prepared for it: «Скачать
+  на потом» starts a download directly instead of opening and closing a playback session, the
+  Downloads page shows «свободно N ГБ» and the whole disk in its storage bar, and finished films
+  say «хранится ещё N дней», counted from their last opening. Checked by MediaPlayer's tests,
+  typecheck, lint and its bundle and installer builds; the update itself on an installed Suite
+  was not checked before release.
+
+</details>
 
 <details>
 <summary><strong>1.5.14</strong> — the «Кинозал» player, skipping openings and credits, rating at the credits, torrents and downloads redesigned, «Новости», «Прокат», a new navigation bar and 3D games</summary>

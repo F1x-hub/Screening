@@ -1,6 +1,6 @@
 {
   "name": "movie-rating-extension",
-  "version": "1.5.14",
+  "version": "1.5.15",
   "description": "Rate and discover movies with community ratings and Kinopoisk integration",
   "main": "popup.js",
   "scripts": {

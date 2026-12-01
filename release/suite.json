@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "version": "0.1.8",
+  "version": "0.1.9",
   "apiMajor": 1,
-  "buildId": "5050887b43c1dced78e854ab8fc35afb2a9a7e6801e6c2d922a0f9a75f742862",
-  "sha256": "b488887d510c4d9e767a256dc6fe0e38e0d696178d7369e9be91ef9da306a565",
-  "size": 485268791,
-  "stagingTag": "suite-v0.1.8",
+  "buildId": "16755fbe527ba892f7f438028319088a675ea76ee498de27c637c1168ebf1e6e",
+  "sha256": "7629e4c1c2967970e2a7a6b009bb753d9158b2dff00ccad7e22795b47c5f0ae1",
+  "size": 485281530,
+  "stagingTag": "suite-v0.1.9",
   "assetName": "MediaPlayerSuiteSetup.exe"
 }
