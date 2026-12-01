@@ -476,6 +476,20 @@ Release entries are intentionally collapsed to keep this page readable.
 The extension manifest is the source of truth for the Chrome build version; `package.json`
 keeps npm-compatible three-component semver metadata.
 
+<details open>
+<summary><strong>Unreleased</strong></summary>
+
+### Fixes
+
+- An extension update that arrives while MediaPlayer or the update helper is being updated no
+  longer fails with «Ошибка обновления» (`UPDATE_BLOCKED`). Settings and the popup say «Сейчас
+  обновляется медиаплеер. Расширение обновится до версии N сразу после него», the extension checks
+  again every minute and installs by itself once the component is done; before, it waited for a
+  manual «Проверить обновления». A status read during the wait no longer turns it into the
+  «succeeded» of the previous update.
+
+</details>
+
 <details>
 <summary><strong>1.5.15</strong> — MediaPlayer Suite 0.1.9: downloads for later, disk space and days kept</summary>
 

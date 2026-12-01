@@ -1575,10 +1575,17 @@ document.addEventListener('DOMContentLoaded', async () => {
         const version = state.availableVersion || state.currentVersion || '';
         const setupRequired = state.configured === false || status === 'setup_required';
         const pending = ['installing', 'queued', 'downloading', 'replacing'].includes(status);
+        // A component update holds the extension update back: a wait, not an error.
+        const waitingText = status === 'waiting_for_component'
+            ? i18n.get(`settings.updates.waiting_for_component_${state.waitingComponent?.componentId === 'updater' ? 'updater' : 'mediaPlayerSuite'}`)
+                .replace('{version}', version)
+            : '';
 
         if (extensionUpdateStatus) {
             extensionUpdateStatus.textContent = setupRequired
                 ? i18n.get('settings.updates.setup_required')
+                : waitingText
+                    ? waitingText
                 : pending || status === 'awaiting_confirmation'
                     ? i18n.get('settings.updates.install_latest_started').replace('{version}', version)
                     : state.availableVersion
@@ -1594,6 +1601,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             extensionUpdateInstallStatus.textContent = russian
                 ? 'Не удалось проверить обновления. Проверьте интернет и доступ к GitHub, затем повторите попытку. Подробности — в журнале обновлений.'
                 : 'Could not check for updates. Check your connection and access to GitHub, then retry. Export diagnostics for details.';
+        } else if (waitingText) {
+            extensionUpdateInstallStatus.hidden = false;
+            extensionUpdateInstallStatus.textContent = waitingText;
         } else if (status === 'awaiting_confirmation') {
             extensionUpdateInstallStatus.hidden = false;
             extensionUpdateInstallStatus.textContent = i18n.get('settings.updates.install_latest_restarting')
@@ -2204,7 +2214,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                     }
                 }
 
-                if (extensionUpdateInstallStatus) {
+                if (extensionUpdateInstallStatus && result.status === 'waiting_for_component') {
+                    // renderExtensionUpdateState below says what it waits for.
+                } else if (extensionUpdateInstallStatus) {
                     const messageKey = result.status === 'up_to_date'
                         ? 'settings.updates.install_latest_up_to_date'
                         : result.status === 'setup_required'

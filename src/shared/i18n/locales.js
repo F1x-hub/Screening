@@ -1456,6 +1456,8 @@ export const locales = {
                 playback_confirm_button: "Yes, update",
                 install_latest_declined: "Update postponed. Playback can continue.",
                 install_latest_in_progress: "Another update installation is already in progress.",
+                waiting_for_component_mediaPlayerSuite: "The media player is updating now. Version {version} of the extension installs right after it.",
+                waiting_for_component_updater: "The update helper is updating now. Version {version} of the extension installs right after it.",
                 install_latest_recovery_required: "The previous update needs recovery. Restart the computer and try again.",
                 install_latest_failed: "Could not start the latest release installation.",
                 install_latest_up_to_date: "You already have the latest version.",
@@ -3387,7 +3389,9 @@ export const locales = {
                 title: "Update Available",
                 version: "New version ready",
                 btn: "Update",
-                dismiss: "Dismiss update"
+                dismiss: "Dismiss update",
+                waiting_mediaPlayerSuite: "Waiting for the media player to update",
+                waiting_updater: "Waiting for the update helper to update"
             },
             header: {
                 title: "Screening",
@@ -5101,6 +5105,8 @@ export const locales = {
                 playback_confirm_button: "Да, обновить",
                 install_latest_declined: "Обновление отложено. Воспроизведение может продолжаться.",
                 install_latest_in_progress: "Другая установка обновления уже выполняется.",
+                waiting_for_component_mediaPlayerSuite: "Сейчас обновляется медиаплеер. Расширение обновится до версии {version} сразу после него.",
+                waiting_for_component_updater: "Сейчас обновляется помощник обновлений. Расширение обновится до версии {version} сразу после него.",
                 install_latest_recovery_required: "Предыдущее обновление требует восстановления. Перезагрузите компьютер и повторите попытку.",
                 install_latest_failed: "Не удалось начать установку последнего релиза.",
                 install_latest_up_to_date: "У вас уже установлена последняя версия.",
@@ -7086,7 +7092,9 @@ export const locales = {
                 title: "Доступно обновление",
                 version: "Новая версия готова",
                 btn: "Обновить",
-                dismiss: "Закрыть уведомление об обновлении"
+                dismiss: "Закрыть уведомление об обновлении",
+                waiting_mediaPlayerSuite: "Ждёт обновления медиаплеера",
+                waiting_updater: "Ждёт обновления помощника обновлений"
             },
             header: {
                 title: "Сеанс",

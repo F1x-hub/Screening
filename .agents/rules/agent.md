@@ -1406,7 +1406,11 @@ checklist; `npm run test:visual-design` enforces much of it.
   metadata download, not the install of a release already found. Diagnostics exclude metadata
   bodies, signatures and signed URL query parameters. Component checks use the separately signed
   `components.json`; a component's `recovery_required` never blocks extension updates, and an
-  absent Suite is installed only on an explicit request.
+  absent Suite is installed only on an explicit request. While the host runs a component worker
+  it refuses the extension's `apply` (`UPDATE_IN_PROGRESS`); that is a queue, not a failure:
+  `UpdateService` records `waiting_for_component`, retries on `checkUpdatesSafeRetry` every
+  minute and installs once the worker is done. `syncNativeOperation` must not replace that wait
+  with the host's finished journal of an earlier extension update.
 - `MovieListSetup.exe` is the single download. The Hub (WebView2 on a private origin) reuses the
   extension's `theme.css` and `tokens.css`, and `HubPrompt` loads from Navigation, never in the
   popup. Release steps are in `docs/UPDATER_RELEASE.md`.

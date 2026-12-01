@@ -1104,7 +1104,7 @@ class PopupManager {
     }
 
     renderUpdateState(state, settings = {}) {
-        if (['failed', 'check_failed', 'up_to_date', 'idle', 'succeeded', 'waiting_for_safe_moment']
+        if (['failed', 'check_failed', 'up_to_date', 'idle', 'succeeded', 'waiting_for_safe_moment', 'waiting_for_component']
             .includes(state?.status)) {
             // A native operation can fail after the popup's original click has
             // returned. Release the local guard so Retry/Update works again.
@@ -1222,11 +1222,14 @@ class PopupManager {
             // Keep the action available so the user can explicitly confirm an
             // update from the popup instead of being forced to wait for the
             // next automatic retry.
-            const busy = ['installing', 'awaiting_confirmation'].includes(status);
+            // Waiting for a component update: the extension installs by itself right after it.
+            const busy = ['installing', 'awaiting_confirmation', 'waiting_for_component'].includes(status);
             versionEl.textContent = `${i18n.get('popup.update.version')} ${version}`;
             if (statusEl) {
                 statusEl.textContent = status === 'installing'
                     ? (i18n.currentLocale === 'ru' ? 'Установка…' : 'Installing…')
+                    : status === 'waiting_for_component'
+                        ? i18n.get(`popup.update.waiting_${state.waitingComponent?.componentId === 'updater' ? 'updater' : 'mediaPlayerSuite'}`)
                     : status === 'waiting_for_safe_moment'
                         ? (needsPlaybackConfirmation
                             ? (i18n.currentLocale === 'ru' ? 'Нужно подтверждение' : 'Confirmation required')

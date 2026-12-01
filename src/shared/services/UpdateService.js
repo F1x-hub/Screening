@@ -25,6 +25,7 @@
     const OPERATION_ALARM = 'checkUpdateOperation';
     const CHECK_INTERVAL_MINUTES = 360;
     const RETRY_DELAY_MINUTES = 30;
+    const COMPONENT_WAIT_MINUTES = 1;
     const HOST_PROTOCOL_VERSION = 1;
     const MIN_SUPPORTED_UPDATER_VERSION = '1.1.1';
     const OPERATION_STATUSES = new Set([
@@ -210,6 +211,30 @@
     function isComponentOperationPending(state) {
         return Object.values(state?.components || {}).some(item =>
             ['queued', 'downloading', 'replacing', 'installing', 'verifying'].includes(item?.status));
+    }
+
+    // A component (MediaPlayer Suite or the updater) that the host is installing
+    // right now. The host refuses an extension update meanwhile (UPDATE_IN_PROGRESS);
+    // that is a queue, not a failure.
+    function runningHostComponent(hostStatus) {
+        const operation = hostStatus?.componentOperation;
+        return COMPONENT_IDS.includes(operation?.componentId)
+            && ['queued', 'downloading', 'replacing', 'installing', 'verifying'].includes(operation.status)
+            ? operation : null;
+    }
+
+    // Waits for that component and retries the extension update every minute
+    // (handleAlarm), instead of reporting UPDATE_BLOCKED.
+    function waitForComponent(operation) {
+        chrome.alarms.create(SAFE_RETRY_ALARM, { delayInMinutes: COMPONENT_WAIT_MINUTES });
+        return writeState({
+            status: 'waiting_for_component',
+            waitingComponent: { componentId: operation.componentId, version: operation.version || null },
+            nextCheckAt: now() + COMPONENT_WAIT_MINUTES * 60 * 1000,
+            errorCode: null,
+            errorMessage: null,
+            playbackReasons: []
+        });
     }
 
     function createOperationAlarm() {
@@ -489,9 +514,9 @@
                     // tried on every service-worker start instead of waiting for
                     // the next download.
                     if (options.interactive !== true && settings.autoUpdateEnabled && !isDeferred(state)
-                        && ['available', 'deferred'].includes(state.status)
-                        && state.availableVersion && state.metadata && state.signature
-                        && !isComponentOperationPending(state)) {
+                        && ['available', 'deferred', 'waiting_for_component'].includes(state.status)
+                        && state.availableVersion && state.metadata && state.signature) {
+                        // applyUpdate waits for a component the host is installing.
                         return applyUpdate({ automatic: true });
                     }
                     return state;
@@ -557,7 +582,6 @@
                 }
 
                 if (settings.autoUpdateEnabled && !isDeferred(nextState) && options.interactive !== true) {
-                    if (isComponentOperationPending((await readState()).state)) return (await readState()).state;
                     return applyUpdate({ automatic: options.interactive !== true });
                 }
                 return nextState;
@@ -676,7 +700,10 @@
         }
         // A completed legacy extension journal must not cancel polling for a
         // concurrently running component worker.
-        if (isComponentOperationPending((await readState()).state)
+        // Neither may an extension update waiting for that worker be turned into
+        // the old journal's "succeeded".
+        const current = (await readState()).state;
+        if ((isComponentOperationPending(current) || current.status === 'waiting_for_component')
             && !isOperationPending(operation) && operation.status !== 'awaiting_confirmation') return response;
         const { state } = await readState();
         if (state.operationId && state.operationId !== operation.operationId) return response;
@@ -789,6 +816,8 @@
                     errorMessage: null
                 });
             }
+            const component = runningHostComponent(hostStatus);
+            if (component) return waitForComponent(component);
         } catch (error) {
             return writeState({ status: 'setup_required', errorCode: 'SETUP_REQUIRED', errorMessage: error.message });
         }
@@ -852,6 +881,9 @@
                         errorMessage: null
                     });
                 }
+                // A component update started between the status check and apply.
+                const component = runningHostComponent(response);
+                if (component) return waitForComponent(component);
             }
             return writeState({
                 status: 'failed',
@@ -1159,6 +1191,18 @@
     async function handleAlarm(alarm) {
         if (![CHECK_ALARM, SAFE_RETRY_ALARM, OPERATION_ALARM].includes(alarm?.name)) return;
         const { state } = await readState();
+        if (state.status === 'waiting_for_component') {
+            const hostStatus = await getNativeStatus().catch(() => null);
+            if (hostStatus) await syncComponentOperation(hostStatus).catch(() => {});
+            const component = runningHostComponent(hostStatus);
+            if (component) {
+                await waitForComponent(component);
+                return;
+            }
+            // The component is done: install the extension update it held back.
+            await applyUpdate({ automatic: true });
+            return;
+        }
         if (state.deferredUntil && state.deferredUntil <= now()) {
             await writeState({ deferredUntil: 0 });
         }
