@@ -507,7 +507,27 @@ keeps npm-compatible three-component semver metadata.
   quality the source reports (Rutube's playlist) or showed before for this title, and a signal
   from this title's search (found, how fast, failures) plus the week's source metrics. A
   «Запомнить выбор для этого сериала» switch under the settings stops or resumes keeping the
-  title's dub and quality.
+  title's dub and quality. Sources now tell their quality before playing where the source
+  itself says so (Alloha's player page, HDRezka's streams, Rutube's playlist; Collaps mirrors
+  and Veoveo only after a first showing), the signal sets them apart by search speed, that
+  check, known quality, past showings and the week's metrics, and the pill reads «Alloha ·
+  2160p».
+- Films know their end credits: the bar splits into «фильм / титры» and the time says «до
+  титров 1:17:00». The start comes from TheIntroDB when it has the film (trying `tmdb_id` and
+  falling back to `imdb_id` on a miss); otherwise the player locates credits automatically in the
+  film's last 15% once playback settles (via a one-shot background binary search on the preview
+  decoder plus live playback confirmation, recognizing both sparse and dense multi-column
+  monochrome scrolling credits) and caches the boundary per title and video length. Where a
+  source's picture cannot be read, nothing is guessed. Hovering over the timeline in both series
+  and films now labels the hovered chapter above the timestamp («Заставка» / «Опенинг»,
+  «Пересказ», «Серия» / «Фильм», «Титры» / «Эндинг»).
+- Rate a film or series episode directly inside the player when credits begin (or near the end
+  when no credits boundary is known, and after seeking straight into film credits), without
+  leaving playback: films show an «Оценить произведение» card (1–10 quick rating plus a button to
+  open the full review dialog over the player) and series show an «Оценить серию» card connected
+  to the per-episode rating service. The card adapts to fullscreen with an inline bar, lifts above
+  the auto-next countdown so the two never overlap, closes on Escape before the player modal, and
+  stays hidden for guests, broadcasts, unreleased episodes and already-rated items.
 - The player window is now «Кинозал»: the dialog is the picture itself, with no header or source
   bar above it. The title, the episode switch («‹ Сезон 3, серия 2 ›», which opens the episode
   list) and the source pill («Collaps ▾», with the torrent and the page's dub choice in its list)
@@ -533,7 +553,8 @@ keeps npm-compatible three-component semver metadata.
   filters; preparation is a card of four steps in the picture. «Все раздачи» lists releases as
   cards: a quality square, the release type, language and tracker, size, a seeders bar and its
   own «Смотреть»; the saved downloads moved behind «Уже скачано (N) ›». «Скачать на потом» on a
-  card starts the download without playing it; with MediaPlayer 0.1.9 it asks MediaPlayer to
+  card starts the download without playing it; the torrent card in the source list names the
+  best quality found («До 4K, начнётся почти сразу»); with MediaPlayer 0.1.9 it asks MediaPlayer to
   start the download directly instead of opening and closing a playback session.
 - Downloads page with MediaPlayer 0.1.9: «свободно N ГБ» and the whole disk in the storage bar
   (downloads, other files, what is still to download, free space), «Загрузки N ГБ» in the
@@ -622,6 +643,10 @@ keeps npm-compatible three-component semver metadata.
   with a switch for each group. The feed follows them: a story told in both languages leads with
   the copy `preferLang` picks (its outlet, headline, teaser, picture and time), and blogs and promo
   posts appear only once turned on.
+- «Новости»: the feed's settings open on the page itself, in a panel on the right (the whole
+  screen on a phone) with the same blocks as Settings → «Новости». A change reaches the feed at
+  once and is saved to the profile without «Сохранить»; Esc or a press outside closes the panel
+  and focus returns to its button. Settings → «Новости» stays and shows changes made on the page.
 - Mini-games moved from a dialog to a page of their own, «Мини-игры» (`src/pages/games/`), which
   the bar's games button and its phone-menu copy now open. The page is a catalogue in three groups
   (Salvo, Battleship and chess, which keep their own pages; the arcade games; the film games) with
@@ -770,12 +795,29 @@ keeps npm-compatible three-component semver metadata.
 
 ### Fixes
 
-- Alloha plays series episodes in Chrome 158 again. Its stream CDN answers 403 to the exact
-  User-Agent every Chrome 158 on Windows sends («Chrome/158.0.0.0»), so the player retried its
-  mirrors forever and the controls flickered between play and pause. The background now sends
-  Chrome's own full version («158.0.x.y») on requests Allplay frames make to the CDN only (the
-  player's server ties its session to the original string), with host permissions for
-  `userplay.live`, `play-revers.live` and `reserve-stream.com`.
+- Alloha, KinoGo and Ex-FS play reliably without 403 reload loops or seek lockups. Session rule
+  5080 (`providerUserAgent.js`) now rewrites Chrome 158's reduced UA to standard reduced
+  `Chrome/157.0.0.0` on external Allplay CDN requests (passing `userplay.live`, `play-revers.live`
+  and `reserve-stream.com` without triggering non-zero build rejections, and clearing automatically
+  on Chrome 159+); when every Allplay mirror still returns 403 and wraps around,
+  `provider-ad-guard.js` stops the loop and fails over cleanly (and unmounts dead frames on
+  terminal failure). `BaseParserService.renderPlayer` and `PlayerSources.getSourceProbeJob` skip
+  known-failed `.ws` balancer embeds when a healthy embed exists (`stravers.live`, `stloadi.live`,
+  `cinemar.cc`), and `KinogoParser` ranks `kinogo.my` ahead of the unreachable `kinogo.gg` mirror.
+- Fixed seek stalls and quality rounding across provider players: `provider-buffer-keeper.js` now
+  leaves Allplay's `hls.js` MSE buffers alone instead of blocking 4K seek flushes;
+  `PlayerGhostPreview` immediately cancels background thumbnail/credits work on main-video seek
+  (with an 8 s cooldown and gentler 1.5 s remote pacing); `provider-ad-guard.js` recovers stalled
+  Allplay seeks via `hls.startLoad` / `hls.recoverMediaError`; and `SourceQualityMemory` plus
+  `player-cleaner.js` snap odd-pixel wide encodes (such as 3841×1608) to standard height rungs so
+  the pill shows `2160p` instead of `2161p`.
+- Fixed player, modal and MediaPlayer defects: scoped `<video>` listeners in `player-cleaner.js`
+  to prevent `[SkipError]` stale-video warnings when switching extension-page sources (such as
+  HDRezka to Rutube); propagated non-numeric source quality labels (`WEB-DL`, `WEBRip`) into the
+  player's Settings → «Источник» menu; fixed light-theme white-on-white text in «Кинозал»'s
+  auto-next prompt; raised `RatingDialog`'s overlay z-index above `#videoPlayerModal`; and used
+  `isTorrentAvailable()` in `WatchEntryPage` so TV series with MediaPlayer television support
+  keep the torrent entry card and fallback action.
 - A source that opens but never sends its video now says which source and, for a series, which
   episode it lacks («Alloha» не отдаёт серию S2E5…), and that another source may have it, instead
   of a bare «видео так и не запустилось».
@@ -790,6 +832,9 @@ keeps npm-compatible three-component semver metadata.
 - Home page: a card with a long genre line («Невероятные приключения ДжоДжо») no longer
   widens its column and stretches the whole row; the line ends with an ellipsis and all
   six cards keep one width.
+- «Новости»: switching off a language (or anything else) in Settings now reaches an open
+  «Новости» tab at once, and that tab no longer undoes it: its item menu and the fold of
+  «Главное» used to save the tab's own older copy of the settings, bringing English news back.
 - Admin «Оценки каталога» now works on ratings, one row each, instead of one page of cached
   films that showed only the latest rating. Search (film, ID, user, e-mail or comment), the user
   list (now filled, with counts) and «Показать» (all / with text / with a review / without text)

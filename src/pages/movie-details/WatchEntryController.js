@@ -107,9 +107,13 @@
         /** «Скачать через торрент», or «Сменить раздачу» while a torrent plays: a card under the sources. */
         renderTorrentCard(isTorrent) {
             const title = isTorrent ? 'Сменить раздачу' : 'Скачать через торрент';
-            const hint = isTorrent ? 'Загрузка этой не пропадёт' : 'Фильм начнёт играть почти сразу';
-            if (this.torrent.dataset.title === title) return;
+            // The best picture the film page's background release search found («До 4K, начнётся почти сразу»).
+            const best = this.doc.querySelector('.hero-download-btn')?.dataset.quality || '';
+            const hint = isTorrent ? 'Загрузка этой не пропадёт'
+                : best ? `До ${best}, начнётся почти сразу` : 'Фильм начнёт играть почти сразу';
+            if (this.torrent.dataset.title === title && this.torrent.dataset.hint === hint) return;
             this.torrent.dataset.title = title;
+            this.torrent.dataset.hint = hint;
             const icons = global.Icons || {};
             this.torrent.innerHTML = `<span class="watch-source-torrent__icon">${icons.DOWNLOADS || ''}</span><b></b><small></small><span class="watch-source-torrent__chevron">${icons.CHEVRON_RIGHT || ''}</span>`;
             this.torrent.querySelector('b').textContent = title;
@@ -124,6 +128,7 @@
                 .map(node => node.textContent).join('').trim();
         }
         open(last = false) {
+            if (this.cinema) this.renderTorrentCard(this.lastValue === 'mediaplayer:torrent');
             this.popover.hidden = false;
             this.align();
             this.toggle.setAttribute('aria-expanded', 'true');

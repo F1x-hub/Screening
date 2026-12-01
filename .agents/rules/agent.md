@@ -602,6 +602,35 @@ checklist; `npm run test:visual-design` enforces much of it.
   Each item carries `quality` and `signal` (0–4) from the pill buttons' `data-quality` and
   `data-signal` (`PlayerSources.refreshSourceButtonStates`); never invent either: search
   results report no quality except Rutube, the rest comes from `SourceQualityMemory`.
+- Source quality before playing: the source's own answer first (`probeSourceQualities`, one
+  light request per provider, cached per title for 6 hours in `movieExtension.sourceProbeV1`),
+  then `SourceQualityMemory`, else empty. Collaps mirrors answer only their frame and Veoveo
+  hides playlists behind its API, so neither has a quality before playing. The HDRezka probe is
+  skipped while HDRezka plays (its player reports the quality; a second streams request broke
+  `tests/hdrezkaProviderBrowser.cjs`). Signal rules: the comment on `getSourceSignal`.
+- Film credits and in-player rating cards: for a film `answerSkipSegmentsRequest` replies
+  `{ episodic: true, film: true, episodeKey: 'film:<kinopoiskId>' }` (for `OPAQUE` sources
+  `episodic: false, film: true`, so timeline chapters stay off while near-end rating still works);
+  `SkipSegmentsService.getFilmSegments` reads what the player found, then TheIntroDB trying
+  `tmdb_id` and falling back to `imdb_id` on miss (no length to compare: only the second-half and
+  30-minute bounds apply; a film's intro is not a chapter). When no DB entry exists, the frame
+  finds credits in the last 15% for videos > 600 s in two ways: (1) a one-shot background binary
+  search via `GhostPlayer` (`shouldProbeCredits` / `_inspectCreditsFrame`, ~8–9 probes once the
+  film plays steadily with `FILL_MIN_AHEAD_S = 12` s buffered, paused immediately on seek/hover)
+  and (2) live playback sampling (`probeCredits`, 64×36 canvas once a second, 12 s after a film
+  frame -> `PLAYER_CREDITS_DETECTED { filmKey, start, duration }`, kept in
+  `skipSegments:v1:detected:film:<id>`, up to four lengths, ±20 s; seeking straight into credits
+  for 6 s activates the rating card and «Титры» status without saving a late start time).
+  `PlayerSkipControls.looksLikeCredits` matches both sparse and dense pure-monochrome white-on-black
+  rolling credits (`median < 16 && avgChroma < 3 && near >= 0.68 && bright <= 0.30`).
+  `PlayerSkipControls.shouldOfferRating` triggers `#playerRatingPrompt` (windowed, lifted above
+  `#playerAutoNextPrompt` via `:has()`) and `.player-rating-inline` (fullscreen only) at credits,
+  detected credits, near-end fallback (6% capped at 5 min for films, 8% capped at 2 min for
+  episodes) or `ended`, reusing `saveRating` / `RatingDialog` for films and `rateEpisodeByNumbers`
+  (`SeriesEpisodeRatingService`) for episodes; signed-out users, broadcasts, unreleased episodes,
+  and already-rated titles/episodes are never prompted. Dark scenes give single credit-like
+  frames, hence the run length / verification probe; a cross-origin video without CORS leaves
+  detection off. Tests: `tests/playerSkipSegments.test.cjs`, `tests/playerInPlayerRatingAndEmbeds.test.cjs`.
 - «Запомнить выбор»: `watchPrefs_<kinopoiskId>.rememberOff` (`WatchPreferences.remembers`,
   `patch({ remember })`); while off, dub and quality are neither applied nor written, old ones
   stay. The frame asks with `PLAYER_SOURCE_LIST_REQUEST`, the host answers
@@ -633,11 +662,22 @@ checklist; `npm run test:visual-design` enforces much of it.
 ### Sources and lifecycle
 
 - Alloha's stream CDN (`userplay.live`, `play-revers.live`, `reserve-stream.com`, links from
-  `theatre.stravers.live/bnsi/movies/<id>`) refuses the exact reduced User-Agent of Chrome 158 on
-  Windows and needs `Origin: https://theatre.stravers.live`. `src/background/providerUserAgent.js`
-  sets session rule 5080: Chrome's full version on requests Allplay frames make to other hosts.
-  Never widen it to the player's own hosts (`/bnsi/movies` answers 404 to a changed User-Agent),
-  and a new CDN host needs a `host_permissions` entry or `modifyHeaders` silently does nothing.
+  `theatre.stravers.live/bnsi/movies/<id>`) rejects both Chrome 158's reduced UA (`Chrome/158.0.0.0`,
+  on some `userplay.live` edges) and non-zero full build strings (`Chrome/158.0.8127.38`, on
+  `r506.userplay.live`, `play-revers.live` and `reserve-stream.com`), and needs
+  `Origin: https://theatre.stravers.live`. `src/background/providerUserAgent.js` sets session rule
+  5080 ONLY on Chrome 158: rewrites reduced `Chrome/158.0.0.0` to standard reduced
+  `Chrome/157.0.0.0` on external CDN requests from `PLAYER_DOMAINS` (excluding `PLAYER_DOMAINS`
+  itself because `/bnsi/movies` answers 404 to a changed UA), and clears the rule automatically on
+  Chrome 159+. A new CDN host needs a `host_permissions` entry or `modifyHeaders` silently does
+  nothing. When every Allplay mirror still returns 403 and wraps around, `provider-ad-guard.js`
+  (`watchAllplayForbiddenLoop`) stops playback and dispatches `movie-extension-source-blocked` ->
+  `player-cleaner` `PLAYER_SOURCE_STATE (reason: cdn-forbidden)` so `WatchEntryPage` fails over
+  immediately and `PlayerSources.silenceDeadPlayerFrame` removes the looping iframe on terminal
+  failure. `provider-ad-guard.js` (`watchAllplaySeekRecovery`) also nudges `hls.startLoad` at 4 s
+  and `hls.recoverMediaError()` at 9 s when an Allplay video stalls after a seek.
+  `BaseParserService.renderPlayer` and `PlayerSources.getSourceProbeJob` skip known-failed `.ws`
+  balancer embeds when a healthy embed exists (`BalancerDomains.isKnownFailedUrl`).
   To find such a cause, compare the frame's requests with the same URL fetched from Node
   (`fetch` lets you set `User-Agent`/`Origin`) before blaming the provider.
 - `getPlayerType()` is a preference, not a filter. Sources stay in `WatchSourcePolicy` order, deduplicated
@@ -804,9 +844,10 @@ checklist; `npm run test:visual-design` enforces much of it.
   watcher (`_movieExtensionStopStallWatch`).
 - `SourceQualityMemory` (`chrome.storage.local` `sourceQualityV1`, at most 200 entries, 30 days)
   keeps per title (Kinopoisk ID; a series as a whole) and provider the highest height that played
-  after 20 s of plain watching (width × 9/16 for wide films). Provider frames report it with
-  `PLAYER_PLAYBACK_QUALITY { height }` from `player-cleaner`; extension-owned videos are watched in
-  `observePlayerMetrics`. It never leaves the computer.
+  after 20 s of plain watching (width × 9/16 for wide films, snapped within ±12 px to standard
+  rungs `[144..4320]` on both write and read so 3841×1608 reports `2160p`, never `2161p`).
+  Provider frames report it with `PLAYER_PLAYBACK_QUALITY { height }` from `player-cleaner`;
+  extension-owned videos are watched in `observePlayerMetrics`. It never leaves the computer.
   Redirects are refused except for pieces inside a host in `UrlPolicy.REDIRECTING_HOSTS`.
   Provider streams use the `bounded` policy (expired 401/403/404/410 manifests fail at once and
   `BaseParserService` swaps in the next compatible source); torrents use `persistent`. A handled
@@ -832,15 +873,19 @@ checklist; `npm run test:visual-design` enforces much of it.
   (`DEFAULT_HLS_CONFIG.backBufferLength`). Venom (`player-venom`: Collaps, KinoGo, Ex-FS) plays
   through dash.js 3, which on every seek removes all but the fragment being played, within a
   millisecond and before `seeking` fires. In provider frames `provider-buffer-keeper.js` (MAIN,
-  `document_start`, only frames the extension embeds) wraps `SourceBuffer.prototype.remove`: it
-  keeps 300 s behind and, for 2.5 s after a seek or while `media.seeking`, what is loaded
-  ahead. A kept removal still runs natively on a moment that holds no data, so `updating` and
-  the update events stay real. A removal across the playing moment always passes (quality
-  change; holding it back restarted Venom's frame), and after a `QuotaExceededError` every
-  removal passes for 30 s. The player still believes the data gone and loads it again over
-  what is there. `player-cleaner`'s loader waits 800 ms when a jump lands inside
-  `video.buffered` (`Timeline.isBuffered`). Checks: `node tests/providerBufferKeeper.test.cjs`,
-  `node tests/playerSeekLoader.test.cjs`, live `node tests/live/player-seek.cjs`.
+  `document_start`, only frames the extension embeds, excluding Allplay hosts
+  `stravers.live`/`stloadi.live`/`allarknow.online` where hls.js owns its own 4K MSE buffer) wraps
+  `SourceBuffer.prototype.remove`: it keeps 300 s behind and, for 2.5 s after a seek or while
+  `media.seeking`, what is loaded ahead. `PlayerGhostPreview` also listens to active-video
+  `seeking` to abort in-flight background thumbnail/credits work for 8 s and paces remote-frame
+  background fills at 1.5 s so preview HLS never contends with main seeks. A kept removal still
+  runs natively on a moment that holds no data, so `updating` and the update events stay real. A
+  removal across the playing moment always passes (quality change; holding it back restarted
+  Venom's frame), and after a `QuotaExceededError` every removal passes for 30 s. The player still
+  believes the data gone and loads it again over what is there. `player-cleaner`'s loader waits
+  800 ms when a jump lands inside `video.buffered` (`Timeline.isBuffered`). Checks:
+  `node tests/providerBufferKeeper.test.cjs`, `node tests/playerSeekLoader.test.cjs`, live
+  `node tests/live/player-seek.cjs`.
 - Venom's engine follows the viewer (`switchEngineBySeeking` in `provider-ad-guard.js`): DASH
   (1080p on the Collaps/KinoGo/Ex-FS balancer) while watching; three seeks within 5 s switch to
   HLS (720p there, but hls.js keeps what it loaded); two minutes without a seek, or the viewer's
@@ -1070,9 +1115,17 @@ checklist; `npm run test:visual-design` enforces much of it.
 - «Афиша» → «Новости» count: `Navigation.refreshNewsCount` loads `NewsFeedService.js` on demand
   and counts the newest day's visible items after the last visit (signed-in users only; usually
   no Firestore read, since the head and parts are cached until the next server run).
-- Settings → «Новости» is `src/pages/settings/NewsSettingsPane.js`, a draft under the common
-  Save/Reset (`isDirty`, `save`, `reset`). Tests: `tests/newsPage.test.cjs` (keys, scripts,
-  wiring), rig `tests/e2e/specs/news.spec.cjs` (seeded feed, both themes, phone width).
+- `src/pages/settings/NewsSettingsPane.js` has two hosts: Settings → «Новости» (a draft under
+  the common Save/Reset: `isDirty`, `save`, `reset`) and the page's side panel
+  (`<dialog id="newsSettingsPanel">`, `autosave: true`, `showHeader: false`: onChange reaches
+  the feed at once, a debounced save follows, `flush()` on close). The page links
+  `../settings/settings.css` for the pane's controls; every rule there is class-scoped, keep it so.
+- Both hosts and the page follow `chrome.storage.onChanged` on `newsSettings`
+  (`applyExternal`; a dirty Settings draft stays). The page's own writes (item menu, fold of
+  «Главное») go through `updateSettings`, which starts from the stored copy: saving the tab's
+  copy is what once brought English news back after «Русскоязычные» alone was saved elsewhere.
+  Tests: `tests/newsPage.test.cjs` (keys, scripts, wiring, sync), rig
+  `tests/e2e/specs/news.spec.cjs` (seeded feed, two tabs, the panel, both themes, phone width).
 - The page draws the publication `filterNewsItems` leads with (`preferLang`): `displayLang`,
   `displayTitle`, `displaySummary`, `displayImage`, `displayPublishedAt`, `displayUrl`,
   `displayKind`. The RSS text in `newsBodies` belongs to the stored publication only, so it is

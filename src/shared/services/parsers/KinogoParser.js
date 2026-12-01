@@ -9,8 +9,8 @@ class KinogoParser extends BaseParserService {
         'https://kinogo.la',
         'https://kinogo.film',
         'https://kinogo.is',
-        'https://kinogo.gg',
-        'https://kinogo.my'
+        'https://kinogo.my',
+        'https://kinogo.gg'
     ];
 
     static STORAGE_KEY = 'kinogo_active_mirror';

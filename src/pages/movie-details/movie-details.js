@@ -259,6 +259,7 @@ class MovieDetailsManager {
                 this.autoNextCoordinator?.cancel();
                 // Another episode, source or a closed player: the resume hint is stale.
                 this.hidePlayerResumeHint?.();
+                this.hidePlayerRatingPrompt?.();
             });
             this.playbackController.subscribeCompletion(() => {
                 this.refreshSeasonsProgress();
@@ -449,6 +450,13 @@ class MovieDetailsManager {
             playerAutoNextPlayBtn: document.getElementById('playerAutoNextPlayBtn'),
             playerAutoNextCancelBtn: document.getElementById('playerAutoNextCancelBtn'),
             playerResumeHint: document.getElementById('playerResumeHint'),
+            playerRatingPrompt: document.getElementById('playerRatingPrompt'),
+            playerRatingEyebrow: document.getElementById('playerRatingEyebrow'),
+            playerRatingSubject: document.getElementById('playerRatingSubject'),
+            playerRatingScale: document.getElementById('playerRatingScale'),
+            playerRatingHint: document.getElementById('playerRatingHint'),
+            playerRatingReviewBtn: document.getElementById('playerRatingReviewBtn'),
+            playerRatingCloseBtn: document.getElementById('playerRatingCloseBtn'),
 
             // Trailer Modal (Independent)
             trailerModal: document.getElementById('trailerModal'),
@@ -3726,6 +3734,12 @@ class MovieDetailsManager {
             isOpen: () => this.isRatingDialogOpen(),
             close: () => this.closeRatingModal(),
             getFocusContainer: () => window.RatingDialog?.instance?.getElement() || null
+        });
+        stack.register('player-rating-prompt', {
+            order: 75,
+            stopPropagation: true,
+            isOpen: () => this.isVideoPlayerShown() && this.elements?.playerRatingPrompt?.hidden === false,
+            close: () => this.dismissPlayerRatingPrompt?.()
         });
         stack.register('video-player', {
             order: 80,

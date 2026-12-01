@@ -228,14 +228,18 @@ class MovieDetailsPlayerHostMethods {
                     const movieId = String(this.selectedMovie?.kinopoiskId || '');
                     this.invalidateSourceCache(movieId);
                     // Only reasons the page knows travel on; a frame's text never does.
-                    const reason = ['region-blocked', 'provider-empty-page', 'provider-content-not-found'].includes(event.data.reason)
+                    const reason = ['region-blocked', 'provider-empty-page', 'provider-content-not-found', 'cdn-forbidden'].includes(event.data.reason)
                         ? event.data.reason : undefined;
                     const regionMessage = 'Этот источник не работает в вашем регионе.';
+                    const cdnForbiddenMessage = 'Сервер источника отклонил загрузку видео. Попробуйте другой источник.';
+                    const stateMessage = reason === 'region-blocked'
+                        ? window.PlayerLocale?.t?.('source_region_blocked', {}, regionMessage) || regionMessage
+                        : reason === 'cdn-forbidden'
+                            ? window.PlayerLocale?.t?.('source_cdn_forbidden', {}, cdnForbiddenMessage) || cdnForbiddenMessage
+                            : undefined;
                     this.setPlayerSourceState(state, {
                         reason,
-                        message: reason === 'region-blocked'
-                            ? window.PlayerLocale?.t?.('source_region_blocked', {}, regionMessage) || regionMessage
-                            : undefined,
+                        message: stateMessage,
                         onRetry: () => this.changeVideoSource(parserId ? `parser:${parserId}` : url),
                         onResearch: () => this.forceResearchSources(
                             parserId ? `parser:${parserId}` : url,
@@ -311,6 +315,17 @@ class MovieDetailsPlayerHostMethods {
                 button?.click();
             } else if (event.data.type === 'PLAYER_SKIP_SEGMENTS_REQUEST') {
                 await this.answerSkipSegmentsRequest(event);
+            } else if (event.data.type === 'PLAYER_CREDITS_DETECTED') {
+                // The player saw this film's credits begin: kept for its next opening.
+                await this.rememberDetectedCredits(event.data);
+            } else if (event.data.type === 'PLAYER_RATING_PROMPT') {
+                this.handlePlayerRatingPrompt(event.data, event);
+            } else if (event.data.type === 'PLAYER_RATE_SUBMIT') {
+                await this.submitInPlayerRating(event.data.rating, { mediaKey: event.data.mediaKey, sourceEvent: event });
+            } else if (event.data.type === 'PLAYER_RATE_OPEN_DIALOG') {
+                this.openInPlayerRatingDialog();
+            } else if (event.data.type === 'PLAYER_RATE_DISMISS') {
+                this.dismissPlayerRatingPrompt(event.data.mediaKey);
             } else if (event.data.type === 'UPDATE_WATCHING_PROGRESS') {
                 if (this.broadcastEpisode && this.broadcastNativeSelectionReady === false) return;
                 const {
@@ -547,6 +562,11 @@ class MovieDetailsPlayerHostMethods {
             'PLAYER_CONTROLS_VISIBILITY',
             'PLAYER_EPISODE_NAVIGATION_REQUEST',
             'PLAYER_SKIP_SEGMENTS_REQUEST',
+            'PLAYER_CREDITS_DETECTED',
+            'PLAYER_RATING_PROMPT',
+            'PLAYER_RATE_SUBMIT',
+            'PLAYER_RATE_OPEN_DIALOG',
+            'PLAYER_RATE_DISMISS',
             'UPDATE_WATCHING_PROGRESS',
             'EPISODE_CHANGED',
             'PIP_ENTER',
@@ -599,8 +619,10 @@ class MovieDetailsPlayerHostMethods {
             active: node.classList.contains('active'),
             label: [...node.childNodes].filter(child => !child.classList?.contains('source-btn__state'))
                 .map(child => child.textContent).join('').trim(),
-            // The same «до 1080p» and bars as the pill's list (PlayerSources.refreshSourceButtonStates).
+            // The same «до 1080p» / «WEB-DL» and bars as the pill's list (PlayerSources.refreshSourceButtonStates).
             quality: /^\d{3,4}p$/.test(node.dataset.quality || '') ? node.dataset.quality : null,
+            qualityText: typeof node.dataset.qualityText === 'string' && node.dataset.qualityText.trim()
+                ? node.dataset.qualityText.trim().slice(0, 32) : null,
             signal: /^[0-4]$/.test(node.dataset.signal || '') ? Number(node.dataset.signal) : null
         })).filter(source => source.label);
         const message = { type: 'PLAYER_SOURCE_LIST', sources };
@@ -642,6 +664,41 @@ class MovieDetailsPlayerHostMethods {
     }
 
     /**
+     * A film (not a series) on screen: its chapters are «фильм / титры», keyed `film:<id>`.
+     * Null for a series, whose chapters are per episode (getSkipSegmentsEpisode).
+     */
+    getSkipSegmentsFilm() {
+        const movie = this.selectedMovie;
+        if (!movie?.kinopoiskId || !/^\d{1,12}$/.test(String(movie.kinopoiskId))) return null;
+        if (typeof isSeriesMedia !== 'function' || isSeriesMedia(movie)) return null;
+        return { film: true, key: `film:${movie.kinopoiskId}` };
+    }
+
+    async getSkipSegmentsServiceInstance() {
+        if (this.skipSegmentsService) return this.skipSegmentsService;
+        if (typeof SkipSegmentsService === 'undefined') {
+            await LazyLoader.loadScript('../../shared/services/player/SkipSegmentsService.js');
+        }
+        this.skipSegmentsService = new SkipSegmentsService();
+        return this.skipSegmentsService;
+    }
+
+    /** PLAYER_CREDITS_DETECTED from the player of the film on screen: stored by title and length. */
+    async rememberDetectedCredits(data) {
+        const film = this.getSkipSegmentsFilm();
+        if (!film || data?.filmKey !== film.key || this.broadcastEpisode) return;
+        const duration = Number(data.duration);
+        const start = Number(data.start);
+        if (!(duration > 600) || !Number.isFinite(start) || start < duration * 0.5 || start > duration - 5) return;
+        try {
+            const service = await this.getSkipSegmentsServiceInstance();
+            await service.rememberDetectedCredits(film.key, duration, start);
+        } catch (error) {
+            console.warn('[SkipSegments] Could not keep detected credits:', error?.message || error);
+        }
+    }
+
+    /**
      * Another episode was selected: the player drops the previous one's segments and asks
      * again once its new video knows its length (PLAYER_SKIP_SEGMENTS_REQUEST).
      */
@@ -651,6 +708,7 @@ class MovieDetailsPlayerHostMethods {
             ? `${this.selectedMovie?.kinopoiskId}:${Number(selection.seasonNumber) || 1}:${episode}` : null;
         if (key === this.skipSegmentsEpisodeKey) return;
         this.skipSegmentsEpisodeKey = key;
+        this.hidePlayerRatingPrompt?.();
         const message = { type: 'PLAYER_SKIP_SEGMENTS_RESET' };
         const iframe = this.elements?.videoContainer?.querySelector?.('iframe');
         if (iframe?.contentWindow) this.postToPlayerFrame(iframe, message);
@@ -681,8 +739,13 @@ class MovieDetailsPlayerHostMethods {
         // put the opening and the chapters in the wrong place.
         const activeProvider = this.playbackController?.getActiveProvider?.() || this.activePlayerId;
         const opaque = this.playbackController?.getAdapter?.(activeProvider)?.getProgressConfidence?.() === 'OPAQUE';
+        const film = !target && !opaque ? this.getSkipSegmentsFilm() : null;
+        if (film) {
+            await this.answerFilmSkipSegments({ reply, film, movie, automatic, duration });
+            return;
+        }
         if (!target || opaque) {
-            reply({ episodic: false, segments: null });
+            reply({ episodic: false, film: Boolean(!target && this.getSkipSegmentsFilm()), segments: null });
             return;
         }
         reply({ episodic: true, anime, automatic, episodeKey: target.key, segments: null, pending: true });
@@ -723,8 +786,350 @@ class MovieDetailsPlayerHostMethods {
         reply({ episodic: true, anime, automatic, episodeKey: target.key, segments, pending: false });
     }
 
+    /**
+     * A film's chapters: what the player found on an earlier viewing, else TheIntroDB's movie
+     * entry. `film: true` also lets the player look for the credits itself when none are known.
+     */
+    async answerFilmSkipSegments({ reply, film, movie, automatic, duration }) {
+        const base = { episodic: true, film: true, anime: false, automatic, episodeKey: film.key };
+        reply({ ...base, segments: null, pending: true });
+        let segments = null;
+        try {
+            const service = await this.getSkipSegmentsServiceInstance();
+            segments = await service.getFilmSegments({
+                ids: {
+                    tmdb: movie?.tmdbId || movie?.identity?.tmdbId || movie?.externalId?.tmdb || null,
+                    imdb: movie?.identity?.imdbId || movie?.externalId?.imdb || movie?.imdbId || null
+                },
+                duration: Number.isFinite(duration) && duration > 0 ? duration : 0,
+                filmKey: film.key
+            });
+        } catch (error) {
+            console.warn('[SkipSegments] Film lookup failed:', error?.message || error);
+        }
+        if (this.getSkipSegmentsFilm()?.key !== film.key) return;
+        reply({ ...base, segments, pending: false });
+    }
+
+    /**
+     * Eligibility & metadata for the in-player rating card («Оценить произведение» for a film,
+     * «Оценить серию» for a series episode). Returns null when the user cannot rate here
+     * (guest, broadcast, unreleased episode, or series without TMDB episode-rating access).
+     */
+    getPlayerRatingContext() {
+        const movie = this.selectedMovie;
+        if (!movie || !this.currentUser || this.broadcastEpisode || this.broadcastLock) return null;
+        const movieId = String(movie.kinopoiskId || '');
+        if (!movieId) return null;
+        const isSeries = typeof isSeriesMedia === 'function' && isSeriesMedia(movie);
+        if (isSeries) {
+            if (!this.hasEpisodeRatingAccess?.() || this.hasEpisodeRatingsPermissionDenied?.()) return null;
+            const selection = this.playbackController?.getSelection?.();
+            const episodeNumber = Number(selection?.episodeNumber);
+            if (!Number.isInteger(episodeNumber) || episodeNumber < 1) return null;
+            const seasonNumber = Number(selection?.seasonNumber) > 0 ? Number(selection.seasonNumber) : 1;
+            const meta = this.findEpisodeMetaForRating?.(seasonNumber, episodeNumber) || null;
+            if (meta && typeof this.isEpisodeReleasedForRating === 'function'
+                && !this.isEpisodeReleasedForRating(meta.episode, meta.seasonAirDate)) {
+                return null;
+            }
+            const existingScore = Number(this.getEpisodeRatingFor?.(seasonNumber, episodeNumber)?.r) || 0;
+            const subject = meta?.name
+                ? `S${seasonNumber}E${episodeNumber} · ${meta.name}`
+                : `Сезон ${seasonNumber}, Серия ${episodeNumber}`;
+            return {
+                kind: 'episode',
+                mediaKey: `ep:${movieId}:${seasonNumber}:${episodeNumber}`,
+                movieId,
+                seasonNumber,
+                episodeNumber,
+                tmdbEpisodeId: meta?.tmdbEpisodeId || null,
+                eyebrow: window.PlayerLocale?.t?.('rate_episode', {}, 'Оценить серию') || 'Оценить серию',
+                subject,
+                existingScore
+            };
+        }
+        const existingScore = Number(this.currentPersonalRating?.rating) || 0;
+        return {
+            kind: 'film',
+            mediaKey: `film:${movieId}`,
+            movieId,
+            eyebrow: window.PlayerLocale?.t?.('rate_title', {}, 'Оценить произведение') || 'Оценить произведение',
+            subject: movie.name || movie.alternativeName || '',
+            existingScore
+        };
+    }
+
+    publishPlayerRatingState(payload, sourceEvent = null) {
+        const message = { type: 'PLAYER_RATING_STATE', ...payload };
+        if (sourceEvent?.source) {
+            try {
+                if (sourceEvent.source === window) window.postMessage(message, window.location.origin);
+                else sourceEvent.source.postMessage(message, sourceEvent.origin);
+                return;
+            } catch { /* fall through to active surface */ }
+        }
+        const frames = this.elements?.videoContainer?.querySelectorAll?.('iframe') || [];
+        Array.from(frames).forEach(frame => this.postToPlayerFrame(frame, message));
+        if (typeof window !== 'undefined' && typeof window.postMessage === 'function' && window.location?.origin) {
+            try { window.postMessage(message, window.location.origin); } catch { /* ignore */ }
+        }
+    }
+
+    handlePlayerRatingPrompt(data = {}, sourceEvent = null) {
+        const active = data?.active === true;
+        if (!active) {
+            if (!this.playerRatingPromptState?.saved) {
+                this.hidePlayerRatingPrompt();
+            }
+            this.publishPlayerRatingState({ eligible: false, active: false }, sourceEvent);
+            return;
+        }
+        const ctx = this.getPlayerRatingContext();
+        this.playerRatingDismissedKeys ||= new Set();
+        if (!ctx || ctx.existingScore > 0 || this.playerRatingDismissedKeys.has(ctx.mediaKey)) {
+            this.hidePlayerRatingPrompt();
+            this.publishPlayerRatingState({ eligible: false, active: false, mediaKey: ctx?.mediaKey || null }, sourceEvent);
+            return;
+        }
+        this.renderPlayerRatingPrompt(ctx);
+        this.publishPlayerRatingState({
+            eligible: true,
+            active: true,
+            kind: ctx.kind,
+            mediaKey: ctx.mediaKey,
+            eyebrow: ctx.eyebrow,
+            subject: ctx.subject,
+            score: 0,
+            saved: false
+        }, sourceEvent);
+    }
+
+    ensurePlayerRatingPromptBound() {
+        const root = this.elements?.playerRatingPrompt;
+        const scale = this.elements?.playerRatingScale;
+        if (!root || !scale || root.dataset.bound === 'true') return;
+        root.dataset.bound = 'true';
+
+        scale.replaceChildren();
+        for (let value = 1; value <= 10; value += 1) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'player-rating-prompt__btn';
+            btn.dataset.rating = String(value);
+            btn.setAttribute('role', 'radio');
+            btn.setAttribute('aria-checked', 'false');
+            btn.setAttribute('aria-label', `Оценка ${value} из 10`);
+            btn.textContent = String(value);
+            scale.appendChild(btn);
+        }
+
+        const setPreview = preview => {
+            const selected = Number(this.playerRatingPromptState?.score) || 0;
+            const activeScore = preview > 0 ? preview : selected;
+            scale.querySelectorAll('.player-rating-prompt__btn').forEach(btn => {
+                const n = Number(btn.dataset.rating);
+                btn.classList.toggle('is-preview', preview > 0 && n <= preview);
+                btn.classList.toggle('is-selected', selected > 0 && n <= selected);
+                btn.setAttribute('aria-checked', String(selected > 0 && n === selected));
+            });
+            if (this.elements.playerRatingHint && !this.playerRatingPromptState?.saving) {
+                if (this.playerRatingPromptState?.saved && preview <= 0) {
+                    const kind = this.playerRatingPromptState.kind;
+                    this.elements.playerRatingHint.textContent = kind === 'episode'
+                        ? `Оценка серии: ${selected}/10`
+                        : `Ваша оценка: ${selected}/10`;
+                } else {
+                    this.elements.playerRatingHint.textContent = activeScore > 0
+                        ? `${activeScore} / 10`
+                        : (window.PlayerLocale?.t?.('rate_choose', {}, 'Выберите оценку') || 'Выберите оценку');
+                }
+            }
+        };
+        this._syncPlayerRatingPreview = setPreview;
+
+        scale.addEventListener('mouseover', event => {
+            const btn = event.target?.closest?.('.player-rating-prompt__btn');
+            if (!btn || btn.disabled) return;
+            setPreview(Number(btn.dataset.rating) || 0);
+        });
+        scale.addEventListener('mouseout', event => {
+            if (!scale.contains(event.relatedTarget)) setPreview(0);
+        });
+        scale.addEventListener('click', event => {
+            const btn = event.target?.closest?.('.player-rating-prompt__btn');
+            if (!btn || btn.disabled) return;
+            const rating = Number(btn.dataset.rating);
+            void this.submitInPlayerRating(rating, { mediaKey: this.playerRatingPromptState?.mediaKey });
+        });
+        scale.addEventListener('keydown', event => {
+            const buttons = [...scale.querySelectorAll('.player-rating-prompt__btn')];
+            const index = buttons.indexOf(event.target);
+            if (index < 0) return;
+            const next = { ArrowLeft: Math.max(0, index - 1), ArrowDown: Math.max(0, index - 1),
+                ArrowRight: Math.min(9, index + 1), ArrowUp: Math.min(9, index + 1), Home: 0, End: 9 }[event.key];
+            if (next === undefined) return;
+            event.preventDefault();
+            buttons[next]?.focus();
+            setPreview(next + 1);
+        });
+        this.elements.playerRatingCloseBtn?.addEventListener('click', () => {
+            this.dismissPlayerRatingPrompt();
+        });
+        this.elements.playerRatingReviewBtn?.addEventListener('click', () => {
+            this.openInPlayerRatingDialog();
+        });
+        root.addEventListener('mouseenter', () => {
+            clearTimeout(this.playerRatingAutoHideTimer);
+            this.playerRatingAutoHideTimer = null;
+        });
+        root.addEventListener('mouseleave', () => {
+            if (this.playerRatingPromptState?.saved) this.schedulePlayerRatingAutoHide();
+        });
+    }
+
+    renderPlayerRatingPrompt(ctx) {
+        const root = this.elements?.playerRatingPrompt;
+        if (!root) return;
+        this.ensurePlayerRatingPromptBound();
+        clearTimeout(this.playerRatingAutoHideTimer);
+        this.playerRatingAutoHideTimer = null;
+        this.playerRatingPromptState = { ...ctx, score: 0, saving: false, saved: false };
+        root.dataset.saved = 'false';
+        root.dataset.kind = ctx.kind;
+        if (this.elements.playerRatingEyebrow) this.elements.playerRatingEyebrow.textContent = ctx.eyebrow;
+        if (this.elements.playerRatingSubject) this.elements.playerRatingSubject.textContent = ctx.subject;
+        if (this.elements.playerRatingReviewBtn) {
+            this.elements.playerRatingReviewBtn.hidden = ctx.kind !== 'film';
+            this.elements.playerRatingReviewBtn.textContent = window.PlayerLocale?.t?.('rate_add_review', {}, 'Написать отзыв') || 'Написать отзыв';
+        }
+        this.elements.playerRatingScale?.querySelectorAll('.player-rating-prompt__btn').forEach(btn => {
+            btn.disabled = false;
+        });
+        this._syncPlayerRatingPreview?.(0);
+        root.hidden = false;
+    }
+
+    schedulePlayerRatingAutoHide(delayMs = 5500) {
+        clearTimeout(this.playerRatingAutoHideTimer);
+        this.playerRatingAutoHideTimer = setTimeout(() => {
+            this.hidePlayerRatingPrompt();
+        }, delayMs);
+    }
+
+    async submitInPlayerRating(rawRating, { mediaKey = null, sourceEvent = null } = {}) {
+        const rating = Number(rawRating);
+        if (!Number.isInteger(rating) || rating < 1 || rating > 10) return false;
+        const ctx = this.getPlayerRatingContext();
+        if (!ctx) return false;
+        if (mediaKey && mediaKey !== ctx.mediaKey) return false;
+        if (this.playerRatingPromptState?.saving) return false;
+
+        this.ensurePlayerRatingPromptBound();
+        const root = this.elements?.playerRatingPrompt;
+        if (!this.playerRatingPromptState || this.playerRatingPromptState.mediaKey !== ctx.mediaKey) {
+            this.renderPlayerRatingPrompt(ctx);
+        }
+        this.playerRatingPromptState.saving = true;
+        this.playerRatingPromptState.score = rating;
+        this.elements?.playerRatingScale?.querySelectorAll('.player-rating-prompt__btn').forEach(btn => {
+            btn.disabled = true;
+        });
+        if (this.elements?.playerRatingHint) {
+            this.elements.playerRatingHint.textContent = window.PlayerLocale?.t?.('rate_saving', {}, 'Сохраняем…') || 'Сохраняем…';
+        }
+
+        let savedOk = false;
+        try {
+            if (ctx.kind === 'episode') {
+                const res = await this.rateEpisodeByNumbers(ctx.seasonNumber, ctx.episodeNumber, rating, {
+                    tmdbEpisodeId: ctx.tmdbEpisodeId,
+                    released: true
+                });
+                savedOk = Boolean(res?.ok);
+            } else {
+                await this.saveRating(this.selectedMovie, {
+                    rating,
+                    comment: this.currentPersonalRating?.comment || '',
+                    review: '',
+                    existingId: this.currentPersonalRating?.id || null,
+                    ratingChanged: true,
+                    commentChanged: false,
+                    reviewChanged: false
+                });
+                await this.refreshAfterRatingSave(this.selectedMovie);
+                savedOk = true;
+            }
+        } catch (error) {
+            console.error('[MovieDetails] Failed to save in-player rating:', error);
+            if (typeof Utils !== 'undefined') Utils.showToast('Не удалось сохранить оценку', 'error');
+        }
+
+        if (!this.playerRatingPromptState || this.playerRatingPromptState.mediaKey !== ctx.mediaKey) return savedOk;
+        this.playerRatingPromptState.saving = false;
+        this.elements?.playerRatingScale?.querySelectorAll('.player-rating-prompt__btn').forEach(btn => {
+            btn.disabled = false;
+        });
+
+        if (savedOk) {
+            this.playerRatingPromptState.saved = true;
+            this.playerRatingPromptState.score = rating;
+            if (root) root.dataset.saved = 'true';
+            if (this.elements?.playerRatingReviewBtn && ctx.kind === 'film') {
+                this.elements.playerRatingReviewBtn.hidden = false;
+                this.elements.playerRatingReviewBtn.textContent = window.PlayerLocale?.t?.('rate_add_comment', {}, 'Добавить комментарий') || 'Добавить комментарий';
+            }
+            this._syncPlayerRatingPreview?.(0);
+            this.publishPlayerRatingState({
+                eligible: true,
+                active: true,
+                kind: ctx.kind,
+                mediaKey: ctx.mediaKey,
+                eyebrow: ctx.eyebrow,
+                subject: ctx.subject,
+                score: rating,
+                saved: true
+            }, sourceEvent);
+            this.schedulePlayerRatingAutoHide(ctx.kind === 'film' ? 6500 : 4500);
+        } else {
+            this.playerRatingPromptState.score = 0;
+            this._syncPlayerRatingPreview?.(0);
+        }
+        return savedOk;
+    }
+
+    openInPlayerRatingDialog() {
+        if (!this.selectedMovie || !this.currentUser) return;
+        if (typeof document !== 'undefined' && document.fullscreenElement) {
+            void document.exitFullscreen?.().catch(() => {});
+        }
+        this.hidePlayerRatingPrompt();
+        void this.showRatingModal?.(this.selectedMovie);
+    }
+
+    dismissPlayerRatingPrompt(mediaKey = null) {
+        const key = mediaKey || this.playerRatingPromptState?.mediaKey || this.getPlayerRatingContext()?.mediaKey;
+        if (key) {
+            this.playerRatingDismissedKeys ||= new Set();
+            this.playerRatingDismissedKeys.add(key);
+        }
+        this.hidePlayerRatingPrompt();
+        this.publishPlayerRatingState({ eligible: false, active: false, dismissed: true, mediaKey: key || null });
+    }
+
+    hidePlayerRatingPrompt() {
+        clearTimeout(this.playerRatingAutoHideTimer);
+        this.playerRatingAutoHideTimer = null;
+        this.playerRatingPromptState = null;
+        if (this.elements?.playerRatingPrompt) {
+            this.elements.playerRatingPrompt.hidden = true;
+            this.elements.playerRatingPrompt.dataset.saved = 'false';
+        }
+    }
+
     // Video Player Methods
     closeVideoModal() {
+        this.hidePlayerRatingPrompt?.();
         this.closeEpisodePicker();
         if (this.isEmbedded && window.parent !== window) {
             this.unmountActivePlayer();

@@ -1,13 +1,15 @@
 /**
- * Alloha's stream CDN (the Allplay player on stravers.live) answers 403 to one exact
- * User-Agent: the reduced string every Chrome 158 on Windows sends,
- * «… Chrome/158.0.0.0 Safari/537.36» (measured 2026-12-01: 157, 159, the full
- * 158.0.7400.50, Mac and Edge strings all pass). The player then retries its three
- * mirrors forever and the controls flicker between play and pause.
+ * Alloha's stream CDN (the Allplay player on stravers.live / stloadi.live / allarknow.online)
+ * answers 403 to two specific User-Agent strings on Chrome 158 Windows:
+ *  - Chrome 158's reduced string «… Chrome/158.0.0.0 Safari/537.36» on some userplay edges;
+ *  - non-zero full build strings like «… Chrome/158.0.8127.38 Safari/537.36» on r506.userplay.live,
+ *    play-revers.live and reserve-stream.com (measured live 2026-12-01).
  *
- * The fix sends Chrome's own full version instead of the reduced «.0.0.0», only on
- * requests Allplay player frames make to other hosts (the CDN): the same browser, told
- * precisely. The CDN does not tie its links to the User-Agent that asked for them.
+ * A standard reduced User-Agent one major earlier («Chrome/157.0.0.0») passes every CDN mirror
+ * with 200 OK (measured live 2026-12-01 on r506, r502, r404 and reserve-stream.com). Apply it
+ * ONLY on Chrome 158 and ONLY to external CDN requests (never the player server itself, whose
+ * `/bnsi/movies` session check expects the page's own User-Agent). Once Chrome updates to 159+,
+ * the rule clears automatically.
  */
 (function (global) {
     'use strict';
@@ -15,17 +17,18 @@
     const RULE_ID = 5080;
     // Allplay player origins (Alloha, KinoGo, Ex-FS mirrors): the requests they make.
     const PLAYER_DOMAINS = ['stravers.live', 'allarknow.online', 'stloadi.live'];
+    const BLOCKED_REDUCED_MAJOR = 158;
+    const COMPATIBLE_REDUCED_MAJOR = 157;
 
-    /** The User-Agent with the reduced «Chrome/N.0.0.0» replaced by the full version, or null when nothing changes. */
-    function fullVersionUserAgent(userAgent, fullVersionList) {
+    /**
+     * Returns a compatible reduced User-Agent for Allplay CDN requests on affected Chrome majors
+     * (Chrome/158.0.0.0 -> Chrome/157.0.0.0), or null when Chrome's own string should pass untouched.
+     */
+    function compatibleCdnUserAgent(userAgent) {
         const text = String(userAgent || '');
         const reduced = /Chrome\/(\d+)\.0\.0\.0\b/.exec(text);
-        if (!reduced) return null;
-        const entry = (Array.isArray(fullVersionList) ? fullVersionList : [])
-            .find(item => /^(Google Chrome|Chromium)$/.test(item?.brand) && String(item.version).split('.')[0] === reduced[1]);
-        const version = String(entry?.version || '');
-        if (!/^\d+\.\d+\.\d+\.\d+$/.test(version) || version === `${reduced[1]}.0.0.0`) return null;
-        return text.replace(reduced[0], `Chrome/${version}`);
+        if (!reduced || Number(reduced[1]) !== BLOCKED_REDUCED_MAJOR) return null;
+        return text.replace(reduced[0], `Chrome/${COMPATIBLE_REDUCED_MAJOR}.0.0.0`);
     }
 
     function buildRule(userAgent) {
@@ -43,16 +46,16 @@
     async function installProviderUserAgentRule(chromeApi = global.chrome, navigatorApi = global.navigator) {
         const dnr = chromeApi?.declarativeNetRequest;
         if (!dnr?.updateSessionRules) return false;
-        let userAgent;
-        try {
-            const data = await navigatorApi?.userAgentData?.getHighEntropyValues?.(['fullVersionList']);
-            userAgent = fullVersionUserAgent(navigatorApi?.userAgent, data?.fullVersionList);
-        } catch { userAgent = null; }
+        const userAgent = compatibleCdnUserAgent(navigatorApi?.userAgent);
         await dnr.updateSessionRules({ removeRuleIds: [RULE_ID], addRules: userAgent ? [buildRule(userAgent)] : [] });
         return Boolean(userAgent);
     }
 
-    const api = { RULE_ID, PLAYER_DOMAINS, fullVersionUserAgent, buildRule, installProviderUserAgentRule };
+    const api = {
+        RULE_ID, PLAYER_DOMAINS, BLOCKED_REDUCED_MAJOR, COMPATIBLE_REDUCED_MAJOR,
+        compatibleCdnUserAgent, fullVersionUserAgent: compatibleCdnUserAgent,
+        buildRule, installProviderUserAgentRule
+    };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     global.ProviderUserAgent = api;
 })(typeof self !== 'undefined' ? self : globalThis);

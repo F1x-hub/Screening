@@ -99,7 +99,8 @@
             });
             this.syncHeroDownloadButton?.();
             this.watchEntryController.sync(this.activeSourceValue, {
-                torrentEligible: Boolean(this.mediaPlayerReady && this.isTorrentMovie()), busy: Boolean(this.watchSearching),
+                torrentEligible: Boolean(this.mediaPlayerReady && (typeof this.isTorrentAvailable === 'function' ? this.isTorrentAvailable() : this.isTorrentMovie())),
+                busy: Boolean(this.watchSearching),
                 sourceLocked: Boolean(this.watchRoomController?.room && !['owner', 'controller'].includes(this.watchRoomController.role))
             });
         },
@@ -597,7 +598,8 @@
             return global.navigator?.onLine === false || this.sourceProbeAllFailed === true;
         },
         getWatchTorrentAction() {
-            if (!(this.mediaPlayerReady && this.isTorrentMovie?.()) || typeof this.toggleTorrentPanel !== 'function') return [];
+            const torrentOk = typeof this.isTorrentAvailable === 'function' ? this.isTorrentAvailable() : this.isTorrentMovie?.();
+            if (!(this.mediaPlayerReady && torrentOk) || typeof this.toggleTorrentPanel !== 'function') return [];
             return [{ label: text('torrent', null, 'Торрент'), action: 'torrent', onClick: () => this.toggleTorrentPanel() }];
         },
         /**
@@ -609,6 +611,7 @@
             const container = this.elements?.videoContainer;
             this.watchRunSummaryRequestId = this.sourceSwitchRequestId;
             if (!container || !global.PlayerSourceLifecycle) return;
+            this.silenceDeadPlayerFrame?.();
             const offline = this.isWatchNetworkDown();
             const message = offline
                 ? text('no_source_started_offline', null, 'Ни один источник не запустился: нет подключения к интернету.')

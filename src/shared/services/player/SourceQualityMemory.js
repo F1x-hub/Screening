@@ -20,6 +20,8 @@
     const SETTLE_MS = 20_000;
     const MIN_HEIGHT = 100;
     const MAX_HEIGHT = 4320;
+    const STANDARD_HEIGHTS = [144, 240, 360, 480, 540, 720, 1080, 1440, 2160, 4320];
+    const SNAP_TOLERANCE = 12;
     const PROVIDER_PATTERN = /^[a-z0-9_-]{2,32}$/;
 
     const storage = () => global.chrome?.storage?.local || null;
@@ -27,10 +29,12 @@
     const validProvider = providerId => typeof providerId === 'string' && PROVIDER_PATTERN.test(providerId) && providerId !== 'torrent';
     const entryKey = (movieId, providerId) => `${movieId}|${providerId}`;
 
-    /** A plausible picture height, or 0. */
+    /** A plausible picture height snapped to standard video rungs (e.g. 2161 -> 2160, 1072 -> 1080), or 0. */
     function normalizeHeight(value) {
         const height = Math.round(Number(value));
-        return Number.isFinite(height) && height >= MIN_HEIGHT && height <= MAX_HEIGHT ? height : 0;
+        if (!Number.isFinite(height) || height < MIN_HEIGHT || height > MAX_HEIGHT) return 0;
+        const snapped = STANDARD_HEIGHTS.find(rung => Math.abs(height - rung) <= SNAP_TOLERANCE);
+        return snapped ?? height;
     }
 
     /** The rung a video plays, by height or, for a wide film, by width (3840x1606 is 2160). */

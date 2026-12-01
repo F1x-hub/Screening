@@ -21,6 +21,8 @@
     const MIN_COUNTED_STALL_MS = 250;
     // Heard by player-cleaner, which owns the messages to the page.
     const PLAYBACK_STALLED_EVENT = 'movie-extension-playback-stalled';
+    const SOURCE_BLOCKED_EVENT = 'movie-extension-source-blocked';
+    const ALLPLAY_FORBIDDEN_CAP = 18;
 
     const extensionOrigin = /^chrome-extension:\/\/[a-p]{32}(?:\/|$)/i;
     const origins = [];
@@ -106,6 +108,8 @@
             } catch { /* Storage may be closed: Allplay keeps its own default. */ }
         };
         remember();
+        watchAllplayForbiddenLoop();
+        watchAllplaySeekRecovery();
         document.addEventListener('click', event => {
             if (!event.target?.closest?.('[data-allplay="quality"]')) return;
             try { window.localStorage.setItem(ALLPLAY_CHOSEN_KEY, '1'); } catch { /* Not kept. */ }
@@ -118,6 +122,142 @@
             // The next episode starts from the best one again.
             setTimeout(remember, 0);
             return true;
+        });
+    }
+
+    // When every Allplay CDN mirror answers 403, its HLS engine cycles mirror 1 -> 2 -> 3 -> 1
+    // indefinitely, flickering play/pause and tripping CDN IP rate limits. Once at least two
+    // distinct external CDN hosts have answered 403 across ALLPLAY_FORBIDDEN_LIMIT consecutive
+    // manifest requests without a single 200, stop playback and tell player-cleaner so the host
+    // page can switch to another source immediately.
+    function watchAllplayForbiddenLoop() {
+        const proto = window.XMLHttpRequest?.prototype;
+        if (!proto || proto.__movieExtensionForbiddenWatch) return;
+        proto.__movieExtensionForbiddenWatch = true;
+        const nativeOpen = proto.open;
+        const nativeSend = proto.send;
+        let consecutive403 = 0;
+        let hostTransitions = 0;
+        let lastHost = '';
+        const failedHosts = new Set();
+        let reported = false;
+
+        const reset = () => {
+            consecutive403 = 0;
+            hostTransitions = 0;
+            lastHost = '';
+            failedHosts.clear();
+            reported = false;
+        };
+        document.addEventListener('movie-extension-reset-blocked', reset);
+        document.addEventListener('playing', event => {
+            if (event.target?.tagName === 'VIDEO' && event.target.classList?.contains('allplay__video')) {
+                reset();
+            }
+        }, true);
+
+        proto.open = function(method, url, ...rest) {
+            try { this.__meReqUrl = typeof url === 'string' ? url : String(url || ''); } catch { this.__meReqUrl = ''; }
+            return nativeOpen.call(this, method, url, ...rest);
+        };
+        proto.send = function(...args) {
+            const rawUrl = this.__meReqUrl || '';
+            let targetHost = '';
+            if (/^https?:\/\//i.test(rawUrl) && /\.(?:m3u8|mpd)(?:$|[?#])/i.test(rawUrl)) {
+                try {
+                    const parsed = new URL(rawUrl);
+                    if (parsed.hostname && parsed.hostname !== window.location.hostname) {
+                        targetHost = parsed.hostname.toLowerCase();
+                    }
+                } catch { /* ignore invalid URLs */ }
+            }
+            if (targetHost) {
+                this.addEventListener('loadend', () => {
+                    const status = Number(this.status);
+                    if (status >= 200 && status < 300) {
+                        reset();
+                        return;
+                    }
+                    if (status === 403) {
+                        consecutive403 += 1;
+                        if (targetHost !== lastHost) {
+                            hostTransitions += 1;
+                            lastHost = targetHost;
+                        }
+                        failedHosts.add(targetHost);
+                        // Wait until Allplay wraps back after trying every mirror (3+ hosts -> 4th transition,
+                        // or 2 hosts cycling back three times -> 7th transition) so a healthy 3rd reserve mirror can play.
+                        const looped = (failedHosts.size >= 3 && hostTransitions >= 4)
+                            || (failedHosts.size >= 2 && hostTransitions >= 7)
+                            || consecutive403 >= ALLPLAY_FORBIDDEN_CAP;
+                        if (!reported && looped) {
+                            reported = true;
+                            try { window.player?.hls?.stopLoad?.(); } catch { /* ignore */ }
+                            try { window.player?.pause?.(); } catch { /* ignore */ }
+                            try {
+                                document.querySelectorAll('video').forEach(v => {
+                                    try { v.pause(); } catch { /* ignore */ }
+                                });
+                            } catch { /* ignore */ }
+                            try {
+                                document.dispatchEvent(new CustomEvent(SOURCE_BLOCKED_EVENT, {
+                                    detail: { reason: 'cdn-forbidden', count: consecutive403, hosts: failedHosts.size }
+                                }));
+                            } catch { /* ignore */ }
+                        }
+                    }
+                }, { once: true });
+            }
+            return nativeSend.apply(this, args);
+        };
+    }
+
+    // If an Allplay HLS stream stays stalled after a seek (readyState <= 2 while playing),
+    // nudge hls.js to restart loading at currentTime, and if still wedged, run one
+    // recoverMediaError() so the viewer never has to reload the whole page.
+    function watchAllplaySeekRecovery() {
+        const SEEK_NUDGE_MS = 4000;
+        const SEEK_RECOVER_MS = 9000;
+        const RECOVER_COOLDOWN_MS = 20000;
+        let nudgeTimer = null;
+        let recoverTimer = null;
+        let lastRecoverAt = 0;
+
+        const isAllplayVideo = target => target?.tagName === 'VIDEO'
+            && target.classList?.contains('allplay__video')
+            && target.dataset?.ghost !== 'true';
+        const clearTimers = () => {
+            clearTimeout(nudgeTimer);
+            clearTimeout(recoverTimer);
+            nudgeTimer = recoverTimer = null;
+        };
+
+        document.addEventListener('seeking', event => {
+            const video = event.target;
+            if (!isAllplayVideo(video)) return;
+            clearTimers();
+            nudgeTimer = setTimeout(() => {
+                nudgeTimer = null;
+                if (!video.isConnected || video.paused || video.ended) return;
+                if (video.readyState > 2 && !video.seeking) return;
+                try { window.player?.hls?.startLoad?.(video.currentTime); } catch { /* ignore */ }
+            }, SEEK_NUDGE_MS);
+            recoverTimer = setTimeout(() => {
+                recoverTimer = null;
+                if (!video.isConnected || video.paused || video.ended) return;
+                if (video.readyState > 2 && !video.seeking) return;
+                const now = Date.now();
+                if (now - lastRecoverAt < RECOVER_COOLDOWN_MS) return;
+                lastRecoverAt = now;
+                try { window.player?.hls?.recoverMediaError?.(); } catch { /* ignore */ }
+                try { window.player?.hls?.startLoad?.(video.currentTime); } catch { /* ignore */ }
+            }, SEEK_RECOVER_MS);
+        }, true);
+
+        ['playing', 'canplay', 'pause', 'ended'].forEach(type => {
+            document.addEventListener(type, event => {
+                if (isAllplayVideo(event.target)) clearTimers();
+            }, true);
         });
     }
 

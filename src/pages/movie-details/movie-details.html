@@ -116,6 +116,22 @@
                             <button type="button" class="btn btn-secondary btn-sm player-autonext-prompt__btn-cancel" id="playerAutoNextCancelBtn">Отмена</button>
                         </div>
                     </div>
+                    <div class="player-rating-prompt" id="playerRatingPrompt" role="region" aria-label="Оценить" hidden>
+                        <div class="player-rating-prompt__head">
+                            <div class="player-rating-prompt__titles">
+                                <span class="player-rating-prompt__eyebrow" id="playerRatingEyebrow">Оценить произведение</span>
+                                <span class="player-rating-prompt__subject" id="playerRatingSubject"></span>
+                            </div>
+                            <button type="button" class="player-rating-prompt__close" id="playerRatingCloseBtn" aria-label="Скрыть">
+                                <svg data-icon="CLOSE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg>
+                            </button>
+                        </div>
+                        <div class="player-rating-prompt__scale" id="playerRatingScale" role="radiogroup" aria-label="Оценка от 1 до 10"></div>
+                        <div class="player-rating-prompt__foot">
+                            <span class="player-rating-prompt__hint" id="playerRatingHint" aria-live="polite">Выберите оценку</span>
+                            <button type="button" class="player-rating-prompt__review-btn" id="playerRatingReviewBtn" hidden>Добавить отзыв</button>
+                        </div>
+                    </div>
                     <div class="player-resume-hint" id="playerResumeHint" role="status" aria-live="polite" hidden>
                         <span class="player-resume-hint__text"></span>
                         <button type="button" class="btn btn-secondary btn-sm player-resume-hint__restart" data-action="player-resume-restart" data-i18n="movie_details.watch_from_start">С начала</button>

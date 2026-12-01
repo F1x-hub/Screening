@@ -15,6 +15,10 @@ let MEDIA_PLAYER_TORRENT_SOURCE = null; // a value, copied from the getter by th
 // How long verifyFrameSiteReachable waits before leaving a slow site to its frame.
 const FRAME_SITE_CHECK_MS = 10000;
 
+// «Кинозал»: what each source said about its picture, kept per title (probeSourceQualities).
+const SOURCE_PROBE_CACHE_KEY = 'movieExtension.sourceProbeV1';
+const SOURCE_PROBE_TTL_MS = 6 * 60 * 60 * 1000;
+
 class MovieDetailsPlayerSourcesMethods {
     // Video Player Methods
     getCachedSources(movieId, mediaType = null) {
@@ -630,7 +634,7 @@ class MovieDetailsPlayerSourcesMethods {
             this.updateActiveSourceButton(savedValue);
         }
         this.refreshSourceButtonStates();
-        void this.probeReportedSourceQuality();
+        void this.probeSourceQualities();
         this.syncWatchEntry?.();
     }
 
@@ -831,41 +835,69 @@ class MovieDetailsPlayerSourcesMethods {
     }
 
     /**
+     * What a source said about this title's picture before playing it (probeSourceQualities):
+     * `{ height, label, ok, ms }`, or null when it was not asked.
+     */
+    getSourceProbe(providerId) {
+        const movieId = String(this.selectedMovie?.kinopoiskId || '');
+        const probes = this.sourceProbes?.movieId === movieId ? this.sourceProbes.byProvider : null;
+        return probes?.[providerId] || null;
+    }
+
+    /**
      * The picture a source offers for this title: first what the source itself said for it
-     * (Rutube's playlist lists its renditions), else the height it really played here before
-     * (SourceQualityMemory), else 0. Nothing is guessed.
+     * (its playlist or its player page, probeSourceQualities), else the height it really played
+     * here before (SourceQualityMemory), else 0. Nothing is guessed.
      */
     getSourceQualityHeight(providerId) {
-        const movieId = String(this.selectedMovie?.kinopoiskId || '');
-        const reported = this.sourceReportedQuality?.movieId === movieId ? Number(this.sourceReportedQuality.byProvider?.[providerId]) : 0;
+        const reported = Number(this.getSourceProbe(providerId)?.height) || 0;
         if (reported > 0) return reported;
         const remembered = typeof this.getWatchSourceQuality === 'function' ? Number(this.getWatchSourceQuality()?.[providerId]) : 0;
         return remembered > 0 ? remembered : 0;
     }
 
+    /** «до 2160p», or the copy's kind the source named when it gives no height («WEB-DL»), or ''. */
+    getSourceQualityText(providerId) {
+        const height = this.getSourceQualityHeight(providerId);
+        if (height > 0) return `до ${height}p`;
+        return this.getSourceProbe(providerId)?.label || '';
+    }
+
     /**
-     * Signal, 0-4, from what this page knows about the source for this title, with the
-     * provider's last week as a correction:
-     *   0  it failed for this title on this page (no frame, an error, a stall it gave up on);
-     *   2  it found the title (every listed source did);
-     *   +1 its search answered within 2 s, -1 when it took more than 6 s;
-     *   +1 it plays this title now, or has played it before (a known height);
-     *   +1 / -1 its week in PlayerMetrics (starts against failures, slow starts) at >= 85% / < 50%.
-     * A source that has not failed stays within 1-4; a button without a provider gets null.
+     * Signal, 0-4, from what is known about the source for this title. 0 when it failed for this
+     * title on this page. Otherwise 1 + 3 × the mean of the parts that are known, each 0..1:
+     *   search  how fast its search answered for this title: 1 at once, 0 at 8 s or more;
+     *   probe   its quality probe for this title: answered (1, less 0.25 for a slow answer over
+     *           3 s) or failed (0);
+     *   picture the best picture it offers here: 2160p 1, 1080p 0.8, 720p 0.5, lower 0.3,
+     *           unknown 0.4 (nothing confirms what it offers);
+     *   played  it has played this title here before, or plays it now: 1;
+     *   week    its last week in PlayerMetrics (starts against failures, slow starts).
+     * With nothing known but «found» it is 2. A button without a provider gets null.
      */
     getSourceSignal(providerId, button = null, lifecycleState = '') {
         if (!providerId) return null;
         const active = Boolean(button?.classList?.contains('active'));
         if (this.unavailableProviderIds?.has?.(providerId) || (active && ['error', 'unavailable'].includes(lifecycleState))) return 0;
-        let signal = 2;
+        // «Смотреть» moved on from it for this title (it did not start in time).
+        const failedHere = this.watchFailedSources?.get?.(this.selectedMovie?.kinopoiskId)
+            || this.watchFailedSources?.get?.(String(this.selectedMovie?.kinopoiskId || ''));
+        if (failedHere?.has?.(`parser:${providerId}`)) return 0;
+        const parts = [];
         const movieId = String(this.selectedMovie?.kinopoiskId || '');
         const searchMs = this.sourceSearchTimes?.movieId === movieId ? Number(this.sourceSearchTimes.byProvider?.[providerId]) : NaN;
-        if (Number.isFinite(searchMs)) signal += searchMs <= 2000 ? 1 : searchMs > 6000 ? -1 : 0;
+        if (Number.isFinite(searchMs)) parts.push(Math.max(0, Math.min(1, 1 - searchMs / 8000)));
+        const probe = this.getSourceProbe(providerId);
+        if (probe) parts.push(probe.ok ? (Number(probe.ms) > 3000 ? 0.75 : 1) : 0);
+        const height = this.getSourceQualityHeight(providerId);
+        // A picture nobody has confirmed counts as a doubt, not as nothing.
+        parts.push(height >= 2160 ? 1 : height >= 1080 ? 0.8 : height >= 720 ? 0.5 : height > 0 ? 0.3 : 0.4);
         const remembered = typeof this.getWatchSourceQuality === 'function' ? Number(this.getWatchSourceQuality()?.[providerId]) : 0;
-        if ((active && lifecycleState === 'ready') || remembered > 0) signal += 1;
+        if ((active && lifecycleState === 'ready') || remembered > 0) parts.push(1);
         const week = Number(this.watchSourceHealth?.[providerId]);
-        if (Number.isFinite(week)) signal += week >= 0.85 ? 1 : week < 0.5 ? -1 : 0;
-        return Math.max(1, Math.min(4, signal));
+        if (Number.isFinite(week)) parts.push(Math.max(0, Math.min(1, week)));
+        const mean = parts.reduce((sum, value) => sum + value, 0) / parts.length;
+        return Math.max(1, Math.min(4, 1 + Math.round(mean * 3)));
     }
 
     /** How long each source's search took for this title (ms), for its signal. */
@@ -879,31 +911,148 @@ class MovieDetailsPlayerSourcesMethods {
     }
 
     /**
-     * Rutube's own playlist names its renditions: the highest is the picture it offers for this
-     * title. Asked once per title and address; the buttons update when it answers.
+     * Asks each found source, once per title, what picture it offers, without playing anything:
+     *   Rutube    its HLS playlist: the highest RESOLUTION;
+     *   Alloha    and a KinoGo or Ex-FS whose first frame is the same balancer (stravers.live,
+     *             stloadi.live, allarknow.online): its player page, fetched as the parser's own
+     *             probe is (the linkpp.ink mark gives it the site's Referer). Its `fileList`
+     *             names each copy's kind and `uhd` for a 4K one: 2160p with `uhd`, else the kind;
+     *   HDRezka   one `streams` request through the open hdrezka.co tab: its [360p]…[1080p] list.
+     * Collaps-family frames (*.ws/embed) answer a frame only, and Veoveo keeps its playlists
+     * behind its own sign-in, so they stay without a picture. Results are kept six hours per
+     * title in localStorage; the buttons update as answers come.
      */
-    async probeReportedSourceQuality() {
-        const movieId = String(this.selectedMovie?.kinopoiskId || '');
-        const source = (this.currentSources || []).find(item => item?.parserId === 'rutube' && item.type === 'hls'
-            && /^https:\/\//.test(String(item.url || '')));
-        if (!movieId || !source || typeof fetch !== 'function') return;
-        const key = `${movieId}|${source.url}`;
-        if (this.sourceQualityProbeKey === key) return;
-        this.sourceQualityProbeKey = key;
-        try {
-            const response = await fetch(source.url, { credentials: 'omit', cache: 'no-store' });
-            if (!response.ok) return;
-            const playlist = await response.text();
-            const heights = [...playlist.matchAll(/RESOLUTION=(\d+)x(\d+)/g)].map(([, width, height]) =>
-                window.SourceQualityMemory?.normalizeHeight?.(Math.max(Number(height), Math.round(Number(width) * 9 / 16))) || 0);
-            const best = Math.max(0, ...heights);
-            if (!best || String(this.selectedMovie?.kinopoiskId || '') !== movieId) return;
-            const known = this.sourceReportedQuality?.movieId === movieId ? this.sourceReportedQuality.byProvider : {};
-            this.sourceReportedQuality = { movieId, byProvider: { ...known, rutube: best } };
+    async probeSourceQualities() {
+        const movie = this.selectedMovie;
+        const movieId = String(movie?.kinopoiskId || '');
+        if (!movieId || typeof fetch !== 'function') return;
+        if (this.sourceProbes?.movieId !== movieId) {
+            this.sourceProbes = { movieId, byProvider: this.readSourceProbeCache(movieId) || {}, running: new Set() };
+        }
+        const probes = this.sourceProbes;
+        const isCurrent = () => this.sourceProbes === probes && String(this.selectedMovie?.kinopoiskId || '') === movieId;
+        // Every provider offered in the list, HDRezka too (its own player is not a frame source).
+        const providers = [...new Set([...(this.elements?.sourceButtonsContainer?.querySelectorAll?.('.source-btn') || [])]
+            .map(button => this.getSourceButtonProviderKey(button.dataset.value)).filter(Boolean))];
+        const tasks = providers.filter(id => !(id in probes.byProvider) && !probes.running.has(id)).map(async providerId => {
+            const job = this.getSourceProbeJob(providerId);
+            if (!job) return;
+            probes.running.add(providerId);
+            const started = typeof performance !== 'undefined' ? performance.now() : Date.now();
+            let result;
+            try {
+                result = { ...(await job()), ok: true };
+            } catch {
+                result = { height: 0, label: '', ok: false };
+            } finally {
+                probes.running.delete(providerId);
+            }
+            if (!isCurrent()) return;
+            result.ms = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - started);
+            probes.byProvider[providerId] = result;
+            this.writeSourceProbeCache(movieId, probes.byProvider);
             this.refreshSourceButtonStates();
             const entry = this.watchEntryController;
             if (entry?.lastOptions) entry.sync(entry.lastValue, entry.lastOptions);
-        } catch { /* A hint only: the row stays without a height. */ }
+        });
+        await Promise.allSettled(tasks);
+    }
+
+    /** The one light request that tells a source's picture for this title, or null. */
+    getSourceProbeJob(providerId) {
+        const sources = (this.currentSources || []).filter(source => source?.parserId === providerId);
+        const first = sources[0];
+        const height = value => window.SourceQualityMemory?.normalizeHeight?.(value) || 0;
+        const fetchText = async url => {
+            const response = await fetch(url, { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(8000) });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            return response.text();
+        };
+        if (providerId === 'rutube') {
+            const playlist = sources.find(source => source.type === 'hls' && /^https:\/\//.test(String(source.url || '')));
+            if (!playlist) return null;
+            return async () => {
+                const text = await fetchText(playlist.url);
+                const best = Math.max(0, ...[...text.matchAll(/RESOLUTION=(\d+)x(\d+)/g)]
+                    .map(([, width, tall]) => height(Math.max(Number(tall), Math.round(Number(width) * 9 / 16)))));
+                if (!best) throw new Error('no renditions');
+                return { height: best, label: '' };
+            };
+        }
+        if (providerId === 'hdrezka') {
+            const parser = this.parserRegistry?.get?.('hdrezka');
+            const movie = this.selectedMovie;
+            // While HDRezka itself plays, its player reports the real quality: no second streams request.
+            if (!parser?.service?.request || parser.accessRequired || !movie || this.activeSourceValue === 'parser:hdrezka') return null;
+            return async () => {
+                // Its page is not among the frame sources (HDRezka mounts its own player): the
+                // same search and details the player makes when it starts, then its streams.
+                let source = first?.type === 'custom' ? first : null;
+                if (!source) {
+                    const found = await parser.search(movie.name || movie.alternativeName, movie.year, { mediaType: movie.type || 'movie', kinopoiskId: movie.kinopoiskId });
+                    source = found ? (await parser.getVideoSources(found))?.[0] : null;
+                }
+                const translationId = source?.metadata?.activeTranslationId;
+                if (!source?.url || !translationId) throw new Error('no page');
+                const details = await parser.service.request('streams', { url: source.url, translationId });
+                const ladder = window.HdrezkaProtocol?.qualities?.(details?.response) || [];
+                const best = Math.max(0, ...ladder.map(item => height(item.height)));
+                if (!best) throw new Error('no streams');
+                return { height: best, label: '' };
+            };
+        }
+        // Match BaseParserService.renderPlayer: skip known-failed balancer embeds so KinoGo
+        // probes its healthy Allplay mirror when a retired .ws frame comes first, while still
+        // leaving a healthy Collaps frame unprobed.
+        const isKnownFailed = url => Boolean(window.BalancerDomains?.isKnownFailedUrl?.(url));
+        const primaryIframe = sources.find(s => s?.type === 'iframe' && s.url && !isKnownFailed(s.url))
+            || sources[0];
+        let page = null;
+        if (primaryIframe?.type === 'iframe' && primaryIframe.url) {
+            try {
+                const parsed = new URL(primaryIframe.url);
+                if (/(^|\.)(stravers\.live|stloadi\.live|allarknow\.online)$/.test(parsed.hostname)) {
+                    page = parsed;
+                }
+            } catch { /* ignore invalid URL */ }
+        }
+        if (!page) return null;
+        return async () => {
+            page.searchParams.set('movieExtensionSite', 'linkpp.ink');
+            const text = await fetchText(page.href);
+            const raw = /const fileList = JSON\.parse\('(.*?)'\);/.exec(text)?.[1];
+            if (!raw) throw new Error('no file list');
+            const list = JSON.parse(JSON.parse(`"${raw.replace(/"/g, '\\"')}"`));
+            const copies = [];
+            const walk = value => {
+                if (!value || typeof value !== 'object') return;
+                if (typeof value.quality === 'string' && 'uhd' in value) copies.push(value);
+                Object.values(value).forEach(walk);
+            };
+            walk(list.all || list);
+            if (!copies.length) throw new Error('no copies');
+            if (copies.some(copy => Number(copy.uhd) === 1)) return { height: 2160, label: '' };
+            const kinds = [...new Set(copies.map(copy => String(copy.quality).trim()).filter(kind => /^[\w-]{2,12}$/.test(kind)))];
+            return { height: 0, label: kinds.slice(0, 2).join(', ') };
+        };
+    }
+
+    readSourceProbeCache(movieId) {
+        try {
+            const entry = JSON.parse(localStorage.getItem(SOURCE_PROBE_CACHE_KEY) || '{}')?.[movieId];
+            return entry && Date.now() - Number(entry.at) < SOURCE_PROBE_TTL_MS && entry.byProvider && typeof entry.byProvider === 'object'
+                ? { ...entry.byProvider } : null;
+        } catch { return null; }
+    }
+
+    writeSourceProbeCache(movieId, byProvider) {
+        try {
+            const all = JSON.parse(localStorage.getItem(SOURCE_PROBE_CACHE_KEY) || '{}') || {};
+            all[movieId] = { at: Date.now(), byProvider };
+            const kept = Object.entries(all).filter(([, entry]) => Date.now() - Number(entry?.at) < SOURCE_PROBE_TTL_MS)
+                .sort((a, b) => b[1].at - a[1].at).slice(0, 40);
+            localStorage.setItem(SOURCE_PROBE_CACHE_KEY, JSON.stringify(Object.fromEntries(kept)));
+        } catch { /* The cache is optional. */ }
     }
 
     getSourceButtonProviderKey(value) {
@@ -930,6 +1079,9 @@ class MovieDetailsPlayerSourcesMethods {
             const quality = providerKey ? this.getSourceQualityHeight?.(providerKey) || 0 : 0;
             if (quality > 0) btn.dataset.quality = `${quality}p`;
             else delete btn.dataset.quality;
+            const qualityText = providerKey ? this.getSourceQualityText?.(providerKey) || '' : '';
+            if (qualityText) btn.dataset.qualityText = qualityText;
+            else delete btn.dataset.qualityText;
             const signal = providerKey ? this.getSourceSignal?.(providerKey, btn, lifecycleState) ?? null : null;
             let bars = btn.querySelector('.source-btn__health');
             if (signal !== null) {
@@ -1026,7 +1178,20 @@ class MovieDetailsPlayerSourcesMethods {
                 if (this.sourceSwitchRequestId !== requestId || this.watchRunSummaryRequestId === requestId) return;
             }
         }
+        if (['error', 'unavailable'].includes(state) && options.reason === 'cdn-forbidden') {
+            this.silenceDeadPlayerFrame?.();
+        }
         lifecycle.setState(this.elements.videoContainer, state, options);
+    }
+
+    /** Stops a dead iframe that is looping 403s in the background without disturbing lifecycle overlays. */
+    silenceDeadPlayerFrame() {
+        const frames = this.elements?.videoContainer?.querySelectorAll?.('iframe');
+        if (!frames?.length) return;
+        Array.from(frames).forEach(frame => {
+            try { frame.src = 'about:blank'; } catch { /* ignore */ }
+            frame.remove?.();
+        });
     }
 
     invalidateSourceCache(movieId = this.selectedMovie?.kinopoiskId) {

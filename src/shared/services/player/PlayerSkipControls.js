@@ -20,6 +20,9 @@
     const FALLBACK_MIN_DURATION = 600;
     const FALLBACK_MAX_SECONDS = 120;
     const FALLBACK_SHARE = 0.08;
+    // Film rating prompt fallback when no credits segment is known: last 6% capped at 5 min.
+    const FILM_RATING_FALLBACK_MAX_SECONDS = 300;
+    const FILM_RATING_FALLBACK_SHARE = 0.06;
     // Credits that end this close to the end of the file are the end of the episode.
     const CREDITS_TAIL_SECONDS = 45;
 
@@ -59,6 +62,70 @@
             if (t >= from && t < total - 1) return { kind: 'near-end-next', target: null };
         }
         return null;
+    }
+
+    /**
+     * Whether the player should offer the in-player rating card at this playback moment.
+     * Fires on known closing credits, live-detected film credits, near-end fallback when
+     * no credits boundary is known, or natural playback end.
+     * @returns {{active: boolean, reason: 'credits'|'credits-detected'|'near-end'|'ended'|null}}
+     */
+    function shouldOfferRating({ time, duration, segments = null, isFilm = false, creditsSeen = false, ended = false, dismissed = false } = {}) {
+        if (dismissed) return { active: false, reason: null };
+        const total = Number(duration) > 0 ? Number(duration) : 0;
+        if (ended && (!total || total > 60)) return { active: true, reason: 'ended' };
+        const t = Number(time);
+        if (!Number.isFinite(t) || t < 0) return { active: false, reason: null };
+        const credits = segments?.credits;
+        if (credits && Number.isFinite(credits.start) && t >= credits.start) {
+            return { active: true, reason: 'credits' };
+        }
+        if (isFilm && creditsSeen) {
+            return { active: true, reason: 'credits-detected' };
+        }
+        if (!credits && total >= FALLBACK_MIN_DURATION) {
+            const from = isFilm
+                ? total - Math.min(FILM_RATING_FALLBACK_MAX_SECONDS, total * FILM_RATING_FALLBACK_SHARE)
+                : total - Math.min(FALLBACK_MAX_SECONDS, total * FALLBACK_SHARE);
+            if (t >= from) return { active: true, reason: 'near-end' };
+        }
+        return { active: false, reason: null };
+    }
+
+    /**
+     * Does a small frame (RGBA pixels, e.g. 64×36) look like closing credits? Almost no colour,
+     * a dark background for most of the frame and a little light text, or one tone all over (a
+     * black or plain card). The player needs CREDITS_STREAK such seconds in a row, without a gap.
+     */
+    function looksLikeCredits(data) {
+        const count = Math.floor((data?.length || 0) / 4);
+        if (count < 16) return false;
+        const lum = new Float32Array(count);
+        let chroma = 0;
+        for (let i = 0, p = 0; p < count; i += 4, p += 1) {
+            const r = data[i];
+            const g = data[i + 1];
+            const b = data[i + 2];
+            lum[p] = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            chroma += Math.max(r, g, b) - Math.min(r, g, b);
+        }
+        const median = Float32Array.from(lum).sort()[Math.floor(count / 2)];
+        let near = 0;
+        let bright = 0;
+        for (const value of lum) {
+            if (Math.abs(value - median) <= 18) near += 1;
+            else if (value > median + 60) bright += 1;
+        }
+        near /= count;
+        bright /= count;
+        // Measured on «Интерстеллар» & «Мстители: Финал»: black end cards and rolling text
+        // have chroma 0–1 (dense multi-column credits drop `near` to ~0.78 while keeping
+        // median=0 and chroma~0), whereas dark film scenes carry color (`chroma >= 9`) or
+        // break the monochrome floor within seconds.
+        const avgChroma = chroma / count;
+        if (avgChroma >= 10 || bright > 0.30) return false;
+        const denseMonochromeCredits = median < 16 && avgChroma < 3 && near >= 0.68;
+        return denseMonochromeCredits || (median < 40 && near >= 0.85 && bright <= 0.25) || near >= 0.95;
     }
 
     const STYLE_ID = 'movie-extension-skip-controls-style';
@@ -331,8 +398,10 @@
         return value;
     }
 
-    const api = Object.freeze({ decide, create, normalizePrefs, savePrefs, readPrefs: async () => normalizePrefs(await readStorage()),
-        PREFS_KEY, DEFAULT_PREFS, INTRO_MODES, CREDITS_MODES, COUNTDOWN_SECONDS });
+    const api = Object.freeze({ decide, shouldOfferRating, create, normalizePrefs, savePrefs, looksLikeCredits,
+        readPrefs: async () => normalizePrefs(await readStorage()),
+        PREFS_KEY, DEFAULT_PREFS, INTRO_MODES, CREDITS_MODES, COUNTDOWN_SECONDS,
+        FILM_RATING_FALLBACK_MAX_SECONDS, FILM_RATING_FALLBACK_SHARE });
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     global.PlayerSkipControls = api;
 })(typeof window !== 'undefined' ? window : globalThis);

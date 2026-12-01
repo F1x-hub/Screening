@@ -49,6 +49,9 @@ test('only frames the extension embeds are touched', () => {
     assert.equal(frame({ embedded: false }).kept, false, 'a top-level page');
     assert.equal(frame({ ancestors: ['https://kinogo.la'] }).kept, false, 'an ordinary website embed');
     assert.equal(frame({ ancestors: [], href: 'https://api.corevia.ws/embed/kp/1?santabarbaranoads=1' }).kept, true, 'the flag stands in for hidden ancestors');
+    assert.equal(frame({ href: 'https://theatre.stravers.live/?token_movie=abc' }).kept, false, 'Allplay hls.js owns its own MSE buffer');
+    assert.equal(frame({ href: 'https://kinogomy.stloadi.live/?token_movie=abc' }).kept, false, 'stloadi Allplay mirrors are left alone');
+    assert.equal(frame({ href: 'https://cdn.allarknow.online/?token_movie=abc' }).kept, false, 'allarknow Allplay mirrors are left alone');
 });
 
 test('five minutes behind the playing moment stay', () => {

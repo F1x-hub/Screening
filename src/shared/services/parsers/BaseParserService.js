@@ -105,9 +105,13 @@ class BaseParserService {
 
         const preferredPlayerType = this.getPlayerType();
         const compatibleSources = sources.filter(candidate => this.supportsSourceType(candidate));
-        const source = compatibleSources.find(candidate =>
+        const preferred = compatibleSources.filter(candidate =>
             this.getSourcePlayerType(candidate) === preferredPlayerType
-        ) || compatibleSources[0];
+        );
+        const source = preferred.find(candidate => !BalancerDomains.isKnownFailedUrl(candidate.url))
+            || preferred[0]
+            || compatibleSources.find(candidate => !BalancerDomains.isKnownFailedUrl(candidate.url))
+            || compatibleSources[0];
         if (!source) {
             console.warn(`[BaseParserService] ${this.id} has no supported iframe/video sources`);
             container.innerHTML = '<div class="video-placeholder"><span>Совместимые источники не найдены</span></div>';
@@ -1148,6 +1152,14 @@ class BaseParserService {
             return false;
         }
     }
+
+    /**
+     * @param {string} sourceUrl
+     * @returns {boolean} Whether the address resolves to a balancer domain that already answered 422 lately.
+     */
+    static isKnownFailedBalancerUrl(sourceUrl) {
+        return BalancerDomains.isKnownFailedUrl(sourceUrl);
+    }
 }
 
 const PARSER_DEBUG_STORAGE_KEY = 'movieExtension.debugParsers';
@@ -1360,6 +1372,20 @@ const BalancerDomains = {
     isFailed(domain) {
         const at = this.failed.get(domain);
         return Boolean(at) && Date.now() - at < BALANCER_FAILED_TTL_MS;
+    },
+
+    /** Whether an embed URL resolves onto a balancer domain that already answered 422 lately. */
+    isKnownFailedUrl(sourceUrl) {
+        if (typeof sourceUrl !== 'string' || !sourceUrl) return false;
+        try {
+            const actualized = this.actualize(sourceUrl);
+            const parsed = new URL(actualized, 'https://relative.invalid');
+            const domain = this.domainOf(parsed.hostname);
+            if (!domain || !BALANCER_EMBED_PATH.test(parsed.pathname)) return false;
+            return this.isFailed(domain);
+        } catch {
+            return false;
+        }
     },
 
     /** @private */

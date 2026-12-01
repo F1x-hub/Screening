@@ -9,6 +9,10 @@
  * minute longer moves the opening by that minute, so a source whose episode length differs
  * by more than LENGTH_TOLERANCE seconds is ignored. Segments are seconds:
  * { intro: {start, end} | null, recap, credits, sources: { intro, recap, credits } }.
+ *
+ * Films (getFilmSegments): what the player itself found on an earlier viewing (the credits
+ * the frame saw start, kept per title and video length: rememberDetectedCredits), then
+ * TheIntroDB's movie entry (tmdb/imdb without season and episode). IntroDB has no films.
  */
 (function (global) {
     'use strict';
@@ -26,6 +30,10 @@
     const ID_TTL = 30 * 24 * 3600 * 1000;
     const REQUEST_TIMEOUT_MS = 7000;
     const CACHE_PREFIX = 'skipSegments:v1:';
+    // Credits the player found itself: kept long, a film does not change.
+    const DETECTED_TTL = 365 * 24 * 3600 * 1000;
+    // A film's closing credits run far longer than an episode's.
+    const FILM_CREDITS_MAX = 1800;
 
     const toNumber = value => (value === null || value === undefined || value === '' ? NaN : Number(value));
 
@@ -38,7 +46,9 @@
         from = Math.max(0, from);
         if (duration > 0) to = Math.min(to, duration);
         const length = to - from;
-        if (length < 5 || length > (kind === 'credits' ? 600 : 240)) return null;
+        const longest = kind === 'film-credits' ? FILM_CREDITS_MAX : kind === 'credits' ? 600 : 240;
+        if (length < 5 || length > longest) return null;
+        if (kind === 'film-credits') kind = 'credits';
         if (duration > 0) {
             if (kind === 'credits' && from < duration * 0.5) return null;
             if (kind !== 'credits' && from > duration * 0.5) return null;
@@ -245,17 +255,25 @@
         }
 
         async fromTheIntroDb({ tmdb, imdb, tvdb }, season, episode, duration) {
-            const id = tvdb ? `tvdb_id=${tvdb}` : tmdb ? `tmdb_id=${tmdb}` : imdb ? `imdb_id=${imdb}` : null;
-            if (!id) return null;
-            const data = await this.cached(`theintrodb:${id}:${season}:${episode}`, HIT_TTL, async () => {
-                const body = await this.getJson(`${THEINTRODB}/media?${id}&season=${season}&episode=${episode}`);
-                if (!body || body.code) return null;
-                const first = list => (Array.isArray(list) && list.length ? list[0] : null);
-                const intro = first(body.intro);
-                const recap = first(body.recap);
-                const credits = first(body.credits);
-                return intro || recap || credits ? { intro, recap, credits } : null;
-            });
+            const ids = [
+                tvdb ? `tvdb_id=${tvdb}` : null,
+                tmdb ? `tmdb_id=${tmdb}` : null,
+                imdb ? `imdb_id=${imdb}` : null
+            ].filter(Boolean);
+            if (!ids.length) return null;
+            let data = null;
+            for (const id of ids) {
+                data = await this.cached(`theintrodb:${id}:${season}:${episode}`, HIT_TTL, async () => {
+                    const body = await this.getJson(`${THEINTRODB}/media?${id}&season=${season}&episode=${episode}`);
+                    if (!body || body.code) return null;
+                    const first = list => (Array.isArray(list) && list.length ? list[0] : null);
+                    const intro = first(body.intro);
+                    const recap = first(body.recap);
+                    const credits = first(body.credits);
+                    return intro || recap || credits ? { intro, recap, credits } : null;
+                });
+                if (data) break;
+            }
             if (!data) return null;
             const ms = value => (value === null || value === undefined ? value : value / 1000);
             const read = (entry, kind) => (entry ? segment(ms(entry.start_ms), ms(entry.end_ms), duration, { kind }) : null);
@@ -276,6 +294,75 @@
                 recap: data.recap ? segment(data.recap.start, data.recap.end, duration) : null,
                 credits: data.outro ? segment(data.outro.start, data.outro.end, duration, { kind: 'credits' }) : null
             };
+        }
+
+        async fromTheIntroDbFilm({ tmdb, imdb }, duration) {
+            const ids = [
+                tmdb ? `tmdb_id=${tmdb}` : null,
+                imdb ? `imdb_id=${imdb}` : null
+            ].filter(Boolean);
+            if (!ids.length) return null;
+            let data = null;
+            for (const id of ids) {
+                const candidate = await this.cached(`theintrodb-film:${id}`, HIT_TTL, async () => {
+                    const body = await this.getJson(`${THEINTRODB}/media?${id}`);
+                    if (!body || body.code || (body.type && body.type !== 'movie')) return null;
+                    const first = list => (Array.isArray(list) && list.length ? list[0] : null);
+                    const intro = first(body.intro);
+                    const credits = first(body.credits);
+                    return intro || credits ? { intro, credits } : null;
+                });
+                if (!candidate) continue;
+                data = candidate;
+                if (candidate.credits) break;
+            }
+            if (!data) return null;
+            const ms = value => (value === null || value === undefined ? value : value / 1000);
+            return {
+                intro: data.intro ? segment(ms(data.intro.start_ms), ms(data.intro.end_ms), duration) : null,
+                credits: data.credits ? segment(ms(data.credits.start_ms), ms(data.credits.end_ms), duration, { kind: 'film-credits' }) : null
+            };
+        }
+
+        /** The credits start the player saw for this film at this length, or null. */
+        async detectedCredits(filmKey, duration) {
+            if (!filmKey || !(duration > 0)) return null;
+            const hit = await this.readCache(`detected:${filmKey}`);
+            const found = (hit?.value || []).find(entry => lengthFits(entry.duration, duration));
+            return found ? segment(found.start, null, duration, { kind: 'film-credits' }) : null;
+        }
+
+        /**
+         * Keeps where the player saw this film's credits begin, for its next opening. One entry
+         * per video length (sources cut a film differently), at most four per film.
+         */
+        async rememberDetectedCredits(filmKey, duration, start) {
+            const length = Number(duration);
+            const from = Number(start);
+            if (!/^film:\d{1,12}$/.test(String(filmKey || '')) || !(length > 600) || !Number.isFinite(from)) return false;
+            if (!segment(from, null, length, { kind: 'film-credits' })) return false;
+            const hit = await this.readCache(`detected:${filmKey}`);
+            const list = (hit?.value || []).filter(entry => !lengthFits(entry.duration, length));
+            list.unshift({ duration: Math.round(length), start: Math.round(from) });
+            await this.writeCache(`detected:${filmKey}`, list.slice(0, 4), DETECTED_TTL);
+            return true;
+        }
+
+        /**
+         * A film's closing credits.
+         * @param {{ ids: {tmdb?, imdb?}, duration: number, filmKey: string }} request
+         */
+        async getFilmSegments({ ids = {}, duration = 0, filmKey = '' } = {}) {
+            const length = Number(duration) > 0 ? Number(duration) : 0;
+            const imdb = /^tt\d+$/.test(String(ids.imdb || '')) ? String(ids.imdb) : null;
+            const tmdb = Number(ids.tmdb) > 0 ? Number(ids.tmdb) : null;
+            const result = { intro: null, recap: null, credits: null, sources: {} };
+            const detected = await this.safe(() => this.detectedCredits(filmKey, length), null);
+            if (detected) { result.credits = detected; result.sources.credits = 'player'; }
+            const found = await this.safe(() => this.fromTheIntroDbFilm({ tmdb, imdb }, length), null);
+            // A film's chapters are «фильм / титры» (approved mockup): its opening logos are not one.
+            if (!result.credits && found?.credits) { result.credits = found.credits; result.sources.credits = 'theintrodb'; }
+            return result.credits ? result : null;
         }
 
         // --- Entry point ---------------------------------------------------------------------

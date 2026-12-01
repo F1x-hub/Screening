@@ -45,6 +45,17 @@
     }
     if (!flagged && !origins.some(origin => extensionOrigin.test(origin))) return;
 
+    // Buffer keeper is for Venom's dash.js 3, which drops buffered ranges on every small jump.
+    // Allplay runs hls.js and manages its own backBufferLength and seek flushes; blocking
+    // SourceBuffer.remove on 4K HLS streams exhausts MSE quota and stalls seeks.
+    let hostname;
+    try {
+        hostname = window.location.hostname || new URL(window.location.href).hostname || '';
+    } catch {
+        hostname = '';
+    }
+    if (/(?:^|\.)(?:stravers\.live|allarknow\.online|stloadi\.live)$/i.test(hostname)) return;
+
     const proto = window.SourceBuffer?.prototype;
     if (!proto || typeof proto.remove !== 'function' || proto.remove.movieExtensionBufferKeeper) return;
 

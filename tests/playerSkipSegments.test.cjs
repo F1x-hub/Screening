@@ -193,3 +193,84 @@ test('nothing is offered for a film', async () => {
     h.controls.dispose();
     h.dom.window.close();
 });
+
+test('film: credits from TheIntroDB (no season or episode), opening logos are not a chapter', async () => {
+    const { fetchImpl, calls } = fakeFetch({
+        'https://api.theintrodb.org/v4/media?tmdb_id=157336': { type: 'movie', intro: [{ start_ms: null, end_ms: 53000 }],
+            credits: [{ start_ms: 9900000, end_ms: null }] }
+    });
+    const service = new SkipSegmentsService({ fetchImpl, storage: null });
+    const found = await service.getFilmSegments({ ids: { tmdb: 157336 }, duration: 10140, filmKey: 'film:258687' });
+    assert.deepEqual(found.credits, { start: 9900, end: 10140 });
+    assert.equal(found.intro, null);
+    assert.ok(calls.every(url => !/season|episode/.test(url)), 'a film is asked without season and episode');
+    assert.equal(await new SkipSegmentsService({ fetchImpl: fakeFetch({}).fetchImpl, storage: null })
+        .getFilmSegments({ ids: { tmdb: 122 }, duration: 12000, filmKey: 'film:3498' }), null);
+});
+
+test('film: credits the player saw are kept per video length and answer before the databases', async () => {
+    const data = {};
+    const storage = { get: async key => ({ [key]: data[key] }), set: async values => Object.assign(data, values) };
+    const { fetchImpl } = fakeFetch({});
+    const first = new SkipSegmentsService({ fetchImpl, storage });
+    assert.equal(await first.rememberDetectedCredits('film:3498', 12010, 11300), true);
+    assert.equal(await first.rememberDetectedCredits('film:3498', 12010, 100), false, 'credits never start in the first half');
+    assert.equal(await first.rememberDetectedCredits('3498', 12010, 11300), false);
+    const later = new SkipSegmentsService({ fetchImpl, storage });
+    assert.deepEqual((await later.getFilmSegments({ ids: {}, duration: 12000, filmKey: 'film:3498' })).credits,
+        { start: 11300, end: 12000 });
+    assert.equal(await later.getFilmSegments({ ids: {}, duration: 11000, filmKey: 'film:3498' }), null,
+        'another cut of the film does not take these credits');
+});
+
+test('credits look: dark one-colour frames with thin light text, not a film scene', () => {
+    const frame = (paint) => {
+        const data = new Uint8ClampedArray(64 * 36 * 4);
+        for (let y = 0; y < 36; y += 1) for (let x = 0; x < 64; x += 1) data.set([...paint(x, y), 255], (y * 64 + x) * 4);
+        return data;
+    };
+    const credits = frame((x, y) => (y % 6 === 0 && x > 20 && x < 44 ? [230, 230, 230] : [6, 6, 8]));
+    const denseCredits = frame((x, y) => (y % 3 === 0 && x >= 10 && x < 54 && x % 4 !== 0 ? [220, 220, 220] : [0, 0, 0]));
+    const black = frame(() => [0, 0, 0]);
+    const sunset = frame((x, y) => [200 - y * 3, 90 + x, 60 + y * 2]);
+    const greyRoom = frame((x, y) => [90 + ((x * 7 + y * 13) % 80), 90 + ((x * 7 + y * 13) % 80), 95 + ((x * 7 + y * 13) % 80)]);
+    assert.equal(Controls.looksLikeCredits(credits), true);
+    assert.equal(Controls.looksLikeCredits(denseCredits), true, 'dense multi-column monochrome scrolling credits');
+    assert.equal(Controls.looksLikeCredits(black), true);
+    assert.equal(Controls.looksLikeCredits(sunset), false);
+    assert.equal(Controls.looksLikeCredits(greyRoom), false);
+    assert.equal(Controls.looksLikeCredits(new Uint8ClampedArray(8)), false);
+});
+
+test('film: TheIntroDB falls back from missing tmdb_id to imdb_id', async () => {
+    const { fetchImpl, calls } = fakeFetch({
+        'https://api.theintrodb.org/v4/media?imdb_id=tt4154796': {
+            type: 'movie',
+            credits: [{ start_ms: 10200000, end_ms: null }]
+        }
+    });
+    const service = new SkipSegmentsService({ fetchImpl, storage: null });
+    const found = await service.getFilmSegments({ ids: { tmdb: 299534, imdb: 'tt4154796' }, duration: 10860, filmKey: 'film:843650' });
+    assert.deepEqual(found.credits, { start: 10200, end: 10860 });
+    assert.ok(calls.some(u => u.includes('tmdb_id=299534')) && calls.some(u => u.includes('imdb_id=tt4154796')));
+});
+
+test('shouldOfferRating: fires on credits, detected film credits, near-end fallback, and natural end', () => {
+    const segs = { credits: { start: 6800, end: 7200 } };
+    assert.deepEqual(Controls.shouldOfferRating({ time: 6700, duration: 7200, segments: segs, isFilm: true }), { active: false, reason: null });
+    assert.deepEqual(Controls.shouldOfferRating({ time: 6810, duration: 7200, segments: segs, isFilm: true }), { active: true, reason: 'credits' });
+    assert.deepEqual(Controls.shouldOfferRating({ time: 6810, duration: 7200, segments: segs, isFilm: true, dismissed: true }), { active: false, reason: null });
+
+    // Live-detected credits on film without stored credits segment
+    assert.deepEqual(Controls.shouldOfferRating({ time: 6300, duration: 7200, segments: null, isFilm: true, creditsSeen: true }), { active: true, reason: 'credits-detected' });
+    // Film near-end fallback (last 6%, capped at 300 s -> 6900 for 7200s film)
+    assert.deepEqual(Controls.shouldOfferRating({ time: 6850, duration: 7200, segments: null, isFilm: true }), { active: false, reason: null });
+    assert.deepEqual(Controls.shouldOfferRating({ time: 6910, duration: 7200, segments: null, isFilm: true }), { active: true, reason: 'near-end' });
+
+    // Episode near-end fallback (last 8%, capped at 120 s -> 2880 for 3000s episode)
+    assert.deepEqual(Controls.shouldOfferRating({ time: 2800, duration: 3000, segments: null, isFilm: false }), { active: false, reason: null });
+    assert.deepEqual(Controls.shouldOfferRating({ time: 2890, duration: 3000, segments: null, isFilm: false }), { active: true, reason: 'near-end' });
+
+    // Natural playback end on short/opaque video (> 60s)
+    assert.deepEqual(Controls.shouldOfferRating({ time: 300, duration: 300, segments: null, isFilm: true, ended: true }), { active: true, reason: 'ended' });
+});

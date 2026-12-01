@@ -174,22 +174,52 @@ class MovieDetailsSeasonsBrowserMethods {
         return { previousState };
     }
 
-    async changeEpisodeRating(button, rating) {
-        if (!this.hasEpisodeRatingAccess() || this.isEpisodeRatingMutationPending) return;
-        const pageContext = this.capturePageContext(this.selectedMovie);
-        const control = button?.closest('.episode-rating-control');
-        if (!control) return;
-        if (rating !== null && control.dataset.released !== 'true') {
-            Utils.showToast(i18n.get('movie_details.series_episode_unreleased'), 'warning');
-            return;
+    findEpisodeMetaForRating(seasonNumber, episodeNumber) {
+        const s = Number(seasonNumber);
+        const e = Number(episodeNumber);
+        if (!Number.isInteger(s) || s < 1 || !Number.isInteger(e) || e < 1) return null;
+        if (this.seasonsBrowserSeason === s && Array.isArray(this.seasonsBrowserEpisodes)) {
+            const loaded = this.seasonsBrowserEpisodes.find(item => Number(item?.episodeNumber) === e);
+            if (loaded) {
+                return {
+                    episode: loaded,
+                    seasonAirDate: this.seasonsBrowserAirDate || null,
+                    name: loaded.name || loaded.title || '',
+                    tmdbEpisodeId: Number(loaded.tmdbEpisodeId) || null
+                };
+            }
         }
-        const seasonNumber = Number(control.dataset.seasonNumber);
-        const episodeNumber = Number(control.dataset.episodeNumber);
+        const seasons = Array.isArray(this.selectedMovie?.seasons) ? this.selectedMovie.seasons : [];
+        const season = seasons.find(item => Number(item?.number ?? item?.seasonNumber ?? item?.season_number) === s);
+        const epList = Array.isArray(season?.episodes) ? season.episodes : [];
+        const found = epList.find(item => Number(item?.episodeNumber ?? item?.episode_number ?? item?.number) === e) || null;
+        return {
+            episode: found ? { ...found, airDate: found.airDate || found.air_date || null } : null,
+            seasonAirDate: season?.airDate || season?.air_date || null,
+            name: found?.name || found?.title || '',
+            tmdbEpisodeId: Number(found?.tmdbEpisodeId ?? found?.id) || null
+        };
+    }
+
+    async rateEpisodeByNumbers(seasonNumber, episodeNumber, rating, { tmdbEpisodeId = null, released = true, onFocusRestore = null } = {}) {
+        if (!this.hasEpisodeRatingAccess() || this.isEpisodeRatingMutationPending) {
+            return { ok: false, error: 'unavailable' };
+        }
+        const pageContext = this.capturePageContext(this.selectedMovie);
+        if (rating !== null && !released) {
+            Utils.showToast(i18n.get('movie_details.series_episode_unreleased'), 'warning');
+            return { ok: false, error: 'unreleased' };
+        }
+        const season = Number(seasonNumber);
+        const episode = Number(episodeNumber);
+        if (!Number.isInteger(season) || season < 1 || !Number.isInteger(episode) || episode < 1) {
+            return { ok: false, error: 'invalid-episode' };
+        }
         const requestVersion = ++this.episodeRatingUiVersion;
         const previousPublicStats = this.publicEpisodeStats;
-        const oldRating = Number(this.getEpisodeRatingFor(seasonNumber, episodeNumber)?.r) || null;
-        const { previousState } = this.applyOptimisticEpisodeRating(seasonNumber, episodeNumber, rating);
-        this.adjustPublicEpisodeScore(seasonNumber, episodeNumber, oldRating, rating);
+        const oldRating = Number(this.getEpisodeRatingFor(season, episode)?.r) || null;
+        const { previousState } = this.applyOptimisticEpisodeRating(season, episode, rating);
+        this.adjustPublicEpisodeScore(season, episode, oldRating, rating);
         this.isEpisodeRatingMutationPending = true;
         this.updateSeriesEpisodeRatingUI();
         try {
@@ -199,17 +229,20 @@ class MovieDetailsSeasonsBrowserMethods {
                 userId: this.currentUser.uid,
                 movieId,
                 tmdbId: Number(this.selectedMovie.tmdbId || this.selectedMovie.externalId?.tmdb) || null,
-                tmdbEpisodeId: Number(control.dataset.tmdbEpisodeId) || null,
-                seasonNumber,
-                episodeNumber
+                tmdbEpisodeId: Number(tmdbEpisodeId) || null,
+                seasonNumber: season,
+                episodeNumber: episode
             };
             const result = rating === null
                 ? await service.removeEpisodeRating(common)
                 : await service.setEpisodeRating({ ...common, rating });
-            if (requestVersion !== this.episodeRatingUiVersion || !this.isPageContextCurrent(pageContext)) return;
+            if (requestVersion !== this.episodeRatingUiVersion || !this.isPageContextCurrent(pageContext)) {
+                return { ok: false, error: 'stale' };
+            }
             this.currentSeriesEpisodeRatings = result.state;
             Utils.showToast(i18n.get(rating === null ? 'movie_details.series_episode_removed' : 'movie_details.series_episode_saved'), 'success');
-            if (rating !== null) await this.markRatedEpisodeWatched(movieId, seasonNumber, episodeNumber, pageContext);
+            if (rating !== null) await this.markRatedEpisodeWatched(movieId, season, episode, pageContext);
+            return { ok: true, rating };
         } catch (error) {
             if (requestVersion === this.episodeRatingUiVersion && this.isPageContextCurrent(pageContext)) {
                 this.currentSeriesEpisodeRatings = previousState;
@@ -220,13 +253,26 @@ class MovieDetailsSeasonsBrowserMethods {
                 const permissionDenied = error?.code === 'permission-denied' || /permission|insufficient permissions/i.test(String(error?.message || ''));
                 Utils.showToast(i18n.get(permissionDenied ? 'movie_details.series_episode_rules_error' : 'movie_details.series_episode_save_error'), 'error');
             }
+            return { ok: false, error: error?.message || 'save-failed' };
         } finally {
             if (requestVersion === this.episodeRatingUiVersion && this.isPageContextCurrent(pageContext)) {
                 this.isEpisodeRatingMutationPending = false;
                 this.updateSeriesEpisodeRatingUI();
-                control.querySelector(`[data-rating="${rating || 1}"]`)?.focus();
+                onFocusRestore?.();
             }
         }
+    }
+
+    async changeEpisodeRating(button, rating) {
+        const control = button?.closest('.episode-rating-control');
+        if (!control) return;
+        const seasonNumber = Number(control.dataset.seasonNumber);
+        const episodeNumber = Number(control.dataset.episodeNumber);
+        await this.rateEpisodeByNumbers(seasonNumber, episodeNumber, rating, {
+            tmdbEpisodeId: Number(control.dataset.tmdbEpisodeId) || null,
+            released: control.dataset.released === 'true',
+            onFocusRestore: () => control.querySelector(`[data-rating="${rating || 1}"]`)?.focus()
+        });
     }
 
     async markRatedEpisodeWatched(movieId, seasonNumber, episodeNumber, pageContext) {

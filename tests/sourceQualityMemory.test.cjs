@@ -64,6 +64,9 @@ test('a wide film counts by its width, and only settled playback reports a heigh
     const { memory, scope } = load();
     assert.equal(memory.heightOf({ videoWidth: 1920, videoHeight: 800 }), 1080);
     assert.equal(memory.heightOf({ videoWidth: 3840, videoHeight: 1606 }), 2160);
+    assert.equal(memory.heightOf({ videoWidth: 3841, videoHeight: 1608 }), 2160, '1px over 4K width snaps cleanly to 2160p');
+    assert.equal(memory.normalizeHeight(2161), 2160);
+    assert.equal(memory.normalizeHeight(1072), 1080);
     assert.equal(memory.heightOf({ videoWidth: 722, videoHeight: 406 }), 406);
     assert.equal(memory.heightOf({ videoWidth: 0, videoHeight: 0 }), 0);
 

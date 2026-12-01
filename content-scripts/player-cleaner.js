@@ -499,14 +499,32 @@
     // quality is the lowest (its watchStalls: 20 s stopped in one go or in two minutes).
     const reportPlaybackStalled = () => reportPlaybackFailure('playback-stalled');
     document.addEventListener('movie-extension-playback-stalled', reportPlaybackStalled);
+    let sourceBlockedReported = false;
+    document.addEventListener('movie-extension-source-blocked', () => {
+        if (sourceBlockedReported || !isProviderFrame()) return;
+        sourceBlockedReported = true;
+        clearTimeout(playbackFailureCheck);
+        playbackFailureCheck = null;
+        console.warn('[PlayerCleaner] All CDN mirrors returned 403; stopping reload loop', {
+            hostname: window.location.hostname
+        });
+        postToHost({
+            type: 'PLAYER_SOURCE_STATE',
+            state: 'unavailable',
+            reason: 'cdn-forbidden',
+            url: window.location.href
+        });
+    });
     window.addEventListener('message', event => {
         if (event.data?.type !== 'PLAYER_START' || !isTrustedHostMessage(event)) return;
         clearTimeout(playbackFailureCheck);
         playbackFailureCheck = null;
         playbackFailureReported = false;
+        sourceBlockedReported = false;
         lastPlaybackPosition = 0;
         playbackStartProgressAt = 0;
         playbackStartBuffered = 0;
+        try { document.dispatchEvent(new Event('movie-extension-reset-blocked')); } catch { /* ignore */ }
     });
     // Until the film starts, the host's limit is short. An advert playing in its own
     // element, or the film's own stream still loading while it tries to play, is
@@ -541,6 +559,15 @@
     // title (SourceQualityMemory): the content video's height after 20 s of plain watching
     // (adaptive players start low), and again whenever it plays higher. Numbers only.
     const PLAYBACK_QUALITY_SETTLE_S = 20;
+    const STANDARD_PLAYBACK_HEIGHTS = [144, 240, 360, 480, 540, 720, 1080, 1440, 2160, 4320];
+    const snapPlaybackHeight = raw => {
+        const rounded = Math.round(Number(raw) || 0);
+        if (!(rounded >= 100 && rounded <= 4320)) return 0;
+        for (const rung of STANDARD_PLAYBACK_HEIGHTS) {
+            if (Math.abs(rounded - rung) <= 12) return rung;
+        }
+        return rounded;
+    };
     const freshPlaybackQuality = () => ({ video: null, played: 0, lastTime: null, best: 0 });
     let playbackQuality = freshPlaybackQuality();
     const onPlaybackQualityProgress = event => {
@@ -555,9 +582,12 @@
         if (video.paused || video.seeking || document.hidden || step <= 0 || step > 2) return;
         playbackQuality.played += step;
         if (playbackQuality.played < PLAYBACK_QUALITY_SETTLE_S) return;
-        // Wide films are shorter than their rung (3840×1606 is 2160p): compare widths too.
-        const height = Math.max(Number(video.videoHeight) || 0, Math.round((Number(video.videoWidth) || 0) * 9 / 16));
-        if (!(height >= 100 && height <= 4320) || height <= playbackQuality.best) return;
+        // Wide films are shorter than their rung (3840×1606 is 2160p): compare widths too,
+        // and snap odd-pixel encodes like 3841×1608 (2161) to their standard rung (2160).
+        const height = snapPlaybackHeight(
+            Math.max(Number(video.videoHeight) || 0, Math.round((Number(video.videoWidth) || 0) * 9 / 16))
+        );
+        if (!height || height <= playbackQuality.best) return;
         playbackQuality.best = height;
         postToHost({ type: 'PLAYER_PLAYBACK_QUALITY', height });
     };
@@ -1364,6 +1394,8 @@
                     .map(source => ({
                         value: source.value, label: source.label.slice(0, 80), active: source.active === true,
                         quality: typeof source.quality === 'string' && /^[\w.+-]{1,12}$/.test(source.quality) ? source.quality : null,
+                        qualityText: typeof source.qualityText === 'string' && /^[\p{L}\p{N}\s.,+-]{1,32}$/u.test(source.qualityText.trim())
+                            ? source.qualityText.trim() : null,
                         signal: Number.isInteger(source.signal) && source.signal >= 0 && source.signal <= 4 ? source.signal : null
                     }))
                 : null;
@@ -1991,6 +2023,8 @@
     let skipControls = null;
     let skipSegmentsRequest = { id: 0, video: null, src: '' };
     let skipAutomaticBlocked = false;
+    // A film's chapters come with `film: true` ({ key: 'film:<id>', pending }); null for a series.
+    let skipFilm = null;
     const requestSkipSegments = (videoEl, { force = false } = {}) => {
         if (!videoEl || !skipControls || (permanentVideo && videoEl !== permanentVideo)) return;
         const duration = Number(videoEl.duration);
@@ -3784,6 +3818,20 @@
                     opacity: 1;
                 }
 
+                .ghost-chapter-label {
+                    font-size:      12px;
+                    font-weight:    600;
+                    color:          #f4f4f5;
+                    background:     rgba(0,0,0,.72);
+                    padding:        2px 8px;
+                    border-radius:  4px;
+                    margin-top:     4px;
+                    white-space:    nowrap;
+                    line-height:    1.3;
+                }
+                .ghost-chapter-label[hidden] {
+                    display: none;
+                }
                 .ghost-time-label {
                     font-size:      12px;
                     font-weight:    600;
@@ -3878,6 +3926,9 @@
             // recap and credits start and end (PlayerSkipControls' segments). With none known it
             // stays one piece. Cuts are a mask, so fill, buffer and torrent parts all follow them.
             let chapterSegments = null;
+            let ratingFilmMode = false;
+            let ratingCreditsSeen = false;
+            let ratingCreditsFrom = null;
             const chapterList = () => {
                 const media = permanentVideo || video;
                 const duration = window.PlayerMediaControls.Timeline.describe(media).duration;
@@ -3906,12 +3957,32 @@
                 if (kind === 'intro') return anime ? pt('chapter_opening', 'Опенинг') : pt('chapter_intro', 'Заставка');
                 if (kind === 'recap') return pt('chapter_recap', 'Пересказ');
                 if (kind === 'credits') return anime ? pt('chapter_ending', 'Эндинг') : pt('chapter_credits', 'Титры');
-                return pt('chapter_episode', 'Серия');
+                return (ratingFilmMode || Boolean(skipFilm))
+                    ? pt('chapter_film', 'Фильм')
+                    : pt('chapter_episode', 'Серия');
+            };
+            // Chapter name at an arbitrary timeline hover position («Заставка», «Пересказ», «Серия» / «Фильм», «Титры»).
+            const chapterAtTime = time => {
+                const chapters = chapterList();
+                if (!chapters) {
+                    if ((ratingFilmMode || Boolean(skipFilm)) && ratingCreditsSeen
+                        && ratingCreditsFrom !== null && time >= ratingCreditsFrom) {
+                        return pt('chapter_credits', 'Титры');
+                    }
+                    return '';
+                }
+                const found = chapters.list.find(part => time >= part.start && time < part.end) || chapters.list.at(-1);
+                return found ? chapterName(found.kind) : '';
             };
             // What the time display says after the length: «заставка», «до титров 21:10», «титры».
             const chapterStatus = time => {
                 const chapters = chapterList();
-                if (!chapters) return '';
+                if (!chapters) {
+                    if ((ratingFilmMode || Boolean(skipFilm)) && ratingCreditsSeen) {
+                        return pt('chapter_credits', 'Титры').toLocaleLowerCase();
+                    }
+                    return '';
+                }
                 const index = chapters.list.findIndex(part => time >= part.start && time < part.end);
                 const found = chapters.list[index] || chapters.list.at(-1);
                 if (found.kind !== 'episode') return chapterName(found.kind).toLocaleLowerCase();
@@ -5662,44 +5733,42 @@
             // Helper to attach listeners to ANY video element
             const setupVideoListeners = (videoEl) => {
                 if (!videoEl || videoEl.dataset.ghost === 'true' || videoEl.classList.contains('ghost-video')) return;
-                
-                // Remove old listeners if any (not easily possible with anonymous functions unless we track them, 
-                // but since we destroy old video elements, it's fine)
-                
+                if (videoEl.__meListenerScope === listenerScope) return;
+                videoEl.__meListenerScope = listenerScope;
+                const isActiveVideo = () => !permanentVideo || videoEl === permanentVideo;
+
                 const updateTime = () => {
+                    if (!isActiveVideo()) return;
                     const current = videoEl.currentTime || 0;
                     // A torrent being prepared shows the whole film's length from the start.
                     const total = window.PlayerMediaControls.Timeline.describe(videoEl).duration;
                     renderTimecode(current, total);
                     timeDisplay.style.visibility = total > 0 ? 'visible' : 'hidden';
-                    
+
                     // Update Progress Bar
                     if (progressFilled && total > 0) {
                         const percent = (current / total) * 100;
                         progressFilled.style.width = `${percent}%`;
                     }
 
-                    // Scenario 4: Detect video element mismatch
-                    if (permanentVideo && videoEl !== permanentVideo) {
-                        console.warn(`[SkipError] timeupdate firing on stale video element — listener bound to different video than permanentVideo`);
-                    }
-
                     // Opening / credits skip offer for this moment.
                     checkSkipButtonVisibility(current);
                 };
 
-                videoEl.addEventListener('play', () => {
+                listenerScope.listen(videoEl, 'play', () => {
+                    if (!isActiveVideo()) return;
                     updatePlayBtnIcon();
                     updateVisibility();
                     hideLoader();
                 });
-                
-                videoEl.addEventListener('ended', () => {
-                    if (broadcastState) return;
+
+                listenerScope.listen(videoEl, 'ended', () => {
+                    if (!isActiveVideo() || broadcastState) return;
                     hideLoader();
                 });
-                
-                videoEl.addEventListener('pause', () => {
+
+                listenerScope.listen(videoEl, 'pause', () => {
+                    if (!isActiveVideo()) return;
                     updatePlayBtnIcon();
                     updateVisibility();
                     hideLoader();
@@ -5708,56 +5777,69 @@
                 // A new source (Allplay attaches the episode's stream to the element it
                 // started with a placeholder) pauses the media without a pause event, and
                 // the buttons went on showing «pause» over a stopped video.
-                ['emptied', 'loadstart'].forEach(kind => videoEl.addEventListener(kind, () => {
-                    if (videoEl !== permanentVideo) return;
+                ['emptied', 'loadstart'].forEach(kind => listenerScope.listen(videoEl, kind, () => {
+                    if (!isActiveVideo()) return;
                     updatePlayBtnIcon();
                     updateVisibility();
                 }));
 
-                videoEl.addEventListener('timeupdate', updateTime);
-                videoEl.addEventListener('loadedmetadata', () => {
+                listenerScope.listen(videoEl, 'timeupdate', updateTime);
+                listenerScope.listen(videoEl, 'loadedmetadata', () => {
+                    if (!isActiveVideo()) return;
                     updateTime();
                     requestSkipSegments(videoEl);
                 });
-                videoEl.addEventListener('durationchange', () => requestSkipSegments(videoEl));
+                listenerScope.listen(videoEl, 'durationchange', () => {
+                    if (!isActiveVideo()) return;
+                    requestSkipSegments(videoEl);
+                });
                 // The torrent panel reports the film's length and download progress.
-                videoEl.addEventListener('extension-timeline-change', () => {
+                listenerScope.listen(videoEl, 'extension-timeline-change', () => {
+                    if (!isActiveVideo()) return;
                     updateTime();
                     updateBuffer();
                 });
-                
+
                 // Loader Events
-                videoEl.addEventListener('waiting', () => {
+                listenerScope.listen(videoEl, 'waiting', () => {
+                    if (!isActiveVideo()) return;
                     showLoader(videoEl);
                 });
-                videoEl.addEventListener('seeking', () => {
+                listenerScope.listen(videoEl, 'seeking', () => {
+                    if (!isActiveVideo()) return;
                     showLoader(videoEl);
                 });
-                videoEl.addEventListener('seeked', () => {
+                listenerScope.listen(videoEl, 'seeked', () => {
+                    if (!isActiveVideo()) return;
                     hideLoader();
                     skipControls?.seeked(videoEl.currentTime);
                 });
-                videoEl.addEventListener('playing', () => {
+                listenerScope.listen(videoEl, 'playing', () => {
+                    if (!isActiveVideo()) return;
                     hideLoader();
                 });
-                videoEl.addEventListener('canplay', () => {
+                listenerScope.listen(videoEl, 'canplay', () => {
+                    if (!isActiveVideo()) return;
                     hideLoader();
                 });
-                videoEl.addEventListener('canplaythrough', () => {
+                listenerScope.listen(videoEl, 'canplaythrough', () => {
+                    if (!isActiveVideo()) return;
                     hideLoader();
                 });
-                videoEl.addEventListener('error', (e) => {
+                listenerScope.listen(videoEl, 'error', (e) => {
+                    if (!isActiveVideo()) return;
                     console.error('[MovieExtension] Video Event: error', e);
                     hideLoader();
-                    
+
                     const src = videoEl.src || videoEl.currentSrc || '';
                     if (src && !isValidMediaSrc(src)) {
                         console.warn('[MovieExtension] Error on video with non-media src — likely bad swap occurred. src:', src);
                     }
                 });
-                
+
                 // Volume Enforcement
-                videoEl.addEventListener('volumechange', (e) => {
+                listenerScope.listen(videoEl, 'volumechange', (e) => {
+                    if (!isActiveVideo()) return;
                     volumeController.enforce(videoEl, e);
                 }, true);
             };
@@ -6693,8 +6775,10 @@
             const renderSourceView = () => {
                 const items = (hostSourceList || []).map(source => ({
                     label: source.label,
-                    // «до 1080p» and the source's signal, when the page knows them.
-                    meta: source.quality ? pt('source_quality_up_to', `до ${source.quality}`, { quality: source.quality }) : '',
+                    // «до 1080p» / «WEB-DL» and the source's signal, when the page knows them.
+                    meta: source.quality
+                        ? pt('source_quality_up_to', `до ${source.quality}`, { quality: source.quality })
+                        : (source.qualityText || ''),
                     signal: source.signal,
                     isActive: source.active,
                     action: () => {
@@ -6956,7 +7040,308 @@
                 onSegments: setChapterSegments
             }) || null;
             skipSegmentsRequest = { id: skipSegmentsRequest.id + 1, video: null, src: '' };
+            skipFilm = null;
             listenerScope.addDisposer(() => { skipControls?.dispose(); skipControls = null; });
+
+            // A film's closing credits, seen in the picture when no database knows them (the host
+            // asked with `film: true`). In the last 15% the frame is drawn once a second into a
+            // 64×36 canvas; a dark or one-colour frame with almost no colour and thin light text,
+            // CREDITS_STREAK seconds in a row without a gap, is the credits (a dark last scene breaks
+            // the run within seconds; a film's black end card holds it). A canvas the browser marks as foreign
+            // (a cross-origin video without CORS) turns the search off quietly. What is found
+            // becomes the «титры» chapter now and is sent to the page, which keeps it per title
+            // and video length (PLAYER_CREDITS_DETECTED). Nothing is guessed from the length.
+            const CREDITS_TAIL_SHARE = 0.15;
+            const CREDITS_STREAK = 12;
+            const CREDITS_SEEK_STREAK = 6;
+            let creditsProbe = null;
+            let ratingLastActive = false;
+            let ratingHostState = null;
+
+            // Fullscreen-only inline rating overlay (windowed mode uses #playerStage's #playerRatingPrompt).
+            const RATING_INLINE_STYLE_ID = 'movie-extension-rating-inline-style';
+            if (!document.getElementById(RATING_INLINE_STYLE_ID)) {
+                const ratingStyle = document.createElement('style');
+                ratingStyle.id = RATING_INLINE_STYLE_ID;
+                ratingStyle.textContent = `
+                    .player-rating-inline {
+                        position: absolute; right: 16px; bottom: 76px; z-index: 2147483635;
+                        display: flex; flex-direction: column; gap: 8px;
+                        width: min(336px, calc(100% - 32px)); padding: 12px 14px;
+                        border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 12px;
+                        background: rgba(18, 18, 21, 0.88); color: #f4f4f5;
+                        backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+                        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+                        font: 500 13px/1.3 Inter, system-ui, "Segoe UI", sans-serif;
+                        box-sizing: border-box !important; pointer-events: auto;
+                    }
+                    .player-rating-inline[hidden] { display: none !important; }
+                    .player-rating-inline__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+                    .player-rating-inline__titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+                    .player-rating-inline__eyebrow { font-size: 11px; font-weight: 600; color: rgba(244, 244, 245, 0.68); }
+                    .player-rating-inline__subject { font-size: 13px; font-weight: 600; color: #f4f4f5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+                    .player-rating-inline__close {
+                        flex: none; display: inline-flex; align-items: center; justify-content: center;
+                        width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px;
+                        background: transparent; color: rgba(244, 244, 245, 0.72); font-size: 18px; line-height: 1;
+                        cursor: var(--cursor-pointer, pointer);
+                    }
+                    .player-rating-inline__close:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
+                    .player-rating-inline__scale { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px; }
+                    .player-rating-inline__btn {
+                        display: inline-flex; align-items: center; justify-content: center;
+                        height: 30px; padding: 0; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 6px;
+                        background: rgba(255, 255, 255, 0.06); color: #f4f4f5;
+                        font: 600 12px/1 inherit; font-variant-numeric: tabular-nums;
+                        cursor: var(--cursor-pointer, pointer);
+                    }
+                    .player-rating-inline__btn:hover,
+                    .player-rating-inline__btn.is-preview,
+                    .player-rating-inline__btn.is-selected {
+                        background: #f4f4f5; border-color: #f4f4f5; color: #09090b;
+                    }
+                    .player-rating-inline__foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; }
+                    .player-rating-inline__hint { font-size: 12px; color: rgba(244, 244, 245, 0.72); font-variant-numeric: tabular-nums; }
+                    .player-rating-inline[data-saved="true"] .player-rating-inline__hint { color: #f4f4f5; font-weight: 600; }
+                    .player-rating-inline__review {
+                        padding: 4px 10px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 8px;
+                        background: rgba(255, 255, 255, 0.08); color: #f4f4f5; font: 500 12px/1.2 inherit;
+                        cursor: var(--cursor-pointer, pointer);
+                    }
+                    .player-rating-inline__review:hover { background: rgba(255, 255, 255, 0.18); }
+                `;
+                (document.head || document.documentElement).appendChild(ratingStyle);
+            }
+            const ratingInline = document.createElement('div');
+            ratingInline.className = 'player-rating-inline';
+            ratingInline.hidden = true;
+            ratingInline.setAttribute('role', 'region');
+            ratingInline.innerHTML = `
+                <div class="player-rating-inline__head">
+                    <div class="player-rating-inline__titles">
+                        <span class="player-rating-inline__eyebrow"></span>
+                        <span class="player-rating-inline__subject"></span>
+                    </div>
+                    <button type="button" class="player-rating-inline__close" aria-label="Скрыть">×</button>
+                </div>
+                <div class="player-rating-inline__scale" role="radiogroup" aria-label="Оценка от 1 до 10"></div>
+                <div class="player-rating-inline__foot">
+                    <span class="player-rating-inline__hint"></span>
+                    <button type="button" class="player-rating-inline__review" hidden></button>
+                </div>
+            `;
+            const ratingInlineScale = ratingInline.querySelector('.player-rating-inline__scale');
+            const ratingInlineEyebrow = ratingInline.querySelector('.player-rating-inline__eyebrow');
+            const ratingInlineSubject = ratingInline.querySelector('.player-rating-inline__subject');
+            const ratingInlineHint = ratingInline.querySelector('.player-rating-inline__hint');
+            const ratingInlineReview = ratingInline.querySelector('.player-rating-inline__review');
+            const ratingInlineClose = ratingInline.querySelector('.player-rating-inline__close');
+            for (let scoreVal = 1; scoreVal <= 10; scoreVal += 1) {
+                const scoreBtn = document.createElement('button');
+                scoreBtn.type = 'button';
+                scoreBtn.className = 'player-rating-inline__btn';
+                scoreBtn.dataset.rating = String(scoreVal);
+                scoreBtn.textContent = String(scoreVal);
+                ratingInlineScale.appendChild(scoreBtn);
+            }
+            const syncInlineRatingPreview = (preview = 0) => {
+                const savedScore = Number(ratingHostState?.score) || 0;
+                const active = preview > 0 ? preview : savedScore;
+                ratingInlineScale.querySelectorAll('.player-rating-inline__btn').forEach(btn => {
+                    const n = Number(btn.dataset.rating);
+                    btn.classList.toggle('is-preview', preview > 0 && n <= preview);
+                    btn.classList.toggle('is-selected', savedScore > 0 && n <= savedScore);
+                });
+                if (ratingHostState?.saved && preview <= 0) {
+                    ratingInlineHint.textContent = ratingHostState.kind === 'episode'
+                        ? `Оценка серии: ${savedScore}/10`
+                        : `Ваша оценка: ${savedScore}/10`;
+                } else {
+                    ratingInlineHint.textContent = active > 0 ? `${active} / 10` : pt('rate_choose', 'Выберите оценку');
+                }
+            };
+            const syncInlineRatingVisibility = () => {
+                const inFullscreen = Boolean(document.fullscreenElement);
+                const visible = inFullscreen && Boolean(ratingHostState?.eligible) && (ratingLastActive || ratingHostState?.saved === true);
+                ratingInline.hidden = !visible;
+                if (!visible) return;
+                ratingInline.dataset.saved = ratingHostState.saved ? 'true' : 'false';
+                ratingInlineEyebrow.textContent = ratingHostState.eyebrow || '';
+                ratingInlineSubject.textContent = ratingHostState.subject || '';
+                ratingInlineReview.hidden = ratingHostState.kind !== 'film';
+                ratingInlineReview.textContent = ratingHostState.saved
+                    ? pt('rate_add_comment', 'Добавить комментарий')
+                    : pt('rate_add_review', 'Написать отзыв');
+                syncInlineRatingPreview(0);
+            };
+            ratingInlineScale.addEventListener('mouseover', event => {
+                const btn = event.target?.closest?.('.player-rating-inline__btn');
+                if (btn) syncInlineRatingPreview(Number(btn.dataset.rating) || 0);
+            });
+            ratingInlineScale.addEventListener('mouseout', event => {
+                if (!ratingInlineScale.contains(event.relatedTarget)) syncInlineRatingPreview(0);
+            });
+            ratingInlineScale.addEventListener('click', event => {
+                event.stopPropagation();
+                const btn = event.target?.closest?.('.player-rating-inline__btn');
+                const rating = Number(btn?.dataset?.rating);
+                if (!Number.isInteger(rating) || rating < 1 || rating > 10) return;
+                postToHost({ type: 'PLAYER_RATE_SUBMIT', rating, mediaKey: ratingHostState?.mediaKey || null });
+            });
+            ratingInlineReview.addEventListener('click', event => {
+                event.stopPropagation();
+                if (document.fullscreenElement) {
+                    void document.exitFullscreen?.().catch(() => {});
+                }
+                postToHost({ type: 'PLAYER_RATE_OPEN_DIALOG' });
+            });
+            ratingInlineClose.addEventListener('click', event => {
+                event.stopPropagation();
+                const dismissedKey = ratingHostState?.mediaKey || null;
+                ratingHostState = null;
+                ratingInline.hidden = true;
+                postToHost({ type: 'PLAYER_RATE_DISMISS', mediaKey: dismissedKey });
+            });
+            ['pointerdown', 'mousedown', 'dblclick'].forEach(kind => {
+                ratingInline.addEventListener(kind, event => event.stopPropagation());
+            });
+            newContainer.appendChild(ratingInline);
+            listenerScope.addDisposer(() => ratingInline.remove());
+            listenerScope.listen(document, 'fullscreenchange', syncInlineRatingVisibility);
+
+            const evaluateRatingPrompt = ({ forceEmit = false } = {}) => {
+                const media = permanentVideo || video;
+                if (!media || typeof window.PlayerSkipControls?.shouldOfferRating !== 'function') return;
+                const decision = window.PlayerSkipControls.shouldOfferRating({
+                    time: media.currentTime,
+                    duration: media.duration,
+                    segments: skipControls?.getSegments?.() || null,
+                    isFilm: ratingFilmMode,
+                    creditsSeen: ratingCreditsSeen,
+                    ended: Boolean(media.ended)
+                });
+                const active = Boolean(decision?.active);
+                if (active !== ratingLastActive || (forceEmit && active)) {
+                    ratingLastActive = active;
+                    postToHost({
+                        type: 'PLAYER_RATING_PROMPT',
+                        active,
+                        reason: decision?.reason || null,
+                        time: Number.isFinite(media.currentTime) ? Math.floor(media.currentTime) : 0,
+                        duration: Number.isFinite(media.duration) ? Math.floor(media.duration) : 0
+                    });
+                    syncInlineRatingVisibility();
+                }
+            };
+
+            const looksLikeCredits = data => window.PlayerSkipControls?.looksLikeCredits?.(data) === true;
+            const lastSubtitleEnd = media => {
+                let end = 0;
+                try {
+                    for (const track of Array.from(media.textTracks || [])) {
+                        const cues = track.cues;
+                        if (cues?.length) end = Math.max(end, cues[cues.length - 1].endTime || 0);
+                    }
+                } catch { /* No subtitles to read. */ }
+                return end;
+            };
+            const probeCredits = () => {
+                const media = permanentVideo || video;
+                if (!skipFilm || skipFilm.pending || !skipControls || !media || media.paused || media.seeking || media.readyState < 2) return;
+                if (skipControls.getSegments?.()?.credits) return;
+                const duration = Number(media.duration);
+                const time = Number(media.currentTime);
+                if (!(duration > 600) || time < duration * (1 - CREDITS_TAIL_SHARE) || time > duration - 3) return;
+                if (!creditsProbe || creditsProbe.key !== skipFilm.key) {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = 64;
+                    canvas.height = 36;
+                    creditsProbe = { key: skipFilm.key, canvas, ctx: canvas.getContext('2d', { willReadFrequently: true }),
+                        last: 0, start: null, streak: 0, seekStreak: 0, sawFilm: false, off: false };
+                }
+                const probe = creditsProbe;
+                if (probe.off || !probe.ctx || Math.abs(time - probe.last) < 1) return;
+                // A seek starts the count again.
+                if (probe.last && Math.abs(time - probe.last) > 3) {
+                    probe.start = null;
+                    probe.streak = 0;
+                    probe.seekStreak = 0;
+                    probe.sawFilm = false;
+                }
+                probe.last = time;
+                let pixels;
+                try {
+                    probe.ctx.drawImage(media, 0, 0, 64, 36);
+                    pixels = probe.ctx.getImageData(0, 0, 64, 36).data;
+                } catch {
+                    probe.off = true;
+                    return;
+                }
+                // Only a run that follows a frame of the film counts for saving the start time;
+                // landing directly inside credits after a seek still triggers the rating prompt
+                // after CREDITS_SEEK_STREAK consecutive seconds without saving a late start time.
+                const credit = looksLikeCredits(pixels);
+                if (credit && probe.sawFilm) {
+                    if (probe.start === null) probe.start = time;
+                    probe.streak += 1;
+                    probe.seekStreak = 0;
+                } else if (credit && !probe.sawFilm) {
+                    probe.start = null;
+                    probe.streak = 0;
+                    probe.seekStreak += 1;
+                    if (probe.seekStreak >= CREDITS_SEEK_STREAK && !ratingCreditsSeen) {
+                        ratingCreditsSeen = true;
+                        ratingCreditsFrom = Math.max(0, Math.floor(time - probe.seekStreak));
+                        if (renderTimecode) renderTimecode(time, duration);
+                        evaluateRatingPrompt();
+                    }
+                } else {
+                    probe.start = null;
+                    probe.streak = 0;
+                    probe.seekStreak = 0;
+                    probe.sawFilm = true;
+                    if (ratingCreditsSeen) {
+                        ratingCreditsSeen = false;
+                        ratingCreditsFrom = null;
+                        if (renderTimecode) renderTimecode(time, duration);
+                        evaluateRatingPrompt();
+                    }
+                }
+                if (probe.streak < CREDITS_STREAK) return;
+                // Subtitles whose final cue sits before the last 10% (real dialogue, not translator
+                // credits or post-credits lines) rule out an early dark scene.
+                const lastLine = lastSubtitleEnd(media);
+                if (lastLine && lastLine < duration * 0.90 && probe.start < lastLine - 30) {
+                    probe.start = null;
+                    probe.streak = 0;
+                    return;
+                }
+                probe.off = true;
+                ratingCreditsSeen = true;
+                ratingCreditsFrom = Math.round(probe.start);
+                const start = Math.round(probe.start);
+                const segments = { ...(skipControls.getSegments?.() || {}), credits: { start, end: Math.round(duration) } };
+                skipControls.setSegments(segments, { isAnime: false, isEpisodic: true });
+                console.info('[MovieExtension] credits seen in the picture', { start, duration: Math.round(duration) });
+                postToHost({ type: 'PLAYER_CREDITS_DETECTED', filmKey: skipFilm.key, start, duration });
+                evaluateRatingPrompt({ forceEmit: true });
+            };
+            listenerScope.listen(newContainer, 'timeupdate', () => {
+                probeCredits();
+                evaluateRatingPrompt();
+            }, true);
+            listenerScope.listen(newContainer, 'ended', () => {
+                evaluateRatingPrompt({ forceEmit: true });
+            }, true);
+            listenerScope.listen(newContainer, 'seeked', () => {
+                const media = permanentVideo || video;
+                const duration = Number(media?.duration) || 0;
+                if (ratingCreditsSeen && duration > 0 && Number(media?.currentTime) < duration * (1 - CREDITS_TAIL_SHARE)) {
+                    ratingCreditsSeen = false;
+                    ratingCreditsFrom = null;
+                }
+                evaluateRatingPrompt();
+            }, true);
             if ((permanentVideo || video)?.readyState >= 1) requestSkipSegments(permanentVideo || video, { force: true });
             // «Серии»: the host page's episode list, for a series whose source can switch
             // episodes (the host says so in PLAYER_EPISODE_NAVIGATION_STATE `picker`). E opens it too.
@@ -7039,6 +7424,25 @@
                     getCurrentHls: () => permanentVideo?._movieExtensionHls || window.hls || null,
                     // A parser may offer a lighter stream of the same film for previews.
                     getPreviewSource: () => permanentVideo?._movieExtensionPreview || null,
+                    getChapterLabel: (time) => chapterAtTime(time),
+                    shouldProbeCredits: () => {
+                        const media = permanentVideo || video;
+                        const duration = Number(media?.duration);
+                        if (!skipFilm || skipFilm.pending || !skipControls || !(duration > 600)) return null;
+                        if (skipControls.getSegments?.()?.credits) return null;
+                        return { key: skipFilm.key, duration };
+                    },
+                    looksLikeCredits,
+                    onCreditsFound: (start, duration, filmKey) => {
+                        if (!skipFilm || skipFilm.key !== filmKey || !skipControls) return;
+                        if (skipControls.getSegments?.()?.credits) return;
+                        if (creditsProbe) creditsProbe.off = true;
+                        const segments = { ...(skipControls.getSegments?.() || {}), credits: { start, end: Math.round(duration) } };
+                        skipControls.setSegments(segments, { isAnime: false, isEpisodic: true });
+                        console.info('[MovieExtension] credits found in film tail', { start, duration: Math.round(duration) });
+                        postToHost({ type: 'PLAYER_CREDITS_DETECTED', filmKey, start, duration });
+                        evaluateRatingPrompt({ forceEmit: true });
+                    },
                     HlsClass: (typeof Hls !== 'undefined') ? Hls : null,
                     loadHls: loadFrameHls,
                 });
@@ -7065,17 +7469,31 @@
                 } else if (event.data.type === 'PLAYER_SKIP_SEGMENTS') {
                     if (event.data.requestId !== skipSegmentsRequest.id || !skipControls) return;
                     skipAutomaticBlocked = event.data.automatic === false;
+                    ratingFilmMode = event.data.film === true;
+                    skipFilm = event.data.episodic === true && event.data.film === true && typeof event.data.episodeKey === 'string'
+                        ? { key: event.data.episodeKey, pending: event.data.pending === true } : null;
                     skipControls.setSegments(event.data.segments || null, {
                         isAnime: event.data.anime === true, isEpisodic: event.data.episodic === true
                     });
+                    evaluateRatingPrompt({ forceEmit: true });
                 } else if (event.data.type === 'PLAYER_SKIP_SEGMENTS_RESET') {
                     // Another episode: drop the old segments, ask again for whatever plays now.
                     skipControls?.reset();
+                    skipFilm = null;
+                    ratingFilmMode = false;
+                    ratingCreditsSeen = false;
+                    ratingCreditsFrom = null;
+                    ratingLastActive = false;
+                    ratingHostState = null;
+                    ratingInline.hidden = true;
                     skipSegmentsRequest = { id: skipSegmentsRequest.id + 1, video: null, src: '' };
                     const requestedFor = skipSegmentsRequest.id;
                     setTimeout(() => {
                         if (skipSegmentsRequest.id === requestedFor) requestSkipSegments(permanentVideo || video, { force: true });
                     }, 1500);
+                } else if (event.data.type === 'PLAYER_RATING_STATE') {
+                    ratingHostState = event.data?.eligible ? event.data : null;
+                    syncInlineRatingVisibility();
                 }
             });
             

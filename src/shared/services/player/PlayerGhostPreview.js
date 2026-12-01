@@ -10,8 +10,14 @@ const FRAME_QUALITY = 0.8;
 const FILL_CHECK_MS = 1000;
 // A short pause between prepared frames keeps the page responsive.
 const FILL_GAP_MS = 15;
+// On remote provider frames, pace background thumbnail fills gently so a second HLS stream
+// does not contend with the main video's CDN mirror or trigger rate limits.
+const FILL_REMOTE_GAP_MS = 1500;
+// After the viewer seeks the main video, pause background thumbnail fills until playback settles.
+const FILL_AFTER_SEEK_MS = 8000;
 // The playing film keeps this many seconds ahead before preparation takes the network.
-const FILL_MIN_AHEAD_S = 30;
+// Provider HLS players (Allplay) commonly cap forward buffer at 15–22 s.
+const FILL_MIN_AHEAD_S = 12;
 // A point that does not decode in this time is skipped.
 const FILL_STEP_TIMEOUT_MS = 20000;
 // Preparation stops for a source after this many points in a row fail.
@@ -181,7 +187,7 @@ class PreviewFrames {
 }
 
 class GhostPlayer {
-    constructor({ progressContainer, getActiveVideo, getCurrentUrl, getCurrentType, getCurrentHls, getPreviewSource, HlsClass, loadHls }) {
+    constructor({ progressContainer, getActiveVideo, getCurrentUrl, getCurrentType, getCurrentHls, getPreviewSource, getChapterLabel, shouldProbeCredits, looksLikeCredits, onCreditsFound, HlsClass, loadHls }) {
         this._progressContainer = progressContainer;
         this._getActiveVideo   = getActiveVideo;   // () => video element
         this._getCurrentUrl    = getCurrentUrl;    // () => string | null
@@ -189,6 +195,13 @@ class GhostPlayer {
         this._getCurrentHls    = getCurrentHls;    // () => Hls instance | null
         // () => { url, config } | null: a lighter stream of the same film for previews.
         this._getPreviewSource = getPreviewSource || (() => null);
+        // (timeSeconds) => string: chapter name («Заставка», «Серия», «Фильм», «Титры») at the pointer.
+        this._getChapterLabel  = typeof getChapterLabel === 'function' ? getChapterLabel : null;
+        // Optional background film-credits finder (used when public DBs have no credits for a film).
+        this._shouldProbeCredits = typeof shouldProbeCredits === 'function' ? shouldProbeCredits : null;
+        this._looksLikeCredits   = typeof looksLikeCredits === 'function' ? looksLikeCredits : null;
+        this._onCreditsFound     = typeof onCreditsFound === 'function' ? onCreditsFound : null;
+        this._creditsScan        = null;
         this._Hls              = HlsClass;         // Hls constructor (lazy-loaded)
         // () => Promise<Hls|null>: provider frames load hls.js only when a preview needs it.
         this._loadHlsLibrary   = typeof loadHls === 'function' ? loadHls : null;
@@ -208,6 +221,9 @@ class GhostPlayer {
         // The point whose decoded frame the preview video is showing.
         this._videoCell = null;
         this._fillTimer = null;
+        this._watchedVideo = null;
+        this._lastMainSeekAt = 0;
+        this._onMainSeeking = () => this._handleMainSeeking();
 
         this._tooltip    = null;
         this._ghostVideo = null;
@@ -245,6 +261,10 @@ class GhostPlayer {
         this._frameImage.decoding = 'sync';
         this._frameImage.style.visibility = 'hidden';
 
+        this._chapterLabel = document.createElement('span');
+        this._chapterLabel.className = 'ghost-chapter-label';
+        this._chapterLabel.hidden = true;
+
         this._timeLabel = document.createElement('span');
         this._timeLabel.className = 'ghost-time-label';
 
@@ -255,6 +275,7 @@ class GhostPlayer {
 
         this._tooltip.appendChild(this._ghostVideo);
         this._tooltip.appendChild(this._frameImage);
+        this._tooltip.appendChild(this._chapterLabel);
         this._tooltip.appendChild(this._timeLabel);
         this._tooltip.appendChild(this._statusLabel);
         this._getTooltipHost().appendChild(this._tooltip);
@@ -282,6 +303,7 @@ class GhostPlayer {
         if (!video) {
             return;
         }
+        this._watchActiveVideo(video);
         // A torrent being prepared spans the whole film, not just what is converted.
         const timeline = global.PlayerMediaControls.Timeline;
         const span = timeline.describe(video);
@@ -463,6 +485,127 @@ class GhostPlayer {
         return { width: Math.round(width * scale), height: Math.round(height * scale) };
     }
 
+    _watchActiveVideo(video) {
+        if (!video || this._watchedVideo === video) return;
+        if (this._watchedVideo) {
+            this._watchedVideo.removeEventListener('seeking', this._onMainSeeking);
+        }
+        this._watchedVideo = video;
+        video.addEventListener('seeking', this._onMainSeeking);
+    }
+
+    _handleMainSeeking() {
+        this._lastMainSeekAt = Date.now();
+        if (this._request?.kind === 'fill' || this._request?.kind === 'credits') {
+            this._cancelRequest();
+            this._ghostHls?.stopLoad();
+        }
+        this._scheduleFill(FILL_AFTER_SEEK_MS);
+    }
+
+    _isRemoteFrame() {
+        const protocol = global.location?.protocol || '';
+        const host = global.location?.hostname || '';
+        return protocol !== 'chrome-extension:' && !/^(?:127\.0\.0\.1|localhost)$/i.test(host);
+    }
+
+    _fillGapMs() {
+        return this._isRemoteFrame() ? FILL_REMOTE_GAP_MS : FILL_GAP_MS;
+    }
+
+    _ensureCreditsScan(availableEnd) {
+        if (!this._shouldProbeCredits || !this._looksLikeCredits || !this._onCreditsFound) return null;
+        const target = this._shouldProbeCredits();
+        if (!target || !(target.duration > 600) || !target.key) return null;
+        if (!this._creditsScan || this._creditsScan.key !== target.key || Math.abs(this._creditsScan.duration - target.duration) > 5) {
+            const duration = Number(target.duration);
+            const minStart = duration * 0.85;
+            this._creditsScan = {
+                key: target.key,
+                duration,
+                minStart,
+                phase: 'tail',
+                tailPoints: [
+                    Math.max(minStart + 30, duration - 35),
+                    Math.max(minStart + 30, duration - 180),
+                    Math.max(minStart + 30, duration - 420)
+                ],
+                tailIndex: 0,
+                lo: minStart,
+                hi: null,
+                probeTime: null,
+                steps: 0,
+                failures: 0,
+                done: false
+            };
+        }
+        const scan = this._creditsScan;
+        if (scan.done) return null;
+        if (scan.phase === 'tail') {
+            while (scan.tailIndex < scan.tailPoints.length && scan.tailPoints[scan.tailIndex] > availableEnd) {
+                scan.tailIndex += 1;
+            }
+            if (scan.tailIndex >= scan.tailPoints.length) { scan.done = true; return null; }
+            scan.probeTime = scan.tailPoints[scan.tailIndex];
+            return scan;
+        }
+        if (scan.phase === 'bisect') {
+            const mid = (scan.lo + scan.hi) / 2;
+            if (mid > availableEnd) return null;
+            scan.probeTime = mid;
+            return scan;
+        }
+        if (scan.phase === 'verify') {
+            const check = Math.min(scan.duration - 5, scan.hi + 15);
+            if (check > availableEnd) return null;
+            scan.probeTime = check;
+            return scan;
+        }
+        return null;
+    }
+
+    _inspectCreditsFrame(video) {
+        const scan = this._creditsScan;
+        if (!scan || scan.done) return;
+        let isCredits;
+        try {
+            const canvas = document.createElement('canvas');
+            canvas.width = 64;
+            canvas.height = 36;
+            const context = canvas.getContext('2d', { willReadFrequently: true });
+            if (!context) { scan.done = true; return; }
+            context.drawImage(video, 0, 0, 64, 36);
+            const pixels = context.getImageData(0, 0, 64, 36).data;
+            isCredits = this._looksLikeCredits(pixels) === true;
+        } catch {
+            // Cross-origin stream without CORS: stop probing quietly.
+            scan.done = true;
+            return;
+        }
+        if (scan.phase === 'tail') {
+            if (isCredits) {
+                scan.hi = scan.probeTime;
+                scan.phase = 'bisect';
+            } else {
+                scan.tailIndex += 1;
+                if (scan.tailIndex >= scan.tailPoints.length) scan.done = true;
+            }
+        } else if (scan.phase === 'bisect') {
+            scan.steps += 1;
+            if (isCredits) scan.hi = scan.probeTime;
+            else scan.lo = scan.probeTime;
+            if (scan.hi - scan.lo <= 15 || scan.steps >= 9) {
+                if (scan.hi <= scan.minStart + 15) scan.done = true;
+                else scan.phase = 'verify';
+            }
+        } else if (scan.phase === 'verify') {
+            scan.done = true;
+            if (isCredits) {
+                this._onCreditsFound(Math.round(scan.hi), scan.duration, scan.key);
+            }
+        }
+    }
+
     // While the film plays, prepares the frames of the points not shown yet, from the
     // film's position forward, so a later hover shows them at once.
     _scheduleFill(delay = FILL_CHECK_MS) {
@@ -477,10 +620,16 @@ class GhostPlayer {
         try {
             if (this._request || this._hovering || global.document?.hidden) return;
             const video = this._getActiveVideo();
+            this._watchActiveVideo(video);
             const span = video ? global.PlayerMediaControls?.Timeline?.describe(video) : null;
             if (!span || span.duration <= 0) return;
             const frames = this._framesFor(video, span);
             if (!frames || !frames.loaded || frames.disabled || !this._isFilmSteady(video)) return;
+            const creditsScan = this._ensureCreditsScan(span.availableEnd);
+            if (creditsScan && this._seekGhost(creditsScan.probeTime, null, 'credits')) {
+                next = null;
+                return;
+            }
             const cell = frames.nextMissing(video.currentTime, span.availableEnd);
             if (cell === null) return;
             // The decoded frame schedules the next step; a failure does too.
@@ -492,6 +641,7 @@ class GhostPlayer {
 
     // Preparation never competes with a film that is starting, seeking or short of data.
     _isFilmSteady(video) {
+        if (Date.now() - this._lastMainSeekAt < FILL_AFTER_SEEK_MS) return false;
         if (video.seeking || video.readyState < 3) return false;
         if (video.paused) return true;
         const time = video.currentTime;
@@ -507,11 +657,18 @@ class GhostPlayer {
 
     _failFillRequest() {
         const request = this._request;
-        if (!request || request.kind !== 'fill') return;
+        if (!request || (request.kind !== 'fill' && request.kind !== 'credits')) return;
         this._cancelRequest();
-        if (request.frames === this._frames) request.frames.fail(request.cell);
+        if (request.kind === 'credits') {
+            if (this._creditsScan) {
+                this._creditsScan.failures += 1;
+                if (this._creditsScan.failures >= 2) this._creditsScan.done = true;
+            }
+        } else if (request.frames === this._frames) {
+            request.frames.fail(request.cell);
+        }
         this._ghostHls?.stopLoad();
-        this._scheduleFill(FILL_GAP_MS);
+        this._scheduleFill(this._fillGapMs());
     }
 
     // ─── Core ─────────────────────────────────────────────────────────────────
@@ -550,7 +707,7 @@ class GhostPlayer {
         } else {
             this._ghostHls?.startLoad(time);
         }
-        if (kind === 'fill') this._requestTimer = setTimeout(() => this._failFillRequest(), FILL_STEP_TIMEOUT_MS);
+        if (kind === 'fill' || kind === 'credits') this._requestTimer = setTimeout(() => this._failFillRequest(), FILL_STEP_TIMEOUT_MS);
 
         this._applyTarget();
         return true;
@@ -571,6 +728,12 @@ class GhostPlayer {
         if (this._destroyed || !request || video.readyState < 2 || video.seeking) return;
         if (Math.abs(video.currentTime - request.time) >= 0.5) return;
         this._cancelRequest();
+        if (request.kind === 'credits') {
+            this._inspectCreditsFrame(video);
+            this._ghostHls?.stopLoad();
+            this._scheduleFill(this._isRemoteFrame() ? 350 : FILL_GAP_MS);
+            return;
+        }
         if (request.cell !== null && request.frames && request.frames === this._frames) {
             this._keepFrame(request.frames, request.cell);
         }
@@ -583,7 +746,7 @@ class GhostPlayer {
                 this._showFrameImage(null);
             }
         } else {
-            this._scheduleFill(FILL_GAP_MS);
+            this._scheduleFill(this._fillGapMs());
         }
     }
 
@@ -703,8 +866,14 @@ class GhostPlayer {
     _showTooltip(clientX, barTop, time) {
         const host = this._getTooltipHost();
         if (this._tooltip.parentElement !== host) host.appendChild(this._tooltip);
+
+        const chapter = this._getChapterLabel ? String(this._getChapterLabel(time) || '').trim() : '';
+        this._chapterLabel.textContent = chapter;
+        this._chapterLabel.hidden = !chapter;
+        this._timeLabel.textContent = this._formatTime(time);
+
         this._tooltip.style.display = 'flex';
-        // Принудительный reflow, чтобы offsetWidth был актуален
+        // Принудительный reflow, чтобы offsetWidth/offsetHeight учитывали название главы и время
         const w = this._tooltip.offsetWidth || 180;
         const h = this._tooltip.offsetHeight || 116;
 
@@ -719,8 +888,6 @@ class GhostPlayer {
 
         this._tooltip.style.left = `${left}px`;
         this._tooltip.style.top  = `${top}px`;
-
-        this._timeLabel.textContent = this._formatTime(time);
 
         // Use requestAnimationFrame to ensure display: flex is applied before adding visibility class
         cancelAnimationFrame(this._showFrame);
@@ -751,6 +918,10 @@ class GhostPlayer {
         cancelAnimationFrame(this._showFrame);
         this._progressContainer.removeEventListener('mousemove',  this._onMove);
         this._progressContainer.removeEventListener('mouseleave', this._onLeave);
+        if (this._watchedVideo) {
+            this._watchedVideo.removeEventListener('seeking', this._onMainSeeking);
+            this._watchedVideo = null;
+        }
         if (this._ghostHls) {
             this._ghostHls.destroy();
             this._ghostHls = null;
@@ -759,6 +930,7 @@ class GhostPlayer {
         this._ghostVideo.removeEventListener('seeked', this._onSeeked);
         this._ghostVideo.removeEventListener('loadeddata', this._onSeeked);
         this._request = null;
+        this._creditsScan = null;
         this._frames?.destroy();
         this._frames = null;
         this._previewSource = null;
