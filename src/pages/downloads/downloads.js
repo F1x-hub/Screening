@@ -398,9 +398,13 @@ import { i18n } from '../../shared/i18n/I18n.js';
             if (!this.service?.getSettings) return;
             try {
                 const settings = await this.service.getSettings();
+                const disk = settings?.storage;
                 this.storageInfo = {
-                    folder: settings?.storage?.supported ? settings.storage.downloadPath : '',
-                    retentionDays: settings?.torrentRetentionDays
+                    folder: disk?.supported ? disk.downloadPath : '',
+                    retentionDays: settings?.torrentRetentionDays,
+                    // The downloads disk (MediaPlayer 0.1.9+): its size and free space.
+                    totalBytes: Number.isFinite(disk?.totalBytes) && disk.totalBytes > 0 ? disk.totalBytes : null,
+                    freeBytes: Number.isFinite(disk?.freeBytes) && disk.freeBytes >= 0 ? disk.freeBytes : null
                 };
             } catch {
                 this.storageInfo = null;
@@ -977,10 +981,11 @@ import { i18n } from '../../shared/i18n/I18n.js';
 
         /**
          * The storage block: the disk the downloads live on, a bar of what they hold, how
-         * long finished ones stay. MediaPlayer does not report the disk's size or free
-         * space, so the bar shows the downloads alone: finished, the part of unfinished
-         * ones already here, and what they still need. With no downloads only the
-         * retention line and the settings link are left.
+         * long finished ones stay. MediaPlayer 0.1.9+ reports the disk's size and free space:
+         * the bar is then the whole disk (downloads, other files, what downloads still need,
+         * free space) and the line names the free space. An older service reports neither, so
+         * the bar shows the downloads alone. With no downloads only the retention line and the
+         * settings link are left.
          */
         renderStorage() {
             const { storage, storageTitle, used, retention, diskBar } = this.elements;
@@ -995,12 +1000,20 @@ import { i18n } from '../../shared/i18n/I18n.js';
                 storageTitle.textContent = letter ? t('storage.disk', { letter: letter.toUpperCase() }) : t('storage.title');
                 storageTitle.title = info?.folder || '';
             }
-            if (used) used.textContent = parts && this.items.length ? t('storage.used_line', { size: formatBytes(have) }) : '';
+            const disk = info?.totalBytes && info?.freeBytes !== null ? info : null;
+            if (used) {
+                used.textContent = disk && this.items.length ? t('storage.free_line', { size: formatBytes(disk.freeBytes) })
+                    : parts && this.items.length ? t('storage.used_line', { size: formatBytes(have) }) : '';
+            }
             if (diskBar) {
                 diskBar.hidden = !total;
                 if (total) {
+                    const extra = disk ? {
+                        otherBytes: Math.max(0, disk.totalBytes - disk.freeBytes - have),
+                        freeBytes: Math.max(0, disk.freeBytes - parts.leftBytes)
+                    } : { otherBytes: 0, freeBytes: 0 };
                     diskBar.querySelectorAll('[data-part]').forEach((part) => {
-                        const bytes = parts[`${part.dataset.part}Bytes`] || 0;
+                        const bytes = { ...parts, ...extra }[`${part.dataset.part}Bytes`] || 0;
                         part.style.flexGrow = String(bytes);
                         part.hidden = bytes <= 0;
                     });
@@ -1012,10 +1025,23 @@ import { i18n } from '../../shared/i18n/I18n.js';
             if (retention) {
                 const days = Number(info?.retentionDays);
                 retention.hidden = !info || !Number.isFinite(days);
-                retention.textContent = days === 0
+                const kept = days === 0
                     ? t('storage.retention_forever')
                     : t('storage.retention_days', { count: days, days: plural(days, 'day') });
+                // With the disk in the bar, the line also says how much the downloads take.
+                retention.textContent = disk && this.items.length
+                    ? `${t('storage.downloads_size', { size: formatBytes(have) })} · ${kept}` : kept;
             }
+        }
+
+        /** Whole days a finished download stays, or null when unknown or kept forever. */
+        keptDaysLeft(records) {
+            const days = Number(this.storageInfo?.retentionDays);
+            if (!Number.isFinite(days) || days <= 0) return null;
+            const last = records.map(record => Date.parse(record.lastAccessedAt || '')).filter(Number.isFinite);
+            if (!last.length) return null;
+            const until = Math.max(...last) + days * 86_400_000;
+            return Math.ceil((until - Date.now()) / 86_400_000);
         }
 
         renderEmpty(kind) {
@@ -1522,10 +1548,15 @@ import { i18n } from '../../shared/i18n/I18n.js';
             tile.append(this.buildTitle(item, sub));
             const latest = records.map(record => record.completedAt).filter(Boolean).sort().pop();
             const ago = formatAgo(latest);
+            // «хранится ещё N дней»: retention counts from the last completion or playback
+            // (lastAccessedAt, MediaPlayer 0.1.9+); without it the tile says when it was downloaded.
+            const keptLeft = this.keptDaysLeft(records);
             const position = series ? null : this.positionFor(item);
             const seenText = position?.completed ? t('live.watched')
                 : position?.resumable ? t('live.stopped_at', { time: formatPosition(position.timestamp) }) : '';
-            const line = el('span', 'dl-tile__line', [seenText, ago ? t('live.downloaded_ago', { ago }) : '']
+            const keptText = keptLeft === null ? '' : keptLeft <= 0 ? t('live.kept_today')
+                : t('live.kept_left', { count: keptLeft, days: plural(keptLeft, 'day') });
+            const line = el('span', 'dl-tile__line', [seenText, keptText || (ago ? t('live.downloaded_ago', { ago }) : '')]
                 .filter(Boolean).join(' · '));
             if (line.textContent) tile.append(line);
             cell.append(tile);

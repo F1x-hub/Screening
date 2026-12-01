@@ -696,6 +696,30 @@
             return this.normalizePlaybackSession(response);
         }
 
+        /**
+         * «Скачать на потом»: MediaPlayer starts the download with no playback session
+         * (POST /api/downloads, capability downloads.start). Returns the download record.
+         */
+        async startDownload({ sourceId, tmdbId, title, year, fileId, mediaType = 'movie', seasonNumber, episodeNumber } = {}) {
+            const numericTmdbId = this.normalizePositiveInteger(tmdbId);
+            if (!this.isUuid(sourceId)) throw new MediaPlayerServiceError('source_id_invalid', 'Раздача устарела. Повторите поиск.');
+            if (!numericTmdbId) throw new MediaPlayerServiceError('tmdb_id_missing', 'Для этого фильма не найден TMDB ID.');
+            const body = { sourceId, mediaType: mediaType === 'tv' ? 'tv' : 'movie', tmdbId: numericTmdbId };
+            const cleanTitle = String(title || '').trim();
+            if (cleanTitle) body.title = cleanTitle.slice(0, 300);
+            const numericYear = this.normalizeOptionalInteger(year);
+            if (numericYear) body.year = numericYear;
+            if (typeof fileId === 'string' && fileId) body.fileId = fileId;
+            if (body.mediaType === 'tv') {
+                if (Number.isSafeInteger(seasonNumber) && seasonNumber >= 0) body.seasonNumber = seasonNumber;
+                if (Number.isSafeInteger(episodeNumber) && episodeNumber > 0) body.episodeNumber = episodeNumber;
+            }
+            const response = await this.requestJson('/api/downloads', { method: 'POST', body, scope: 'playback' });
+            const download = this.normalizeDownload(response);
+            if (!this.isUuid(download.id)) throw new MediaPlayerServiceError('download_invalid', 'MediaPlayer не вернул загрузку.');
+            return download;
+        }
+
         async getPlaybackProgress(progressUrl, options = {}) {
             const url = this.normalizeServiceUrl(progressUrl);
             const response = await this.requestAbsoluteJson(url, options);
@@ -1034,7 +1058,9 @@
                 episodeNumber: Number.isSafeInteger(file?.episodeNumber) ? file.episodeNumber : (value?.episodeNumber ?? null),
                 fileId: typeof file?.fileId === 'string' ? file.fileId : (value?.fileId ?? null),
                 selectedFile: file,
-                completedAt: typeof value?.completedAt === 'string' ? value.completedAt : null
+                completedAt: typeof value?.completedAt === 'string' ? value.completedAt : null,
+                // Last completion or playback: completed downloads are kept for the retention days after it.
+                lastAccessedAt: typeof value?.lastAccessedAt === 'string' ? value.lastAccessedAt : null
             };
         }
 
@@ -1075,10 +1101,16 @@
         normalizeStorageSettings(value) {
             const downloadPath = typeof value?.downloadPath === 'string' ? value.downloadPath.trim() : '';
             const defaultDownloadPath = typeof value?.defaultDownloadPath === 'string' ? value.defaultDownloadPath.trim() : '';
+            // The downloads disk's size and free space (MediaPlayer 0.1.9+); absent from older services.
+            const totalBytes = Number(value?.totalBytes);
+            const freeBytes = Number(value?.freeBytes);
+            const disk = Number.isSafeInteger(totalBytes) && totalBytes > 0 && Number.isSafeInteger(freeBytes) && freeBytes >= 0
+                ? { totalBytes, freeBytes: Math.min(freeBytes, totalBytes) } : {};
             return {
                 supported: value?.supported === true && Boolean(downloadPath) && Boolean(defaultDownloadPath),
                 downloadPath,
-                defaultDownloadPath
+                defaultDownloadPath,
+                ...disk
             };
         }
 

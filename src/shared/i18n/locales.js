@@ -1480,6 +1480,8 @@ export const locales = {
                 bar_label: "Downloads hold {have} on disk; {left} more to download",
                 disk: "Disk {letter}:",
                 used_line: "{size} used by downloads",
+                free_line: "{size} free",
+                downloads_size: "Downloads {size}",
                 legend_ready: "ready {size}",
                 legend_partial: "downloading {size}",
                 legend_left: "{size} still to come"
@@ -1613,6 +1615,8 @@ export const locales = {
             },
             live: {
                 downloaded_ago: "downloaded {ago}",
+                kept_left: "kept {count} more {days}",
+                kept_today: "removed today",
                 stopped_at: "stopped at {time}",
                 watched: "watched",
                 progress: "{have} of {total}",
@@ -5119,6 +5123,8 @@ export const locales = {
                 bar_label: "Загрузки занимают {have}, ещё скачается {left}",
                 disk: "Диск {letter}:",
                 used_line: "занято загрузками {size}",
+                free_line: "свободно {size}",
+                downloads_size: "Загрузки {size}",
                 legend_ready: "готово {size}",
                 legend_partial: "качается {size}",
                 legend_left: "ещё скачается {size}"
@@ -5252,6 +5258,8 @@ export const locales = {
             },
             live: {
                 downloaded_ago: "скачано {ago}",
+                kept_left: "хранится ещё {count} {days}",
+                kept_today: "удалится сегодня",
                 stopped_at: "остановились на {time}",
                 watched: "просмотрено",
                 progress: "{have} из {total}",

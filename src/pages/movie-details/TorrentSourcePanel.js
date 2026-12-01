@@ -1416,10 +1416,11 @@ class MovieDetailsTorrentPanelMethods {
     }
 
     /**
-     * «Скачать на потом»: the release goes to Downloads without playing here. MediaPlayer starts a
-     * download only with a playback session (POST /api/playback/sessions makes the download
-     * record), so one is opened and revoked at once: the download carries on by itself, as it
-     * does after the player closes. The picker closes and a toast leads to Downloads.
+     * «Скачать на потом»: the release goes to Downloads without playing here. MediaPlayer 0.1.9+
+     * starts it directly (POST /api/downloads, capability downloads.start); an older service
+     * makes the download record only with a playback session, so one is opened and revoked at
+     * once and the download carries on by itself, as after the player closes. The picker
+     * closes and a toast leads to Downloads.
      */
     async downloadTorrentForLater(sourceId) {
         const source = (this.torrentSources || []).find(candidate => candidate?.sourceId === sourceId);
@@ -1441,8 +1442,12 @@ class MovieDetailsTorrentPanelMethods {
                 // Which video of a release with several is not guessed: «Смотреть» asks.
                 if (!fileId) throw new Error('В раздаче несколько видео: нажмите «Смотреть», чтобы выбрать нужное.');
             }
-            const session = await this.mediaPlayerService.createPlaybackSession({ sourceId, ...identity, fileId });
-            await this.mediaPlayerService.revokePlaybackSession(session.sessionId).catch(() => undefined);
+            if (this.mediaPlayerService.capabilities?.downloads?.start === true) {
+                await this.mediaPlayerService.startDownload({ sourceId, ...identity, fileId });
+            } else {
+                const session = await this.mediaPlayerService.createPlaybackSession({ sourceId, ...identity, fileId });
+                await this.mediaPlayerService.revokePlaybackSession(session.sessionId).catch(() => undefined);
+            }
             this.closeTorrentPicker();
             const { lead } = this.getTorrentSourceHeadline(source);
             const openDownloads = () => {

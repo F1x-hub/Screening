@@ -923,11 +923,12 @@ checklist; `npm run test:visual-design` enforces much of it.
   only while `torrentPlaybackVideo` is connected. The hero «Скачать в …»
   (`syncHeroDownloadButton`) runs one background search after MediaPlayer readiness that never
   touches the picker's state and is dropped for another film or a picker search.
-  MediaPlayer reports neither disk size nor free space (and `chrome.system.storage` free space
-  is dev-channel only): the Downloads storage bar shows only the downloads themselves until
-  `/api/settings` returns `storage.totalBytes`/`freeBytes`. MediaPlayer has no download-only
-  call: «Скачать на потом» opens a playback session and revokes it at once; the download goes
-  on, as after closing the player.
+  Disk size and free space come only from MediaPlayer 0.1.9+ (`/api/settings`
+  `storage.totalBytes`/`freeBytes`; `chrome.system.storage` free space is dev-channel only);
+  without them the Downloads bar shows the downloads alone. «Скачать на потом» calls
+  `MediaPlayerService.startDownload` (`POST /api/downloads`) when `capabilities.downloads.start`
+  is true, else opens a playback session and revokes it at once. «хранится ещё N дней» counts
+  the retention days from a record's `lastAccessedAt`.
 - The Downloads page (`src/pages/downloads/`) keeps its DOM-free rules in
   `DownloadsLibraryModel.js`. «Смотреть» never plays there: it opens Movie Details with the
   `torrentDownload` parameters, and a torrent request is stale only for another `kinopoiskId` or

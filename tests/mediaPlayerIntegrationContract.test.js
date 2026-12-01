@@ -664,4 +664,36 @@ assert.equal(olderClip.durationSeconds, null);
 assert.equal(olderClip.audioTracks.length, 0);
 assert.equal(olderClip.subtitleLanguages.length, 0);
 
+// MediaPlayer 0.1.9+: the downloads disk's size and free space, and when a download was last
+// opened; an older service sends neither and the fields stay absent or null.
+const diskStorage = service.normalizeStorageSettings({
+    supported: true, downloadPath: 'D:\\Media', defaultDownloadPath: 'C:\\data', totalBytes: 1000, freeBytes: 1200
+});
+assert.equal(diskStorage.totalBytes, 1000);
+assert.equal(diskStorage.freeBytes, 1000, 'free space never exceeds the disk');
+const olderStorage = service.normalizeStorageSettings({ supported: true, downloadPath: 'D:\\Media', defaultDownloadPath: 'C:\\data', totalBytes: -5 });
+assert.equal('totalBytes' in olderStorage, false);
+assert.equal(service.normalizeDownload({ id: 'x', lastAccessedAt: '2026-12-01T10:00:00.000Z' }).lastAccessedAt, '2026-12-01T10:00:00.000Z');
+assert.equal(service.normalizeDownload({ id: 'x' }).lastAccessedAt, null);
+
+// «Скачать на потом»: POST /api/downloads with the source and title, no playback capabilities.
+const startRequests = [];
+const startService = new fakeWindow.MediaPlayerService({
+    chromeApi: fakeWindow.chrome,
+    fetchImpl: async (url, options = {}) => {
+        startRequests.push({ url: String(url), options });
+        if (String(url).includes('/api/downloads')) {
+            return { ok: true, status: 201, json: async () => ({ id: 'c56a4180-65aa-42ec-a945-5fd21dec0538', status: 'downloading', title: 'Example' }) };
+        }
+        return fakeWindow.fetch(url, options);
+    }
+});
+const started = await startService.startDownload({ sourceId: 'c56a4180-65aa-42ec-a945-5fd21dec0538', tmdbId: 157336, title: 'Интерстеллар', year: 2014 });
+assert.equal(started.id, 'c56a4180-65aa-42ec-a945-5fd21dec0538');
+const startRequest = startRequests.find(request => /\/api\/downloads$/.test(request.url));
+assert.equal(startRequest?.options.method, 'POST');
+const startBody = JSON.parse(startRequest.options.body);
+assert.deepEqual(startBody, { sourceId: 'c56a4180-65aa-42ec-a945-5fd21dec0538', mediaType: 'movie', tmdbId: 157336, title: 'Интерстеллар', year: 2014 });
+await assert.rejects(startService.startDownload({ sourceId: 'bad', tmdbId: 1 }), error => error?.code === 'source_id_invalid');
+
 console.log('✅ MediaPlayer integration contract and client behavior passed');

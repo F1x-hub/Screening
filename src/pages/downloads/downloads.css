@@ -120,6 +120,16 @@
     background: var(--ui-color-content-muted);
 }
 
+/* With the disk known (MediaPlayer 0.1.9+): other files on it, then its free space. */
+.downloads-storage__part[data-part="other"] {
+    background: var(--ui-color-border-hover);
+}
+
+.downloads-storage__part[data-part="free"] {
+    min-width: 0;
+    background: transparent;
+}
+
 /* What is still to come is told by the stripes as well as the shade. */
 .downloads-storage__part[data-part="left"] {
     background: repeating-linear-gradient(90deg, var(--ui-color-border-hover) 0 4px, transparent 4px 7px);

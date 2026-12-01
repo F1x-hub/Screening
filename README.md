@@ -533,7 +533,12 @@ keeps npm-compatible three-component semver metadata.
   filters; preparation is a card of four steps in the picture. «Все раздачи» lists releases as
   cards: a quality square, the release type, language and tracker, size, a seeders bar and its
   own «Смотреть»; the saved downloads moved behind «Уже скачано (N) ›». «Скачать на потом» on a
-  card starts the download without playing it. While a torrent plays, the
+  card starts the download without playing it; with MediaPlayer 0.1.9 it asks MediaPlayer to
+  start the download directly instead of opening and closing a playback session.
+- Downloads page with MediaPlayer 0.1.9: «свободно N ГБ» and the whole disk in the storage bar
+  (downloads, other files, what is still to download, free space), «Загрузки N ГБ» in the
+  retention line, and «хранится ещё N дней» on finished films. An older MediaPlayer keeps the
+  previous view. While a torrent plays, the
   source pill reads «Торрент · 2160p» and «Скачано N%» with the speed opens a small window:
   title, quality and size, progress, time left, «Пауза», «Удалить» and «Все загрузки ›», which
   opens Downloads in a new tab. The film page gets «Скачать в 4K» (the best quality with at
