@@ -149,6 +149,10 @@ function checkSearchControls() {
 
 function checkNavigationControls() {
     for (const id of ['navMobileToggle', 'navMenu', 'navUserTrigger', 'navUserDropdown', 'navSearchToggle', 'navSearchInputWrapper', 'navSearchInput', 'navBookmarksBtn']) elements[id] = new Element();
+    // The bar binds its controls once, marked on `.nav-header`.
+    const header = new Element();
+    const ownQuery = document.querySelector;
+    document.querySelector = selector => (selector === '.nav-header' ? header : ownQuery.call(document, selector));
     const nav = Object.create(context.Navigation.prototype);
     nav.setupRadioPlayer = () => {};
     nav.navigateToSearchWithQuery = value => { nav.query = value; };

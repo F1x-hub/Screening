@@ -1,5 +1,16 @@
 export const whatsNew = [
     {
+        id: '1.5.14', version: '1.5.14', date: '2026-12-02',
+        highlights: [
+            { id: 'kinozal-player', title: { ru: 'Новый плеер «Кинозал»', en: 'A new player' }, text: { ru: 'Окно плеера теперь сама картинка: название, серии, источник и «Вместе» лежат поверх неё и прячутся во время просмотра. Все настройки собраны в одной панели, а «Свернуть» оставляет фильм в маленьком окне в углу.', en: 'The player window is now the picture itself: the title, episodes, source and watch room sit over it and fade while you watch. All settings are in one panel, and minimizing keeps the film playing in a small corner window.' } },
+            { id: 'skip-intro-credits', title: { ru: 'Пропуск заставки и титров', en: 'Skip openings and credits' }, text: { ru: 'В сериалах и аниме плеер предлагает пропустить опенинг, пересказ и титры, а в конце серии ведёт обратный отсчёт до следующей. У фильмов полоса делится на «фильм» и «титры».', en: 'In series and anime the player offers to skip the opening, the recap and the credits, and counts down to the next episode. Films split their bar into the film and its credits.' } },
+            { id: 'rate-in-player', title: { ru: 'Оценка прямо в плеере', en: 'Rate inside the player' }, text: { ru: 'Когда начинаются титры, плеер предлагает оценить фильм или серию, не прерывая просмотр.', en: 'When the credits begin, the player offers to rate the film or episode without leaving playback.' } },
+            { id: 'torrent-downloads', title: { ru: 'Торренты и «Загрузки»', en: 'Torrents and Downloads' }, text: { ru: 'Раздачи открываются прямо поверх картинки, фильм можно скачать на потом, а страница «Загрузки» показывает диск, скорость и что готово к просмотру.', en: 'Releases open right over the picture, a film can be downloaded for later, and the Downloads page shows your disk, speed and what is ready to watch.' } },
+            { id: 'news-box-office', title: { ru: '«Новости» и «Прокат»', en: 'News and Box office' }, text: { ru: 'В «Афише» появились лента новостей кино, сериалов и аниме из десятков изданий и кассовые сборы: чарт уикенда, рекорды, жанры и годы.', en: 'What’s on gained a news feed on films, series and anime from dozens of outlets, and box office figures: the weekend chart, records, genres and years.' } },
+            { id: 'games-3d', title: { ru: 'Мини-игры в 3D', en: 'Mini-games in 3D' }, text: { ru: 'У мини-игр своя страница, а Тетрис, Змейка, 2048 и Морской бой стали объёмными.', en: 'Mini-games have a page of their own, and Tetris, Snake, 2048 and Battleship are now 3D.' } }
+        ]
+    },
+    {
         id: '1.5.13', version: '1.5.13', date: '2026-11-28',
         highlights: [
             { id: 'seans-name', title: { ru: 'Теперь «Сеанс»', en: 'Now «Screening»' }, text: { ru: 'Так расширение называется в списке Chrome, на панели и на всех его страницах.', en: 'That is the extension’s name in Chrome’s list, on the toolbar and on every page.' } },
