@@ -221,6 +221,14 @@ test('film: credits the player saw are kept per video length and answer before t
         { start: 11300, end: 12000 });
     assert.equal(await later.getFilmSegments({ ids: {}, duration: 11000, filmKey: 'film:3498' }), null,
         'another cut of the film does not take these credits');
+    // …but tells the player where to look first: the same credits length, from the nearest cut.
+    assert.equal(await later.creditsHint('film:3498', 12400), 11690);
+    assert.equal(await later.creditsHint('film:3498', 12000), null, 'the same cut needs no hint');
+    assert.equal(await later.creditsHint('film:77', 12400), null, 'no other cut known');
+    await later.rememberDetectedCredits('film:3498', 12700, 12100);
+    assert.equal(await later.creditsHint('film:3498', 12690), null, 'that length is known itself (within 20 s)');
+    assert.equal(await later.creditsHint('film:3498', 12500), 11900, 'the nearest cut gives the hint');
+    assert.equal(await later.creditsHint('film:3498', 1200), null, 'a hint that cannot be credits is none');
 });
 
 test('credits look: dark one-colour frames with thin light text, not a film scene', () => {
@@ -240,6 +248,14 @@ test('credits look: dark one-colour frames with thin light text, not a film scen
     assert.equal(Controls.looksLikeCredits(sunset), false);
     assert.equal(Controls.looksLikeCredits(greyRoom), false);
     assert.equal(Controls.looksLikeCredits(new Uint8ClampedArray(8)), false);
+    // Coloured names on black («Подержанные автомобили», 1980): colour only in the letters.
+    const redCredits = frame((x, y) => (y % 4 === 0 && x > 8 && x < 56 && x % 3 !== 0 ? [235, 70, 30] : [1, 0, 0]));
+    assert.equal(Controls.looksLikeCredits(redCredits), true, 'red-orange text on black');
+    // A night scene: dark, but its dark has a colour cast, with a few warm lights.
+    const night = frame((x, y) => ((x * 5 + y * 3) % 23 === 0 ? [240, 150, 40] : [4, 10, 22]));
+    assert.equal(Controls.looksLikeCredits(night), false, 'a tinted night scene is not credits');
+    const dusk = frame((x, y) => [20 + (x % 9), 12, 40 + (y % 7)]);
+    assert.equal(Controls.looksLikeCredits(dusk), false);
 });
 
 test('film: TheIntroDB falls back from missing tmdb_id to imdb_id', async () => {

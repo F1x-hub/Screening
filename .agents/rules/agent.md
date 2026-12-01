@@ -621,8 +621,17 @@ checklist; `npm run test:visual-design` enforces much of it.
   frame -> `PLAYER_CREDITS_DETECTED { filmKey, start, duration }`, kept in
   `skipSegments:v1:detected:film:<id>`, up to four lengths, ±20 s; seeking straight into credits
   for 6 s activates the rating card and «Титры» status without saving a late start time).
+  Detections are per video length, so another cut of the film (Allplay's «Версия»:
+  театральная / режиссёрская) starts with none; `SkipSegmentsService.creditsHint` moves the
+  nearest cut's credits length onto the new length, the host sends it as `creditsHint`, and the
+  background search checks hint + 10 s (credits) and hint − 20 s (film) before anything else;
+  a contradicted hint falls back to the full search. A hint is never shown unconfirmed. Without
+  a hint the first viewing of a cut waits for the full search (~25–30 s after playback settles).
   `PlayerSkipControls.looksLikeCredits` matches both sparse and dense pure-monochrome white-on-black
-  rolling credits (`median < 16 && avgChroma < 3 && near >= 0.68 && bright <= 0.30`).
+  rolling credits (`median < 16 && avgChroma < 3 && near >= 0.68 && bright <= 0.30`) and coloured
+  text on black (`median < 8 && near >= 0.68` with the background pixels' own chroma `< 6`; KP
+  7118's red names measured 0.6–4.4 there, its scenes 15–40). Before that rule such films never
+  got credits; the card still came at the near-end fallback.
   `PlayerSkipControls.shouldOfferRating` triggers `#playerRatingPrompt` (windowed, lifted above
   `#playerAutoNextPrompt` via `:has()`) and `.player-rating-inline` (fullscreen only) at credits,
   detected credits, near-end fallback (6% capped at 5 min for films, 8% capped at 2 min for
@@ -661,25 +670,29 @@ checklist; `npm run test:visual-design` enforces much of it.
 
 ### Sources and lifecycle
 
-- Alloha's stream CDN (`userplay.live`, `play-revers.live`, `reserve-stream.com`, links from
-  `theatre.stravers.live/bnsi/movies/<id>`) rejects both Chrome 158's reduced UA (`Chrome/158.0.0.0`,
-  on some `userplay.live` edges) and non-zero full build strings (`Chrome/158.0.8127.38`, on
-  `r506.userplay.live`, `play-revers.live` and `reserve-stream.com`), and needs
-  `Origin: https://theatre.stravers.live`. `src/background/providerUserAgent.js` sets session rule
-  5080 ONLY on Chrome 158: rewrites reduced `Chrome/158.0.0.0` to standard reduced
-  `Chrome/157.0.0.0` on external CDN requests from `PLAYER_DOMAINS` (excluding `PLAYER_DOMAINS`
-  itself because `/bnsi/movies` answers 404 to a changed UA), and clears the rule automatically on
-  Chrome 159+. A new CDN host needs a `host_permissions` entry or `modifyHeaders` silently does
-  nothing. When every Allplay mirror still returns 403 and wraps around, `provider-ad-guard.js`
+- Never rewrite the `User-Agent` of provider or CDN requests. Alloha's stream CDN
+  (`userplay.live`, `play-revers.live`, `reserve-stream.com`, links from
+  `<frame host>/bnsi/movies/<id>`, also behind KinoGo's and Ex-FS's Allplay frames) does not
+  care about the Chrome version: on 2026-12-01 one manifest answered 200 to Chrome 140, 150,
+  156, 158, 160, Edge and Firefox strings and 403 to exactly `Chrome/157.0.0.0` and
+  `Chrome/158.0.8127.38`, the two strings a session rule of ours (5080, removed) had been
+  sending that day; `Chrome/158.0.0.0`, refused in the morning (the reason for that rule),
+  passed again in the evening. So it refuses single User-Agent strings for a while (per
+  address, it seems; what sets it off is not established), and a rewrite only moves the
+  viewer onto a string that gets refused next: with the rule every Alloha and KinoGo film
+  failed, without it they play. It does need the `Origin` the link was issued to (the
+  frame's own). When every Allplay mirror returns 403 and wraps around, `provider-ad-guard.js`
   (`watchAllplayForbiddenLoop`) stops playback and dispatches `movie-extension-source-blocked` ->
   `player-cleaner` `PLAYER_SOURCE_STATE (reason: cdn-forbidden)` so `WatchEntryPage` fails over
   immediately and `PlayerSources.silenceDeadPlayerFrame` removes the looping iframe on terminal
-  failure. `provider-ad-guard.js` (`watchAllplaySeekRecovery`) also nudges `hls.startLoad` at 4 s
-  and `hls.recoverMediaError()` at 9 s when an Allplay video stalls after a seek.
-  `BaseParserService.renderPlayer` and `PlayerSources.getSourceProbeJob` skip known-failed `.ws`
-  balancer embeds when a healthy embed exists (`BalancerDomains.isKnownFailedUrl`).
-  To find such a cause, compare the frame's requests with the same URL fetched from Node
-  (`fetch` lets you set `User-Agent`/`Origin`) before blaming the provider.
+  failure; that is the whole answer to a refusal. `provider-ad-guard.js`
+  (`watchAllplaySeekRecovery`) also nudges `hls.startLoad` at 4 s and `hls.recoverMediaError()`
+  at 9 s when an Allplay video stalls after a seek. `BaseParserService.renderPlayer` and
+  `PlayerSources.getSourceProbeJob` skip known-failed `.ws` balancer embeds when a healthy
+  embed exists (`BalancerDomains.isKnownFailedUrl`). To find the cause of a 403, vary one
+  thing at a time on one fresh manifest address fetched from Node (`User-Agent`, `Origin`),
+  including strings never used before, and keep it to a few requests: two «fixes» were built
+  on a single passing string.
 - `getPlayerType()` is a preference, not a filter. Sources stay in `WatchSourcePolicy` order, deduplicated
   by URL, with shared in-flight discovery. `getVideoSources()` accepts absolute HTTP(S) URLs only;
   title resolution happens earlier, in `parser.search()`.
@@ -864,7 +877,11 @@ checklist; `npm run test:visual-design` enforces much of it.
   watch room. In provider frames it lists Allplay's hidden `[data-allplay="quality"]` buttons
   (no automatic mode), PlayerJS's levels through the guard's hidden `[data-player-quality-source]`
   list, and Venom's DOM rungs renamed by the real heights the guard publishes in
-  `<html data-movie-extension-quality-heights>` (only when rungs and heights pair up). Rutube prefers its direct HLS; `RutubeWatchRoomBridge` is used only when the parser
+  `<html data-movie-extension-quality-heights>` (only when rungs and heights pair up). With
+  nothing to choose (Allplay shows no quality buttons when its master playlist has one stream,
+  e.g. «Подержанные автомобили», KP 7118: 592×320 only, on Alloha and KinoGo alike) the section
+  names the playing height (`playingQualityLabel`: «320p — другого источник не даёт»), not
+  «Авто». One dub in `translationMovie` is likewise the provider's own list. Rutube prefers its direct HLS; `RutubeWatchRoomBridge` is used only when the parser
   falls back to the iframe, and rooms store only the public `videoId`.
 - Movie Details marks the torrent `<video>` with `data-player-provider="torrent"` and exposes its
   hls.js as `_movieExtensionHls`; `player-cleaner` mounts one wrapper around that same element and

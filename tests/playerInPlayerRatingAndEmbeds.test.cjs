@@ -345,4 +345,44 @@ test('GhostPlayer aborts background work on active video seek and binary-searche
     assert.equal(found[0].key, 'film:843650');
     assert.ok(Math.abs(found[0].start - 10430) <= 15, `expected ~10430, got ${found[0].start}`);
     ghost.destroy();
+
+    // 3. Another cut of the same film (11090 s) with a hint from the first cut: two frames
+    //    confirm it; a hint the picture contradicts falls back to the full search.
+    const searchCut = (creditsAt, hint) => {
+        const result = [];
+        const probes = [];
+        const cut = new GhostPlayer({
+            progressContainer: track,
+            getActiveVideo: () => activeVideo,
+            getCurrentUrl: () => 'https://cdn.example/director.m3u8',
+            getCurrentHls: () => null,
+            shouldProbeCredits: () => (result.length ? null : { key: 'film:843650', duration: 11090, hint }),
+            looksLikeCredits: () => cut._ghostVideo.currentTime >= creditsAt,
+            onCreditsFound: (start, duration, key) => result.push({ start, duration, key })
+        });
+        cut._ghostHls = { stopLoad() {}, destroy() {}, startLoad() {} };
+        for (let step = 0; step < 20 && !result.length; step += 1) {
+            const scan = cut._ensureCreditsScan(11090);
+            if (!scan) break;
+            probes.push(scan.probeTime);
+            cut._ghostVideo.currentTime = scan.probeTime;
+            cut._inspectCreditsFrame(cut._ghostVideo);
+        }
+        cut.destroy();
+        return { result, probes };
+    };
+    const confirmed = searchCut(10610, 10624);
+    assert.deepEqual(confirmed.probes, [10634, 10604], 'a right hint costs two frames');
+    assert.equal(confirmed.result.length, 1);
+    assert.equal(confirmed.result[0].start, 10624);
+    assert.equal(confirmed.result[0].duration, 11090);
+
+    const rejected = searchCut(10241, 10624);
+    assert.ok(rejected.probes.length > 2, 'a wrong hint falls back to the search');
+    assert.equal(rejected.result.length, 1);
+    assert.ok(Math.abs(rejected.result[0].start - 10241) <= 15, `expected ~10241, got ${rejected.result[0].start}`);
+
+    const late = searchCut(10900, 10624);
+    assert.ok(late.result.length === 1 && Math.abs(late.result[0].start - 10900) <= 15,
+        `credits later than the hint are still found, got ${JSON.stringify(late.result)}`);
 });

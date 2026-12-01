@@ -112,20 +112,31 @@
         const median = Float32Array.from(lum).sort()[Math.floor(count / 2)];
         let near = 0;
         let bright = 0;
-        for (const value of lum) {
-            if (Math.abs(value - median) <= 18) near += 1;
-            else if (value > median + 60) bright += 1;
+        // Colour of the background alone (pixels at the median's level), not of the text.
+        let backgroundChroma = 0;
+        for (let p = 0, i = 0; p < count; p += 1, i += 4) {
+            const value = lum[p];
+            if (Math.abs(value - median) <= 18) {
+                near += 1;
+                backgroundChroma += Math.max(data[i], data[i + 1], data[i + 2]) - Math.min(data[i], data[i + 1], data[i + 2]);
+            } else if (value > median + 60) bright += 1;
         }
+        backgroundChroma = near ? backgroundChroma / near : 0;
         near /= count;
         bright /= count;
+        if (bright > 0.30) return false;
         // Measured on «Интерстеллар» & «Мстители: Финал»: black end cards and rolling text
         // have chroma 0–1 (dense multi-column credits drop `near` to ~0.78 while keeping
         // median=0 and chroma~0), whereas dark film scenes carry color (`chroma >= 9`) or
         // break the monochrome floor within seconds.
+        // Coloured text on black («Подержанные автомобили», 1980: red-orange names) puts all
+        // its colour in the letters: average chroma 14–25, but the black around them has
+        // 0.6–4.4 at a median of 0–0.7, where every film scene of that film measured 15–40.
+        const colouredTextCredits = median < 8 && near >= 0.68 && backgroundChroma < 6;
         const avgChroma = chroma / count;
-        if (avgChroma >= 10 || bright > 0.30) return false;
+        if (avgChroma >= 10) return colouredTextCredits;
         const denseMonochromeCredits = median < 16 && avgChroma < 3 && near >= 0.68;
-        return denseMonochromeCredits || (median < 40 && near >= 0.85 && bright <= 0.25) || near >= 0.95;
+        return denseMonochromeCredits || colouredTextCredits || (median < 40 && near >= 0.85 && bright <= 0.25) || near >= 0.95;
     }
 
     const STYLE_ID = 'movie-extension-skip-controls-style';

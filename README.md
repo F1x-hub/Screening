@@ -795,15 +795,32 @@ keeps npm-compatible three-component semver metadata.
 
 ### Fixes
 
-- Alloha, KinoGo and Ex-FS play reliably without 403 reload loops or seek lockups. Session rule
-  5080 (`providerUserAgent.js`) now rewrites Chrome 158's reduced UA to standard reduced
-  `Chrome/157.0.0.0` on external Allplay CDN requests (passing `userplay.live`, `play-revers.live`
-  and `reserve-stream.com` without triggering non-zero build rejections, and clearing automatically
-  on Chrome 159+); when every Allplay mirror still returns 403 and wraps around,
-  `provider-ad-guard.js` stops the loop and fails over cleanly (and unmounts dead frames on
-  terminal failure). `BaseParserService.renderPlayer` and `PlayerSources.getSourceProbeJob` skip
+- Alloha and KinoGo films play again: the extension no longer changes the `User-Agent` of
+  requests to Alloha's stream CDN. The CDN refuses single User-Agent strings for a while, not
+  a Chrome version, and the session rule added for Chrome 158 (first the full version, then
+  `Chrome/157.0.0.0`) had moved every request onto a refused one, so all three mirrors
+  answered 403 and the sources were marked dead within two seconds. The rule
+  (`providerUserAgent.js`) and its three CDN host permissions are removed. When every Allplay
+  mirror does return 403 and wraps around, `provider-ad-guard.js` stops the loop and fails over
+  cleanly (and unmounts dead frames on terminal failure). `BaseParserService.renderPlayer` and `PlayerSources.getSourceProbeJob` skip
   known-failed `.ws` balancer embeds when a healthy embed exists (`stravers.live`, `stloadi.live`,
   `cinemar.cc`), and `KinogoParser` ranks `kinogo.my` ahead of the unreachable `kinogo.gg` mirror.
+- Another cut of a film (Alloha's «Режиссерская версия» next to «Театральная») finds its credits
+  in seconds when the other cut's are already known: the player first checks two frames where
+  the same credits would begin in this cut, and only when the picture disagrees runs the full
+  search, which took about half a minute before «до титров» appeared. Nothing is shown before a
+  frame confirms it.
+- Films whose end credits are coloured text on black (red-orange names in «Подержанные
+  автомобили», 1980) now get their «титры» chapter and «до титров» time: the credits check
+  accepted only white text and turned every such frame down. It now looks at the colour of the
+  black around the letters, not of the letters. The rating card already came near the end
+  without credits; it is still not offered for a film the viewer has rated.
+- When a source has a film in one quality only (Alloha and KinoGo carry «Подержанные
+  автомобили» as a single 592×320 stream), the player's «Качество» names it («320p — другого
+  источник не даёт») instead of «Авто» with a lone «Автоматически», which looked like a broken
+  menu.
+- `npm run test:live:player -- --reload` waits until the reloaded extension answers before it
+  opens the first title: a page opened too early had no `chrome.tabs`, and the run stopped there.
 - Fixed seek stalls and quality rounding across provider players: `provider-buffer-keeper.js` now
   leaves Allplay's `hls.js` MSE buffers alone instead of blocking 4K seek flushes;
   `PlayerGhostPreview` immediately cancels background thumbnail/credits work on main-video seek

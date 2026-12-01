@@ -300,6 +300,22 @@ async function reloadExtension(chrome) {
     await page.eval(`(setTimeout(() => chrome.runtime.reload(), 50), 'reloading')`);
     await sleep(3000);
     await chrome.send('Target.closeTarget', { targetId }).catch(() => {});
+    // A page opened while the extension is still starting gets no `chrome.tabs`, and the
+    // first title would fail on it: wait until a fresh page has the extension's APIs.
+    const deadline = Date.now() + 20000;
+    for (;;) {
+        const probe = await chrome.send('Target.createTarget', { url: `${ORIGIN}/src/pages/update/update_instructions.html`, newWindow: true, width: 500, height: 400 });
+        let ready = false;
+        try {
+            const session = (await chrome.send('Target.attachToTarget', { targetId: probe.targetId, flatten: true })).sessionId;
+            await sleep(700);
+            ready = await chrome.evaluate(session, `Boolean(globalThis.chrome?.runtime?.id && globalThis.chrome?.tabs?.getCurrent)`);
+        } catch { /* Not loaded yet. */ }
+        await chrome.send('Target.closeTarget', { targetId: probe.targetId }).catch(() => {});
+        if (ready) return;
+        if (Date.now() > deadline) throw new Error('The extension did not come back after the reload.');
+        await sleep(1000);
+    }
 }
 
 (async () => {

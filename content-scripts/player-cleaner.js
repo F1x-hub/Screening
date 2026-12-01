@@ -6675,11 +6675,29 @@
                 }));
             };
 
+            // A stream with one picture (Allplay's single-level films, a plain file) has nothing
+            // to choose: the menu names that picture instead of «Авто», which reads as a choice.
+            // Of the height and the width-based height (wide films), the one on a standard rung.
+            const playingQualityLabel = () => {
+                const media = permanentVideo || video;
+                const height = Number(media?.videoHeight) || 0;
+                if (!(height > 0)) return '';
+                const byWidth = Math.round((Number(media?.videoWidth) || 0) * 9 / 16);
+                const onRung = value => STANDARD_PLAYBACK_HEIGHTS.includes(snapPlaybackHeight(value));
+                const shown = onRung(byWidth) && byWidth > height ? snapPlaybackHeight(byWidth)
+                    : onRung(height) ? snapPlaybackHeight(height) : height;
+                return `${shown}p`;
+            };
+
             const renderQualityView = () => {
                 const options = getQualityOptions();
-                
+
                 if (options.length === 0) {
-                    renderSubMenuView(pt('quality', 'Качество'), [{label: pt('automatic', 'Автоматически'), isActive: true, action: () => {}}]);
+                    const only = playingQualityLabel();
+                    renderSubMenuView(pt('quality', 'Качество'), [{
+                        label: only ? pt('quality_only', `${only} — другого источник не даёт`, { quality: only }) : pt('automatic', 'Автоматически'),
+                        isActive: true, action: () => {}
+                    }]);
                     return;
                 }
 
@@ -6830,7 +6848,8 @@
                 // Get current quality label
                 const qualityOpts = getQualityOptions();
                 const activeQuality = qualityOpts.find(o => o.isActive);
-                const qualityLabel = activeQuality ? activeQuality.label : pt('auto', 'Авто');
+                const qualityLabel = activeQuality ? activeQuality.label
+                    : (!qualityOpts.length && playingQualityLabel()) || pt('auto', 'Авто');
                 if (qualityOpts.length || currentVid.dataset?.playerProvider !== 'torrent') {
                     addSection('quality', pt('quality', 'Качество'), qualityLabel, PLAYER_ICONS.sectionQuality, renderQualityView);
                 }
@@ -7430,7 +7449,7 @@
                         const duration = Number(media?.duration);
                         if (!skipFilm || skipFilm.pending || !skipControls || !(duration > 600)) return null;
                         if (skipControls.getSegments?.()?.credits) return null;
-                        return { key: skipFilm.key, duration };
+                        return { key: skipFilm.key, duration, hint: skipFilm.hint };
                     },
                     looksLikeCredits,
                     onCreditsFound: (start, duration, filmKey) => {
@@ -7470,8 +7489,10 @@
                     if (event.data.requestId !== skipSegmentsRequest.id || !skipControls) return;
                     skipAutomaticBlocked = event.data.automatic === false;
                     ratingFilmMode = event.data.film === true;
+                    const creditsHint = Number(event.data.creditsHint);
                     skipFilm = event.data.episodic === true && event.data.film === true && typeof event.data.episodeKey === 'string'
-                        ? { key: event.data.episodeKey, pending: event.data.pending === true } : null;
+                        ? { key: event.data.episodeKey, pending: event.data.pending === true,
+                            hint: Number.isFinite(creditsHint) && creditsHint > 0 ? creditsHint : null } : null;
                     skipControls.setSegments(event.data.segments || null, {
                         isAnime: event.data.anime === true, isEpisodic: event.data.episodic === true
                     });

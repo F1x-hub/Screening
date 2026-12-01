@@ -333,6 +333,25 @@
         }
 
         /**
+         * Where the credits probably begin in a cut of this film not seen yet: another cut's
+         * credits are usually as long (extended cuts add scenes, not credits). Only a place for
+         * the player to look first; it is never shown before the picture confirms it.
+         */
+        async creditsHint(filmKey, duration) {
+            const length = Number(duration);
+            if (!filmKey || !(length > 600)) return null;
+            const hit = await this.readCache(`detected:${filmKey}`);
+            const entries = hit?.value || [];
+            // This cut is known itself: its own credits answer, not a hint.
+            if (entries.some(entry => lengthFits(entry.duration, length))) return null;
+            const others = entries.filter(entry => Number(entry.duration) > Number(entry.start));
+            if (!others.length) return null;
+            const nearest = others.reduce((best, entry) => (Math.abs(entry.duration - length) < Math.abs(best.duration - length) ? entry : best));
+            const start = length - (Number(nearest.duration) - Number(nearest.start));
+            return segment(start, null, length, { kind: 'film-credits' }) ? Math.round(start) : null;
+        }
+
+        /**
          * Keeps where the player saw this film's credits begin, for its next opening. One entry
          * per video length (sources cut a film differently), at most four per film.
          */

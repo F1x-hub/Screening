@@ -20,6 +20,10 @@ const FILL_AFTER_SEEK_MS = 8000;
 const FILL_MIN_AHEAD_S = 12;
 // A point that does not decode in this time is skipped.
 const FILL_STEP_TIMEOUT_MS = 20000;
+// A credits start taken from another cut of the film is checked this far after it (must be
+// credits) and before it (must be the film); the result is as precise as the binary search.
+const CREDITS_HINT_AFTER_S = 10;
+const CREDITS_HINT_BEFORE_S = 20;
 // Preparation stops for a source after this many points in a row fail.
 const FILL_MAX_FAILURES = 6;
 // Prepared frames are kept an hour past the film's length, and at least two hours.
@@ -520,11 +524,20 @@ class GhostPlayer {
         if (!this._creditsScan || this._creditsScan.key !== target.key || Math.abs(this._creditsScan.duration - target.duration) > 5) {
             const duration = Number(target.duration);
             const minStart = duration * 0.85;
+            // Another cut's credits, moved to this length: two frames confirm or reject it
+            // (inside the credits just after it, the film just before it). Rejected, the full
+            // search below runs as if there were no hint.
+            const hint = Number(target.hint);
+            const hintPoints = Number.isFinite(hint) && hint >= minStart + CREDITS_HINT_BEFORE_S && hint <= duration - CREDITS_HINT_AFTER_S - 5
+                ? [hint + CREDITS_HINT_AFTER_S, hint - CREDITS_HINT_BEFORE_S] : null;
             this._creditsScan = {
                 key: target.key,
                 duration,
                 minStart,
-                phase: 'tail',
+                hint: hintPoints ? hint : null,
+                hintPoints,
+                hintIndex: 0,
+                phase: hintPoints ? 'hint' : 'tail',
                 tailPoints: [
                     Math.max(minStart + 30, duration - 35),
                     Math.max(minStart + 30, duration - 180),
@@ -541,6 +554,15 @@ class GhostPlayer {
         }
         const scan = this._creditsScan;
         if (scan.done) return null;
+        if (scan.phase === 'hint') {
+            const point = scan.hintPoints[scan.hintIndex];
+            if (point > availableEnd) {
+                scan.phase = 'tail';
+            } else {
+                scan.probeTime = point;
+                return scan;
+            }
+        }
         if (scan.phase === 'tail') {
             while (scan.tailIndex < scan.tailPoints.length && scan.tailPoints[scan.tailIndex] > availableEnd) {
                 scan.tailIndex += 1;
@@ -582,7 +604,18 @@ class GhostPlayer {
             scan.done = true;
             return;
         }
-        if (scan.phase === 'tail') {
+        if (scan.phase === 'hint') {
+            // First frame: credits just after the hint. Second: no credits just before it.
+            const expected = scan.hintIndex === 0;
+            if (isCredits !== expected) {
+                scan.phase = 'tail';
+            } else if (scan.hintIndex === 0) {
+                scan.hintIndex = 1;
+            } else {
+                scan.done = true;
+                this._onCreditsFound(Math.round(scan.hint), scan.duration, scan.key);
+            }
+        } else if (scan.phase === 'tail') {
             if (isCredits) {
                 scan.hi = scan.probeTime;
                 scan.phase = 'bisect';

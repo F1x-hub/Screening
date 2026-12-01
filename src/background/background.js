@@ -10,14 +10,9 @@ try {
     importScripts('../shared/services/ExternalRatingSync.js');
     importScripts('../shared/services/player/HdrezkaProtocol.js');
     importScripts('../shared/services/player/HdrezkaSessionService.js');
-    importScripts('providerUserAgent.js');
 } catch (e) {
     console.error('Failed to import scripts:', e);
 }
-
-// Alloha's CDN refuses the reduced User-Agent of Chrome 158 (providerUserAgent.js).
-void self.ProviderUserAgent?.installProviderUserAgentRule()
-    .catch(error => console.warn('[ProviderUserAgent] Rule not installed:', error));
 
 // Hidden HTML discovery is separate from the closed CDN resolver. Only the
 // provider homepage, embedded by this extension, needs its X-Frame-Options
