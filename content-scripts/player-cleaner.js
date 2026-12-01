@@ -1365,6 +1365,24 @@
         }
     });
 
+    // «Кинозал»'s mini window: the picture sits in the page's corner with its own row under
+    // it (pause, expand, close), so the player's dock, centre button, skip button, settings and
+    // prompts stay hidden even on pause. Subtitles stay. Sent by the host (PLAYER_PRESENTATION).
+    let miniPresentationStyle = null;
+    window.addEventListener('message', (event) => {
+        if (!isTrustedHostMessage(event)) return;
+        if (event.data?.type !== 'PLAYER_PRESENTATION') return;
+        const mini = event.data.mini === true;
+        if (mini && !miniPresentationStyle) {
+            miniPresentationStyle = document.createElement('style');
+            miniPresentationStyle.textContent = '.mre-mini .player-control-dock, .mre-mini .player-center-action,'
+                + ' .mre-mini .player-skip, .mre-mini .player-settings-menu, .mre-mini .player-shortcut-help,'
+                + ' .mre-mini [class^="player-rating"] { display: none !important; }';
+            (document.head || document.documentElement).appendChild(miniPresentationStyle);
+        }
+        document.documentElement.classList.toggle('mre-mini', mini);
+    });
+
     window.addEventListener('message', (event) => {
         if (!isTrustedHostMessage(event)) return;
         if (event.data?.type === 'RESET_PERMANENT_VIDEO') {
@@ -2761,19 +2779,19 @@
             centerPlayBtn.style.top = '50%';
             centerPlayBtn.style.left = '50%';
             centerPlayBtn.style.transform = 'translate(-50%, -50%)';
-            centerPlayBtn.style.background = 'rgba(18, 18, 20, 0.72)';
-            centerPlayBtn.style.border = '1px solid rgba(255, 255, 255, 0.16)';
-            centerPlayBtn.style.borderRadius = '20px';
-            centerPlayBtn.style.width = '66px';
-            centerPlayBtn.style.height = '66px';
+            centerPlayBtn.style.background = 'rgba(255, 255, 255, 0.14)';
+            centerPlayBtn.style.border = '0';
+            centerPlayBtn.style.borderRadius = '16px';
+            centerPlayBtn.style.width = '64px';
+            centerPlayBtn.style.height = '64px';
             centerPlayBtn.style.cursor = 'pointer';
             centerPlayBtn.style.pointerEvents = 'auto';
             centerPlayBtn.style.display = 'flex';
             centerPlayBtn.style.alignItems = 'center';
             centerPlayBtn.style.justifyContent = 'center';
             centerPlayBtn.style.transition = 'opacity 220ms ease, transform 140ms cubic-bezier(0.23, 1, 0.32, 1), scale 320ms cubic-bezier(0.16, 1, 0.3, 1)';
-            centerPlayBtn.style.backdropFilter = 'blur(16px) saturate(130%)';
-            centerPlayBtn.style.boxShadow = '0 18px 48px rgba(0, 0, 0, 0.45), inset 0 1px rgba(255, 255, 255, 0.08)';
+            centerPlayBtn.style.backdropFilter = 'blur(12px) saturate(120%)';
+            centerPlayBtn.style.boxShadow = 'none';
             makeKeyboardActivatable(centerPlayBtn, pt('play_pause', 'Воспроизвести или поставить на паузу'));
 
             // Hover effect for center button
@@ -2962,20 +2980,25 @@
                     outline-offset: 2px !important;
                 }
 
-                /* Obsidian-zinc cleaner controls (iframe-safe visual contract). */
+                /* Cleaner controls (iframe-safe visual contract). «Тишина»'s centre ▶ on pause: the light glass of «Вместе» and the skip button,
+                   no frame and no shadow, a rounded square. */
                 .native-player-wrapper .player-center-action {
-                    width: 66px !important;
-                    height: 66px !important;
+                    width: 64px !important;
+                    height: 64px !important;
                     color: #fafafa;
-                    background: rgba(18, 18, 20, .72) !important;
-                    border: 1px solid rgba(255, 255, 255, .16) !important;
-                    border-radius: 20px !important;
-                    box-shadow: 0 16px 40px rgba(0, 0, 0, .42), inset 0 1px rgba(255, 255, 255, .08);
-                    backdrop-filter: blur(14px) saturate(130%) !important;
+                    background: rgba(255, 255, 255, .14) !important;
+                    border: 0 !important;
+                    border-radius: 16px !important;
+                    box-shadow: none !important;
+                    backdrop-filter: blur(12px) saturate(120%) !important;
+                    -webkit-backdrop-filter: blur(12px) saturate(120%) !important;
+                }
+                .native-player-wrapper .player-center-action:hover {
+                    background: rgba(255, 255, 255, .22) !important;
                 }
                 .native-player-wrapper .player-center-action svg {
-                    width: 30px !important;
-                    height: 30px !important;
+                    width: 26px !important;
+                    height: 26px !important;
                     transform: none !important;
                 }
                 .native-player-wrapper .player-center-action[data-icon="play"] svg {
@@ -3674,9 +3697,9 @@
                 .native-player-wrapper .player-volume-value { flex: none; width: 38px; color: #a1a1aa; font: 400 12px/1 Inter, system-ui, "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
                 @media (max-width: 600px) {
                     .native-player-wrapper .player-center-action {
-                        width: 58px !important;
-                        height: 58px !important;
-                        border-radius: 17px !important;
+                        width: 56px !important;
+                        height: 56px !important;
+                        border-radius: 14px !important;
                     }
                     .native-player-wrapper .player-control-dock {
                         padding: 26px 8px 6px !important;
@@ -4412,8 +4435,8 @@
                 }
                 updateActiveSubtitleAppearance();
                 
-                // The centre button is only for a stopped film: while it plays, «Тишина»
-                // keeps the picture clear and the row below has the pause.
+                // The centre ▶ marks a paused film; while it plays, «Тишина» keeps the picture
+                // clear and the row below has the pause.
                 const showCenter = shouldShow && !isLoading && Boolean(currentVid?.paused);
                 centerPlayBtn.style.opacity = showCenter ? '1' : '0';
                 centerPlayBtn.style.scale = showCenter ? '1' : '0.9';

@@ -294,6 +294,7 @@ class MovieDetailsPlayerHostMethods {
             } else if (event.data.type === 'PLAYER_CONTROLS_VISIBILITY') {
                 // «Кинозал»: the title bar fades with the player's own controls.
                 this.elements?.playerStage?.classList.toggle('is-quiet', event.data.visible === false);
+                if (this.getPlayerModal?.().isMini?.()) this.publishPlayerPresentation(true);
             } else if (event.data.type === 'PLAYER_EPISODE_PICKER_TOGGLE') {
                 // The player's «Серии» button and its E key: the list in the header.
                 if (!this.broadcastEpisode && this.playerEpisodeNavigation?.picker === true) this.toggleEpisodePicker();
@@ -1193,6 +1194,23 @@ class MovieDetailsPlayerHostMethods {
         button.setAttribute('aria-label', label);
         button.title = label;
         this.syncCinemaMiniBar(mini);
+        this.publishPlayerPresentation(mini);
+    }
+
+    /**
+     * Tells the player whether it sits in the mini window: there its own controls, centre
+     * button, skip button and settings stay hidden even on pause (the row under the picture
+     * has pause, expand and close). Sent again whenever a frame reports its controls, so a
+     * frame loaded while mini learns it too.
+     */
+    publishPlayerPresentation(mini) {
+        const inCorner = typeof mini === 'boolean' ? mini : Boolean(this.getPlayerModal?.().isMini?.());
+        const message = { type: 'PLAYER_PRESENTATION', mini: inCorner };
+        const frames = this.elements?.videoContainer?.querySelectorAll?.('iframe') || [];
+        Array.from(frames).forEach(frame => this.postToPlayerFrame(frame, message));
+        if (typeof window !== 'undefined' && typeof window.postMessage === 'function' && window.location?.origin) {
+            try { window.postMessage(message, window.location.origin); } catch { /* the page is closing */ }
+        }
     }
 
     /**

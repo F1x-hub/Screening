@@ -169,7 +169,7 @@ function createElement(id = '') {
     assert.equal(calls.includes('minimize'), false, 'close must not minimize');
 
     const backdropListener = source.match(/videoPlayerModal\.addEventListener\('mousedown', \(e\) => \{([\s\S]*?)\}\);/)?.[1] || '';
-    assert.match(backdropListener, /minimizePlayer\(\)/, 'backdrop click must minimize the player');
+    assert.match(backdropListener, /minimizePlayer\(false, \{ mini: true/, 'backdrop click must shrink the player to the mini window, still playing');
     assert.doesNotMatch(backdropListener, /closeVideoModal/, 'backdrop click must not close the player');
     assert.match(html, /id="minimizeVideoBtn"[^>]*type="button"[^>]*aria-label=/, 'player header must expose an explicit minimize control');
 }
@@ -601,6 +601,25 @@ return isTrustedHostMessage;`);
     }
     assert.match(source, /installMovieDetailsMetaRenderer\(MovieDetailsManager\)/);
     assert.match(html, /<script defer src="MetaRenderer\.js"><\/script>\s*(?:<script defer src="[^"]+"><\/script>\s*)*<script defer src="movie-details\.js" type="module">/);
+}
+
+// The mini window: the host tells the player it sits in the corner, and the player then hides
+// its own controls even on pause (the row under the picture has pause, expand and close).
+{
+    const cleaner = read('../content-scripts/player-cleaner.js');
+    const sync = extractMethod('syncMiniPlayerButton');
+    assert.match(sync.toString(), /publishPlayerPresentation\(mini\)/, 'minimize and restore tell the player');
+    const posted = [];
+    const publish = extractMethod('publishPlayerPresentation');
+    publish.call({
+        elements: { videoContainer: { querySelectorAll: () => [{ id: 'frame' }] } },
+        postToPlayerFrame: (frame, message) => posted.push(message),
+        getPlayerModal: () => ({ isMini: () => true })
+    });
+    assert.deepEqual(posted[0], { type: 'PLAYER_PRESENTATION', mini: true });
+    assert.match(cleaner, /if \(!isTrustedHostMessage\(event\)\) return;\s*if \(event\.data\?\.type !== 'PLAYER_PRESENTATION'\) return;/, 'only the host may switch the mini look');
+    assert.match(cleaner, /\.mre-mini \.player-control-dock, \.mre-mini \.player-center-action/, 'the dock and centre button hide in the mini window');
+    assert.match(cleaner, /classList\.toggle\('mre-mini', mini\)/);
 }
 
 console.log('✅ MovieDetails player audit regression tests passed!');

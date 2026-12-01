@@ -575,7 +575,11 @@ class MovieDetailsManager {
         }
         if (this.elements.videoPlayerModal) {
             this.elements.videoPlayerModal.addEventListener('mousedown', (e) => {
-                if (e.target === this.elements.videoPlayerModal) this.minimizePlayer();
+                // A click beside the picture is «Свернуть»: the mini window in the corner keeps
+                // playing (mockup); the old paused bar is left for picture-in-picture only.
+                if (e.target === this.elements.videoPlayerModal && !this.getPlayerModal().isMinimized?.()) {
+                    void this.minimizePlayer(false, { mini: true });
+                }
             });
         }
         if (this.elements.playerEpisodesListBtn) {

@@ -1056,22 +1056,27 @@ body.player-modal-open {
     margin-left: 0;
 }
 
-/* Cleaner controls inherit the same obsidian-zinc visual language as the modal shell. */
+/* «Тишина»'s centre ▶ on pause (mirrors player-cleaner.js): the light glass of «Вместе» and the
+   skip button, no frame and no shadow, a rounded square. */
 .video-container .player-center-action {
-    width: 66px !important;
-    height: 66px !important;
+    width: 64px !important;
+    height: 64px !important;
     color: #fafafa;
-    background: rgba(18, 18, 20, 0.86) !important;
-    border: 1px solid rgba(255, 255, 255, 0.16) !important;
+    background: rgba(255, 255, 255, 0.14) !important;
+    border: 0 !important;
     border-radius: var(--radius-xl, 16px) !important;
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.42), inset 0 1px rgba(255, 255, 255, 0.08);
-    backdrop-filter: blur(14px) saturate(130%) !important;
-    -webkit-backdrop-filter: blur(14px) saturate(130%) !important;
+    box-shadow: none !important;
+    backdrop-filter: blur(12px) saturate(120%) !important;
+    -webkit-backdrop-filter: blur(12px) saturate(120%) !important;
+}
+
+.video-container .player-center-action:hover {
+    background: rgba(255, 255, 255, 0.22) !important;
 }
 
 .video-container .player-center-action svg {
-    width: 30px;
-    height: 30px;
+    width: 26px;
+    height: 26px;
     transform: none;
 }
 
@@ -1292,9 +1297,9 @@ body.player-modal-open {
 
 @media (max-width: 600px) {
     .video-container .player-center-action {
-        width: 58px !important;
-        height: 58px !important;
-        border-radius: var(--radius-xl, 16px) !important;
+        width: 56px !important;
+        height: 56px !important;
+        border-radius: 14px !important;
     }
 
     .video-container .player-control-dock {

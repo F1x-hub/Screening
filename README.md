@@ -499,7 +499,8 @@ keeps npm-compatible three-component semver metadata.
   («заставка», «до титров 21:10», «титры»); the bar sits closer to the row and thickens on
   hover; the skip button stands in the row (icon SKIP_INTRO) instead of over the bar; settings
   mark the chosen value with a check on the left over a glass panel; provider frames no longer
-  swap their own font into the time and the menu. The whole player now uses the mockup's fonts,
+  swap their own font into the time and the menu. The ▶ in the middle of a paused picture takes the new look: light
+  glass like «Вместе» and the skip button, without the dark frame and shadow. The whole player now uses the mockup's fonts,
   bundled with the extension (Inter for text, Onest for the title; the rest of the extension
   stays on Outfit). Settings gained «Источник»: the title's sources with a check on the current
   one, switching the same way as the source pill. «Выкл» and «1×» replace «Откл» and «1x».
@@ -543,7 +544,9 @@ keeps npm-compatible three-component semver metadata.
   shows «Создать комнату» with a code field, and inside a room its end time, the code to
   copy, members, «Продлить на 2 часа» and «Выйти»; the episode list keeps its dark look in the
   light theme and shows the playing episode's progress from the catalogue length; the small
-  window is 280px with its own row (title, pause, expand, close). The episode list opens above
+  window is 280px with its own row (title, pause, expand, close); a click beside the picture now
+  opens the same mini window instead of the old paused «Нажмите, чтобы развернуть» bar, and the
+  player keeps its own controls hidden there, paused too. The episode list opens above
   the control row and no longer covers «Вместе»; its header counts watched episodes. Each
   source in the pill's list shows the quality it gave this title and a reliability bar from the
   week's source metrics, where known. «Следующая серия сама» under the episode list is the same

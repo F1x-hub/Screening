@@ -554,7 +554,7 @@ checklist; `npm run test:visual-design` enforces much of it.
   `player.css` there), and `player.css` repeats it for extension pages. Provider resets
   (Allplay) force `border-box`, so a sized piece sets `box-sizing` with `!important`. The dock
   is a shade with `pointer-events: none` (a click on it pauses the film); its children take
-  clicks only while it has `.is-shown`. The centre button shows only on a stopped film.
+  clicks only while it has `.is-shown`. The centre ▶ shows only on a paused film, in the buttons' light glass (rgba(255,255,255,.14), no frame, no shadow, 16px corners; owner, 2026-12-02: the mockup has none, the owner wants one in the new look). Its look lives in three places: the inline styles at creation, the cleaner's `<style>` and `player.css`; `tests/playerVisualContract.test.js` pins it.
 - Chapters on the bar come from `PlayerSkipControls`' segments (`onSegments`): cuts are a
   `mask-image` on `.player-progress-track`, so fill, buffer and torrent parts follow them, and
   the time reads «0:42 / 47:12 · Заставка». No segments, one piece. The skip button stays on
@@ -584,7 +584,11 @@ checklist; `npm run test:visual-design` enforces much of it.
   to dark values: the player is dark in both themes. `WatchEntryController` turns its toggle
   into the source pill and, inside `.cinema`, moves `#torrentEntryBtn` and `#sourceDubControl`
   into the pill's list. The room controls are the `#watchRoomControls` panel opened by
-  `#watchRoomTogetherBtn` (`toggleWatchRoomPanel`); a blocked autoplay opens it. «Свернуть» is
+  `#watchRoomTogetherBtn` (`toggleWatchRoomPanel`); a blocked autoplay opens it. «Свернуть» (and a
+  click beside the picture; the old paused restore dock is left for picture-in-picture) sends
+  the player `PLAYER_PRESENTATION { mini }` (again on every `PLAYER_CONTROLS_VISIBILITY` while
+  mini), and the cleaner's `.mre-mini` hides its dock, centre button, skip, settings and
+  prompts even on pause; it is
   `toggleMiniPlayer`: `PlayerModalController.minimize({ mini: true })` adds `mini-overlay` to
   `minimized-overlay` (so the dialog stack treats it as closed), keeps playing and unlocks the
   page; movie-details.css fades minimised dialogs, player.css keeps the mini one opaque.
