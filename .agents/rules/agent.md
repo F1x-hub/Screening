@@ -573,6 +573,14 @@ checklist; `npm run test:visual-design` enforces much of it.
 
 ### Sources and lifecycle
 
+- Alloha's stream CDN (`userplay.live`, `play-revers.live`, `reserve-stream.com`, links from
+  `theatre.stravers.live/bnsi/movies/<id>`) refuses the exact reduced User-Agent of Chrome 158 on
+  Windows and needs `Origin: https://theatre.stravers.live`. `src/background/providerUserAgent.js`
+  sets session rule 5080: Chrome's full version on requests Allplay frames make to other hosts.
+  Never widen it to the player's own hosts (`/bnsi/movies` answers 404 to a changed User-Agent),
+  and a new CDN host needs a `host_permissions` entry or `modifyHeaders` silently does nothing.
+  To find such a cause, compare the frame's requests with the same URL fetched from Node
+  (`fetch` lets you set `User-Agent`/`Origin`) before blaming the provider.
 - `getPlayerType()` is a preference, not a filter. Sources stay in `WatchSourcePolicy` order, deduplicated
   by URL, with shared in-flight discovery. `getVideoSources()` accepts absolute HTTP(S) URLs only;
   title resolution happens earlier, in `parser.search()`.

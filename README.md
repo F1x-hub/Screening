@@ -698,10 +698,15 @@ keeps npm-compatible three-component semver metadata.
 
 ### Fixes
 
+- Alloha plays series episodes in Chrome 158 again. Its stream CDN answers 403 to the exact
+  User-Agent every Chrome 158 on Windows sends («Chrome/158.0.0.0»), so the player retried its
+  mirrors forever and the controls flickered between play and pause. The background now sends
+  Chrome's own full version («158.0.x.y») on requests Allplay frames make to the CDN only (the
+  player's server ties its session to the original string), with host permissions for
+  `userplay.live`, `play-revers.live` and `reserve-stream.com`.
 - A source that opens but never sends its video now says which source and, for a series, which
   episode it lacks («Alloha» не отдаёт серию S2E5…), and that another source may have it, instead
-  of a bare «видео так и не запустилось». Seen with a fresh «Декстер: Воскрешение» episode that
-  Alloha's servers refuse while older episodes play.
+  of a bare «видео так и не запустилось».
 - «Какой это фильм?» shows every poster (Kinopoisk's poster by ID when the search page has not
   drawn one yet) and waits for the Kinopoisk ratings of the results.
 - After a title is picked or found from a Home card, the card asks for its ratings again instead
