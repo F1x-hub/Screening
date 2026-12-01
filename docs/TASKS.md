@@ -153,6 +153,13 @@ it is built.
      («Godzilla Minus Zero», «Ramayana»): they show without poster or link rather than risk
      a wrong one.
    The navigation the owner chose (2026-11-28) is «Микс» in `docs/mockups/navbar.html`.
+5. **Achievements for the games.** Asked for on 2026-11-30. Games on the games page
+   (`src/pages/games/`: Tetris, Snake, 2048, Salvo, Battleship, chess, the movie quiz,
+   word guess and the rest) earn achievements like the film ones: games won, a level or
+   score reached, a series of wins, every game tried. Today the catalog
+   (`src/shared/achievements/AchievementCatalog.js`) counts only ratings and watching.
+   Still to decide: which results each game reports and where they are stored, whether
+   games get their own category on the achievements page, and the tiers.
 
 ## Film page speed
 

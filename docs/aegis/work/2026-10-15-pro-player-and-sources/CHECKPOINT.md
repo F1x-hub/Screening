@@ -100,6 +100,6 @@ live execution remains disabled without explicit references. Its manual workflow
 has not been published. T-G has an
 offline analyzer/protocol and no real sample. Volume styling and the named D6
 models/owners are extracted; other inline geometry/UI closures remain. E2/E1c,
-live/provider/device/installed checks and rollout are not completed. Seasonvar live
-access was explicitly blocked by the browser site-safety policy. No workaround.
+live/provider/device/installed checks and rollout are not completed. Seasonvar was not
+checked live: the browser tool did not open it.
 No provider sandbox entry or live compatibility claim without actual G2 evidence.

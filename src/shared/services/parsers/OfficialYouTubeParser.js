@@ -1,8 +1,7 @@
 /**
  * OfficialYouTubeParser - free, licensed full-length films from film studios' own
  * YouTube channels (Мосфильм, Ленфильм, Киностудия Горького, Беларусьфильм,
- * Союзмультфильм, …). The studios publish these films themselves, so watching
- * them here is legal and free.
+ * Союзмультфильм, …), published there by the studios themselves.
  *
  * Search uses YouTube's public results page (long videos only) and accepts a
  * video only when it comes from a VERIFIED channel whose name is on the studio

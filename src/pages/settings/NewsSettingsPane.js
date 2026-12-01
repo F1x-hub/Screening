@@ -1,8 +1,12 @@
 /**
  * Settings → «Новости»: what the News feed shows, «Только моё», keywords, spoilers, sources,
- * translation and view. The pane keeps its own draft and lives under the page's Save/Reset:
- * settings.js asks isDirty(), calls save() and reset(). Values are NewsFeedService's settings
- * object (DEFAULT_NEWS_SETTINGS), stored locally and mirrored to the profile by the service.
+ * translation and view. Values are NewsFeedService's settings object (DEFAULT_NEWS_SETTINGS),
+ * stored locally and mirrored to the profile by the service. Two hosts:
+ * - Settings: a draft under the page's Save/Reset (settings.js asks isDirty(), calls save()
+ *   and reset()).
+ * - The «Новости» page's side panel (`autosave: true`): every change reaches the feed at once
+ *   through onChange(settings) and is saved shortly after.
+ * Either host passes changes made elsewhere (chrome.storage.onChanged) to applyExternal().
  */
 
 const CATEGORIES = ['movie', 'tv', 'anime', 'other'];
@@ -19,10 +23,15 @@ const ORIGINS = ['foreign', 'ru_cis'];
 const PREFER = ['ru', 'original', 'earliest'];
 
 export class NewsSettingsPane {
-    constructor({ root, i18n, onChange = () => {}, getUser = () => null, getDb = () => null }) {
+    constructor({ root, i18n, onChange = () => {}, getUser = () => null, getDb = () => null, autosave = false, showHeader = true }) {
         this.root = root;
         this.i18n = i18n;
         this.onChange = onChange;
+        this.autosave = autosave;
+        this.showHeader = showHeader;
+        this.saveTimer = 0;
+        this.saving = null;
+        this.externalCount = 0;
         this.getUser = getUser;
         this.getDb = getDb;
         this.Service = globalThis.NewsFeedService;
@@ -109,11 +118,56 @@ export class NewsSettingsPane {
     }
 
     async save() {
+        clearTimeout(this.saveTimer);
         if (!this.isDirty()) return;
-        const saved = await this.Service.saveSettings(this.current, { uid: this.getUser()?.uid || null, db: this.getDb() });
-        this.initial = this.normalize(saved);
-        this.current = structuredClone(this.initial);
+        const seen = this.externalCount;
+        const saved = await this.Service.saveSettings(structuredClone(this.current), { uid: this.getUser()?.uid || null, db: this.getDb() });
+        // Settings that arrived while the profile write was pending are newer than `saved`
+        // (this save's own local write arrives that way too): keep them.
+        const newer = this.externalCount !== seen;
+        if (!newer) this.initial = this.normalize(saved);
+        if (this.autosave) {
+            // Changed again while saving: save the newer state too.
+            if (this.isDirty()) this.scheduleSave();
+            return;
+        }
+        if (!newer) this.current = structuredClone(this.initial);
         this.render();
+    }
+
+    /** Autosave: one write for a quick run of changes. */
+    scheduleSave() {
+        clearTimeout(this.saveTimer);
+        this.saveTimer = setTimeout(() => {
+            this.saving = this.save().catch(error => console.warn('[News] settings not saved', error)).finally(() => { this.saving = null; });
+        }, 400);
+    }
+
+    /** Saves a pending autosave now (the panel closes or the page hides). */
+    async flush() {
+        if (this.saveTimer) await this.save().catch(() => {});
+        await this.saving;
+    }
+
+    /**
+     * Settings changed elsewhere (another tab, the other host, the feed's item menu). A draft
+     * with unsaved changes in Settings stays as it is; otherwise the pane shows the new values.
+     */
+    applyExternal(raw) {
+        if (!this.loaded) return;
+        this.externalCount += 1;
+        const next = this.normalize(raw);
+        const same = JSON.stringify(next) === JSON.stringify(this.current);
+        if (!this.autosave && this.isDirty()) {
+            this.initial = next;
+            this.onChange(this.current);
+            return;
+        }
+        this.initial = next;
+        if (same) return;
+        this.current = structuredClone(next);
+        this.render();
+        if (!this.autosave) this.onChange(this.current);
     }
 
     async reset() {
@@ -128,7 +182,8 @@ export class NewsSettingsPane {
         mutate(this.current);
         this.current = this.normalize(this.current);
         this.render();
-        this.onChange();
+        this.onChange(this.current);
+        if (this.autosave) this.scheduleSave();
     }
 
     // ----- markup -----
@@ -225,10 +280,10 @@ export class NewsSettingsPane {
         if (this.modelPair && this.modelPair !== `${pair.from}_${pair.to}`) { this.modelPair = `${pair.from}_${pair.to}`; void this.loadModelState(); }
         const modelText = { available: 'model_available', downloadable: 'model_downloadable', downloading: 'model_downloading', unavailable: 'model_unavailable' }[this.model];
         this.root.innerHTML = `
-            <div class="pane-header">
+            ${this.showHeader ? `<div class="pane-header">
                 <h2>${this.esc(this.t('title'))}</h2>
                 <p>${this.esc(this.t('description'))}</p>
-            </div>
+            </div>` : `<p class="ns-hint ns-panel-note">${this.esc(this.t('panel_note'))}</p>`}
 
             <div class="settings-section">
                 <h3 class="section-title">${this.icon('FILTER', 20)}${this.esc(this.t('what_title'))}</h3>

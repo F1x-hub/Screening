@@ -1098,3 +1098,94 @@ button.news-play:focus-visible { outline: 2px solid var(--ui-color-content); out
 .news-feed--compact .news-film__noposter svg { width: 14px; height: 14px; }
 
 .news-filters .filter-choice:disabled { cursor: var(--cursor-default, default); }
+
+/* Feed settings: a side panel on the right (the whole screen on a narrow one). A modal
+   <dialog>: focus moves in and back, Esc and a press outside close it. The page under it
+   keeps its scrollbar, so the feed does not shift. */
+.news-panel {
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(560px, 100%);
+    max-width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-left: 1px solid var(--ui-color-border);
+    background: var(--theme-bg-primary);
+    color: var(--ui-color-content);
+    box-shadow: var(--elevation-3);
+    /* clip, not hidden: focusing a control must not scroll the panel's frame, only its body. */
+    overflow: clip;
+}
+
+.news-panel::backdrop {
+    background: rgb(0 0 0 / 0);
+    transition-property: background-color, display, overlay;
+    transition-duration: 180ms;
+    transition-behavior: allow-discrete;
+}
+
+.news-panel[open]::backdrop {
+    background: rgb(0 0 0 / 0.5);
+
+    @starting-style { background: rgb(0 0 0 / 0); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .news-panel {
+        transform: translateX(24px);
+        opacity: 0;
+        transition-property: transform, opacity, display, overlay;
+        transition-duration: 120ms;
+        transition-timing-function: ease-in;
+        transition-behavior: allow-discrete;
+    }
+
+    .news-panel[open] {
+        transform: none;
+        opacity: 1;
+        transition-duration: 180ms;
+        transition-timing-function: var(--motion-ease-out);
+
+        @starting-style { transform: translateX(24px); opacity: 0; }
+    }
+}
+
+.news-panel__inner {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+
+.news-panel__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: calc(14px + env(safe-area-inset-top, 0px)) 20px 14px;
+    border-bottom: 1px solid var(--ui-color-border);
+}
+
+.news-panel__title {
+    margin: 0;
+    font-size: var(--font-size-lg);
+    font-weight: 700;
+}
+
+.news-panel__body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 16px 20px calc(24px + env(safe-area-inset-bottom, 0px));
+}
+
+.news-panel .news-settings .settings-section { margin-bottom: 28px; }
+.news-panel .ns-panel-note { margin: 0 0 20px; }
+
+@media (max-width: 640px) {
+    .news-panel { width: 100%; border-left: 0; box-shadow: none; }
+    .news-panel__body { padding-inline: 16px; }
+}

@@ -75,8 +75,8 @@ or live verification is claimed, and no alternate browser surface was used.
 
 1. **G2 live/provider/device:** actual provider sandbox compatibility, widget
    navigation, installed/authenticated Watch flow, embedded preferences, codec/PiP/
-   hardware and real CDN playback/seek. The browser site-safety policy explicitly
-   blocked the Seasonvar tab; do not work around that refusal.
+   hardware and real CDN playback/seek. The Seasonvar tab could not be checked
+   live: the browser tool did not open it.
 2. **C1 operational monitoring:** offline and separate bounded live runner code and
    a manual fixture workflow exist. The live runner was tested only through injected
    fixture transport; it requires explicit flags and a private reference file. A safe

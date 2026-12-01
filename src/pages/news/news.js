@@ -1,11 +1,14 @@
 import { i18n } from '../../shared/i18n/I18n.js';
+import { NewsSettingsPane } from '../settings/NewsSettingsPane.js';
 
 /**
  * «Новости»: one column of film, TV and anime news, newest first, by days, loaded as the end
  * nears. Items expand in place (picture or trailer, full RSS text, every outlet, translation).
  * NewsFeedService owns reading, caching and filtering; this file only draws and keeps the
  * page's own state: the quick filters (they never change the saved settings), the read marks
- * and the time of the last visit, both in chrome.storage.local.
+ * and the time of the last visit, both in chrome.storage.local. The feed's settings open in a
+ * side panel here (NewsSettingsPane in autosave mode, the same pane as Settings → «Новости»);
+ * settings saved anywhere reach an open tab through chrome.storage.onChanged.
  */
 
 const LAST_VISIT_KEY = 'news_last_visit_v1';
@@ -556,7 +559,7 @@ function renderQuietLine(baseResult, shown) {
     const hidden = baseResult.hidden;
     const hiddenTotal = hidden.source + hidden.category + hidden.type + hidden.keyword;
     const detail = t('hidden_detail', { source: hidden.source, type: hidden.category + hidden.type, keyword: hidden.keyword });
-    line.innerHTML = `${hiddenTotal ? `<span title="${esc(detail)}">${esc(t('hidden_by_settings', { n: hiddenTotal }))}</span><a class="news-linkbtn" href="../settings/settings.html?pane=news">${t('change')}</a>` : ''}
+    line.innerHTML = `${hiddenTotal ? `<span title="${esc(detail)}">${esc(t('hidden_by_settings', { n: hiddenTotal }))}</span><button type="button" class="news-linkbtn" data-action="settings">${t('change')}</button>` : ''}
         <span class="news-keys" aria-label="${esc(t('keys_label'))}"><kbd>J</kbd><kbd>K</kbd> ${t('keys_move')} · <kbd>O</kbd> ${t('keys_open')} · <kbd>M</kbd> ${t('keys_read')}</span>`;
 }
 
@@ -611,7 +614,7 @@ function render() {
         const allHidden = !base.items.length && allItems().length > 0;
         const done = state.nextDay >= state.dayCount;
         feed.innerHTML = (allHidden
-            ? stateCard('empty', 'FILTER', t('hidden_all_title'), t('hidden_all_text'), `<a class="btn btn-primary" href="../settings/settings.html?pane=news">${t('change')}</a>`)
+            ? stateCard('empty', 'FILTER', t('hidden_all_title'), t('hidden_all_text'), `<button type="button" class="btn btn-primary" data-action="settings">${t('change')}</button>`)
             : stateCard('empty', 'FILTER', t('empty_title'), t('empty_text'),
                 `<button type="button" class="btn btn-primary" data-action="reset">${t('reset_filters')}</button>${state.quick.mineOnly ? `<button type="button" class="btn btn-secondary" data-action="mine">${t('not_only_mine')}</button>` : ''}`))
             + (done ? '' : loadMoreHtml());
@@ -738,13 +741,81 @@ async function loadMine() {
     }
 }
 
-async function saveSettings(next) {
-    state.settings = Service.normalizeNewsSettings(next);
+const SETTINGS_KEY = Service.STORAGE_KEYS.settings;
+const sameSettings = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+
+/**
+ * Changes one thing in the saved settings (the item menu, the fold of «Главное»). Starts from
+ * the newest stored copy, not this tab's, so a change made in Settings or the panel since this
+ * tab read them is kept.
+ */
+async function updateSettings(mutate) {
+    let latest = state.settings;
+    try {
+        const stored = await chrome.storage.local.get(SETTINGS_KEY);
+        if (stored?.[SETTINGS_KEY]) latest = Service.normalizeNewsSettings(stored[SETTINGS_KEY]);
+    } catch { /* This tab's copy stands. */ }
+    const next = structuredClone(latest);
+    mutate(next);
+    applySettings(Service.normalizeNewsSettings(next));
     try {
         await Service.saveSettings(state.settings, { uid: state.uid, db: firebaseManager?.db || null });
     } catch (error) {
         console.warn('[News] settings not saved to the profile', error);
     }
+}
+
+/** New settings for the feed: from the panel, another tab or Settings. The view switch keeps its place. */
+function applySettings(next) {
+    if (sameSettings(next, state.settings)) return;
+    state.settings = next;
+    state.topCollapsed = next.topCollapsed;
+    if (state.phase === 'ready' || state.phase === 'empty') render();
+}
+
+// ----- the settings panel -----
+
+const panel = { dialog: null, pane: null, opener: null };
+
+function openPanel(opener) {
+    const dialog = document.getElementById('newsSettingsPanel');
+    if (!dialog || dialog.open) return;
+    panel.dialog = dialog;
+    panel.opener = opener || document.getElementById('newsOpenSettings');
+    if (!panel.pane) {
+        panel.pane = new NewsSettingsPane({
+            root: document.getElementById('newsPanelPane'),
+            i18n,
+            autosave: true,
+            showHeader: false,
+            onChange: settings => applySettings(Service.normalizeNewsSettings(settings)),
+            getUser: () => firebaseManager?.getCurrentUser?.() || null,
+            getDb: () => firebaseManager?.db || null
+        });
+        void panel.pane.load();
+    } else {
+        panel.pane.applyExternal(state.settings);
+    }
+    dialog.showModal();
+    document.getElementById('newsPanelClose')?.focus();
+}
+
+function closePanel() {
+    if (panel.dialog?.open) panel.dialog.close();
+}
+
+function bindPanel() {
+    const dialog = document.getElementById('newsSettingsPanel');
+    if (!dialog) return;
+    // A press on the dimmed page outside the panel closes it (the panel fills the dialog box).
+    dialog.addEventListener('click', event => {
+        if (event.target === dialog) closePanel();
+    });
+    document.getElementById('newsPanelClose')?.addEventListener('click', closePanel);
+    dialog.addEventListener('close', () => {
+        void panel.pane?.flush();
+        panel.opener?.focus({ preventScroll: true });
+    });
 }
 
 // ----- actions -----
@@ -814,10 +885,8 @@ async function handle(target, event) {
         case 'hide-type': {
             const item = itemById(id);
             const type = ((item?.types || []).length ? item.types : ['other'])[0];
-            const next = structuredClone(state.settings);
-            next.types[type] = false;
             state.menu = '';
-            await saveSettings(next);
+            await updateSettings(settings => { settings.types[type] = false; });
             Utils.showToast(t('hidden_type_toast', { type: t(`type_${type}`) }), 'info');
             render();
             break;
@@ -826,10 +895,8 @@ async function handle(target, event) {
             const item = itemById(id);
             const sourceId = item?.displaySourceId;
             if (!sourceId) break;
-            const next = structuredClone(state.settings);
-            next.sources[sourceId] = false;
             state.menu = '';
-            await saveSettings(next);
+            await updateSettings(settings => { settings.sources[sourceId] = false; });
             Utils.showToast(t('hidden_source_toast', { source: sourceOf(sourceId).name }), 'info');
             render();
             break;
@@ -867,7 +934,7 @@ async function handle(target, event) {
             state.topCollapsed = !state.topCollapsed;
             render();
             document.querySelector('[data-action="top-fold"]')?.focus({ preventScroll: true });
-            await saveSettings({ ...state.settings, topCollapsed: state.topCollapsed });
+            await updateSettings(settings => { settings.topCollapsed = state.topCollapsed; });
             break;
         case 'category': state.quick.category = target.dataset.category; render(); break;
         case 'types':
@@ -904,6 +971,7 @@ async function handle(target, event) {
             render();
             break;
         case 'retry': await loadFeed(); break;
+        case 'settings': openPanel(target); break;
         case 'sign-in': window.navigation?.showAuthModal?.('login'); break;
         default: break;
     }
@@ -926,8 +994,15 @@ function renderViewSwitch() {
     markAll.dataset.action = 'mark-all';
     markAll.innerHTML = `${icon('CHECK')}${esc(t('mark_all_read'))}`;
     const settings = document.getElementById('newsOpenSettings');
+    settings.dataset.action = 'settings';
     settings.innerHTML = icon('SLIDERS');
     settings.title = t('settings');
+    const close = document.getElementById('newsPanelClose');
+    if (close) {
+        close.innerHTML = icon('CLOSE');
+        close.setAttribute('aria-label', t('panel_close'));
+        close.title = t('panel_close');
+    }
 }
 
 function bindEvents() {
@@ -955,6 +1030,7 @@ function bindEvents() {
             (menuId ? document.querySelector(`.news-item[data-key="${CSS.escape(menuId)}"] [data-action="menu"]`) : document.getElementById('newsTypesBtn'))?.focus();
             return;
         }
+        if (document.getElementById('newsSettingsPanel')?.open) return;
         if (event.target.closest?.('input, textarea, select, [contenteditable="true"]') || event.ctrlKey || event.metaKey || event.altKey) return;
         const key = event.key.toLowerCase();
         if (!['j', 'k', 'o', 'm'].includes(key) || state.phase !== 'ready') return;
@@ -1001,8 +1077,17 @@ async function start() {
     ensureNavigation();
     renderViewSwitch();
     bindEvents();
+    bindPanel();
     render();
     await loadLocalState();
+    // Settings saved in Settings, the panel, another «Новости» tab or by the profile sync.
+    chrome.storage.onChanged.addListener((changes, area) => {
+        const change = changes[SETTINGS_KEY];
+        if (area !== 'local' || !change || !state.uid) return;
+        const next = Service.normalizeNewsSettings(change.newValue);
+        applySettings(next);
+        panel.pane?.applyExternal(next);
+    });
     const user = await waitForUser();
     state.uid = user?.uid || null;
     if (!state.uid) {

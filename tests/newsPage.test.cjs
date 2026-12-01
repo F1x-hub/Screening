@@ -121,6 +121,50 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
     assert.strictEqual(lead('original').displayLang, 'en');
     assert.strictEqual(lead('earliest').displaySourceId, 'variety');
 
+    // «Only Russian, and English news stayed»: an open «Новости» tab kept its own copy of the
+    // settings (no storage listener) and its item menu / «Главное» fold saved that old copy
+    // over the newer one. Now the tab follows chrome.storage.onChanged and every write it makes
+    // starts from the stored settings.
+    assert.match(page, /chrome\.storage\.onChanged\.addListener\(\(changes, area\) => \{\s*const change = changes\[SETTINGS_KEY\]/, 'the page follows settings saved elsewhere');
+    assert.match(page, /async function updateSettings\(mutate\) \{[\s\S]*?chrome\.storage\.local\.get\(SETTINGS_KEY\)/, 'the page changes the newest stored settings');
+    assert.doesNotMatch(page, /saveSettings\(\{ \.\.\.state\.settings/, 'no save of this tab\'s copy');
+    assert.doesNotMatch(page, /structuredClone\(state\.settings\);\s*next\./, 'no save of this tab\'s copy');
+    assert.match(settingsJs, /newsPane\.applyExternal\(change\.newValue\)/, 'Settings follows the page');
+    // Russian only, with English news in the feed: hidden after the settings arrive.
+    const mixed = [
+        { ...story, id: 'en-only', also: [], lang: 'en' },
+        { ...story, id: 'ru-only', sourceId: 'kinonews', lang: 'ru', also: [] },
+        story
+    ];
+    const ruOnly = Service.filterNewsItems(mixed, { languages: { en: false, ru: true } });
+    assert.deepStrictEqual(ruOnly.items.map(item => [item.id, item.displayLang]), [['ru-only', 'ru'], ['story', 'ru']]);
+    assert.strictEqual(ruOnly.hidden.language, 1);
+
+    // The pane follows changes made elsewhere; a draft with unsaved changes in Settings stays.
+    const draftPane = makePane();
+    draftPane.loaded = true;
+    draftPane.applyExternal({ languages: { en: false, ru: true } });
+    assert.deepStrictEqual(draftPane.current.languages, { en: false, ru: true });
+    draftPane.change(settings => { settings.kinds.blog = true; });
+    draftPane.applyExternal({ languages: { en: true, ru: true } });
+    assert.strictEqual(draftPane.current.kinds.blog, true, 'the draft stays');
+    assert.strictEqual(draftPane.isDirty(), true);
+
+    // The panel on the page: every change goes to the feed at once and is saved by itself.
+    const changes = [];
+    const saved = [];
+    const originalSave = Service.saveSettings;
+    Service.saveSettings = async value => { saved.push(value); return Service.normalizeNewsSettings(value); };
+    const panelPane = new paneModule.NewsSettingsPane({ root: null, i18n: { currentLocale: 'ru', get: key => key }, autosave: true, showHeader: false, onChange: value => changes.push(value) });
+    panelPane.loaded = true;
+    panelPane.change(settings => { settings.languages.en = false; });
+    assert.strictEqual(changes.at(-1).languages.en, false, 'the feed gets the change at once');
+    await panelPane.flush();
+    assert.strictEqual(saved.length, 1);
+    assert.strictEqual(saved[0].languages.en, false);
+    assert.strictEqual(panelPane.isDirty(), false);
+    Service.saveSettings = originalSave;
+
     // The page translates into the extension's language and only items in another one.
     assert.doesNotMatch(page, /sourceLanguage:\s*'en'|targetLanguage:\s*'ru'/, 'no fixed en → ru pair');
     assert.match(page, /const translationWanted = item => state\.settings\.translation\.mode !== 'original' && itemLang\(item\) !== uiLang\(\);/);

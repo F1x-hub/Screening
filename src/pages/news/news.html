@@ -11,6 +11,8 @@
     <link rel="stylesheet" href="../../shared/styles/navigation.css">
     <link rel="stylesheet" href="../../shared/styles/filter-controls.css">
     <link rel="stylesheet" href="../../shared/styles/report-widget.css">
+    <!-- Controls of the settings panel (NewsSettingsPane); every rule there is class-scoped. -->
+    <link rel="stylesheet" href="../settings/settings.css">
     <link rel="stylesheet" href="news.css">
 
     <link rel="dns-prefetch" href="https://image.tmdb.org">
@@ -36,7 +38,7 @@
                     <button type="button" data-view="compact" aria-pressed="false" data-i18n="[aria-label]news.view_compact" aria-label="Компактно"></button>
                 </div>
                 <button type="button" class="btn btn-ghost btn-sm" id="newsMarkAll"></button>
-                <a href="../settings/settings.html?pane=news" class="btn btn-secondary btn-sm btn-icon-only" id="newsOpenSettings" data-i18n="[aria-label]news.settings" aria-label="Настроить ленту"></a>
+                <button type="button" class="btn btn-secondary btn-sm btn-icon-only" id="newsOpenSettings" aria-haspopup="dialog" aria-controls="newsSettingsPanel" data-i18n="[aria-label]news.settings" aria-label="Настроить ленту"></button>
             </div>
         </header>
 
@@ -51,6 +53,19 @@
 
         <div id="newsFeed" aria-busy="true"></div>
     </main>
+
+    <!-- The feed's settings, on this page: the same pane as Settings → «Новости», saved at once. -->
+    <dialog class="news-panel" id="newsSettingsPanel" aria-labelledby="newsPanelTitle">
+        <div class="news-panel__inner">
+            <div class="news-panel__head">
+                <h2 class="news-panel__title" id="newsPanelTitle" data-i18n="news.settings">Настроить ленту</h2>
+                <button type="button" class="btn btn-ghost btn-sm btn-icon-only" id="newsPanelClose" aria-label="Закрыть"></button>
+            </div>
+            <div class="news-panel__body">
+                <div class="news-settings" id="newsPanelPane" aria-busy="true"></div>
+            </div>
+        </div>
+    </dialog>
 
     <script defer src="../../../libs/firebase-app-compat.js"></script>
     <script defer src="../../../libs/firebase-auth-compat.js"></script>

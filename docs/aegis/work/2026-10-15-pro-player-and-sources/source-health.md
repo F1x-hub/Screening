@@ -24,8 +24,8 @@ block or parser regression. Only controlled fixture failures establish regressio
 
 The live entry point was tested with injected fixture Responses, including access
 failure, redirect, over-size and hostile-host cases. No live request was made in
-this task. A valid reference corpus is still required; do not invent a current URL
-or bypass the separate Seasonvar browser site-safety refusal.
+this task. A valid reference corpus is still required; do not invent a current URL.
+Seasonvar has no live browser result yet.
 
 Operational G3 still requires an approved reference list and runner environment,
 an authorized live result, schedule/frequency, and issue deduplication policy before

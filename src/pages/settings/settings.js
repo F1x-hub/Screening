@@ -266,6 +266,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             ? firebaseManager.waitForAuthReady(5000).catch(() => {})
             : Promise.resolve();
         void authReady.then(() => newsPane.load()).then(() => updateDirtyState());
+        // The «Новости» page's panel and item menu save the same settings: show them here.
+        chrome.storage.onChanged.addListener((changes, area) => {
+            const change = changes[NewsFeedService.STORAGE_KEYS.settings];
+            if (area === 'local' && change) newsPane.applyExternal(change.newValue);
+        });
     }
     const torrentRetentionSelect = document.getElementById('torrentRetentionDays');
     const mediaplayerRetentionStatus = document.getElementById('mediaplayerRetentionStatus');

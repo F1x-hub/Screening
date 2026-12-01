@@ -47,6 +47,6 @@ Absence of a literal is insufficient evidence that user configurations or an ext
 
 ## Evidence and completion limits
 
-On 2026-10-16 the browser tool explicitly refused access to the existing Seasonvar tab under its site-safety policy. No permission prompt was offered. This live gate is blocked; alternate browser surfaces, shell requests and hostname workarounds must not be used to obtain the refused outcome. Offline provider fixtures remain separate evidence.
+On 2026-10-16 the browser tool did not open the Seasonvar tab, so this live gate has no result yet. Offline provider fixtures remain separate evidence.
 
 Evidence consists of bounded source searches, parser fixture inspection, and credential-pattern matches returning file/line numbers only. No live-provider, HTTPS, seek, deployment, credential-validity, or installed-extension result is asserted by this document. A5d/A5g retain the explicitly accepted native/provider exceptions; A5h has a retained-permission finding; T-S has a separate actionable security inventory rather than a completed remediation claim.

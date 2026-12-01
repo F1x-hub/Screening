@@ -264,6 +264,116 @@ test('news in the English interface: «Translate» on the Russian item, ru → e
     await expect(cast.locator('[data-action="translate"]')).toHaveCount(0);
 });
 
+// Items with a Russian copy: the only ones left with «Русскоязычные» alone.
+const WITH_RUSSIAN = ['n-review', 'n-ru'];
+
+test('only Russian in Settings: an open «Новости» tab drops English news and its menu keeps that', async ({ page, extension }) => {
+    await seedFeed();
+    await openNews(page, extension);
+
+    const settings = await extension.context.newPage();
+    await settings.goto(extension.url('src/pages/settings/settings.html?pane=news'));
+    const pane = settings.locator('#pane-news');
+    await expect(pane.locator('[data-news-check="lang:en"]')).toBeChecked({ timeout: 20000 });
+    await pane.locator('.ns-check:has([data-news-check="lang:en"])').click();
+    await settings.locator('#saveBtn').click();
+    await expect(settings.locator('#saveBtn')).not.toHaveClass(/is-dirty/);
+
+    // The open tab follows without a reload.
+    await page.bringToFront();
+    await expect(page.locator('.news-item')).toHaveCount(WITH_RUSSIAN.length);
+    await expect(page.locator('.news-item .news-meta .news-lang')).toHaveText(['RU', 'RU']);
+
+    // A change from this tab's item menu starts from the saved settings, not from its old copy.
+    await page.locator('.news-item[data-key="n-ru"] [data-action="menu"]').click();
+    await page.locator('.news-item[data-key="n-ru"] [data-action="hide-type"]').click();
+    await expect(page.locator('.news-item')).toHaveCount(1);
+    const stored = await page.evaluate(() => chrome.storage.local.get('newsSettings'));
+    expect(stored.newsSettings.languages).toEqual({ en: false, ru: true });
+    expect(stored.newsSettings.types.digest).toBe(false);
+
+    // And Settings, still open and unchanged, shows the change made on the page.
+    await expect(pane.locator('[data-news-toggle="types"][data-key="digest"]')).toHaveAttribute('aria-pressed', 'false');
+    await settings.close();
+});
+
+for (const theme of ['dark', 'light']) {
+    test(`news: the settings panel on the page (${theme})`, async ({ page, extension }, testInfo) => {
+        await seedFeed();
+        await page.setViewportSize({ width: 1366, height: 768 });
+        await openNews(page, extension);
+        await setTheme(page, theme);
+        await expect(page.locator('.news-item')).toHaveCount(VISIBLE, { timeout: 20000 });
+        await page.evaluate(() => window.scrollTo(0, 240));
+        const scrolled = await page.evaluate(() => window.scrollY);
+
+        const opener = page.locator('#newsOpenSettings');
+        const panel = page.locator('#newsSettingsPanel');
+        // A script click: Playwright's own click would scroll the button into view first.
+        await opener.evaluate(button => button.click());
+        await expect(panel).toBeVisible();
+        await expect(page.locator('#newsPanelClose')).toBeFocused();
+        await expect(panel.locator('.ns-src')).toHaveCount(SOURCES.length, { timeout: 20000 });
+        await expect(panel.locator('.pane-header')).toHaveCount(0);
+        await expect(panel.locator('#saveBtn')).toHaveCount(0);
+        await waitForStillness(page);
+        const box = await panel.boundingBox();
+        const viewport = await page.evaluate(() => document.documentElement.clientWidth);
+        expect(Math.round(box.x + box.width)).toBe(viewport);
+        expect(box.width).toBeLessThanOrEqual(560);
+        expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
+
+        await test.step('a change reaches the feed at once and is saved without «Сохранить»', async () => {
+            await panel.locator('.ns-check:has([data-news-check="lang:en"])').click();
+            await expect(page.locator('.news-item')).toHaveCount(WITH_RUSSIAN.length);
+            // The panel's frame does not scroll with its controls: the head stays in place.
+            expect(await panel.evaluate(node => node.scrollTop)).toBe(0);
+            await expect(page.locator('#newsPanelTitle')).toBeInViewport();
+            await expect.poll(async () => (await page.evaluate(() => chrome.storage.local.get('newsSettings'))).newsSettings?.languages?.en).toBe(false);
+            await waitForStillness(page);
+            await testInfo.attach(`news-panel-${theme}`, { body: await page.screenshot(), contentType: 'image/png' });
+        });
+
+        await test.step('Esc closes it and focus returns to the button', async () => {
+            await page.keyboard.press('Escape');
+            await expect(panel).toBeHidden();
+            await expect(opener).toBeFocused();
+        });
+
+        await test.step('a press outside closes it', async () => {
+            await opener.click();
+            await expect(panel).toBeVisible();
+            await page.mouse.click(40, 400);
+            await expect(panel).toBeHidden();
+            await expect(opener).toBeFocused();
+        });
+
+        await test.step('Settings shows what the panel saved', async () => {
+            await page.goto(extension.url('src/pages/settings/settings.html?pane=news'));
+            await expect(page.locator('#pane-news [data-news-check="lang:en"]')).not.toBeChecked({ timeout: 20000 });
+        });
+    });
+}
+
+test('news: the settings panel takes the whole narrow screen', async ({ page, extension }, testInfo) => {
+    await seedFeed();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openNews(page, extension);
+    await page.locator('#newsOpenSettings').click();
+    const panel = page.locator('#newsSettingsPanel');
+    await expect(panel.locator('.ns-src')).toHaveCount(SOURCES.length, { timeout: 20000 });
+    await waitForStillness(page);
+    const box = await panel.boundingBox();
+    expect(Math.round(box.x)).toBe(0);
+    expect(Math.round(box.width)).toBe(await page.evaluate(() => document.documentElement.clientWidth));
+    const overflow = await panel.locator('.news-panel__body').evaluate(node => node.scrollWidth - node.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    await waitForStillness(page);
+    await testInfo.attach('news-panel-390', { body: await page.screenshot(), contentType: 'image/png' });
+    await page.locator('#newsPanelClose').click();
+    await expect(panel).toBeHidden();
+});
+
 test('news fits a phone-width window', async ({ page, extension }, testInfo) => {
     await seedFeed();
     await page.setViewportSize({ width: 390, height: 844 });

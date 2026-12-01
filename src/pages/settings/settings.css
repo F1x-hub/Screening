@@ -2079,6 +2079,7 @@
 /* Checkbox rows: a rounded-square box with a check, like «Только моё» on the page */
 .ns-checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin-top: 14px; }
 .ns-check {
+    position: relative;
     display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 12px;
     border: 1px solid var(--theme-border); border-radius: var(--radius-md);
     background: var(--theme-bg-secondary); color: var(--theme-text-primary);
