@@ -28,12 +28,15 @@ class BoxOfficeService {
     static OLD_MATCH_KEYS = ['box_office_tmdb_matches_v1', 'box_office_tmdb_matches_v2'];
     /** Matches kept: a world year needs up to 100 films, and twelve years are compared. */
     static MATCH_LIMIT = 2000;
+    /** Films whose own page totals are kept: a few weekend charts' worth. */
+    static FILM_TOTALS_LIMIT = 300;
     static HOUR = 60 * 60 * 1000;
     static TTL = {
         weekend: 6 * BoxOfficeService.HOUR,
         records: 24 * BoxOfficeService.HOUR,
         currentYear: 24 * BoxOfficeService.HOUR,
         pastYear: 30 * 24 * BoxOfficeService.HOUR,
+        film: 12 * BoxOfficeService.HOUR,
         match: 30 * 24 * BoxOfficeService.HOUR,
         noMatch: 3 * 24 * BoxOfficeService.HOUR
     };
@@ -284,6 +287,28 @@ class BoxOfficeService {
         }).filter(row => row && row.gross !== null);
     }
 
+    /**
+     * A film page's theatrical totals ("Theatrical Performance"). A film released only in
+     * North America has no international row; its worldwide total is then the domestic one.
+     */
+    static parseFilmTotals(html) {
+        const table = /<table\b[^>]*\bid\s*=\s*["']movie_finances["'][^>]*>([\s\S]*?)<\/table>/i.exec(String(html || ''));
+        if (!table) return null;
+        const amounts = {};
+        for (const row of table[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)) {
+            const cells = [...row[1].matchAll(/<td\b([^>]*)>([\s\S]*?)<\/td>/gi)];
+            const label = this.text(cells[0]?.[2]).toLowerCase();
+            const data = cells.find(cell => /\bclass\s*=\s*["'][^"']*\bdata\b/i.test(cell[1]));
+            if (!data) continue;
+            if (label === 'domestic box office') amounts.domestic = this.money(data[2]);
+            else if (label === 'international box office') amounts.international = this.money(data[2]);
+            else if (label === 'worldwide box office') amounts.worldwide = this.money(data[2]);
+        }
+        const worldwide = amounts.worldwide ?? (amounts.international == null ? amounts.domestic : null);
+        if (worldwide == null) return null;
+        return { worldwide, domestic: amounts.domestic ?? null, international: amounts.international ?? null };
+    }
+
     /** Genre totals and shares from a year's films, largest first. */
     static genreTotals(films) {
         const byGenre = new Map();
@@ -438,6 +463,43 @@ class BoxOfficeService {
         // Films keep earning for a year or two after release.
         const ttl = value >= current - 2 ? BoxOfficeService.TTL.currentYear : BoxOfficeService.TTL.pastYear;
         return this.load(`world_year_${value}`, BoxOfficeService.PATHS.worldYear(value), html => BoxOfficeService.parseWorldRecords(html), ttl, options);
+    }
+
+    /**
+     * One film's totals from its own page, for a film outside the yearly worldwide top 100.
+     * All films share one cache entry, kept to the newest FILM_TOTALS_LIMIT. When the site
+     * fails, the last copy is returned marked stale; with no copy the call fails.
+     */
+    async getFilmTotals(slug, { force = false } = {}) {
+        if (!/^[^/?#\s]+$/.test(String(slug || ''))) throw new Error('BOX_OFFICE_BAD_SLUG');
+        const key = `film_${slug}`;
+        if (this.inFlight.has(key)) return this.inFlight.get(key);
+        const storageKey = `${BoxOfficeService.CACHE_PREFIX}film_totals`;
+        const promise = (async () => {
+            const stored = this.storage?.get ? (await this.storage.get(storageKey))?.[storageKey] || {} : {};
+            const cached = stored[slug];
+            const age = this.now() - Number(cached?.fetchedAt || 0);
+            if (!force && cached && age >= 0 && age < BoxOfficeService.TTL.film) return { data: cached.data, fetchedAt: cached.fetchedAt, stale: false };
+            try {
+                const data = BoxOfficeService.parseFilmTotals(await this.fetchHtml(`/movie/${slug}`));
+                if (!data) throw new Error('BOX_OFFICE_PARSE_EMPTY');
+                if (this.storage?.set) {
+                    // Read again: other films may have been saved while this page loaded.
+                    const latest = (await this.storage.get(storageKey))?.[storageKey] || {};
+                    latest[slug] = { data, fetchedAt: this.now() };
+                    const kept = Object.entries(latest)
+                        .sort((a, b) => (b[1].fetchedAt || 0) - (a[1].fetchedAt || 0))
+                        .slice(0, BoxOfficeService.FILM_TOTALS_LIMIT);
+                    await this.storage.set({ [storageKey]: Object.fromEntries(kept) });
+                }
+                return { data, fetchedAt: this.now(), stale: false };
+            } catch (error) {
+                if (cached) return { data: cached.data, fetchedAt: cached.fetchedAt, stale: true, error: error.message };
+                throw error;
+            }
+        })().finally(() => this.inFlight.delete(key));
+        this.inFlight.set(key, promise);
+        return promise;
     }
 
     // TMDB genres in The Numbers' broader ones (animation and family films are Adventure there).

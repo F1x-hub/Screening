@@ -285,6 +285,43 @@ const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures', 'the-nu
         assert.equal(searched.get('Film 5'), 4, 'a film in both batches is searched once (ru/en, with and without the year)');
     }
 
+    // A film's own page: worldwide from its finance table; a domestic-only film counts its
+    // domestic total; the page is cached, and a failed site falls back to the copy.
+    {
+        const page = (rows) => `<table id="movie_finances"><tr class="heading"><td colspan="3"><b>Theatrical Performance</b></td></tr>${rows}</table>`;
+        const row = (label, amount, cls = 'data') => `<tr><td><b>${label}</b></td><td class="${cls}">${amount}</td><td></td></tr>`;
+        const full = page(row('Domestic Box Office', '$22,800,000') + row('International Box Office', '$5,100,000', 'data sum') + row('Worldwide Box Office', '$27,900,000'));
+        assert.deepEqual(BoxOfficeService.parseFilmTotals(full), { worldwide: 27900000, domestic: 22800000, international: 5100000 });
+        assert.equal(BoxOfficeService.parseFilmTotals(page(row('Domestic Box Office', '$4,100,000'))).worldwide, 4100000);
+        assert.equal(BoxOfficeService.parseFilmTotals('<html>challenge</html>'), null);
+
+        const filmStore = {};
+        let now = 1_000_000;
+        let failing = false;
+        const fetched = [];
+        const films = new BoxOfficeService({
+            storage: { get: async key => ({ [key]: filmStore[key] }), set: async values => Object.assign(filmStore, values) },
+            now: () => now,
+            fetchImpl: async url => {
+                fetched.push(url);
+                if (failing) return { ok: false, status: 503 };
+                return { ok: true, text: async () => full };
+            }
+        });
+        const first = await films.getFilmTotals('I-Play-Rocky-(2026)');
+        assert.equal(first.data.worldwide, 27900000);
+        assert.deepEqual(fetched, ['https://www.the-numbers.com/movie/I-Play-Rocky-(2026)']);
+        await films.getFilmTotals('I-Play-Rocky-(2026)');
+        assert.equal(fetched.length, 1, 'a fresh copy is read from the cache');
+        now += BoxOfficeService.TTL.film + 1;
+        failing = true;
+        const stale = await films.getFilmTotals('I-Play-Rocky-(2026)');
+        assert.equal(stale.stale, true);
+        assert.equal(stale.data.worldwide, 27900000);
+        await assert.rejects(films.getFilmTotals('Unknown-(2026)'));
+        await assert.rejects(films.getFilmTotals('../etc'), /BAD_SLUG/);
+    }
+
     console.log('Box office service tests passed');
 })().catch(error => {
     console.error(error);

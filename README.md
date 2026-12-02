@@ -487,6 +487,13 @@ keeps npm-compatible three-component semver metadata.
   again every minute and installs by itself once the component is done; before, it waited for a
   manual «Проверить обновления». A status read during the wait no longer turns it into the
   «succeeded» of the previous update.
+- «Прокат» → «Сейчас в прокате»: the weekend chart's total was US and Canada only, so a film
+  read as $231 M while it had taken $422 M worldwide. The column is now «Всего в США», and a new
+  «Всего в мире» column shows the worldwide total from The Numbers' worldwide table for the
+  film's release year (this and last year's films). A film outside that table's top 100 (or an
+  older one) gets the total from its own The Numbers page, one page at a time, cached for 12
+  hours; a film released only in North America counts its domestic total. A dash with a hint is
+  left only when that page fails too.
 
 </details>
 

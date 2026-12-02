@@ -36,6 +36,8 @@ const state = {
     yearErrors: new Set(),
     worldYears: new Map(),
     worldYearErrors: new Set(),
+    // A weekend film's totals from its own page, by slug; null when that page failed.
+    filmTotals: new Map(),
     selectedYear: CURRENT_YEAR,
     genreShowAll: false,
     yearShowAll: false,
@@ -309,6 +311,7 @@ function renderNow() {
     }
     const shown = state.showAllWeekend ? films : films.slice(0, WEEKEND_ROWS);
     matchFilms(shown);
+    const worldTotal = weekendWorldTotals(shown);
 
     const kpis = `<div class="bo-kpis">
         <div class="bo-kpi"><div class="bo-kpi__label">${escapeHtml(t('kpi_total'))}</div>
@@ -333,6 +336,7 @@ function renderNow() {
         <td>${film.theaters === null ? '—' : number(film.theaters)}</td>
         <td>${escapeHtml(money(film.average))}</td>
         <td>${escapeHtml(money(film.total))}</td>
+        <td class="bo-strong">${worldTotal(film)}</td>
         <td>${film.days ?? '—'}</td>
     </tr>`).join('');
 
@@ -344,10 +348,59 @@ function renderNow() {
         `<th class="bo-l" scope="col">${escapeHtml(t('col_rank'))}</th><th class="bo-l" scope="col">${escapeHtml(t('col_film'))}</th>
                 <th scope="col">${escapeHtml(t('col_weekend'))}</th><th scope="col">${escapeHtml(t('col_change'))}</th>
                 <th scope="col">${escapeHtml(t('col_theaters'))}</th><th scope="col">${escapeHtml(t('col_average'))}</th>
-                <th scope="col">${escapeHtml(t('col_total'))}</th><th scope="col">${escapeHtml(t('col_days'))}</th>`,
+                <th scope="col">${escapeHtml(t('col_total'))}</th><th scope="col">${escapeHtml(t('col_total_world'))}</th><th scope="col">${escapeHtml(t('col_days'))}</th>`,
         rows, shown.length)}
         ${films.length > WEEKEND_ROWS ? `<div class="bo-card__foot"><button type="button" class="bo-more" data-action="toggle-weekend" aria-expanded="${state.showAllWeekend}">${escapeHtml(state.showAllWeekend ? t('show_less') : t('show_all_films', { count: films.length }))}</button></div>` : ''}
     </div>`;
+}
+
+/**
+ * The weekend chart is US and Canada only. A film's worldwide total comes from the world
+ * table of its release year (The Numbers' "released in" records, matched by slug), loaded
+ * for this and last year's films. A film outside that table (below its top 100, or older)
+ * gets the total from its own page, one page at a time; a dash only when that fails too.
+ */
+function weekendWorldTotals(films) {
+    const years = new Set(films.map(film => film.year).filter(year => year >= CURRENT_YEAR - 1 && year <= CURRENT_YEAR));
+    years.forEach(year => queueLoad('world', year, true));
+    const bySlug = new Map();
+    years.forEach(year => (state.worldYears.get(year)?.data || []).forEach(entry => bySlug.set(entry.slug, entry)));
+    const tableLoading = year => years.has(year) && !state.worldYears.has(year) && !state.worldYearErrors.has(year);
+    films.forEach(film => {
+        if (film.slug && !bySlug.has(film.slug) && !tableLoading(film.year)) queueFilmTotal(film.slug);
+    });
+    return film => {
+        const worldwide = bySlug.get(film.slug)?.worldwide ?? state.filmTotals.get(film.slug)?.data?.worldwide;
+        if (worldwide != null) return escapeHtml(money(worldwide));
+        const failed = state.filmTotals.get(film.slug) === null;
+        return `<span class="bo-muted"${failed ? ` title="${escapeHtml(t('world_total_missing'))}"` : ''}>${failed ? '—' : '…'}</span>`;
+    };
+}
+
+// Film pages, one request at a time, like the year tables; a film is asked once per page view.
+const filmQueue = [];
+let filmQueueRunning = false;
+
+function queueFilmTotal(slug) {
+    if (state.filmTotals.has(slug) || filmQueue.includes(slug)) return;
+    filmQueue.push(slug);
+    runFilmQueue();
+}
+
+async function runFilmQueue() {
+    if (filmQueueRunning) return;
+    filmQueueRunning = true;
+    while (filmQueue.length) {
+        const slug = filmQueue.shift();
+        try {
+            const result = await service.getFilmTotals(slug);
+            state.filmTotals.set(slug, result);
+        } catch {
+            state.filmTotals.set(slug, null);
+        }
+        scheduleRepaint();
+    }
+    filmQueueRunning = false;
 }
 
 function leaderTitle(film) {
