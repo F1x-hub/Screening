@@ -49,7 +49,7 @@ FakeCollectionService.list = () => COLLECTIONS.map(entry => ({ ...entry, movieId
 
 let BookmarksPage;
 
-async function openPage({ url = '', user = { uid: 'user-a' }, bookmarks = BOOKMARKS, progress = {}, stored = {} } = {}) {
+async function openPage({ url = '', user = { uid: 'user-a' }, bookmarks = BOOKMARKS, progress = {}, stored = {}, episodeRatings = {} } = {}) {
     const dom = new JSDOM(read('src/pages/bookmarks/bookmarks.html'), {
         url: `https://extension.test/src/pages/bookmarks/bookmarks.html${url}`,
         pretendToBeVisual: true
@@ -116,7 +116,10 @@ async function openPage({ url = '', user = { uid: 'user-a' }, bookmarks = BOOKMA
                     return Object.fromEntries(ids.filter(id => MOVIES[id]).map(id => [id, MOVIES[id]]));
                 }
             }),
-            getRatingService: () => null
+            getRatingService: () => null,
+            getSeriesEpisodeRatingService: () => ({
+                async getEpisodeRatings(uid, id) { return { episodes: Object.fromEntries((episodeRatings[id] || []).map(key => [key, { r: 8 }])) }; }
+            })
         }
     });
     window.Icons = new Proxy({}, { get: (_, name) => (typeof name === 'string' ? `<svg data-icon="${name}"></svg>` : undefined) });
@@ -205,6 +208,19 @@ const count = ($, tab) => $(`#bmTabs [data-tab="${tab}"] [data-count]`).textCont
         const asked = new Set(movieRequests.flat().map(String));
         for (const entry of BOOKMARKS) assert.ok(asked.has(String(entry.movieId)), `film ${entry.movieId} of a cached bookmark is requested`);
         assert.equal(page.movies.get('4')?.alternativeName, 'Inception');
+    }
+
+    // A rated episode counts as watched: the player stopped at 1×2, episodes up to 1×5 are
+    // rated, so «Продолжить» opens 1×6.
+    {
+        const { $, page } = await openPage({
+            progress: { 3: { season: 1, episode: 2, completed: false, timestamp: 600, duration: 3000, updatedAt: 9 } },
+            episodeRatings: { 3: ['1:1', '1:2', '1:3', '1:4', '1:5'] }
+        });
+        assert.equal(page.playerProgress['3'].episode, 2, 'the player position is kept as saved');
+        assert.equal(page.progress['3'].episode, 5);
+        const play = $('#bmContinueList [data-bm-action="play"][data-id="3"]');
+        assert.deepEqual([play.dataset.season, play.dataset.episode], ['1', '6']);
     }
 
     // Posters: Kinopoisk's Yandex CDN is accepted, and a refused bookmark address falls back

@@ -522,6 +522,7 @@ keeps npm-compatible three-component semver metadata.
   left only when that page fails too.
 - Calendar dates no longer move a day earlier in time zones west of Greenwich.
 - Posters that Kinopoisk serves from its Yandex CDN (`*.svc.cdn.yandex.net/get-kinopoisk-image/`) are no longer dropped as unknown addresses, so they show in Bookmarks, Random and compact film cards.
+- Episodes you rated count as watched: «Вышло, пока вас не было» in the Calendar, the new-episode counts and «Продолжить» in Bookmarks now start after the last rated episode, and the Calendar also takes the player position saved on other devices.
 
 </details>
 

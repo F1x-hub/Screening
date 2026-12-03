@@ -1,7 +1,7 @@
 import { i18n } from '../../shared/i18n/I18n.js';
 import * as Model from './bookmarksModel.js';
 import { openCollectionModal } from './collectionModal.js';
-import { readCalendarEvents, missedEpisodes, nextEvent } from '../../shared/utils/CalendarProgress.js';
+import { readCalendarEvents, readRatedEpisodes, missedEpisodes, nextEvent, withRatedEpisodes } from '../../shared/utils/CalendarProgress.js';
 
 /**
  * «Закладки»: header with a summary and search, «Продолжить» (the last of «Смотрю»), recent
@@ -78,7 +78,9 @@ class BookmarksPage {
         this.movies = new Map();          // id -> cached film or null (unknown)
         this.moviePending = new Map();
         this.ratings = new Map();         // id -> the user's score
-        this.progress = {};
+        this.progress = {};          // player positions moved on to the last rated episode
+        this.playerProgress = {};    // player positions as saved (this device and the cloud)
+        this.ratedEpisodes = {};     // id -> rated "season:episode" keys of «Смотрю» series
         this.calendar = null;
         this.items = [];
         this.itemById = new Map();
@@ -264,6 +266,7 @@ class BookmarksPage {
             this.bookmarks.clear();
             this.collections = [];
             this.ratings.clear();
+            this.ratedEpisodes = {};
             this.loaded = { bookmarks: false, collections: false };
             this.showLoader();
             await Promise.all([this.loadCollections(), this.loadBookmarks()]);
@@ -283,6 +286,7 @@ class BookmarksPage {
             this.bookmarks.clear();
             this.collections = [];
             this.ratings.clear();
+            this.ratedEpisodes = {};
             this.items = [];
             this.itemById.clear();
             this.endSelection();
@@ -395,14 +399,34 @@ class BookmarksPage {
         await Promise.all([this.loadProgress(), this.loadRatings(), this.loadCalendar()]);
         this.rebuild();
         this.queueRender();
+        await this.loadRatedEpisodes();
+        this.queueRender();
+    }
+
+    /**
+     * Episode scores of the «Смотрю» series: a rated episode counts as watched, so «Продолжить»
+     * and the new-episode counts start after it even when it was watched elsewhere.
+     */
+    async loadRatedEpisodes() {
+        if (!this.uid) return;
+        let service;
+        try { service = window.firebaseManager?.getSeriesEpisodeRatingService?.() || null; } catch { service = null; }
+        const ids = this.items.filter(item => item.inBookmarks && item.status === 'watching' && item.kind === 'series').map(item => item.id);
+        const uid = this.uid;
+        const rated = await readRatedEpisodes(service, uid, ids);
+        if (uid !== this.uid) return;
+        this.ratedEpisodes = rated;
+        this.progress = withRatedEpisodes(this.playerProgress, this.ratedEpisodes);
     }
 
     async loadProgress() {
         try {
-            this.progress = this.progressService ? (await this.progressService.getAllProgress()) || {} : {};
+            this.playerProgress = this.progressService ? (await this.progressService.getAllProgress()) || {} : {};
+            this.progress = withRatedEpisodes(this.playerProgress, this.ratedEpisodes);
         } catch (error) {
             console.warn('Bookmarks: could not read watching progress', error);
-            this.progress = {};
+            this.playerProgress = {};
+            this.progress = withRatedEpisodes({}, this.ratedEpisodes);
         }
     }
 

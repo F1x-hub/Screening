@@ -10,9 +10,13 @@ import {
     normalizeAirDate,
     normalizeProgress,
     parseDateKey,
+    furthestRatedEpisode,
     readCalendarEvents,
+    readRatedEpisodes,
     readWatchingProgress,
-    toDateKey
+    toDateKey,
+    watchedPosition,
+    withRatedEpisodes
 } from '../src/shared/utils/CalendarProgress.js';
 
 const NOW = new Date(2026, 11, 2, 15, 0); // 2 December 2026, afternoon
@@ -155,6 +159,50 @@ assert.equal(normalizeProgress({ season: null, episode: 3 }).season, null);
     assert.deepEqual(Object.keys(progress).sort(), ['40', '41']);
     assert.equal(progress['40'].season, 1);
     assert.equal(missedEpisodes(events, '40', progress['40'], { now: NOW }).count, 1, 'episode 2, exactly 60 days ago');
+}
+
+// Rated episodes count as watched: the position is the further of the player's and the last rated.
+{
+    const events = mergeEpisodeEvents([
+        { kinoId: '50', season: 1, episode: 6, airDate: ago(30), seasonEpisodes: 8 },
+        { kinoId: '50', season: 1, episode: 7, airDate: ago(23), seasonEpisodes: 8 },
+        { kinoId: '50', season: 1, episode: 8, airDate: ago(16), seasonEpisodes: 8 }
+    ]);
+    assert.deepEqual(furthestRatedEpisode(['1:2', '1:8', '0:3', '1:5', 'bad', '2:0']), { season: 1, episode: 8 }, 'specials and malformed keys are left out');
+    assert.equal(furthestRatedEpisode([]), null);
+
+    // Player stopped at 1×5, every episode rated: nothing is missed.
+    const stale = { season: 1, episode: 5, completed: false, timestamp: 900, updatedAt: 7 };
+    const rated = ['1:1', '1:2', '1:3', '1:4', '1:5', '1:6', '1:7', '1:8'];
+    assert.equal(missedEpisodes(events, '50', stale, { now: NOW }).count, 3, 'without ratings the old position misses 6–8');
+    const position = watchedPosition(stale, rated);
+    assert.deepEqual([position.season, position.episode, position.completed, position.updatedAt], [1, 8, true, 7]);
+    assert.equal(missedEpisodes(events, '50', position, { now: NOW }).count, 0, 'all rated: nothing missed');
+    assert.equal(missedEpisodes(events, '50', watchedPosition(stale, ['1:6']), { now: NOW }).count, 2, 'rated up to 6: 7 and 8 missed');
+
+    // No player position at all: the last rated episode is the position.
+    assert.equal(missedEpisodes(events, '50', watchedPosition(null, ['1:6']), { now: NOW }).count, 2);
+    // A player further than the ratings keeps its own record; the same episode becomes finished.
+    const ahead = { season: 1, episode: 7, completed: false, timestamp: 300 };
+    assert.equal(watchedPosition(ahead, ['1:6']), ahead);
+    assert.deepEqual(watchedPosition(ahead, ['1:7']), { ...ahead, completed: true });
+    assert.equal(watchedPosition(ahead, []), ahead);
+    assert.equal(watchedPosition(undefined, []), null);
+
+    const merged = withRatedEpisodes({ 50: stale, 60: ahead }, { 50: rated });
+    assert.equal(merged['50'].episode, 8);
+    assert.equal(merged['60'], ahead);
+
+    // Ratings are read per title; a title that fails keeps the player's position.
+    const service = {
+        async getEpisodeRatings(uid, id) {
+            assert.equal(uid, 'user-a');
+            if (id === 70) throw new Error('offline');
+            return { episodes: id === 50 ? { '1:8': { r: 9 } } : {} };
+        }
+    };
+    assert.deepEqual(await readRatedEpisodes(service, 'user-a', ['50', 50, '60', '70', 'x']), { 50: ['1:8'] });
+    assert.deepEqual(await readRatedEpisodes(null, 'user-a', ['50']), {});
 }
 
 console.log('calendarProgress tests passed');

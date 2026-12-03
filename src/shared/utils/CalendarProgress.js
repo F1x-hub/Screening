@@ -234,6 +234,76 @@ export function missedEpisodes(events, kinoId, progress, { now = new Date(), win
     return { count, events: missed };
 }
 
+/** The furthest regular episode among rated "season:episode" keys (specials left out), or null. */
+export function furthestRatedEpisode(keys) {
+    let best = null;
+    for (const key of keys || []) {
+        const match = /^(\d{1,3}):(\d{1,5})$/.exec(String(key));
+        if (!match) continue;
+        const season = Number(match[1]);
+        const episode = Number(match[2]);
+        if (season < 1 || episode < 1) continue;
+        if (!best || season > best.season || (season === best.season && episode > best.episode)) best = { season, episode };
+    }
+    return best;
+}
+
+/**
+ * Where the viewer is in a series: the further of the player's saved position and the last
+ * episode they rated. A rated episode counts as watched to the end, so episodes are not
+ * reported as missed after the viewer has scored them. The record keeps its other fields.
+ */
+export function watchedPosition(progress, ratedKeys) {
+    const rated = furthestRatedEpisode(ratedKeys);
+    if (!rated) return progress ?? null;
+    const position = normalizeProgress(progress);
+    if (position && position.season >= 1 && position.episode != null) {
+        const order = position.season - rated.season || position.episode - rated.episode;
+        if (order > 0) return progress;
+        if (order === 0) return position.completed ? progress : { ...progress, completed: true };
+    }
+    return {
+        ...(progress && typeof progress === 'object' ? progress : {}),
+        season: rated.season,
+        episode: rated.episode,
+        timestamp: 0,
+        completed: true,
+        fromRating: true
+    };
+}
+
+/**
+ * Rated episode keys per series, read with `service.getEpisodeRatings(userId, id)`
+ * (SeriesEpisodeRatingService), a few at a time. A title that cannot be read is left out.
+ */
+export async function readRatedEpisodes(service, userId, ids, { concurrency = 6 } = {}) {
+    const result = {};
+    if (!service?.getEpisodeRatings || !userId) return result;
+    const queue = [...new Set((ids || []).map(String).filter(id => /^\d+$/.test(id)))];
+    const worker = async () => {
+        while (queue.length) {
+            const id = queue.shift();
+            try {
+                const state = await service.getEpisodeRatings(userId, Number(id));
+                const keys = Object.keys(state?.episodes || {});
+                if (keys.length) result[id] = keys;
+            } catch { /* this title keeps the player's position only */ }
+        }
+    };
+    await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, worker));
+    return result;
+}
+
+/** `progressById` with each rated series moved to its furthest rated episode when that is further. */
+export function withRatedEpisodes(progressById, ratedById) {
+    const merged = { ...(progressById || {}) };
+    for (const [id, keys] of Object.entries(ratedById || {})) {
+        const position = watchedPosition(merged[id] ?? null, keys);
+        if (position) merged[id] = position;
+    }
+    return merged;
+}
+
 /** The first event of a title from today on, or null. */
 export function nextEvent(events, kinoId, { now = new Date() } = {}) {
     const id = String(kinoId);

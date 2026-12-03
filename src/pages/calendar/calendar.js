@@ -1,7 +1,7 @@
 import { i18n } from '../../shared/i18n/I18n.js';
 import { setMarkup } from '../../shared/utils/setMarkup.js';
 import { fetchCalendarEpisodes, readCalendarSnapshot } from '../../shared/services/CalendarService.js';
-import { readWatchingProgress, toDateKey } from '../../shared/utils/CalendarProgress.js';
+import { readRatedEpisodes, readWatchingProgress, toDateKey, withRatedEpisodes } from '../../shared/utils/CalendarProgress.js';
 import { loadReminders, saveReminders } from '../../shared/services/CalendarReminderService.js';
 import {
     AGENDA_STEP_DAYS,
@@ -91,6 +91,7 @@ function createCalendarPage(elements) {
         final: false,
         progress: null,
         watchProgress: {},
+        rated: {},           // kinoId -> rated "season:episode" keys
         hidden: new Set(),
         reminders: [],
         view: readSavedView(),
@@ -155,7 +156,7 @@ function createCalendarPage(elements) {
         const reminderIds = new Set(state.reminders.map(item => item.id));
         const missed = state.filterKind === 'movie'
             ? ''
-            : renderMissed(buildMissed(events, state.watchProgress, { now, hidden: state.hidden }), {
+            : renderMissed(buildMissed(events, withRatedEpisodes(state.watchProgress, state.rated), { now, hidden: state.hidden }), {
                 expanded: state.missedExpanded,
                 hiddenCount: state.hidden.size,
                 now
@@ -267,7 +268,7 @@ function createCalendarPage(elements) {
         state,
         paint,
         reset(kind = 'loading') {
-            Object.assign(state, { kind, data: null, final: false, progress: null, watchProgress: {}, hidden: new Set(), reminders: [], missedExpanded: false });
+            Object.assign(state, { kind, data: null, final: false, progress: null, watchProgress: {}, rated: {}, hidden: new Set(), reminders: [], missedExpanded: false });
             paint();
         }
     };
@@ -297,6 +298,26 @@ async function init() {
     let generation = 0;
     let shownUserId;
 
+    // Where the viewer is in each series: the player's position from every device (the cloud
+    // copy) and the episodes they rated, so a rated or watched episode is not reported as missed.
+    const ratingService = () => {
+        try { return manager?.getSeriesEpisodeRatingService?.() || null; } catch { return null; }
+    };
+    const refreshPositions = async (userId, events, isCurrent) => {
+        const ids = [...new Set((events || [])
+            .filter(event => !event.isMovie && event.listStatus === 'watching')
+            .map(event => String(event.kinoId)))]
+            .filter(id => !(id in state.rated));
+        const [cloud, rated] = await Promise.all([
+            typeof ProgressService !== 'undefined' ? new ProgressService().getAllProgress().catch(() => null) : null,
+            readRatedEpisodes(ratingService(), userId, ids)
+        ]);
+        if (!isCurrent()) return;
+        if (cloud) state.watchProgress = { ...state.watchProgress, ...cloud };
+        for (const id of ids) state.rated[id] = rated[id] || [];
+        if (state.kind === 'data') page.paint();
+    };
+
     const load = async (userId) => {
         const current = ++generation;
         shownUserId = userId;
@@ -320,6 +341,7 @@ async function init() {
             Object.assign(state, { kind: 'data', data: snapshot });
             page.paint();
         }
+        void refreshPositions(userId, snapshot?.events, isCurrent);
         void loadReminders({ uid: userId }).then((items) => {
             if (!isCurrent()) return;
             state.reminders = items;
@@ -345,6 +367,7 @@ async function init() {
             if (!isCurrent()) return;
             Object.assign(state, { kind: 'data', data: result, final: true, progress: null });
             page.paint();
+            void refreshPositions(userId, result?.events, isCurrent);
         } catch (error) {
             console.error('[Calendar]', error);
             if (!isCurrent()) return;
