@@ -7087,9 +7087,10 @@
 
             // A film's closing credits, seen in the picture when no database knows them (the host
             // asked with `film: true`). In the last 15% the frame is drawn once a second into a
-            // 64×36 canvas; a dark or one-colour frame with almost no colour and thin light text,
-            // CREDITS_STREAK seconds in a row without a gap, is the credits (a dark last scene breaks
-            // the run within seconds; a film's black end card holds it). A canvas the browser marks as foreign
+            // 128×72 canvas; a dark or one-colour frame with almost no colour and thin light text,
+            // or white text over a picture, CREDITS_STREAK seconds in a row (one second between two
+            // blocks of text may miss) is the credits (a dark last scene breaks the run within
+            // seconds; a film's black end card holds it). A canvas the browser marks as foreign
             // (a cross-origin video without CORS) turns the search off quietly. What is found
             // becomes the «титры» chapter now and is sent to the page, which keeps it per title
             // and video length (PLAYER_CREDITS_DETECTED). Nothing is guessed from the length.
@@ -7276,7 +7277,9 @@
                 }
             };
 
-            const looksLikeCredits = data => window.PlayerSkipControls?.looksLikeCredits?.(data) === true;
+            const looksLikeCredits = (data, width) => window.PlayerSkipControls?.looksLikeCredits?.(data, width) === true;
+            const CREDITS_FRAME_WIDTH = window.PlayerSkipControls?.CREDITS_FRAME_WIDTH || 64;
+            const CREDITS_FRAME_HEIGHT = window.PlayerSkipControls?.CREDITS_FRAME_HEIGHT || 36;
             const lastSubtitleEnd = media => {
                 let end = 0;
                 try {
@@ -7296,10 +7299,10 @@
                 if (!(duration > 600) || time < duration * (1 - CREDITS_TAIL_SHARE) || time > duration - 3) return;
                 if (!creditsProbe || creditsProbe.key !== skipFilm.key) {
                     const canvas = document.createElement('canvas');
-                    canvas.width = 64;
-                    canvas.height = 36;
+                    canvas.width = CREDITS_FRAME_WIDTH;
+                    canvas.height = CREDITS_FRAME_HEIGHT;
                     creditsProbe = { key: skipFilm.key, canvas, ctx: canvas.getContext('2d', { willReadFrequently: true }),
-                        last: 0, start: null, streak: 0, seekStreak: 0, sawFilm: false, off: false };
+                        last: 0, start: null, streak: 0, seekStreak: 0, sawFilm: false, missed: 0, off: false };
                 }
                 const probe = creditsProbe;
                 if (probe.off || !probe.ctx || Math.abs(time - probe.last) < 1) return;
@@ -7309,12 +7312,13 @@
                     probe.streak = 0;
                     probe.seekStreak = 0;
                     probe.sawFilm = false;
+                    probe.missed = 0;
                 }
                 probe.last = time;
                 let pixels;
                 try {
-                    probe.ctx.drawImage(media, 0, 0, 64, 36);
-                    pixels = probe.ctx.getImageData(0, 0, 64, 36).data;
+                    probe.ctx.drawImage(media, 0, 0, CREDITS_FRAME_WIDTH, CREDITS_FRAME_HEIGHT);
+                    pixels = probe.ctx.getImageData(0, 0, CREDITS_FRAME_WIDTH, CREDITS_FRAME_HEIGHT).data;
                 } catch {
                     probe.off = true;
                     return;
@@ -7322,11 +7326,18 @@
                 // Only a run that follows a frame of the film counts for saving the start time;
                 // landing directly inside credits after a seek still triggers the rating prompt
                 // after CREDITS_SEEK_STREAK consecutive seconds without saving a late start time.
-                const credit = looksLikeCredits(pixels);
+                const credit = looksLikeCredits(pixels, CREDITS_FRAME_WIDTH);
+                // Credits over a picture have a second without a line between two blocks of
+                // text: one such second inside a run neither counts nor ends it.
+                if (!credit && probe.streak > 0 && probe.missed === 0) {
+                    probe.missed = 1;
+                    return;
+                }
                 if (credit && probe.sawFilm) {
                     if (probe.start === null) probe.start = time;
                     probe.streak += 1;
                     probe.seekStreak = 0;
+                    probe.missed = 0;
                 } else if (credit && !probe.sawFilm) {
                     probe.start = null;
                     probe.streak = 0;
@@ -7342,6 +7353,7 @@
                     probe.streak = 0;
                     probe.seekStreak = 0;
                     probe.sawFilm = true;
+                    probe.missed = 0;
                     if (ratingCreditsSeen) {
                         ratingCreditsSeen = false;
                         ratingCreditsFrom = null;

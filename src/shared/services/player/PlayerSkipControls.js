@@ -92,14 +92,52 @@
         return { active: false, reason: null };
     }
 
+    // Credits over the film's last shot («Молчание ягнят»: a street, «Олдбой»: mountains) are
+    // white letters on a picture. A letter's upright stroke is a light, grey pixel with darker
+    // pixels two to each side; at 128×72 such credits gave 0.55–6% of the frame on 6–47 rows
+    // (sparser between two blocks of text), the last minutes of both films before them at most
+    // 0.44% on 2 rows. Stairs, windows and night streets mid-film reach credit levels too, so
+    // only the film's tail is ever searched.
+    const CREDITS_TEXT_MIN_WIDTH = 96;
+    const CREDITS_TEXT_SHARE = 0.0055;
+    const CREDITS_TEXT_ROWS = 6;
+
+    function hasCreditsText(lum, chromaOf, width) {
+        const height = Math.floor(lum.length / width);
+        let strokes = 0;
+        let rows = 0;
+        for (let y = 1; y < height - 1; y += 1) {
+            let inRow = 0;
+            for (let x = 2; x < width - 2; x += 1) {
+                const p = y * width + x;
+                const value = lum[p];
+                if (value < 140 || chromaOf[p] > 60) continue;
+                if (value - Math.max(lum[p - 2], lum[p + 2]) >= 40) inRow += 1;
+            }
+            strokes += inRow;
+            if (inRow >= 3) rows += 1;
+        }
+        return strokes / lum.length >= CREDITS_TEXT_SHARE && rows >= CREDITS_TEXT_ROWS;
+    }
+
     /**
-     * Does a small frame (RGBA pixels, e.g. 64×36) look like closing credits? Almost no colour,
-     * a dark background for most of the frame and a little light text, or one tone all over (a
-     * black or plain card). The player needs CREDITS_STREAK such seconds in a row, without a gap.
+     * Does a small frame (RGBA pixels, 64×36 or 128×72) look like closing credits? Almost no
+     * colour, a dark background for most of the frame and a little light text, or one tone all
+     * over (a black or plain card); from 96 pixels wide also white text over a picture.
+     * The player needs CREDITS_STREAK such seconds in a row.
      */
-    function looksLikeCredits(data) {
+    function looksLikeCredits(data, width = 64) {
         const count = Math.floor((data?.length || 0) / 4);
         if (count < 16) return false;
+        if (width >= CREDITS_TEXT_MIN_WIDTH && count % width === 0) {
+            const lumOf = new Float32Array(count);
+            const chromaOf = new Uint8Array(count);
+            for (let i = 0, p = 0; p < count; i += 4, p += 1) {
+                lumOf[p] = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+                chromaOf[p] = Math.max(data[i], data[i + 1], data[i + 2]) - Math.min(data[i], data[i + 1], data[i + 2]);
+            }
+            if (hasCreditsText(lumOf, chromaOf, width)) return true;
+        }
         const lum = new Float32Array(count);
         let chroma = 0;
         for (let i = 0, p = 0; p < count; i += 4, p += 1) {
@@ -132,11 +170,13 @@
         // Coloured text on black («Подержанные автомобили», 1980: red-orange names) puts all
         // its colour in the letters: average chroma 14–25, but the black around them has
         // 0.6–4.4 at a median of 0–0.7, where every film scene of that film measured 15–40.
-        const colouredTextCredits = median < 8 && near >= 0.68 && backgroundChroma < 6;
         const avgChroma = chroma / count;
-        if (avgChroma >= 10) return colouredTextCredits;
-        const denseMonochromeCredits = median < 16 && avgChroma < 3 && near >= 0.68;
-        return denseMonochromeCredits || colouredTextCredits || (median < 40 && near >= 0.85 && bright <= 0.25) || near >= 0.95;
+        if (avgChroma >= 10) return median < 8 && near >= 0.68 && backgroundChroma < 6;
+        // Below that, a dark film scene keeps a colour of its own: the basement of «Молчание
+        // ягнят» measured 4–9 at a median of 1–20 (near 0.8–0.99), a night room of «Олдбой»
+        // 3.3–8, while credits on a black or grey card stay at 0–1. Such a frame is no card.
+        if (avgChroma >= 3) return false;
+        return (median < 16 && near >= 0.68) || (median < 40 && near >= 0.85 && bright <= 0.25) || near >= 0.95;
     }
 
     const STYLE_ID = 'movie-extension-skip-controls-style';
@@ -412,7 +452,7 @@
     const api = Object.freeze({ decide, shouldOfferRating, create, normalizePrefs, savePrefs, looksLikeCredits,
         readPrefs: async () => normalizePrefs(await readStorage()),
         PREFS_KEY, DEFAULT_PREFS, INTRO_MODES, CREDITS_MODES, COUNTDOWN_SECONDS,
-        FILM_RATING_FALLBACK_MAX_SECONDS, FILM_RATING_FALLBACK_SHARE });
+        FILM_RATING_FALLBACK_MAX_SECONDS, FILM_RATING_FALLBACK_SHARE, CREDITS_FRAME_WIDTH: 128, CREDITS_FRAME_HEIGHT: 72 });
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     global.PlayerSkipControls = api;
 })(typeof window !== 'undefined' ? window : globalThis);

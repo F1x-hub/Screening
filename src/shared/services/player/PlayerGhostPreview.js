@@ -24,6 +24,11 @@ const FILL_STEP_TIMEOUT_MS = 20000;
 // credits) and before it (must be the film); the result is as precise as the binary search.
 const CREDITS_HINT_AFTER_S = 10;
 const CREDITS_HINT_BEFORE_S = 20;
+// A frame of the film found inside the search is checked again this much later.
+const CREDITS_RECHECK_S = 5;
+// Frames are read at this size: white text over a picture needs more than 64×36.
+const CREDITS_FRAME_WIDTH = 128;
+const CREDITS_FRAME_HEIGHT = 72;
 // Preparation stops for a source after this many points in a row fail.
 const FILL_MAX_FAILURES = 6;
 // Prepared frames are kept an hour past the film's length, and at least two hours.
@@ -577,8 +582,14 @@ class GhostPlayer {
             scan.probeTime = mid;
             return scan;
         }
+        if (scan.phase === 'recheck') {
+            const check = scan.recheckFrom + CREDITS_RECHECK_S;
+            if (check > availableEnd) return null;
+            scan.probeTime = check;
+            return scan;
+        }
         if (scan.phase === 'verify') {
-            const check = Math.min(scan.duration - 5, scan.hi + 15);
+            const check = Math.min(scan.duration - 5, scan.hi + (scan.verifyIndex ? 30 : 15));
             if (check > availableEnd) return null;
             scan.probeTime = check;
             return scan;
@@ -592,13 +603,13 @@ class GhostPlayer {
         let isCredits;
         try {
             const canvas = document.createElement('canvas');
-            canvas.width = 64;
-            canvas.height = 36;
+            canvas.width = CREDITS_FRAME_WIDTH;
+            canvas.height = CREDITS_FRAME_HEIGHT;
             const context = canvas.getContext('2d', { willReadFrequently: true });
             if (!context) { scan.done = true; return; }
-            context.drawImage(video, 0, 0, 64, 36);
-            const pixels = context.getImageData(0, 0, 64, 36).data;
-            isCredits = this._looksLikeCredits(pixels) === true;
+            context.drawImage(video, 0, 0, CREDITS_FRAME_WIDTH, CREDITS_FRAME_HEIGHT);
+            const pixels = context.getImageData(0, 0, CREDITS_FRAME_WIDTH, CREDITS_FRAME_HEIGHT).data;
+            isCredits = this._looksLikeCredits(pixels, CREDITS_FRAME_WIDTH) === true;
         } catch {
             // Cross-origin stream without CORS: stop probing quietly.
             scan.done = true;
@@ -623,18 +634,31 @@ class GhostPlayer {
                 scan.tailIndex += 1;
                 if (scan.tailIndex >= scan.tailPoints.length) scan.done = true;
             }
-        } else if (scan.phase === 'bisect') {
+        } else if (scan.phase === 'bisect' || scan.phase === 'recheck') {
+            if (scan.phase === 'bisect' && !isCredits && scan.probeTime + CREDITS_RECHECK_S < scan.hi) {
+                // Credits over a picture have frames without a line between two blocks: a
+                // frame a few seconds on decides whether this point is the film.
+                scan.recheckFrom = scan.probeTime;
+                scan.phase = 'recheck';
+                return;
+            }
+            const point = scan.phase === 'recheck' ? scan.recheckFrom : scan.probeTime;
+            scan.phase = 'bisect';
             scan.steps += 1;
-            if (isCredits) scan.hi = scan.probeTime;
-            else scan.lo = scan.probeTime;
+            if (isCredits) scan.hi = point;
+            else scan.lo = point;
             if (scan.hi - scan.lo <= 15 || scan.steps >= 9) {
                 if (scan.hi <= scan.minStart + 15) scan.done = true;
-                else scan.phase = 'verify';
+                else { scan.phase = 'verify'; scan.verifyIndex = 0; }
             }
         } else if (scan.phase === 'verify') {
-            scan.done = true;
-            if (isCredits) {
-                this._onCreditsFound(Math.round(scan.hi), scan.duration, scan.key);
+            // Two frames after the start found; credits in either confirm it (one may fall
+            // between two blocks of text over a picture).
+            if (isCredits || scan.verifyIndex >= 1) {
+                scan.done = true;
+                if (isCredits) this._onCreditsFound(Math.round(scan.hi), scan.duration, scan.key);
+            } else {
+                scan.verifyIndex = 1;
             }
         }
     }

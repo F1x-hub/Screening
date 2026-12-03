@@ -523,6 +523,13 @@ keeps npm-compatible three-component semver metadata.
 - Calendar dates no longer move a day earlier in time zones west of Greenwich.
 - Posters that Kinopoisk serves from its Yandex CDN (`*.svc.cdn.yandex.net/get-kinopoisk-image/`) are no longer dropped as unknown addresses, so they show in Bookmarks, Random and compact film cards.
 - Episodes you rated count as watched: «Вышло, пока вас не было» in the Calendar, the new-episode counts and «Продолжить» in Bookmarks now start after the last rated episode, and the Calendar also takes the player position saved on other devices.
+- Film credits found by the player: credits over the last shot (white text over a street in
+  «Молчание ягнят», over mountains in «Олдбой») are now recognised; before, only credits on a dark
+  plain background were, so such films got no «Титры» chapter. Dark scenes with a colour of their
+  own (the basement in «Молчание ягнят») are no longer taken for credits, which had put «Титры» 13
+  minutes before the end. Frames are read at 128×72, the playing search lets one second without a
+  line pass, and the background search checks a frame without text again 5 s later. Credits the
+  older search had kept are dropped and found again.
 
 </details>
 

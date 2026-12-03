@@ -256,6 +256,29 @@ test('credits look: dark one-colour frames with thin light text, not a film scen
     assert.equal(Controls.looksLikeCredits(night), false, 'a tinted night scene is not credits');
     const dusk = frame((x, y) => [20 + (x % 9), 12, 40 + (y % 7)]);
     assert.equal(Controls.looksLikeCredits(dusk), false);
+    // A dark scene keeps a tint of its own («Молчание ягнят», the basement: median 2, chroma 5).
+    const basement = frame((x, y) => ((x * 3 + y * 7) % 11 === 0 ? [40, 30, 22] : [6, 3, 1]));
+    assert.equal(Controls.looksLikeCredits(basement), false, 'a dark tinted scene is not a credits card');
+});
+
+test('credits look: white text over the last shot, read at 128×72', () => {
+    const W = 128;
+    const H = 72;
+    const frame = (paint) => {
+        const data = new Uint8ClampedArray(W * H * 4);
+        for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) data.set([...paint(x, y), 255], (y * W + x) * 4);
+        return data;
+    };
+    // «Олдбой»: mountains under a dusk sky; «Молчание ягнят»: a street. Both colourful and bright.
+    const landscape = (x, y) => [110 + ((x * 3 + y * 5) % 40), 95 + ((x + y * 2) % 30), 120 + (y % 25)];
+    const textLines = (x, y) => y % 5 === 1 && x > 30 && x < 98 && x % 3 === 0;
+    const credits = frame((x, y) => (textLines(x, y) ? [235, 235, 235] : landscape(x, y)));
+    assert.equal(Controls.looksLikeCredits(credits, W), true, 'text over a picture');
+    assert.equal(Controls.looksLikeCredits(frame(landscape), W), false, 'the same picture without text');
+    // Too small to read letters: 64×36 frames judge only the card.
+    assert.equal(Controls.looksLikeCredits(credits), false);
+    assert.equal(Controls.CREDITS_FRAME_WIDTH, W);
+    assert.equal(Controls.CREDITS_FRAME_HEIGHT, H);
 });
 
 test('film: TheIntroDB falls back from missing tmdb_id to imdb_id', async () => {

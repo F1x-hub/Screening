@@ -348,7 +348,7 @@ test('GhostPlayer aborts background work on active video seek and binary-searche
 
     // 3. Another cut of the same film (11090 s) with a hint from the first cut: two frames
     //    confirm it; a hint the picture contradicts falls back to the full search.
-    const searchCut = (creditsAt, hint) => {
+    const searchCut = (creditsAt, hint, isGap = () => false) => {
         const result = [];
         const probes = [];
         const cut = new GhostPlayer({
@@ -357,7 +357,7 @@ test('GhostPlayer aborts background work on active video seek and binary-searche
             getCurrentUrl: () => 'https://cdn.example/director.m3u8',
             getCurrentHls: () => null,
             shouldProbeCredits: () => (result.length ? null : { key: 'film:843650', duration: 11090, hint }),
-            looksLikeCredits: () => cut._ghostVideo.currentTime >= creditsAt,
+            looksLikeCredits: () => cut._ghostVideo.currentTime >= creditsAt && !isGap(cut._ghostVideo.currentTime),
             onCreditsFound: (start, duration, key) => result.push({ start, duration, key })
         });
         cut._ghostHls = { stopLoad() {}, destroy() {}, startLoad() {} };
@@ -385,4 +385,12 @@ test('GhostPlayer aborts background work on active video seek and binary-searche
     const late = searchCut(10900, 10624);
     assert.ok(late.result.length === 1 && Math.abs(late.result[0].start - 10900) <= 15,
         `credits later than the hint are still found, got ${JSON.stringify(late.result)}`);
+
+    // 4. Credits over a picture («Молчание ягнят»): frames between two blocks of text have no
+    //    line, here the first five seconds of every ten. The frame a few seconds on decides,
+    //    so such a frame does not push the start past the real one.
+    const gappedSearch = searchCut(10241, null, time => Math.floor(time) % 10 < 5);
+    assert.equal(gappedSearch.result.length, 1);
+    assert.ok(Math.abs(gappedSearch.result[0].start - 10241) <= 15,
+        `a frame without text inside the credits does not move the start, got ${gappedSearch.result[0].start}`);
 });

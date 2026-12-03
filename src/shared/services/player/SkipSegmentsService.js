@@ -32,6 +32,9 @@
     const CACHE_PREFIX = 'skipSegments:v1:';
     // Credits the player found itself: kept long, a film does not change.
     const DETECTED_TTL = 365 * 24 * 3600 * 1000;
+    // v2: found since the player reads text over a picture and no longer takes dark scenes
+    // for credits; what the earlier search kept (a dark scene in «Молчание ягнят») is dropped.
+    const DETECTED_KEY = 'detected2:';
     // A film's closing credits run far longer than an episode's.
     const FILM_CREDITS_MAX = 1800;
 
@@ -327,7 +330,7 @@
         /** The credits start the player saw for this film at this length, or null. */
         async detectedCredits(filmKey, duration) {
             if (!filmKey || !(duration > 0)) return null;
-            const hit = await this.readCache(`detected:${filmKey}`);
+            const hit = await this.readCache(`${DETECTED_KEY}${filmKey}`);
             const found = (hit?.value || []).find(entry => lengthFits(entry.duration, duration));
             return found ? segment(found.start, null, duration, { kind: 'film-credits' }) : null;
         }
@@ -340,7 +343,7 @@
         async creditsHint(filmKey, duration) {
             const length = Number(duration);
             if (!filmKey || !(length > 600)) return null;
-            const hit = await this.readCache(`detected:${filmKey}`);
+            const hit = await this.readCache(`${DETECTED_KEY}${filmKey}`);
             const entries = hit?.value || [];
             // This cut is known itself: its own credits answer, not a hint.
             if (entries.some(entry => lengthFits(entry.duration, length))) return null;
@@ -360,10 +363,10 @@
             const from = Number(start);
             if (!/^film:\d{1,12}$/.test(String(filmKey || '')) || !(length > 600) || !Number.isFinite(from)) return false;
             if (!segment(from, null, length, { kind: 'film-credits' })) return false;
-            const hit = await this.readCache(`detected:${filmKey}`);
+            const hit = await this.readCache(`${DETECTED_KEY}${filmKey}`);
             const list = (hit?.value || []).filter(entry => !lengthFits(entry.duration, length));
             list.unshift({ duration: Math.round(length), start: Math.round(from) });
-            await this.writeCache(`detected:${filmKey}`, list.slice(0, 4), DETECTED_TTL);
+            await this.writeCache(`${DETECTED_KEY}${filmKey}`, list.slice(0, 4), DETECTED_TTL);
             return true;
         }
 

@@ -644,21 +644,31 @@ checklist; `npm run test:visual-design` enforces much of it.
   finds credits in the last 15% for videos > 600 s in two ways: (1) a one-shot background binary
   search via `GhostPlayer` (`shouldProbeCredits` / `_inspectCreditsFrame`, ~8–9 probes once the
   film plays steadily with `FILL_MIN_AHEAD_S = 12` s buffered, paused immediately on seek/hover)
-  and (2) live playback sampling (`probeCredits`, 64×36 canvas once a second, 12 s after a film
-  frame -> `PLAYER_CREDITS_DETECTED { filmKey, start, duration }`, kept in
-  `skipSegments:v1:detected:film:<id>`, up to four lengths, ±20 s; seeking straight into credits
-  for 6 s activates the rating card and «Титры» status without saving a late start time).
+  and (2) live playback sampling (`probeCredits`, once a second, 12 s after a film frame, one
+  missed second allowed inside the run -> `PLAYER_CREDITS_DETECTED { filmKey, start, duration }`,
+  kept in `skipSegments:v1:detected2:film:<id>` (`detected:` held the older classifier's finds and
+  is no longer read), up to four lengths, ±20 s; seeking straight into credits for 6 s activates
+  the rating card and «Титры» status without saving a late start time). Both read frames at
+  `PlayerSkipControls.CREDITS_FRAME_WIDTH/HEIGHT` (128×72); the background bisection checks a
+  «film» frame again 5 s later (`CREDITS_RECHECK_S`) and confirms with two frames (hi + 15 / + 30),
+  because credits over a picture have frames without text between blocks. Check the classifier
+  against real frames before changing thresholds: the ghost video sought through a synthetic
+  `mousemove` on `.player-progress-track` gives true frames; setting its `currentTime` directly
+  does not (its hls.js is stopped and shows stale frames).
   Detections are per video length, so another cut of the film (Allplay's «Версия»:
   театральная / режиссёрская) starts with none; `SkipSegmentsService.creditsHint` moves the
   nearest cut's credits length onto the new length, the host sends it as `creditsHint`, and the
   background search checks hint + 10 s (credits) and hint − 20 s (film) before anything else;
   a contradicted hint falls back to the full search. A hint is never shown unconfirmed. Without
   a hint the first viewing of a cut waits for the full search (~25–30 s after playback settles).
-  `PlayerSkipControls.looksLikeCredits` matches both sparse and dense pure-monochrome white-on-black
-  rolling credits (`median < 16 && avgChroma < 3 && near >= 0.68 && bright <= 0.30`) and coloured
-  text on black (`median < 8 && near >= 0.68` with the background pixels' own chroma `< 6`; KP
-  7118's red names measured 0.6–4.4 there, its scenes 15–40). Before that rule such films never
-  got credits; the card still came at the near-end fallback.
+  `PlayerSkipControls.looksLikeCredits(data, width)` matches white text over a picture at 128
+  wide (light grey upright strokes ≥ 0.55% of the frame on ≥ 6 rows; KP 345 and 75871 measured
+  0.55–6% in their credits, ≤ 0.44% in their last minutes before them; stairs and night streets
+  mid-film reach it, so it is only safe in the tail), pure-monochrome credits on a dark or plain
+  card (`avgChroma < 3`: such cards measure 0–1, while dark scenes keep a tint of 3–9 and are
+  refused — the basement of KP 345 had put «Титры» 13 min early) and coloured text on black
+  (`avgChroma >= 10`, `median < 8 && near >= 0.68` with the background pixels' own chroma `< 6`;
+  KP 7118's red names measured 0.6–4.4 there, its scenes 15–40).
   `PlayerSkipControls.shouldOfferRating` triggers `#playerRatingPrompt` (windowed, lifted above
   `#playerAutoNextPrompt` via `:has()`) and `.player-rating-inline` (fullscreen only) at credits,
   detected credits, near-end fallback (6% capped at 5 min for films, 8% capped at 2 min for
