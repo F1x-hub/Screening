@@ -1564,13 +1564,19 @@ class RatingsPageManager {
             movie.isWatching = false;
             movie.isInWatchlist = false;
             movie.isFavorite = false;
+            movie.isWatched = false;
             movie.status = null;
 
             if (bookmark) {
-                movie.status = bookmark.status;
-                if (bookmark.status === 'watching') movie.isWatching = true;
-                if (bookmark.status === 'plan_to_watch') movie.isInWatchlist = true;
-                if (bookmark.status === 'favorite') movie.isFavorite = true;
+                // A legacy «favorite» status reads as watched with the heart.
+                const normalized = bookmark.status === 'favorite'
+                    ? { ...bookmark, status: 'watched', isFavorite: true }
+                    : bookmark;
+                movie.status = normalized.status;
+                movie.isWatched = normalized.status === 'watched';
+                if (normalized.status === 'watching') movie.isWatching = true;
+                if (normalized.status === 'plan_to_watch') movie.isInWatchlist = true;
+                movie.isFavorite = normalized.isFavorite === true;
             }
         });
     }
@@ -2317,9 +2323,18 @@ class RatingsPageManager {
                 const movieData = this.findMovieData(movieId);
                 if (!movieData) return;
                 movieData.status = status;
-                movieData.isFavorite = status === 'favorite';
+                if (status === null) movieData.isFavorite = false;
                 movieData.isWatching = status === 'watching';
+                movieData.isWatched = status === 'watched';
                 movieData.isInWatchlist = status === 'plan_to_watch';
+            },
+            getFavorite: movieId => {
+                const movieData = this.findMovieData(movieId);
+                return movieData ? movieData.isFavorite === true : undefined;
+            },
+            onFavoriteChange: (movieId, isFavorite) => {
+                const movieData = this.findMovieData(movieId);
+                if (movieData) movieData.isFavorite = isFavorite;
             },
             getCollectionService: () => this.collectionService || null,
             getCollections: () => this.availableCollections

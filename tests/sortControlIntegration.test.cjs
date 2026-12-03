@@ -8,7 +8,8 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const pairs = fields => fields.flatMap(field => [`${field}-desc`, `${field}-asc`]);
 const pages = [
     ['ratings', 'sortFilter', pairs(['date', 'rating', 'avg-rating', 'title', 'year'])],
-    ['bookmarks', 'sortFilter', ['updatedAt-desc', 'createdAt-desc', 'movieTitle-asc', 'releaseYear-desc', 'avgRating-desc']],
+    ['bookmarks', 'bmSort', ['activity', 'title', 'year', 'mine']],
+    ['bookmarks', 'bmCollSort', ['recent', 'name', 'size']],
     ['catalog', 'catalogSort', ['popularity.desc', 'vote_average.desc', 'primary_release_date.desc']],
     ['movie-details', 'torrentSourceSort', ['recommended', 'seeders', 'quality', 'size-asc', 'size-desc']]
 ];
@@ -206,5 +207,5 @@ async function checkCatalogRequestSupersession() {
     checkRatingsLock();
     checkCatalogAdapter();
     await checkCatalogRequestSupersession();
-    console.log('SortControl integrations passed: 4 native contracts (Bookmarks owns collection sorting), Ratings range lock, Catalog options/URL and superseded request races (JSDOM fixtures).');
+    console.log('SortControl integrations passed: 5 native contracts (Bookmarks titles and collections), Ratings range lock, Catalog options/URL and superseded request races (JSDOM fixtures).');
 })().catch(error => { console.error(error); process.exitCode = 1; });

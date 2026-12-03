@@ -1,9 +1,34 @@
 import { i18n } from '../../shared/i18n/I18n.js';
+import { setMarkup } from '../../shared/utils/setMarkup.js';
 import { fetchCalendarEpisodes, readCalendarSnapshot } from '../../shared/services/CalendarService.js';
-import { escapeHtml, renderMonths, renderEmptyState, renderSignedOutState, renderErrorState } from './CalendarView.js';
+import { readWatchingProgress, toDateKey } from '../../shared/utils/CalendarProgress.js';
+import { loadReminders, saveReminders } from '../../shared/services/CalendarReminderService.js';
+import {
+    AGENDA_STEP_DAYS,
+    MONTHS_AHEAD,
+    buildAgenda,
+    buildMissed,
+    buildMonth,
+    buildWeek,
+    episodeText,
+    filterEvents,
+    reminderId,
+    renderAgenda,
+    renderEmptyState,
+    renderErrorState,
+    renderMissed,
+    renderMonthView,
+    renderSignedOutState,
+    renderSkeleton,
+    renderStatusLine,
+    renderWeek,
+    subtitleText
+} from './CalendarView.js';
 
 const PROGRESS_RENDER_INTERVAL_MS = 400;
 const AUTH_READY_TIMEOUT_MS = 10000;
+const VIEW_STORAGE_KEY = 'calendarView';
+const HIDDEN_KEY_PREFIX = 'calendar_missed_hidden_';
 
 function ensureNavigationState() {
     if (window.navigation && typeof window.navigation.updateActivePage === 'function') {
@@ -21,87 +46,229 @@ function translateStaticPage() {
     document.title = i18n.get('calendar.page_title');
 }
 
-function createCalendarView(content, totalBadge) {
-    let rendered = false;
-    let openMonths = null;
-    // What is on screen, so a language change can paint it again.
-    let lastPaint = null;
+function readSavedView() {
+    try {
+        return localStorage.getItem(VIEW_STORAGE_KEY) === 'month' ? 'month' : 'agenda';
+    } catch {
+        return 'agenda';
+    }
+}
 
-    // Toggle months through one delegated listener so re-renders need no re-binding.
+function saveView(view) {
+    try { localStorage.setItem(VIEW_STORAGE_KEY, view); } catch { /* Per-viewer convenience only. */ }
+}
+
+async function readHidden(userId) {
+    try {
+        const key = `${HIDDEN_KEY_PREFIX}${userId}`;
+        const list = (await chrome.storage.local.get([key]))[key];
+        return new Set(Array.isArray(list) ? list.map(String) : []);
+    } catch {
+        return new Set();
+    }
+}
+
+async function writeHidden(userId, hidden) {
+    try {
+        await chrome.storage.local.set({ [`${HIDDEN_KEY_PREFIX}${userId}`]: [...hidden] });
+    } catch (error) {
+        console.warn('[Calendar] Hidden titles were not saved:', error);
+    }
+}
+
+function fillStaticIcons(root) {
+    root.querySelectorAll('[data-cal-icon]').forEach((node) => {
+        node.innerHTML = globalThis.Icons?.[node.dataset.calIcon] || '';
+    });
+}
+
+function createCalendarPage(elements) {
+    const { content, subtitle, status, viewSwitch, filters, onlyWatchingButton } = elements;
+    const state = {
+        kind: 'loading',
+        userId: null,
+        data: null,
+        final: false,
+        progress: null,
+        watchProgress: {},
+        hidden: new Set(),
+        reminders: [],
+        view: readSavedView(),
+        filterKind: 'all',
+        onlyWatching: false,
+        weekOffset: 0,
+        weekOpen: null,
+        agendaDays: AGENDA_STEP_DAYS,
+        monthOffset: 0,
+        selectedDay: toDateKey(new Date()),
+        missedExpanded: false
+    };
+
+    const setControlsVisible = (visible) => {
+        viewSwitch.hidden = !visible;
+        filters.hidden = !visible;
+    };
+
+    const syncControls = () => {
+        viewSwitch.querySelectorAll('[data-view]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.view === state.view)));
+        filters.querySelectorAll('[data-kind]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.kind === state.filterKind)));
+        onlyWatchingButton.setAttribute('aria-pressed', String(state.onlyWatching));
+    };
+
+    const paint = () => {
+        syncControls();
+        setMarkup(status, renderStatusLine(state.progress));
+        if (state.kind === 'signed-out') {
+            setControlsVisible(false);
+            subtitle.textContent = i18n.get('calendar.subtitle');
+            setMarkup(content, renderSignedOutState());
+            content.setAttribute('aria-busy', 'false');
+            return;
+        }
+        if (state.kind === 'error') {
+            setControlsVisible(false);
+            setMarkup(content, renderErrorState());
+            content.setAttribute('aria-busy', 'false');
+            return;
+        }
+        const events = state.data?.events || [];
+        if (state.kind === 'loading' || (!events.length && !state.final)) {
+            setControlsVisible(false);
+            setMarkup(content, renderSkeleton());
+            content.setAttribute('aria-busy', 'true');
+            return;
+        }
+        if (!events.length) {
+            setControlsVisible(false);
+            subtitle.textContent = i18n.get('calendar.subtitle');
+            setMarkup(content, renderEmptyState());
+            content.setAttribute('aria-busy', 'false');
+            return;
+        }
+
+        setControlsVisible(true);
+        const now = new Date();
+        const filtered = filterEvents(events, { kind: state.filterKind, onlyWatching: state.onlyWatching });
+        const agenda = buildAgenda(filtered, { now, days: state.agendaDays });
+        subtitle.textContent = subtitleText(agenda.upcomingIn30);
+
+        const reminderIds = new Set(state.reminders.map(item => item.id));
+        const missed = state.filterKind === 'movie'
+            ? ''
+            : renderMissed(buildMissed(events, state.watchProgress, { now, hidden: state.hidden }), {
+                expanded: state.missedExpanded,
+                hiddenCount: state.hidden.size,
+                now
+            });
+        const body = state.view === 'month'
+            ? renderMonthView(buildMonth(filtered, { now, offset: state.monthOffset }), {
+                offset: state.monthOffset,
+                selectedDay: state.selectedDay,
+                events: filtered,
+                now
+            })
+            : renderWeek(buildWeek(filtered, { now, offset: state.weekOffset }), { offset: state.weekOffset, openDay: state.weekOpen })
+                + renderAgenda(agenda, { days: state.agendaDays, now, reminders: reminderIds });
+        setMarkup(content, missed + body);
+        content.setAttribute('aria-busy', String(!state.final));
+    };
+
+    const findEventByReminder = id => (state.data?.events || []).find(event => event.airDate && reminderId(event) === id);
+
+    const toggleReminder = async (button) => {
+        const id = button.dataset.reminder;
+        const previous = state.reminders;
+        const exists = previous.some(item => item.id === id);
+        let next;
+        if (exists) {
+            next = previous.filter(item => item.id !== id);
+        } else {
+            const event = findEventByReminder(id);
+            if (!event) return;
+            next = [...previous, { id, kinoId: event.kinoId, airDate: event.airDate, title: event.showName, text: episodeText(event) }];
+        }
+        state.reminders = next;
+        paint();
+        try {
+            state.reminders = await saveReminders(next, { uid: state.userId });
+        } catch (error) {
+            console.warn('[Calendar] Reminder was not saved:', error);
+            state.reminders = previous;
+        }
+        paint();
+    };
+
+    const handleAction = (button) => {
+        const action = button.dataset.action;
+        if (action === 'week-prev') state.weekOffset = Math.max(0, state.weekOffset - 1);
+        else if (action === 'week-next') state.weekOffset += 1;
+        else if (action === 'week-open') state.weekOpen = state.weekOpen === button.dataset.day ? null : button.dataset.day;
+        else if (action === 'agenda-more') state.agendaDays += AGENDA_STEP_DAYS;
+        else if (action === 'month-prev') state.monthOffset = Math.max(0, state.monthOffset - 1);
+        else if (action === 'month-next') state.monthOffset = Math.min(MONTHS_AHEAD, state.monthOffset + 1);
+        else if (action === 'select-day') state.selectedDay = button.dataset.day;
+        else if (action === 'toggle-missed') state.missedExpanded = !state.missedExpanded;
+        else if (action === 'hide-missed') {
+            state.hidden.add(String(button.dataset.kinoId));
+            void writeHidden(state.userId, state.hidden);
+        } else if (action === 'unhide-missed') {
+            state.hidden = new Set();
+            void writeHidden(state.userId, state.hidden);
+        } else if (action === 'remind') {
+            void toggleReminder(button);
+            return;
+        } else if (action === 'sign-in') {
+            window.navigation?.showAuthModal?.('login');
+            return;
+        } else if (action === 'retry') {
+            elements.onRetry?.();
+            return;
+        } else {
+            return;
+        }
+        if (action === 'month-prev' || action === 'month-next') {
+            // The chosen day follows the month: today in this month, the 1st in others.
+            const now = new Date();
+            state.selectedDay = state.monthOffset === 0 ? toDateKey(now) : toDateKey(new Date(now.getFullYear(), now.getMonth() + state.monthOffset, 1));
+        }
+        const focusKey = button.dataset.action === 'select-day' ? `[data-day="${button.dataset.day}"]` : `[data-action="${action}"]`;
+        paint();
+        content.querySelector(focusKey)?.focus({ preventScroll: true });
+    };
+
     content.addEventListener('click', (event) => {
-        const header = event.target.closest('.calendar-month-header');
-        if (!header || !content.contains(header)) return;
-        const body = header.nextElementSibling;
-        const isOpen = header.classList.toggle('open');
-        body.classList.toggle('open', isOpen);
-        header.setAttribute('aria-expanded', String(isOpen));
-        body.inert = !isOpen;
+        const button = event.target.closest('button[data-action]');
+        if (button && content.contains(button)) handleAction(button);
+    });
+    // Posters that fail to load leave an empty well (the CSP blocks inline onerror).
+    content.addEventListener('error', (event) => {
+        const img = event.target;
+        if (img?.tagName !== 'IMG' || !img.parentElement?.classList.contains('cal-thumb')) return;
+        img.parentElement.classList.add('is-empty');
+        img.remove();
+    }, true);
+
+    viewSwitch.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-view]');
+        if (!button) return;
+        state.view = button.dataset.view;
+        saveView(state.view);
+        paint();
+    });
+    filters.addEventListener('click', (event) => {
+        const kindButton = event.target.closest('[data-kind]');
+        if (kindButton) state.filterKind = kindButton.dataset.kind;
+        else if (event.target.closest('#calendarOnlyWatching')) state.onlyWatching = !state.onlyWatching;
+        else return;
+        paint();
     });
 
-    let monthsMarkup = null;
-
-    const rememberOpenMonths = () => {
-        if (!rendered) return;
-        openMonths = new Set([...content.querySelectorAll('.calendar-month-header.open')]
-            .map(header => header.closest('.calendar-month')?.dataset.month)
-            .filter(Boolean));
-    };
-
-    const paint = (state) => {
-        lastPaint = state;
-        if (state.kind === 'signed-out') {
-            content.innerHTML = renderSignedOutState();
-            totalBadge.textContent = '';
-            content.setAttribute('aria-busy', 'false');
-        } else if (state.kind === 'error') {
-            content.innerHTML = renderErrorState();
-            content.setAttribute('aria-busy', 'false');
-        } else if (!state.data.total) {
-            content.innerHTML = renderEmptyState();
-            totalBadge.textContent = '';
-            content.setAttribute('aria-busy', 'false');
-        } else {
-            rememberOpenMonths();
-            const markup = renderMonths(state.data.grouped, { openMonths });
-            // Fresh data equal to the snapshot leaves the painted months alone.
-            if (markup !== monthsMarkup || !content.querySelector('.calendar-month')) content.innerHTML = markup;
-            monthsMarkup = markup;
-            totalBadge.textContent = state.data.total;
-            content.setAttribute('aria-busy', String(!state.final));
-        }
-        rendered = true;
-    };
-
     return {
-        get hasContent() { return rendered; },
-        render(data, { final = false } = {}) {
-            if (!data.total && !final) return;
-            paint({ kind: 'data', data, final });
-        },
-        signedOut() {
-            openMonths = null;
-            paint({ kind: 'signed-out' });
-        },
-        error() {
-            if (rendered) return; // keep what is already shown
-            paint({ kind: 'error' });
-        },
-        /** Back to the loading skeleton, for another account's data. */
-        reset() {
-            rendered = false;
-            openMonths = null;
-            lastPaint = null;
-            totalBadge.textContent = '';
-            content.setAttribute('aria-busy', 'true');
-            content.innerHTML = `
-                <div class="calendar-loading" role="status" aria-label="${escapeHtml(i18n.get('calendar.loading_label'))}">
-                    <div class="skeleton-month"></div>
-                    <div class="skeleton-month"></div>
-                    <div class="skeleton-month"></div>
-                </div>`;
-        },
-        repaint() {
-            if (lastPaint) paint(lastPaint);
+        state,
+        paint,
+        reset(kind = 'loading') {
+            Object.assign(state, { kind, data: null, final: false, progress: null, watchProgress: {}, hidden: new Set(), reminders: [], missedExpanded: false });
+            paint();
         }
     };
 }
@@ -112,10 +279,18 @@ async function init() {
     // The language is known before anything is painted.
     await i18n.init();
     translateStaticPage();
+    fillStaticIcons(document.querySelector('.calendar-root'));
 
-    const content = document.getElementById('calendarContent');
-    const totalBadge = document.getElementById('calendarTotal');
-    const view = createCalendarView(content, totalBadge);
+    const elements = {
+        content: document.getElementById('calendarContent'),
+        subtitle: document.getElementById('calendarSubtitle'),
+        status: document.getElementById('calendarStatus'),
+        viewSwitch: document.getElementById('calendarViewSwitch'),
+        filters: document.getElementById('calendarFilters'),
+        onlyWatchingButton: document.getElementById('calendarOnlyWatching')
+    };
+    const page = createCalendarPage(elements);
+    const { state } = page;
     const manager = window.firebaseManager || null;
 
     // Each load belongs to one account; a load that an auth change overtook paints nothing.
@@ -125,42 +300,70 @@ async function init() {
     const load = async (userId) => {
         const current = ++generation;
         shownUserId = userId;
+        const isCurrent = () => current === generation;
         if (!userId) {
-            view.signedOut();
+            page.reset('signed-out');
             return;
         }
-        const isCurrent = () => current === generation;
+        page.reset('loading');
+        state.userId = userId;
 
         // 1. Instant paint from the last result while fresh data loads.
-        const snapshot = await readCalendarSnapshot({ userId }).catch(() => null);
+        const [snapshot, watchProgress, hidden] = await Promise.all([
+            readCalendarSnapshot({ userId }).catch(() => null),
+            readWatchingProgress(),
+            readHidden(userId)
+        ]);
         if (!isCurrent()) return;
-        if (snapshot?.total) view.render(snapshot);
+        Object.assign(state, { watchProgress, hidden });
+        if (snapshot?.events?.length) {
+            Object.assign(state, { kind: 'data', data: snapshot });
+            page.paint();
+        }
+        void loadReminders({ uid: userId }).then((items) => {
+            if (!isCurrent()) return;
+            state.reminders = items;
+            if (state.kind === 'data') page.paint();
+        });
 
-        // 2. Fresh data, painted progressively as titles resolve.
-        let lastProgressPaint = 0;
+        // 2. Fresh data, painted as titles resolve, with the 'updating N of M' line.
+        let lastPaint = 0;
         try {
             const result = await fetchCalendarEpisodes({
                 userId,
-                onProgress: (partial) => {
-                    if (!isCurrent() || snapshot?.total) return; // the snapshot already fills the page; avoid flicker
+                onProgress: (partial, progress) => {
+                    if (!isCurrent()) return;
+                    state.progress = progress;
+                    // A snapshot already fills the page: only the status line moves, no flicker.
+                    if (!snapshot?.events?.length) Object.assign(state, { kind: 'data', data: partial });
                     const now = Date.now();
-                    if (now - lastProgressPaint < PROGRESS_RENDER_INTERVAL_MS) return;
-                    lastProgressPaint = now;
-                    view.render(partial);
+                    if (now - lastPaint < PROGRESS_RENDER_INTERVAL_MS && progress.done < progress.total) return;
+                    lastPaint = now;
+                    page.paint();
                 }
             });
-            if (isCurrent()) view.render(result, { final: true });
+            if (!isCurrent()) return;
+            Object.assign(state, { kind: 'data', data: result, final: true, progress: null });
+            page.paint();
         } catch (error) {
             console.error('[Calendar]', error);
-            if (isCurrent()) view.error();
+            if (!isCurrent()) return;
+            state.progress = null;
+            if (state.data?.events?.length) {
+                state.final = true; // keep what is already shown
+                page.paint();
+            } else {
+                state.kind = 'error';
+                page.paint();
+            }
         }
     };
+    elements.onRetry = () => load(shownUserId);
 
     // Signing in or out in another tab reaches this page as authStateChanged.
     window.addEventListener('authStateChanged', (event) => {
         const userId = event.detail?.user?.uid || null;
         if (userId === shownUserId) return;
-        view.reset();
         load(userId);
     });
 
@@ -168,7 +371,7 @@ async function init() {
         if (message?.type !== 'SETTINGS_UPDATED' || !message.settings?.language) return;
         i18n.init().then(() => {
             translateStaticPage();
-            view.repaint();
+            page.paint();
         });
     });
 

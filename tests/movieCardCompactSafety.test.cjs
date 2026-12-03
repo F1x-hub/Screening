@@ -16,7 +16,8 @@ for (const url of [
     'https://avatars.mds.yandex.net/get-kinopoisk-image/1629390/id/600x900',
     'https://st.kp.yandex.net/images/film_big/278217.jpg',
     'https://image.tmdb.org/t/p/w500/poster.jpg',
-    'https://image.openmoviedb.com/poster?id=123&size=600'
+    'https://image.openmoviedb.com/poster?id=123&size=600',
+    'https://cdnrrviubnyuntopbez5.svc.cdn.yandex.net/get-kinopoisk-image/4483445/522a8440-3352-45ed-b82a-ad6e24302aee/600x900'
 ]) {
     assert.equal(PosterUrl.safe(url), url, `Known provider poster must survive: ${url}`);
     const card = MovieCard.createCompactDetail({ kinopoiskId: 123, name: 'Movie', posterUrl: url });
@@ -42,6 +43,9 @@ for (const url of [
     'https://image.tmdb.org:443/t/p/a.jpg',
     'https://image.tmdb.org/redirect?url=https://evil.example',
     'https://st.kp.yandex.net/redirect',
+    'https://abc.svc.cdn.yandex.net/redirect?url=https://evil.example',
+    'https://abc.svc.cdn.yandex.net.evil.example/get-kinopoisk-image/1/a/600x900',
+    'https://a.b.svc.cdn.yandex.net/get-kinopoisk-image/1/a/600x900',
     'ftp://image.tmdb.org/t/p/a.jpg',
     'https://image.tmdb.org/t/p/a\njpg',
     'https://image.tmdb.org/t/p/' + 'a'.repeat(2048),

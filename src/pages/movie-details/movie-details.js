@@ -745,6 +745,11 @@ class MovieDetailsManager {
         window.addEventListener('focus', () => {
             if (!this.elements?.torrentSourcePanel?.hidden) void this.refreshTorrentDownloads();
         });
+        // A saved rating can move the film to «Просмотрено» (RatingService.applyBookmarkRule).
+        window.addEventListener('bookmarks:changed', event => {
+            const id = Number(event.detail?.movieId);
+            if (id && id === Number(this.selectedMovie?.kinopoiskId)) void this.updateButtonStates();
+        });
         this.registerModalLayers();
 
         // Trailer Modal Listeners
@@ -1361,7 +1366,9 @@ class MovieDetailsManager {
             if (this.pendingTorrentDownloadRoute) {
                 this.startPendingTorrentDownloadRoute();
             } else if (autoplay && this.selectedMovie) {
-                setTimeout(() => this.handleWatchClick(), 500);
+                // `&season=S&episode=E` opens that episode; without them (or with a wrong one) «Смотреть» resumes.
+                const episodeRoute = this.episodeRouteFrom(urlParams, this.selectedMovie);
+                setTimeout(() => (episodeRoute ? this.playEpisodeRoute(episodeRoute) : this.handleWatchClick()), 500);
             }
         } else {
             this.page.showError(createAppError('MOVIE_NOT_FOUND', {
@@ -3218,9 +3225,9 @@ class MovieDetailsManager {
         const movieName = (isEnglish && movie.alternativeName) ? movie.alternativeName : (movie.name || i18n.get('movie_card.unknown_movie'));
         const movieAltName = (isEnglish && movie.alternativeName) ? movie.name : (movie.alternativeName || '');
         
-        const isFavorite = bookmarkStatus === 'favorite' || (userRating?.isFavorite === true);
+        const isFavorite = userRating?.isFavorite === true;
         const isWatching = bookmarkStatus === 'watching';
-        const isWatched = bookmarkStatus === 'watched';
+        const isWatched = bookmarkStatus === 'watched' || bookmarkStatus === 'favorite';
         const isInWatchlist = bookmarkStatus === 'plan_to_watch';
         const ratingId = userRating?.id || null;
         
@@ -3830,7 +3837,7 @@ class MovieDetailsManager {
                 const action = button.getAttribute('data-action');
                 
                 if (action === 'toggle-favorite') {
-                    const isFavorite = bookmark?.status === 'favorite';
+                    const isFavorite = bookmark?.isFavorite === true || bookmark?.status === 'favorite';
                     Utils.toggleActionButton(button, isFavorite, {
                         active: i18n.get('movie_card.remove_favorite'),
                         inactive: i18n.get('movie_card.add_favorite')
@@ -3931,12 +3938,10 @@ class MovieDetailsManager {
             const movie = this.selectedMovie;
             if (!movie) return;
 
-            if (currentStatus) {
-                await favoriteService.removeFromFavorites(this.currentUser.uid, movieId);
-            } else {
-                await favoriteService.addToFavorites(this.currentUser.uid, { ...movie, movieId }, 'favorite');
-            }
-            
+            // The heart is a mark on top of the status; a film without a bookmark becomes watched.
+            const bookmark = await favoriteService.setFavorite(this.currentUser.uid, { ...movie, movieId }, !currentStatus);
+            void this.updateButtonStates(bookmark || null);
+
             const newStatus = !currentStatus;
             Utils.toggleActionButton(buttonElement, newStatus, {
                 active: i18n.get('movie_card.remove_favorite'),

@@ -333,22 +333,13 @@ class RatingService {
                 console.warn('Failed to clear average ratings cache after rating update:', cacheError.message);
             }
 
-            // Remove from watchlist if movie was in watchlist
-            try {
-                const watchlistService = window.firebaseManager?.getWatchlistService();
-                if (watchlistService) {
-                    const isInWatchlist = await watchlistService.isInWatchlist(userId, movieId);
-                    if (isInWatchlist) {
-                        await watchlistService.removeFromWatchlist(userId, movieId);
-                        console.log('Movie removed from watchlist after rating');
-                    }
-                }
-            } catch (watchlistError) {
-                console.warn('Failed to remove from watchlist after rating:', watchlistError.message);
-            }
-
             // Invalidate cache
             await this.invalidateRatingsCache(userId);
+
+            // «Оценка → Просмотрено». Every rating save passes here; a failed bookmark
+            // write never fails the saved rating.
+            const bookmarkChange = await this.applyBookmarkRule(userId, movieId, resolvedMovieData || movieData);
+            if (bookmarkChange) result.bookmarkChange = bookmarkChange;
 
             this.syncExternalRating(movieId, resolvedMovieData || movieData, ratingVal);
 
@@ -356,6 +347,48 @@ class RatingService {
         } catch (error) {
             console.error('Error adding/updating rating:', error);
             throw new Error(`Failed to save rating: ${error.message}`, { cause: error });
+        }
+    }
+
+    /**
+     * The bookmark side of a saved rating (`FavoriteService.statusAfterRating`): no bookmark
+     * or «Буду смотреть» becomes «Просмотрено», «Смотрю» and «Просмотрено» stay. After a write
+     * it tells the page (`bookmarks:changed` on window) and shows a toast with «Отменить».
+     * Returns `{ status, previousStatus }` when it wrote, else null; never throws.
+     */
+    async applyBookmarkRule(userId, movieId, movieData = null) {
+        try {
+            const manager = (typeof window !== 'undefined' && window.firebaseManager) || null;
+            if (!manager || typeof FavoriteService === 'undefined') return null;
+            const favoriteService = manager.getFavoriteService();
+            const change = await favoriteService.applyRatingRule(userId, movieId, movieData);
+            if (!change) return null;
+
+            const announce = (status, previousStatus) => {
+                try {
+                    window.dispatchEvent(new CustomEvent('bookmarks:changed', {
+                        detail: { movieId: Number(movieId), status, previousStatus, source: 'rating' }
+                    }));
+                    window.navigation?.updateCounts?.();
+                } catch { /* no window */ }
+            };
+            announce(change.status, change.previousStatus);
+
+            if (typeof Utils !== 'undefined' && typeof Utils.showToast === 'function') {
+                const t = (key, fallback) => window.i18n?.get?.(key) || fallback;
+                Utils.showToast(t('bookmarks.toast.rated_to_watched', 'Добавлено в «Просмотрено»'), 'success', 5000, {
+                    actionLabel: t('confirm_dialog.undo', 'Отменить'),
+                    onAction: () => {
+                        favoriteService.undoRatingRule(userId, movieId, change)
+                            .then(() => announce(change.previousStatus, change.status))
+                            .catch(error => console.warn('RatingService: bookmark undo failed', error));
+                    }
+                });
+            }
+            return change;
+        } catch (error) {
+            console.warn('RatingService: bookmark rule after rating failed:', error?.message || error);
+            return null;
         }
     }
 

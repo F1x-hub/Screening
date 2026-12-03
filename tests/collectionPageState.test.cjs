@@ -14,7 +14,7 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
 const MANAGERS = {
     ratings: 'RatingsPageManager',
-    bookmarks: 'BookmarksPageManager'
+    bookmarks: 'BookmarksPage'
 };
 
 function loadManagerClass(window, page) {
@@ -24,7 +24,7 @@ function loadManagerClass(window, page) {
         if (type !== 'DOMContentLoaded') addListener.call(this, type, listener, options);
     };
     try {
-        window.eval(`${read(`src/pages/${page}/${page}.js`).replace(/^import .*;\r?\n/gm, '')}\nwindow.TestManager = ${MANAGERS[page]};`);
+        window.eval(`${read(`src/pages/${page}/${page}.js`).replace(/^import .*;\r?\n/gm, '').replace(/^export .*;\r?$/gm, '')}\nwindow.TestManager = ${MANAGERS[page]};`);
     } finally {
         window.document.addEventListener = addListener;
     }
@@ -34,6 +34,8 @@ function loadManagerClass(window, page) {
 function checkEveryCalledMethodExists() {
     for (const page of Object.keys(MANAGERS)) {
         const dom = new JSDOM('<!doctype html>', { url: 'https://extension.test/', runScripts: 'outside-only' });
+        // Bookmarks extends the shared ratings backfill at load time.
+        dom.window.ProviderRatingsBackfill = class {};
         try {
             const source = read(`src/pages/${page}/${page}.js`);
             const { prototype } = loadManagerClass(dom.window, page);
@@ -65,10 +67,10 @@ function checkOldCollectionLinks() {
 
 function checkDeleteAsksThroughConfirmDialog() {
     const source = read('src/pages/bookmarks/bookmarks.js');
-    const remove = source.match(/\n {4}async deleteActiveCollection\(\) \{[\s\S]*?\n {4}\}/);
+    const remove = source.match(/\n {4}async deleteCollection\(\) \{[\s\S]*?\n {4}\}/);
     assert.ok(remove, 'Bookmarks deletes the open collection');
     assert.match(remove[0], /await ConfirmDialog\.confirm\(\{[\s\S]*danger: true/);
-    assert.ok(remove[0].indexOf('ConfirmDialog.confirm') < remove[0].indexOf('deleteCollection('),
+    assert.ok(remove[0].indexOf('ConfirmDialog.confirm') < remove[0].indexOf('collectionService.deleteCollection('),
         'The collection is deleted only after the confirmation');
     assert.match(read('src/pages/bookmarks/bookmarks.html'), /shared\/components\/ConfirmDialog\.js/);
 }

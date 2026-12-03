@@ -1,1372 +1,1657 @@
 import { i18n } from '../../shared/i18n/I18n.js';
+import * as Model from './bookmarksModel.js';
+import { openCollectionModal } from './collectionModal.js';
+import { readCalendarEvents, missedEpisodes, nextEvent } from '../../shared/utils/CalendarProgress.js';
 
 /**
- * Bookmarks Page Manager
- * Handles the unified Bookmarks page functionality
+ * «Закладки»: header with a summary and search, «Продолжить» (the last of «Смотрю»), recent
+ * collections, and the library (status tabs, film/series chips, sort, posters or a table,
+ * portions of 48, selection with bulk actions). An open collection is its own screen.
+ *
+ * Data: bookmarks from FavoriteService (cached in `bookmarks_cache_{uid}`), collections from
+ * CollectionService (`collections_cache_{uid}`), both for 7 days; card data from the movie
+ * cache; watching progress from ProgressService; the user's scores from RatingService; new
+ * episodes and the next air date from the Calendar's saved snapshot (CalendarProgress.js, no
+ * TMDB requests of its own). Rules live in bookmarksModel.js.
  */
-class BookmarksPageManager {
-    static BOOKMARKS_CACHE_KEY_PREFIX = 'bookmarks_cache_';
-    static COLLECTIONS_CACHE_KEY_PREFIX = 'collections_cache_';
-    static CACHE_LIFETIME = 7 * 24 * 60 * 60 * 1000; // 7 days
 
+const DETAILS_URL = '../movie-details/movie-details.html';
+const BOOKMARKS_CACHE_KEY_PREFIX = 'bookmarks_cache_';
+const COLLECTIONS_CACHE_KEY_PREFIX = 'collections_cache_';
+const CACHE_LIFETIME = 7 * 24 * 60 * 60 * 1000;
+const VIEW_KEY = 'bookmarks_view_v1';
+// The last «Что посмотреть?» pick survives the trip to the film and Back (same tab).
+const RANDOM_LAST_KEY = 'bookmarks_random_last_v1';
+const STATUS_ICON = { watching: 'EYE', plan_to_watch: 'BOOKMARK', watched: 'WATCHED' };
+const STATUS_ACTION = { watching: 'toggle-watching', plan_to_watch: 'toggle-watchlist', watched: 'toggle-watched' };
+const STATUS_FALLBACK = { watching: 'Смотрю', plan_to_watch: 'Буду смотреть', watched: 'Просмотрено' };
+const BULK_CONCURRENCY = 4;
+
+function t(key, fallback = '', params = null) {
+    const value = i18n.get(key);
+    let text = value && value !== key && typeof value === 'string' ? value : fallback;
+    if (params) for (const [name, replacement] of Object.entries(params)) text = text.split(`{${name}}`).join(String(replacement));
+    return text;
+}
+
+/** «{n} тайтл/тайтла/тайтлов»: `forms` are the Russian fallbacks by plural category. */
+function plural(base, count, forms) {
+    const category = Model.pluralCategory(count, i18n.currentLocale || 'ru');
+    const fallback = forms[category] || forms.many || forms.other || '';
+    return t(`${base}.${category}`, fallback, { n: count });
+}
+
+const escapeHtml = text => Utils.escapeHtml(String(text ?? ''));
+const icon = (name, size = 16) => `<span class="bm-i bm-i--${size}" aria-hidden="true">${window.Icons?.[name] || ''}</span>`;
+const detailsUrl = id => `${DETAILS_URL}?movieId=${encodeURIComponent(id)}`;
+
+async function eachLimited(list, limit, worker) {
+    const queue = [...list];
+    const results = [];
+    await Promise.all(Array.from({ length: Math.min(limit, queue.length) }, async () => {
+        while (queue.length) {
+            const entry = queue.shift();
+            try { results.push(await worker(entry)); } catch (error) { results.push(error); }
+        }
+    }));
+    return results;
+}
+
+/** Ratings backfill for the table rows of this page (the shared one looks for MovieCard). */
+class BookmarksRatingsBackfill extends ProviderRatingsBackfill {
+    cards() {
+        return Array.from(this.root?.querySelectorAll?.('[data-kp-card][data-movie-id]') || []);
+    }
+}
+
+class BookmarksPage {
     constructor() {
-        this.statusFilter = 'all'; // all, watching, plan_to_watch, favorite
-        this.currentSort = 'updatedAt-desc';
-        this.searchTerm = '';
-        this.allBookmarks = []; // Cache of all loaded bookmarks
-        this.collectionService = null;
-        this.activeCollectionId = null;
+        this.user = null;
+        this.uid = null;
+        this.favoriteService = null;
+        this.collectionService = typeof CollectionService !== 'undefined' ? new CollectionService() : null;
+        this.progressService = typeof ProgressService !== 'undefined' ? new ProgressService() : null;
         this.movieCacheService = null;
-        this.availableCollections = []; // Store for menu
-        // Card ratings/posters and watching progress are read once per visit: a
-        // switch between lists used to wait on Firestore and on all of local
-        // storage every time (about a second with 72 bookmarks).
-        this.cardMovieCache = new Map();
-        this.cardMoviePending = new Map();
-        this.progressSnapshot = null;
-        this.renderToken = 0;
 
-        this.init();
+        this.bookmarks = new Map();       // id -> normalized bookmark
+        this.collections = [];
+        this.movies = new Map();          // id -> cached film or null (unknown)
+        this.moviePending = new Map();
+        this.ratings = new Map();         // id -> the user's score
+        this.progress = {};
+        this.calendar = null;
+        this.items = [];
+        this.itemById = new Map();
+
+        this.loaded = { bookmarks: false, collections: false };
+        this.state = {
+            tab: 'all', kind: 'all', sort: 'activity', view: 'grid', query: '', limit: Model.PAGE_SIZE,
+            collQuery: '', collSort: 'recent', collectionId: null, collLimit: Model.PAGE_SIZE,
+            selecting: false, selected: new Set()
+        };
+        this.popover = { mode: null, id: null, query: '', anchor: null };
+        this.reloadTimer = null;
+        this.renderQueued = false;
     }
 
-    async init() {
-        this.initializeElements();
-        this.setupEventListeners();
+    // ---------- start ----------
 
-        // Initialize Services early so cached data renders with full metadata, progress, and ratings
-        if (typeof ProgressService !== 'undefined') {
-            this.progressService = new ProgressService();
-        }
-        if (typeof MovieCacheService !== 'undefined') {
-            this.movieCacheService = new MovieCacheService(typeof window !== 'undefined' ? window.firebaseManager : null);
-        }
-        if (typeof CollectionService !== 'undefined') {
-            this.collectionService = new CollectionService();
-        }
+    async init() {
+        this.el = {
+            page: document.getElementById('bookmarksPage'),
+            loader: document.getElementById('bmLoader'),
+            blank: document.getElementById('bmBlank'),
+            shelf: document.getElementById('bmShelf'),
+            summary: document.getElementById('bmSummary'),
+            search: document.getElementById('bmSearch'),
+            random: document.getElementById('bmRandomBtn'),
+            continueSection: document.getElementById('bmContinue'),
+            continueList: document.getElementById('bmContinueList'),
+            continueAll: document.getElementById('bmContinueAll'),
+            collectionsSection: document.getElementById('bmCollections'),
+            shelves: document.getElementById('bmShelves'),
+            collectionsAll: document.getElementById('bmCollectionsAll'),
+            tabs: document.getElementById('bmTabs'),
+            libBar: document.getElementById('bmLibBar'),
+            collBar: document.getElementById('bmCollBar'),
+            sort: document.getElementById('bmSort'),
+            collSearch: document.getElementById('bmCollSearch'),
+            collSort: document.getElementById('bmCollSort'),
+            selectBtn: document.getElementById('bmSelectBtn'),
+            list: document.getElementById('bmList'),
+            more: document.getElementById('bmMore'),
+            collection: document.getElementById('bmCollection'),
+            collFan: document.getElementById('bmCollFan'),
+            collTitle: document.getElementById('bmCollTitle'),
+            collSummary: document.getElementById('bmCollSummary'),
+            collMenuBtn: document.getElementById('bmCollMenuBtn'),
+            collList: document.getElementById('bmCollList'),
+            collMore: document.getElementById('bmCollMore'),
+            bulk: document.getElementById('bmBulk'),
+            bulkCount: document.getElementById('bmBulkCount'),
+            popover: document.getElementById('bmPopover')
+        };
 
         await i18n.init();
         i18n.translatePage();
+        this.paintStaticIcons();
+        this.labelControls();
+        this.readView();
+        this.readAddress();
+        this.bindEvents();
+        this.cardActions = new MovieCardActions({
+            getUser: () => this.user,
+            getMovie: id => this.movieData(id),
+            getStatus: id => this.bookmarks.get(String(id))?.status ?? null,
+            getFavorite: id => this.bookmarks.get(String(id))?.isFavorite === true,
+            confirmRemove: id => this.confirmRemove([id]),
+            onStatusChange: (id, next) => this.applyStatus(id, next),
+            onFavoriteChange: (id, isFavorite, bookmark) => this.applyFavorite(id, isFavorite, bookmark)
+        }).bind(document.body);
 
-        // Check URL query parameters for initial filter (e.g. ?filter=plan_to_watch, ?filter=watching)
-        const urlParams = new URLSearchParams(window.location.search);
-        let filterParam = urlParams.get('filter');
-        if (filterParam) {
-            if (filterParam === 'watchlist') filterParam = 'plan_to_watch';
-            if (filterParam === 'favorites') filterParam = 'favorite';
-            // Only chooses the list: it would be drawn empty before any bookmark is read.
-            this.awaitingBookmarks = true;
-            this.setFilter(filterParam);
+        const cache = await this.readCache();
+        await this.connect();
+        this.authKnown = true;
+        if (!this.user) {
+            this.renderGuest();
+            return;
         }
-
-        // Load cached data immediately for instant render
-        const cacheHit = await this.loadCachedData();
-        
-        await this.setupFirebase();
-        
-        if (window.firebaseManager?.getMovieCacheService) {
-            this.movieCacheService = window.firebaseManager.getMovieCacheService();
-        } else if (this.movieCacheService && window.firebaseManager?.db) {
-            this.movieCacheService.db = window.firebaseManager.db;
-        }
-        
-        // Collections drawn from the cache are still refreshed: other pages add
-        // films to collections without invalidating this page's copy.
-        if (!cacheHit.collections) {
-            await this.loadCustomCollections();
-        } else {
-            void this.loadCustomCollections();
-        }
-        if (!cacheHit.bookmarks) {
-            await this.loadBookmarks();
-        }
-        
-        // Standardized movie card navigation
-        Utils.bindMovieCardNavigation(this.elements.moviesGrid);
-        
-        // Spoiler reveal logic
-        Utils.bindSpoilerReveal(document);
-
-        // Setup listener for cache invalidation from other contexts
-        this.setupCacheInvalidationListener();
+        if (!cache.collections) await this.loadCollections(); else void this.loadCollections();
+        // Bookmarks drawn from the local cache still need their films: the film cache
+        // service only exists once the user is known, so readCache could not ask for them.
+        if (!cache.bookmarks) await this.loadBookmarks();
+        else void this.loadMovies(this.wantedIds()).then(() => this.queueRender());
+        void this.loadExtras();
+        void this.runMigrations();
+        this.watchStorage();
+        this.backfill = new BookmarksRatingsBackfill({
+            root: this.el.page,
+            updateCard: (row, ratings) => this.applyProviderRatings(Number(row.dataset.movieId), ratings)
+        }).start();
     }
 
-    async loadCachedData() {
-        const result = { bookmarks: false, collections: false };
-        
-        try {
-            if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) return result;
+    paintStaticIcons(root = document) {
+        root.querySelectorAll('[data-bm-icon]').forEach(slot => {
+            slot.innerHTML = window.Icons?.[slot.dataset.bmIcon] || '';
+            slot.setAttribute('aria-hidden', 'true');
+        });
+    }
 
-            // Get current user ID from storage (without waiting for auth)
-            const userResult = await chrome.storage.local.get(['user']);
-            const userId = userResult.user?.uid;
-            
-            if (!userId) return result;
-
-            // Load Collections Cache
-            const collectionCacheKey = `${BookmarksPageManager.COLLECTIONS_CACHE_KEY_PREFIX}${userId}`;
-            const bookmarkCacheKey = `${BookmarksPageManager.BOOKMARKS_CACHE_KEY_PREFIX}${userId}`;
-            
-            const cacheResult = await chrome.storage.local.get([collectionCacheKey, bookmarkCacheKey]);
-            
-            // 1. Render Collections
-            const colCache = cacheResult[collectionCacheKey];
-            if (colCache && colCache.collections) {
-                if (Date.now() - (colCache.timestamp || 0) < BookmarksPageManager.CACHE_LIFETIME) {
-                    console.log('BookmarksPage: Using cached collections');
-                    this.availableCollections = colCache.collections;
-                    this.renderCustomCollections(this.availableCollections);
-                    result.collections = true;
-                }
-            }
-
-            // 2. Render Bookmarks
-            const bkCache = cacheResult[bookmarkCacheKey];
-            if (bkCache && bkCache.bookmarks) {
-                if (Date.now() - (bkCache.timestamp || 0) < BookmarksPageManager.CACHE_LIFETIME) {
-                    console.log('BookmarksPage: Using cached bookmarks');
-                    this.allBookmarks = bkCache.bookmarks;
-                    this.awaitingBookmarks = false;
-                    this.updateCounts();
-                    this.applyFilters(); // Renders the grid, which then replaces the loader
-                    result.bookmarks = true;
-                }
-            }
-
-        } catch (error) {
-            console.error('BookmarksPage: Error loading cache', error);
+    /** Labels translatePage cannot set (it takes one attribute per element). */
+    labelControls() {
+        this.el.search.setAttribute('aria-label', t('bookmarks.search.label', 'Найти в закладках'));
+        this.el.collSearch.setAttribute('aria-label', t('bookmarks.collections.search', 'Найти коллекцию'));
+        document.querySelectorAll('.bm-seg [data-view]').forEach(button => button.setAttribute('title', button.getAttribute('aria-label') || ''));
+        if (typeof SortControl !== 'undefined') {
+            SortControl.enhance(this.el.sort);
+            SortControl.enhance(this.el.collSort);
         }
-        
+    }
+
+    readView() {
+        try {
+            const view = localStorage.getItem(VIEW_KEY);
+            if (view === 'list' || view === 'grid') this.state.view = view;
+        } catch { /* default view */ }
+    }
+
+    /** `?filter=` from the old pages: watchlist, favorites, a status or `collection:<id>`. */
+    readAddress() {
+        const filter = new URLSearchParams(window.location.search).get('filter');
+        if (!filter) return;
+        if (filter.startsWith('collection:')) {
+            this.state.collectionId = filter.slice('collection:'.length) || null;
+            return;
+        }
+        const tab = { watchlist: 'plan_to_watch', favorites: 'favorite', collections: 'collections' }[filter] || filter;
+        if ([...Model.TABS, 'collections'].includes(tab)) this.state.tab = tab;
+    }
+
+    writeAddress() {
+        const url = new URL(window.location.href);
+        const filter = this.state.collectionId ? `collection:${this.state.collectionId}` : (this.state.tab === 'all' ? null : this.state.tab);
+        if (filter) url.searchParams.set('filter', filter); else url.searchParams.delete('filter');
+        if (url.href !== window.location.href) history.replaceState(null, '', url);
+    }
+
+    // ---------- data ----------
+
+    async readCache() {
+        const result = { bookmarks: false, collections: false };
+        try {
+            if (typeof chrome === 'undefined' || !chrome.storage?.local) return result;
+            const uid = (await chrome.storage.local.get(['user'])).user?.uid;
+            if (!uid) return result;
+            const bookmarkKey = `${BOOKMARKS_CACHE_KEY_PREFIX}${uid}`;
+            const collectionKey = `${COLLECTIONS_CACHE_KEY_PREFIX}${uid}`;
+            const stored = await chrome.storage.local.get([bookmarkKey, collectionKey]);
+            const fresh = entry => entry && Date.now() - (entry.timestamp || 0) < CACHE_LIFETIME;
+            this.cachedUid = uid;
+            if (fresh(stored[collectionKey]) && Array.isArray(stored[collectionKey].collections)) {
+                this.collections = stored[collectionKey].collections;
+                this.loaded.collections = true;
+                result.collections = true;
+            }
+            if (fresh(stored[bookmarkKey]) && Array.isArray(stored[bookmarkKey].bookmarks)) {
+                this.setBookmarks(stored[bookmarkKey].bookmarks);
+                this.loaded.bookmarks = true;
+                result.bookmarks = true;
+            }
+            if (result.bookmarks) {
+                this.rebuild();
+                this.render();
+            }
+        } catch (error) {
+            console.warn('Bookmarks: could not read the cache', error);
+        }
         return result;
     }
 
-    setupCacheInvalidationListener() {
-        // Listen for cache invalidation signals from other contexts (popup, movie-details, etc.)
-        if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
-            chrome.storage.onChanged.addListener((changes, areaName) => {
-                if (areaName !== 'local') return;
-                
-                // Check for progress updates (watching_progress_* keys)
-                const hasProgressUpdate = Object.keys(changes).some(key => 
-                    key.startsWith('watching_progress_')
-                );
-                
-                if (hasProgressUpdate) {
-                    this.progressSnapshot = null;
-                    this.applyFilters(); // Re-render grid with new progress
-                    return;
-                }
-                
-                // Check if bookmarks cache was cleared (invalidated)
-                const userId = this.currentUser?.uid;
-                if (!userId) return;
-                
-                const bookmarkCacheKey = `${BookmarksPageManager.BOOKMARKS_CACHE_KEY_PREFIX}${userId}`;
-                const collectionCacheKey = `${BookmarksPageManager.COLLECTIONS_CACHE_KEY_PREFIX}${userId}`;
-                
-                // If cache was removed (invalidated), reload data
-                if (changes[bookmarkCacheKey] && changes[bookmarkCacheKey].newValue === undefined) {
-                    console.log('BookmarksPage: Cache invalidated, reloading...');
-                    this.loadBookmarks();
-                }
-                if (changes[collectionCacheKey] && changes[collectionCacheKey].newValue === undefined) {
-                    console.log('BookmarksPage: Collections cache invalidated, reloading...');
-                    this.loadCustomCollections();
-                }
-            });
-        }
-    }
-
-    initializeElements() {
-        this.elements = {
-            sidebarItems: document.querySelectorAll('.sidebar-item'),
-            sidebarNav: document.querySelector('.sidebar-nav'),
-            searchInput: document.getElementById('bookmarksSearchInput'),
-            sortSelect: document.getElementById('sortFilter'),
-            moviesGrid: document.getElementById('moviesGrid'),
-            loadingSection: document.getElementById('loadingSection'),
-            emptyState: document.getElementById('emptyState'),
-            pageTitle: document.getElementById('pageTitle'),
-            
-            // Counts
-            countAll: document.getElementById('count-all'),
-            countWatching: document.getElementById('count-watching'),
-            countWatched: document.getElementById('count-watched'),
-            countPlanToWatch: document.getElementById('count-plan_to_watch'),
-            countFavorite: document.getElementById('count-favorite'),
-            
-
-            
-            // Collections
-            customCollectionsList: document.getElementById('customCollectionsList'),
-            createCollectionBtn: document.getElementById('createCollectionBtn'),
-            collectionMenuBtn: document.getElementById('collectionMenuBtn'),
-        };
-
-        // UI State Manager
-        this.page = Utils.createPageStateManager({
-            loader: this.elements.loadingSection,
-            errorScreen: null, // No error screen in this file? Using alert/toast usually
-            errorMessage: null,
-            contentContainer: this.elements.moviesGrid
-        });
-    }
-
-    setupEventListeners() {
-        // Sidebar filtering
-        window.FilterChoice?.enhanceSingleGroup(this.elements.sidebarNav, {
-            selector: '.sidebar-item', label: 'Списки фильмов'
-        });
-        this.elements.sidebarItems.forEach(item => {
-            item.addEventListener('click', () => {
-                const filter = item.dataset.filter;
-                this.setFilter(filter);
-            });
-        });
-
-        // Search
-        if (this.elements.searchInput) {
-            this.elements.searchInput.addEventListener('input', (e) => {
-                this.searchTerm = e.target.value;
-                this.applyFilters();
-            });
-        }
-
-        // Sort
-        if (this.elements.sortSelect) {
-            this.sortControl = window.SortControl?.enhance(this.elements.sortSelect);
-            this.elements.sortSelect.addEventListener('change', (e) => {
-                this.currentSort = e.target.value;
-                this.applyFilters();
-            });
-        }
-
-        // Migration removed
-
-        // Status and collection items in the card menu: the shared quick-action handler (on click)
-        if (typeof MovieCardActions !== 'undefined') {
-            this.cardActions = this.createCardActions().bind(this.elements.moviesGrid);
-        }
-
-        // Event Delegation for the remaining Movie Card actions
-        this.elements.moviesGrid.addEventListener('mousedown', (e) => {
-            // If it's not a left click, let the browser handle it (e.g. middle click for new tab)
-            if (e.button !== 0) return;
-
-            const target = e.target.closest('[data-action]');
-            if (!target) return;
-
-            const action = target.dataset.action;
-            if (action === 'stop-propagation') return;
-            const movieId = target.dataset.movieId;
-
-            if (!movieId && action !== 'view-details') return; // movieId might be needed, check logic
-
-            switch (action) {
-                case 'remove-from-watching':
-                    this.handleRemoveBookmark(movieId);
-                    break; 
-                 case 'remove-from-watchlist':
-                    this.handleRemoveBookmark(movieId);
-                    break;
-                 case 'remove-from-watched':
-                    this.handleRemoveBookmark(movieId);
-                    break;
-                case 'remove-from-bookmarks':
-                    this.handleRemoveBookmark(movieId);
-                    break;
-                case 'resume-watching':
-                    // Redirect to search page with autoplay=true
-                    if (movieId) {
-                        window.location.href = `../movie-details/movie-details.html?movieId=${movieId}&autoplay=true`;
-                    }
-                    break;
-            }
-        });
-
-
-        // Collection Modal Listeners
-        if (this.elements.createCollectionBtn) {
-            this.elements.createCollectionBtn.addEventListener('mousedown', () => {
-                this.showCollectionModal();
-            });
-        }
-        
-        // Collection Menu Button
-        if (this.elements.collectionMenuBtn) {
-            // click, not mousedown, so Enter and Space open it too.
-            this.elements.collectionMenuBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                this.toggleCollectionMenuDropdown();
-            });
-            document.addEventListener('click', (e) => {
-                if (!e.target.closest('.collection-menu-anchor')) this.closeCollectionMenu();
-            });
-            document.addEventListener('keydown', (e) => {
-                if (e.key !== 'Escape' || !this.collectionMenu) return;
-                const hadFocus = this.collectionMenu.contains(document.activeElement);
-                this.closeCollectionMenu();
-                if (hadFocus) this.elements.collectionMenuBtn.focus();
-            });
-        }
-
-        // Use centralized menu delegation
-        Utils.bindTabsAndMenus(document);
-    }
-
-    /**
-     * Card menu quick actions. Bookmarks differs from Search and Ratings only here:
-     * removing asks first, and a film that leaves the open list fades out of it.
-     */
-    createCardActions() {
-        return new MovieCardActions({
-            getUser: () => this.currentUser,
-            getMovie: movieId => this.findBookmark(movieId),
-            getStatus: movieId => {
-                const bookmark = this.findBookmark(movieId);
-                return bookmark ? (bookmark.status || null) : undefined;
-            },
-            confirmRemove: () => this.confirmRemoveBookmark(),
-            onStatusChange: (movieId, status) => this.applyBookmarkStatus(movieId, status),
-            getCollectionService: () => this.collectionService || null,
-            getCollections: () => this.availableCollections,
-            onCollectionChange: (movieId, collectionId) => {
-                // The sidebar counts and an open collection read this list.
-                this.renderCustomCollections(this.availableCollections);
-                if (this.activeCollectionId === collectionId) this.applyFilters();
-            }
-        });
-    }
-
-    findBookmark(movieId) {
-        const id = String(movieId);
-        return this.allBookmarks.find(m => String(m.movieId) === id || String(m.id) === id) || null;
-    }
-
-    confirmRemoveBookmark() {
-        return ConfirmDialog.confirm({
-            title: i18n.get('confirm_dialog.remove_bookmark_title'),
-            message: i18n.get('confirm_dialog.remove_bookmark_message'),
-            confirmLabel: i18n.get('confirm_dialog.remove'),
-            danger: true
-        });
-    }
-
-    /** Keeps the local list, counts and grid in step after a saved status change (null = removed). */
-    applyBookmarkStatus(movieId, status) {
-        const id = String(movieId);
-        if (status === null) {
-            this.allBookmarks = this.allBookmarks.filter(m =>
-                String(m.movieId) !== id && String(m.kinopoiskId) !== id && String(m.id) !== id
-            );
-        } else {
-            const bookmark = this.findBookmark(movieId);
-            if (bookmark) {
-                bookmark.status = status;
-                bookmark.updatedAt = new Date();
-            }
-        }
-        this.updateCounts();
-
-        const card = this.elements.moviesGrid.querySelector(`.movie-card-component[data-movie-id="${CSS.escape(id)}"]`);
-        const inCollectionView = this.statusFilter.startsWith('collection:');
-        const leavesList = status === null || (this.statusFilter !== 'all' && !inCollectionView && this.statusFilter !== status);
-        if (card && leavesList) {
-            this.fadeOutCard(card);
-        } else if (!card && status !== null && this.statusFilter === status) {
-            this.applyFilters();
-        }
-    }
-
-    /** Fades a card out of the grid and shows the empty state when it was the last one. */
-    fadeOutCard(card) {
-        card.style.transition = 'opacity 0.3s ease, transform 0.3s ease';
-        card.style.opacity = '0';
-        card.style.transform = 'scale(0.95)';
-        setTimeout(() => {
-            if (card.parentNode) card.remove();
-            const visibleCards = this.elements.moviesGrid.querySelectorAll('.movie-card-component:not([style*="opacity: 0"])');
-            if (visibleCards.length === 0) {
-                this.elements.emptyState.style.display = 'flex';
-                this.elements.moviesGrid.style.display = 'none';
-            }
-        }, 300);
-    }
-
-    /** The "Remove" menu items: asks, deletes the bookmark and drops the card. */
-    async handleRemoveBookmark(movieId) {
-        if (!this.currentUser || !movieId) return;
-        if (!(await this.confirmRemoveBookmark())) return;
-
-        try {
-            const success = await this.favoriteService.removeFromFavorites(this.currentUser.uid, movieId);
-            if (success) {
-                this.applyBookmarkStatus(movieId, null);
-                window.navigation?.updateCounts?.();
-                if (typeof Utils !== 'undefined') Utils.showToast(i18n.get('bookmarks.toast.removed'), 'success');
-            }
-        } catch (error) {
-            console.error('Error removing bookmark:', error);
-            if (typeof Utils !== 'undefined') Utils.showToast(i18n.get('bookmarks.toast.remove_error'), 'error');
-        }
-    }
-
-    async setupFirebase() {
-        if (typeof firebaseManager === 'undefined') {
-            throw new Error('Firebase Manager not available');
-        }
+    async connect() {
+        if (typeof firebaseManager === 'undefined') throw new Error('Firebase Manager not available');
         await firebaseManager.waitForAuthReady();
-        this.currentUser = firebaseManager.getCurrentUser();
-        this.signedOut = !this.currentUser;
+        this.setUser(firebaseManager.getCurrentUser());
 
-        if (this.currentUser) {
-            this.favoriteService = firebaseManager.getFavoriteService();
-        }
-
-        // Listen for cross-tab auth state changes
-        window.addEventListener('authStateChanged', async (e) => {
-            const user = e.detail?.user;
+        window.addEventListener('authStateChanged', async event => {
+            const user = event.detail?.user || null;
             if (!user) {
-                this.currentUser = null;
-                this.signedOut = true;
-                this.allBookmarks = [];
-                this.filteredBookmarks = [];
-                // Another account's collections must not stay on screen.
-                this.availableCollections = [];
-                this.awaitingBookmarks = false;
-                this.renderCustomCollections([]);
-                this.closeCollectionMenu();
-                if (this.elements.collectionMenuBtn) this.elements.collectionMenuBtn.style.display = 'none';
-                this.updateCounts();
-                this.applyFilters();
-            } else if (!this.currentUser || this.currentUser.uid !== user.uid) {
-                this.currentUser = user;
-                this.signedOut = false;
-                this.favoriteService = firebaseManager.getFavoriteService();
-                await this.loadCustomCollections();
-                if (this.activeCollectionId && this.elements.collectionMenuBtn) {
-                    this.elements.collectionMenuBtn.style.display = 'flex';
-                }
-                await this.loadBookmarks();
+                this.setUser(null);
+                this.renderGuest();
+                return;
             }
+            if (user.uid === this.uid) return;
+            this.setUser(user);
+            this.bookmarks.clear();
+            this.collections = [];
+            this.ratings.clear();
+            this.loaded = { bookmarks: false, collections: false };
+            this.showLoader();
+            await Promise.all([this.loadCollections(), this.loadBookmarks()]);
+            void this.loadExtras();
+            void this.runMigrations();
         });
+    }
+
+    setUser(user) {
+        this.user = user || null;
+        this.uid = user?.uid || null;
+        this.favoriteService = user ? firebaseManager.getFavoriteService() : null;
+        this.movieCacheService = firebaseManager.getMovieCacheService?.() || this.movieCacheService
+            || (typeof MovieCacheService !== 'undefined' ? new MovieCacheService(firebaseManager) : null);
+        if (!user) {
+            // Another account's data and a guest's local collections are not shown.
+            this.bookmarks.clear();
+            this.collections = [];
+            this.ratings.clear();
+            this.items = [];
+            this.itemById.clear();
+            this.endSelection();
+        }
+    }
+
+    setBookmarks(list) {
+        this.bookmarks.clear();
+        for (const entry of list || []) {
+            const id = String(entry?.movieId ?? '');
+            if (!id) continue;
+            this.bookmarks.set(id, FavoriteService.normalizeBookmark(entry));
+        }
     }
 
     async loadBookmarks() {
-        if (!this.currentUser) {
-            // The empty state carries the sign-in message (the page has no error screen).
-            this.awaitingBookmarks = false;
-            this.applyFilters();
-            return;
-        }
-
-        this.page.showLoader();
+        if (!this.uid || !this.favoriteService) return;
+        const uid = this.uid;
         try {
-            // Load ALL bookmarks initially to allow client-side filtering (efficient for < 1000 items)
-            // If user has huge collection, we might need server-side filtering, but for now this is smoother
-            // fetching all with one query
-            this.allBookmarks = await this.favoriteService.getFavorites(this.currentUser.uid, 'all');
-            this.awaitingBookmarks = false;
-            
-            this.updateCounts();
-            this.applyFilters();
+            const list = await this.favoriteService.getFavorites(uid, 'all');
+            if (uid !== this.uid) return;
+            this.setBookmarks(list);
+            this.loaded.bookmarks = true;
+            await this.writeBookmarksCache();
         } catch (error) {
-            console.error('Error loading bookmarks:', error);
-            // Show error state?
-            this.awaitingBookmarks = false;
-            this.page.showContent();
-        } finally {
-            // Cache the loaded bookmarks
-            if (this.currentUser && this.allBookmarks.length > 0) {
-                try {
-                    const cacheKey = `${BookmarksPageManager.BOOKMARKS_CACHE_KEY_PREFIX}${this.currentUser.uid}`;
-                    // Optimize cache: Map to essential fields if needed, but for now store full object
-                    // to ensure filters work correctly.
-                    await chrome.storage.local.set({
-                        [cacheKey]: {
-                            bookmarks: this.allBookmarks,
-                            timestamp: Date.now()
-                        }
-                    });
-                } catch (e) {
-                    console.warn('BookmarksPage: Failed to cache bookmarks', e);
-                }
-            }
+            console.error('Bookmarks: could not load bookmarks', error);
+            this.loaded.bookmarks = true;
+        }
+        this.rebuild();
+        this.render();
+        await this.loadMovies(this.wantedIds());
+        this.queueRender();
+    }
+
+    async writeBookmarksCache() {
+        if (!this.uid || typeof chrome === 'undefined' || !chrome.storage?.local) return;
+        try {
+            await chrome.storage.local.set({
+                [`${BOOKMARKS_CACHE_KEY_PREFIX}${this.uid}`]: { bookmarks: [...this.bookmarks.values()], timestamp: Date.now() }
+            });
+        } catch (error) {
+            console.warn('Bookmarks: could not cache bookmarks', error);
         }
     }
 
-    updateCounts() {
-        const counts = {
-            all: this.allBookmarks.length,
-            watching: 0,
-            watched: 0,
-            plan_to_watch: 0,
-            favorite: 0
-        };
-
-        this.allBookmarks.forEach(item => {
-            if (Object.prototype.hasOwnProperty.call(counts, item.status)) {
-                counts[item.status]++;
-            }
-        });
-
-        if (this.elements.countAll) this.elements.countAll.textContent = counts.all;
-        if (this.elements.countWatching) this.elements.countWatching.textContent = counts.watching;
-        if (this.elements.countWatched) this.elements.countWatched.textContent = counts.watched;
-        if (this.elements.countPlanToWatch) this.elements.countPlanToWatch.textContent = counts.plan_to_watch;
-        if (this.elements.countFavorite) this.elements.countFavorite.textContent = counts.favorite;
-    }
-
-
-
-    async loadCustomCollections() {
-        if (!this.collectionService) return;
-
+    async loadCollections() {
+        if (!this.uid || !this.collectionService) return;
+        const uid = this.uid;
         try {
             const collections = await this.collectionService.getCollections();
-            this.availableCollections = collections; // Store for menu
-            this.renderCustomCollections(collections);
-            
-            // Re-render grid if bookmarks are already loaded, to update menus
-            if (this.allBookmarks.length > 0) {
-                 this.applyFilters();
-            }
-
-            // Cache collections
-            if (this.currentUser && collections) {
-                try {
-                    const cacheKey = `${BookmarksPageManager.COLLECTIONS_CACHE_KEY_PREFIX}${this.currentUser.uid}`;
-                    await chrome.storage.local.set({
-                        [cacheKey]: {
-                            collections: collections,
-                            timestamp: Date.now()
-                        }
-                    });
-                } catch (e) {
-                    console.warn('BookmarksPage: Failed to cache collections', e);
-                }
-            }
+            if (uid !== this.uid) return;
+            this.collections = Array.isArray(collections) ? collections : [];
+            this.loaded.collections = true;
+            await this.writeCollectionsCache();
         } catch (error) {
-            console.error('Error loading custom collections:', error);
+            console.error('Bookmarks: could not load collections', error);
+            this.loaded.collections = true;
+        }
+        this.rebuild();
+        this.render();
+        const missing = Model.missingIds(this.collections.flatMap(collection => collection.movieIds || []), this.movies);
+        if (missing.length) {
+            await this.loadMovies(missing);
+            this.queueRender();
         }
     }
 
-    renderCustomCollections(collections) {
-        if (!this.elements.customCollectionsList) return;
-
-        // A collection opened from the address is chosen before sign-in finishes, when its
-        // name cannot be read yet; name the title once the list is here.
-        const open = this.activeCollectionId && collections.find(col => col.id === this.activeCollectionId);
-        if (open && this.elements.pageTitle) this.elements.pageTitle.textContent = open.name;
-
-        const markup = collections.map(col => {
-            const iconHtml = CollectionService.renderIconHtml(col.icon, { size: 20 });
-
-            return `
-                <button type="button" class="sidebar-item filter-choice collection-item ${this.activeCollectionId === col.id ? 'active is-active' : ''}" data-collection-id="${this.escapeHtml(col.id)}" aria-pressed="${this.activeCollectionId === col.id}">
-                    <span class="sidebar-icon">${iconHtml}</span>
-                    <span class="sidebar-label">${this.escapeHtml(col.name)}</span>
-                    <span class="sidebar-count">${col.movieIds?.length || 0}</span>
-                </button>
-            `;
-        }).join('');
-        // The refresh after a cached paint usually brings the same list.
-        if (markup === this.collectionsMarkup && this.elements.customCollectionsList.childElementCount) return;
-        this.collectionsMarkup = markup;
-        this.elements.customCollectionsList.innerHTML = markup;
-
-        window.FilterChoice?.enhanceSingleGroup(this.elements.customCollectionsList, {
-            selector: '.collection-item', label: 'Пользовательские подборки'
-        });
-
-        // Add click handlers
-        this.elements.customCollectionsList.querySelectorAll('.collection-item').forEach(item => {
-            item.addEventListener('click', () => {
-                const collectionId = item.dataset.collectionId;
-                this.setFilter(`collection:${collectionId}`);
+    async writeCollectionsCache() {
+        if (!this.uid || typeof chrome === 'undefined' || !chrome.storage?.local) return;
+        try {
+            await chrome.storage.local.set({
+                [`${COLLECTIONS_CACHE_KEY_PREFIX}${this.uid}`]: { collections: this.collections, timestamp: Date.now() }
             });
-        });
-    }
-
-
-    escapeHtml(text) {
-        // Quote-safe: the result also goes into attribute values.
-        return Utils.escapeHtml(text);
-    }
-
-    showCollectionModal(collection = null) {
-        const modal = document.createElement('div');
-        modal.className = 'collection-modal-overlay';
-        modal.style.cssText = `
-            position: fixed;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            background: rgba(0, 0, 0, 0.5);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            z-index: 10000;
-        `;
-
-        const isEdit = !!collection;
-        // Modern SVG icon set for collections
-        const defaultIcons = [
-            '<svg data-icon="MOVIE_CLAPPER" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2.27 3.28L5.78 2.47L5.12 6.73L2.2 7.4L1.53 4.48Q1.3 3.5 2.27 3.28ZM7.54 2.06L11.04 1.25L10.38 5.51L6.88 6.32ZM12.8 0.85L15.92 0.13Q16.89 -0.1 17.12 0.88L17.79 3.8L12.14 5.11Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9H17V15A2 2 0 0 1 15 17H5A2 2 0 0 1 3 15Z"/></svg>', // Film
-            '<svg data-icon="MUSIC_CARD" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 3H14A3 3 0 0 1 17 6V14A3 3 0 0 1 14 17H6A3 3 0 0 1 3 14V6A3 3 0 0 1 6 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.4 12.6V6.4H13"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M8.8 10.7A2.1 2.1 0 1 0 8.8 14.9A2.1 2.1 0 1 0 8.8 10.7Z"/></svg>', // Music
-            '<svg data-icon="PLAY_BOX" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 3H14A3 3 0 0 1 17 6V14A3 3 0 0 1 14 17H6A3 3 0 0 1 3 14V6A3 3 0 0 1 6 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M8 7.2C8 6.6 8.7 6.2 9.2 6.6L13 9.3C13.5 9.7 13.5 10.3 13 10.7L9.2 13.4C8.7 13.8 8 13.4 8 12.8Z"/></svg>', // Play/Video
-            '<svg data-icon="SEARCH" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3A6 6 0 1 0 9 15A6 6 0 1 0 9 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 3L9 15C12.32 15 15 12.31 15 9C15 5.69 12.32 3 9 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13.6 13.6L17.6 17.6"/></svg>', // Search/Mystery
-            '<svg data-icon="WATCHED" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 3H14A3 3 0 0 1 17 6V14A3 3 0 0 1 14 17H6A3 3 0 0 1 3 14V6A3 3 0 0 1 6 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6.6 10.2L9 12.6L13.4 7.6"/></svg>', // Favorites/Check
-            '<svg data-icon="RATED" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M10 2.3L12.59 7.14L17.99 8.1L14.18 12.06L14.94 17.5L10 15.1L5.06 17.5L5.82 12.06L2.01 8.1L7.41 7.14Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 2.31L10 15.1L14.94 17.5L14.18 12.06L17.99 8.1L12.59 7.14L10 2.31Z"/></svg>', // Star/Featured
-            '<svg data-icon="CALENDAR" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3H15A3 3 0 0 1 18 6V8H2V6A3 3 0 0 1 5 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 1H7V4H5ZM13 1H15V4H13Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8V15A2 2 0 0 0 5 17H15A2 2 0 0 0 17 15V8"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M11.75 11H13.25A0.75 0.75 0 0 1 14 11.75V13.25A0.75 0.75 0 0 1 13.25 14H11.75A0.75 0.75 0 0 1 11 13.25V11.75A0.75 0.75 0 0 1 11.75 11Z"/></svg>', // Calendar/Schedule
-            '<svg data-icon="USER" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 2A4 4 0 1 0 10 10A4 4 0 1 0 10 2Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 12C13.6 12 16 13.8 16.6 16.2C16.7 16.7 16.4 17 15.9 17H4.1C3.6 17 3.3 16.7 3.4 16.2C4 13.8 6.4 12 10 12Z"/></svg>', // Person/Actor
-            '<svg data-icon="TARGET" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3A7 7 0 1 0 10 17A7 7 0 1 0 10 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 7A3 3 0 1 0 10 13A3 3 0 1 0 10 7Z"/></svg>', // Target/Aim
-            '<svg data-icon="MESSAGE" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3H15A2 2 0 0 1 17 5V11A2 2 0 0 1 15 13H9.4L5.4 16.6V13H5A2 2 0 0 1 3 11V5A2 2 0 0 1 5 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M6.8 6.8A1.2 1.2 0 1 0 6.8 9.2A1.2 1.2 0 1 0 6.8 6.8ZM10 6.8A1.2 1.2 0 1 0 10 9.2A1.2 1.2 0 1 0 10 6.8ZM13.2 6.8A1.2 1.2 0 1 0 13.2 9.2A1.2 1.2 0 1 0 13.2 6.8Z"/></svg>', // Message/Dialog
-            '<svg data-icon="CHART_BARS" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M4 10H6A1 1 0 0 1 7 11V16A1 1 0 0 1 6 17H4A1 1 0 0 1 3 16V11A1 1 0 0 1 4 10ZM9 3H11A1 1 0 0 1 12 4V16A1 1 0 0 1 11 17H9A1 1 0 0 1 8 16V4A1 1 0 0 1 9 3ZM14 7H16A1 1 0 0 1 17 8V16A1 1 0 0 1 16 17H14A1 1 0 0 1 13 16V8A1 1 0 0 1 14 7Z"/></svg>', // Chart/Stats
-            '<svg data-icon="SMILE" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 3H12A5 5 0 0 1 17 8V12A5 5 0 0 1 12 17H8A5 5 0 0 1 3 12V8A5 5 0 0 1 8 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M7.4 6.7A1.3 1.3 0 1 0 7.4 9.3A1.3 1.3 0 1 0 7.4 6.7ZM12.6 6.7A1.3 1.3 0 1 0 12.6 9.3A1.3 1.3 0 1 0 12.6 6.7ZM6.4 11H13.6A3.6 3.6 0 0 1 6.4 11Z"/></svg>', // Happy/Comedy
-            '<svg data-icon="TV" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6.6 2L10 5L13.4 2"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 6H15A2 2 0 0 1 17 8V15A2 2 0 0 1 15 17H5A2 2 0 0 1 3 15V8A2 2 0 0 1 5 6Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M12 6H15A2 2 0 0 1 17 8V15A2 2 0 0 1 15 17H12ZM14.6 8.4A1 1 0 1 0 14.6 10.4A1 1 0 1 0 14.6 8.4ZM14.6 11.8A1 1 0 1 0 14.6 13.8A1 1 0 1 0 14.6 11.8Z"/></svg>', // TV/Series
-            '<svg data-icon="INFO" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 3H14A3 3 0 0 1 17 6V14A3 3 0 0 1 14 17H6A3 3 0 0 1 3 14V6A3 3 0 0 1 6 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 10V13.4"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 5.5A1.3 1.3 0 1 0 10 8.1A1.3 1.3 0 1 0 10 5.5Z"/></svg>', // Info/Documentary
-            '<svg data-icon="SETTINGS" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10.58 1.22C10.96 1.25 11.41 1.12 11.58 2.04C11.76 2.97 11.88 3.57 12.13 3.71C12.39 3.85 12.66 3.96 12.94 4.04C13.22 4.13 13.73 3.78 14.51 3.25C15.29 2.73 15.51 3.14 15.8 3.38C16.1 3.63 16.37 3.9 16.62 4.2C16.86 4.49 17.27 4.71 16.75 5.49C16.22 6.27 15.87 6.78 15.96 7.06C16.04 7.34 16.15 7.61 16.29 7.87C16.43 8.12 17.03 8.24 17.96 8.42C18.88 8.59 18.75 9.04 18.78 9.42C18.82 9.81 18.82 10.19 18.78 10.58C18.75 10.96 18.88 11.41 17.96 11.58C17.03 11.76 16.43 11.88 16.29 12.13C16.15 12.39 16.04 12.66 15.96 12.94C15.87 13.22 16.22 13.73 16.75 14.51C17.27 15.29 16.86 15.51 16.62 15.8C16.37 16.1 16.1 16.37 15.8 16.62C15.51 16.86 15.29 17.27 14.51 16.75C13.73 16.22 13.22 15.87 12.94 15.96C12.66 16.04 12.39 16.15 12.13 16.29C11.88 16.43 11.76 17.03 11.58 17.96C11.41 18.88 10.96 18.75 10.58 18.78C10.19 18.82 9.81 18.82 9.42 18.78C9.04 18.75 8.59 18.88 8.42 17.96C8.24 17.03 8.12 16.43 7.87 16.29C7.61 16.15 7.34 16.04 7.06 15.96C6.78 15.87 6.27 16.22 5.49 16.75C4.71 17.27 4.49 16.86 4.2 16.62C3.9 16.37 3.63 16.1 3.38 15.8C3.14 15.51 2.73 15.29 3.25 14.51C3.78 13.73 4.13 13.22 4.04 12.94C3.96 12.66 3.85 12.39 3.71 12.13C3.57 11.88 2.97 11.76 2.04 11.58C1.12 11.41 1.25 10.96 1.22 10.58C1.18 10.19 1.18 9.81 1.22 9.42C1.25 9.04 1.12 8.59 2.04 8.42C2.97 8.24 3.57 8.12 3.71 7.87C3.85 7.61 3.96 7.34 4.04 7.06C4.13 6.78 3.78 6.27 3.25 5.49C2.73 4.71 3.14 4.49 3.38 4.2C3.63 3.9 3.9 3.63 4.2 3.38C4.49 3.14 4.71 2.73 5.49 3.25C6.27 3.78 6.78 4.13 7.06 4.04C7.34 3.96 7.61 3.85 7.87 3.71C8.12 3.57 8.24 2.97 8.42 2.04C8.59 1.12 9.04 1.25 9.42 1.22C9.81 1.18 10.19 1.18 10.58 1.22ZM10 6.8A3.2 3.2 0 1 0 10 13.2A3.2 3.2 0 1 0 10 6.8Z"/></svg>', // Settings/Sci-Fi
-            '<svg data-icon="FILTER" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4H17L12 10.4V16L8 14V10.4Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 4L10 15L12 16L12 10.4L17 4L10 4Z"/></svg>', // Filter/Genre
-            '<svg data-icon="VIDEO_CAMERA" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5H10A2 2 0 0 1 12 7V13A2 2 0 0 1 10 15H5A2 2 0 0 1 3 13V7A2 2 0 0 1 5 5Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M13 9L17 6.3A.7 .7 0 0 1 18 6.9V13.1A.7 .7 0 0 1 17 13.7L13 11Z"/></svg>', // Camera/Director
-            '<svg data-icon="NOTE" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 15V5L16 3.4V13"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M6 12A3 3 0 1 0 6 18A3 3 0 1 0 6 12ZM14 10A3 3 0 1 0 14 16A3 3 0 1 0 14 10Z"/></svg>', // Music Note
-            '<svg data-icon="BUILDING" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M4 2H10A2 2 0 0 1 12 4V16A2 2 0 0 1 10 18H4A2 2 0 0 1 2 16V4A2 2 0 0 1 4 2ZM5.4 5H6.6A0.4 0.4 0 0 1 7 5.4V6.6A0.4 0.4 0 0 1 6.6 7H5.4A0.4 0.4 0 0 1 5 6.6V5.4A0.4 0.4 0 0 1 5.4 5ZM8.4 5H9.6A0.4 0.4 0 0 1 10 5.4V6.6A0.4 0.4 0 0 1 9.6 7H8.4A0.4 0.4 0 0 1 8 6.6V5.4A0.4 0.4 0 0 1 8.4 5ZM5.4 9H6.6A0.4 0.4 0 0 1 7 9.4V10.6A0.4 0.4 0 0 1 6.6 11H5.4A0.4 0.4 0 0 1 5 10.6V9.4A0.4 0.4 0 0 1 5.4 9ZM8.4 9H9.6A0.4 0.4 0 0 1 10 9.4V10.6A0.4 0.4 0 0 1 9.6 11H8.4A0.4 0.4 0 0 1 8 10.6V9.4A0.4 0.4 0 0 1 8.4 9ZM6 14H8A0 0 0 0 1 8 14V18A0 0 0 0 1 8 18H6A0 0 0 0 1 6 18V14A0 0 0 0 1 6 14Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 8H15A2 2 0 0 1 17 10V17H13"/></svg>', // Building/Studio
-            '<svg data-icon="LIST_NUMBERED" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 4L4.4 3V8M3 12.6A1.4 1.4 0 0 1 5.6 13.4C5.6 14.4 3 15.4 3 17H6"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 5H17M10 15H17"/></svg>' // List/Playlist
-        ];
-        
-        modal.innerHTML = `
-            <div class="collection-modal-content" style="
-                background: var(--theme-bg-secondary);
-                padding: 24px;
-                border-radius: 12px;
-                max-width: 500px;
-                width: 90%;
-                color: var(--theme-text-primary);
-                box-shadow: var(--shadow-xl);
-                max-height: 90vh;
-                overflow-y: auto;
-                border: 1px solid var(--theme-border);
-            ">
-                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px;">
-                    <h3 style="margin: 0; font-size: 20px;">${isEdit ? 'Edit Collection' : 'Create Collection'}</h3>
-                    <button class="modal-close-btn" style="
-                        background: none;
-                        border: none;
-                        color: var(--text-secondary);
-                        font-size: 24px;
-                        cursor: var(--cursor-pointer, pointer);
-                        padding: 0;
-                        width: 32px;
-                        height: 32px;
-                        display: flex;
-                        align-items: center;
-                        justify-content: center;
-                    ">×</button>
-                </div>
-                <form id="collectionForm" style="display: flex; flex-direction: column; gap: 16px;">
-                    <div>
-                        <label style="display: block; margin-bottom: 8px; font-weight: 500;">Collection Name</label>
-                        <input type="text" id="collectionNameInput" 
-                               value="${collection ? this.escapeHtml(collection.name) : ''}" 
-                               placeholder="e.g., Комедии 90-х, Аниме 2025"
-                               maxlength="50"
-                               style="
-                                   width: 100%;
-                                   padding: 10px 12px;
-                                   border-radius: 8px;
-                                   border: 1px solid var(--theme-input-border);
-                                   background: var(--theme-input-bg);
-                                   color: var(--theme-input-text);
-                                   font-size: 14px;
-                               ">
-                        <div style="margin-top: 4px; font-size: 12px; color: var(--text-secondary);">
-                            <span id="nameCharCount">0</span>/50 characters
-                        </div>
-                    </div>
-                    <div>
-                        <label style="display: block; margin-bottom: 8px; font-weight: 500;">Icon</label>
-                        
-                        <!-- Icon grid: general icons, then franchise tiles -->
-                        <div id="iconsGrid" style="display: flex; flex-wrap: wrap; gap: 8px; max-height: 360px; overflow-y: auto; padding: 8px; background: var(--theme-input-bg); border-radius: 8px; border: 1px solid var(--theme-border);">
-                            <!-- Icons will be populated dynamically -->
-                        </div>
-                    </div>
-                    <div style="display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px;">
-                        <button type="button" id="cancelCollectionBtn" style="
-                            background: var(--theme-bg-tertiary);
-                            color: var(--text-primary);
-                            border: 1px solid var(--theme-border);
-                            padding: 10px 16px;
-                            border-radius: 8px;
-                            cursor: var(--cursor-pointer, pointer);
-                            font-weight: 500;
-                        ">Cancel</button>
-                        <button type="submit" id="saveCollectionBtn" style="
-                            background: var(--filter-include-border);
-                            color: #ffffff;
-                            border: none;
-                            padding: 10px 16px;
-                            border-radius: 8px;
-                            cursor: var(--cursor-pointer, pointer);
-                            font-weight: 600;
-                        ">${isEdit ? 'Save Changes' : 'Create'}</button>
-                    </div>
-                </form>
-            </div>
-        `;
-
-        document.body.appendChild(modal);
-
-        const nameInput = modal.querySelector('#collectionNameInput');
-        const charCount = modal.querySelector('#nameCharCount');
-        
-        // An icon that can no longer be drawn (a truncated SVG from the old picker or
-        // a picture from the removed upload) starts from the first icon, so saving
-        // repairs the record.
-        let selectedIcon = collection && CollectionService.isUsableIcon(collection.icon) ? collection.icon : defaultIcons[0];
-
-        nameInput.addEventListener('input', () => {
-            charCount.textContent = nameInput.value.length;
-        });
-        charCount.textContent = nameInput.value.length;
-
-        // Function to render icons grid
-        const renderIconsGrid = () => {
-            const iconsGrid = modal.querySelector('#iconsGrid');
-            if (!iconsGrid) return;
-
-            let html = '';
-
-            // Buttons point into this list by index: SVG markup does not survive a
-            // round trip through an attribute, which is how collections ended up
-            // saved with a truncated `<svg viewBox=` icon.
-            const franchiseIcons = window.CollectionIcons?.FRANCHISE_ICONS || [];
-            const gridIcons = [...defaultIcons, ...franchiseIcons.map(item => item.svg)];
-            const isSelected = icon => selectedIcon === icon;
-            const glyphButton = (icon, index, className, label = '', { box = 40, inset = 4, size = 28 } = {}) => `
-                <button type="button" class="icon-select-btn ${className}"
-                        data-icon-index="${index}"
-                        data-selected="${isSelected(icon) ? 'true' : 'false'}"
-                        ${label ? `title="${this.escapeHtml(label)}" aria-label="${this.escapeHtml(label)}"` : ''}
-                        style="
-                            width: ${box}px;
-                            height: ${box}px;
-                            padding: ${inset}px;
-                            border: 2px solid ${isSelected(icon) ? 'var(--filter-include-border)' : 'var(--theme-border)'};
-                            background: ${isSelected(icon) ? 'var(--filter-include-bg)' : 'transparent'};
-                            border-radius: 8px;
-                            cursor: var(--cursor-pointer, pointer);
-                            transition: all 0.2s;
-                            color: var(--text-primary);
-                            display: flex;
-                            align-items: center;
-                            justify-content: center;
-                        ">${CollectionService.renderIconHtml(icon, { size })}</button>`;
-            const groupTitle = text => `<div style="flex: 0 0 100%; margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--text-secondary);">${text}</div>`;
-
-            // General icons
-            html += defaultIcons.map((icon, index) => glyphButton(icon, index, 'emoji-icon-btn')).join('');
-
-            // Franchise tiles carry their own colour and corners, so they sit almost
-            // edge to edge and are a little larger; each is named on hover.
-            // With 50 of them they are split under the section's groups (Marvel,
-            // DC, Кино…); an icon from an unknown group still shows, last.
-            if (franchiseIcons.length > 0) {
-                const offset = defaultIcons.length;
-                const groups = window.CollectionIcons?.GROUPS || [];
-                const tile = (item, index) => glyphButton(item.svg, offset + index, 'franchise-icon-btn', item.label, { box: 46, inset: 2, size: 38 });
-                const sections = [...groups, { id: null, label: 'Другие' }].map(group => {
-                    const items = franchiseIcons
-                        .map((item, index) => ({ item, index }))
-                        .filter(({ item }) => group.id ? item.group === group.id : !groups.some(known => known.id === item.group));
-                    return items.length ? groupTitle(`Франшизы · ${group.label}`) + items.map(({ item, index }) => tile(item, index)).join('') : '';
-                });
-                html += sections.join('');
-            }
-
-            iconsGrid.innerHTML = html;
-
-            // Add event listeners
-            const iconButtons = iconsGrid.querySelectorAll('.icon-select-btn');
-            iconButtons.forEach(btn => {
-                btn.addEventListener('click', () => {
-                    // Update selection UI
-                    iconButtons.forEach(b => {
-                        b.style.borderColor = 'var(--theme-border)';
-                        b.style.background = 'transparent';
-                        b.dataset.selected = 'false';
-                    });
-                    
-                    btn.style.borderColor = 'var(--filter-include-border)';
-                    btn.style.background = 'var(--filter-include-bg)';
-                    btn.dataset.selected = 'true';
-                    
-                    selectedIcon = gridIcons[Number(btn.dataset.iconIndex)] ?? defaultIcons[0];
-                });
-            });
-        };
-
-        // Initial render
-        renderIconsGrid();
-
-        const close = () => modal.remove();
-        modal.querySelector('.modal-close-btn').addEventListener('click', close);
-        modal.querySelector('#cancelCollectionBtn').addEventListener('click', close);
-        modal.addEventListener('click', (e) => {
-            if (e.target === modal) close();
-        });
-
-        modal.querySelector('#collectionForm').addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const name = nameInput.value.trim();
-
-            if (!name) {
-                (window.ConfirmDialog ? window.ConfirmDialog.alert({ message: 'Collection name is required' }) : window.alert('Collection name is required'));
-                return;
-            }
-
-            try {
-                if (!this.collectionService) {
-                    if (typeof CollectionService !== 'undefined') {
-                        this.collectionService = new CollectionService();
-                    }
-                }
-
-                if (isEdit) {
-                    await this.collectionService.updateCollection(collection.id, {
-                        name: name,
-                        icon: selectedIcon
-                    });
-                    if (typeof Utils !== 'undefined' && Utils.showToast) {
-                        Utils.showToast('Collection updated', 'success');
-                    }
-                } else {
-                    await this.collectionService.createCollection(name, selectedIcon);
-                    if (typeof Utils !== 'undefined' && Utils.showToast) {
-                        Utils.showToast('Collection created', 'success');
-                    }
-                }
-
-                await this.loadCustomCollections();
-                
-                close();
-            } catch (error) {
-                console.error('Error saving collection:', error);
-                (window.ConfirmDialog ? window.ConfirmDialog.alert({ message: error.message || 'Failed to save collection' }) : window.alert(error.message || 'Failed to save collection'));
-            }
-        });
-    }
-
-    setFilter(filter) {
-        this.statusFilter = filter;
-        this.closeCollectionMenu();
-        
-        // Update UI
-        // Clear active from standard items
-        this.elements.sidebarItems.forEach(item => {
-            item.classList.remove('active');
-        });
-        
-        // Clear active from collections
-        if (this.elements.customCollectionsList) {
-            this.elements.customCollectionsList.querySelectorAll('.collection-item').forEach(item => item.classList.remove('active'));
+        } catch (error) {
+            console.warn('Bookmarks: could not cache collections', error);
         }
-
-        if (filter.startsWith('collection:')) {
-            const collectionId = filter.split(':')[1];
-            this.activeCollectionId = collectionId;
-            const collectionItem = this.elements.customCollectionsList.querySelector(`[data-collection-id="${collectionId}"]`);
-            if (collectionItem) collectionItem.classList.add('active');
-            
-            // Show collection menu button
-            if (this.elements.collectionMenuBtn) {
-                this.elements.collectionMenuBtn.style.display = 'flex';
-            }
-            
-            // Set Title
-            const known = this.availableCollections.find(c => c.id === collectionId);
-            if (known && this.elements.pageTitle) {
-                this.elements.pageTitle.textContent = known.name;
-            } else {
-                this.collectionService.getCollection(collectionId).then(col => {
-                    if (this.statusFilter === filter && this.elements.pageTitle) {
-                        this.elements.pageTitle.textContent = col ? col.name : 'Collection';
-                    }
-                });
-            }
-        } else {
-            this.activeCollectionId = null;
-            
-            // Hide collection menu button
-            if (this.elements.collectionMenuBtn) {
-                this.elements.collectionMenuBtn.style.display = 'none';
-            }
-            
-            // Activate standard item
-            this.elements.sidebarItems.forEach(item => {
-                 if (item.dataset.filter === filter) {
-                    item.classList.add('active');
-                }
-            });
-        
-            // Update Title
-            const titleMap = {
-                'all': i18n.get('bookmarks.header.all_bookmarks'),
-                'watching': i18n.get('bookmarks.sidebar.watching'),
-                'watched': i18n.get('bookmarks.sidebar.watched'),
-                'plan_to_watch': i18n.get('bookmarks.sidebar.plan_to_watch'),
-                'favorite': i18n.get('bookmarks.sidebar.favorites')
-            };
-            if (this.elements.pageTitle) {
-                this.elements.pageTitle.textContent = titleMap[filter] || i18n.get('bookmarks.title');
-            }
-        }
-
-        window.FilterChoice?.syncSingleGroup(this.elements.sidebarNav, {
-            value: filter.startsWith('collection:') ? '' : filter,
-            attribute: 'data-filter', selector: '.sidebar-item'
-        });
-        window.FilterChoice?.syncSingleGroup(this.elements.customCollectionsList, {
-            value: filter.startsWith('collection:') ? filter.slice('collection:'.length) : '',
-            attribute: 'data-collection-id', selector: '.collection-item'
-        });
-
-        this.applyFilters();
     }
 
-    async applyFilters() {
-        if (this.awaitingBookmarks) return;
-        const token = ++this.renderToken;
-        let filtered = [];
-
-        // 1. Status/Collection Filter
-        if (this.statusFilter.startsWith('collection:')) {
-            const collectionId = this.statusFilter.split(':')[1];
-            if (this.collectionService) {
-                try {
-                    const known = this.availableCollections.find(c => c.id === collectionId);
-                    const movieIds = known
-                        ? (known.movieIds || [])
-                        : await this.collectionService.getMoviesInCollection(collectionId);
-                    
-                    const collectionMovies = [];
-                    // Create a map for fast lookup of existing bookmarks
-                    const allBookmarksMap = new Map(this.allBookmarks.map(m => [String(m.movieId || m.id || m.kinopoiskId), m]));
-                    const missingIds = [];
-                    
-                    for (const id of movieIds) {
-                        const strId = String(id);
-                        if (allBookmarksMap.has(strId)) {
-                            collectionMovies.push(allBookmarksMap.get(strId));
-                        } else {
-                            missingIds.push(id);
-                        }
-                    }
-
-                    // Fetch missing movies from cache/server
-                    if (missingIds.length > 0) {
-                        try {
-                            const cachedMoviesMap = await this.loadCardMovies(missingIds);
-                            
-                            // Process cached movies
-                            missingIds.forEach(id => {
-                                const movieData = cachedMoviesMap[id];
-                                if (movieData) {
-                                    // Normalize for display
-                                    const normalized = {
-                                        ...movieData,
-                                        movieId: movieData.id || movieData.kinopoiskId,
-                                        // Ensure status is handled if relevant (might be 'viewed' or undefined)
-                                        status: movieData.status || 'unknown' 
-                                    };
-                                    collectionMovies.push(normalized);
-                                }
-                            });
-                        } catch (cacheError) {
-                            console.error('Error fetching cached movies for collection:', cacheError);
-                        }
-                    }
-
-                    filtered = collectionMovies;
-                } catch (e) {
-                    console.error("Error filtering collection", e);
-                    filtered = [];
-                }
-            }
-        } else if (this.statusFilter !== 'all') {
-            filtered = [...this.allBookmarks].filter(item => item.status === this.statusFilter);
-        } else {
-             filtered = [...this.allBookmarks];
-        }
-
-        // 2. Search Filter
-        if (this.searchTerm) {
-            const term = this.searchTerm.toLowerCase();
-            filtered = filtered.filter(item => {
-                const title = (item.movieTitle || item.name || '').toLowerCase();
-                const titleRu = (item.movieTitleRu || '').toLowerCase();
-                return title.includes(term) || titleRu.includes(term);
-            });
-        }
-
-        // 3. Sort
-        const [sortBy, order] = this.currentSort.split('-');
-        filtered.sort((a, b) => {
-            let valA = a[sortBy];
-            let valB = b[sortBy];
-
-            // Date handling
-            if (valA && typeof valA.toDate === 'function') valA = valA.toDate();
-            if (valB && typeof valB.toDate === 'function') valB = valB.toDate();
-            
-            // Text comparison
-            if (typeof valA === 'string') valA = valA.toLowerCase();
-            if (typeof valB === 'string') valB = valB.toLowerCase();
-
-            // Default values
-            if (!valA) valA = 0;
-            if (!valB) valB = 0;
-
-            if (valA < valB) return order === 'asc' ? -1 : 1;
-            if (valA > valB) return order === 'asc' ? 1 : -1;
-            return 0;
-        });
-
-        if (token !== this.renderToken) return;
-        this.renderGrid(filtered, token);
+    wantedIds() {
+        return [...this.bookmarks.keys(), ...this.collections.flatMap(collection => (collection.movieIds || []).map(String))];
     }
 
-    /**
-     * Cached movie data (ratings, posters) for cards, fetched once per visit and
-     * shared by every list. A film being fetched is waited for, not fetched again.
-     */
-    async loadCardMovies(ids) {
-        const wanted = [...new Set(ids.filter(Boolean).map(String))];
-        const missing = wanted.filter(id => !this.cardMovieCache.has(id) && !this.cardMoviePending.has(id));
-        if (missing.length > 0 && this.movieCacheService) {
+    /** Cached film data, fetched once per visit; a film being fetched is waited for. */
+    async loadMovies(ids) {
+        const wanted = [...new Set((ids || []).filter(Boolean).map(String))];
+        const missing = wanted.filter(id => !this.movies.has(id) && !this.moviePending.has(id));
+        if (missing.length && this.movieCacheService?.getBatchCachedMovies) {
             const request = this.movieCacheService.getBatchCachedMovies(missing)
                 .then(found => {
-                    // An empty answer may be a failed request (the service swallows
-                    // errors), so those films stay unknown and are asked for again.
+                    // An empty answer may be a failed request (the service swallows errors).
                     const answered = Object.keys(found || {}).length > 0;
                     for (const id of missing) {
-                        if (found?.[id]) this.cardMovieCache.set(id, found[id]);
-                        else if (answered) this.cardMovieCache.set(id, null);
+                        if (found?.[id]) this.movies.set(id, found[id]);
+                        else if (answered) this.movies.set(id, null);
                     }
                 })
-                .catch(error => console.warn('BookmarksPage: Could not load cached card ratings', error))
-                .finally(() => missing.forEach(id => this.cardMoviePending.delete(id)));
-            missing.forEach(id => this.cardMoviePending.set(id, request));
+                .catch(error => console.warn('Bookmarks: could not load cached films', error))
+                .finally(() => missing.forEach(id => this.moviePending.delete(id)));
+            missing.forEach(id => this.moviePending.set(id, request));
         }
-        await Promise.all(new Set(wanted.map(id => this.cardMoviePending.get(id)).filter(Boolean)));
+        await Promise.all(new Set(wanted.map(id => this.moviePending.get(id)).filter(Boolean)));
         const result = {};
-        for (const id of wanted) {
-            const movie = this.cardMovieCache.get(id);
-            if (movie) result[id] = movie;
-        }
+        for (const id of wanted) if (this.movies.get(id)) result[id] = this.movies.get(id);
+        this.rebuild();
         return result;
     }
 
-    /** Watching progress, read once and dropped when a progress key changes. */
-    loadProgress() {
-        if (!this.progressSnapshot) {
-            this.progressSnapshot = this.progressService
-                ? this.progressService.getAllProgress().catch(error => {
-                    console.warn('BookmarksPage: Could not read watching progress', error);
-                    this.progressSnapshot = null;
-                    return {};
-                })
-                : Promise.resolve({});
-        }
-        return this.progressSnapshot;
+    /** Progress, scores and the calendar snapshot: they only add detail, so they come after. */
+    async loadExtras() {
+        await Promise.all([this.loadProgress(), this.loadRatings(), this.loadCalendar()]);
+        this.rebuild();
+        this.queueRender();
     }
 
-    async renderGrid(movies, token = this.renderToken) {
-        const grid = this.elements.moviesGrid;
-        const movieIds = movies.map(movie => movie.movieId || movie.kinopoiskId).filter(Boolean);
-        const [cachedMovies, allProgress] = await Promise.all([this.loadCardMovies(movieIds), this.loadProgress()]);
-
-        // A later switch already owns the grid; drawing this one would replace it.
-        if (token !== this.renderToken) return;
-
-        // Fetch the other bookmarks in the background so the next switch draws at once.
-        void this.loadCardMovies(this.allBookmarks.map(movie => movie.movieId || movie.kinopoiskId));
-
-        grid.innerHTML = '';
-        // The loader holds the place until there is something to show instead.
-        this.page.showContent();
-
-        if (movies.length === 0) {
-            this.updateEmptyStateText();
-            this.elements.emptyState.style.display = 'flex';
-            this.elements.moviesGrid.style.display = 'none';
-            return;
+    async loadProgress() {
+        try {
+            this.progress = this.progressService ? (await this.progressService.getAllProgress()) || {} : {};
+        } catch (error) {
+            console.warn('Bookmarks: could not read watching progress', error);
+            this.progress = {};
         }
+    }
 
-        this.elements.emptyState.style.display = 'none';
-        this.elements.moviesGrid.style.display = 'grid';
-        this.elements.moviesGrid.classList.add('anime-grid'); // Enable anime-style grid spacing
-
-        const cards = document.createDocumentFragment();
-        movies.forEach(movieData => {
-            const movieId = movieData.movieId || movieData.kinopoiskId;
-            const cachedMovie = cachedMovies[movieId] || cachedMovies[String(movieId)] || cachedMovies[Number(movieId)];
-            // Prepare movie object for card with normalized fields
-            const rawName = movieData.name || movieData.movieTitle || 'Unknown Movie';
-            const cleanName = Utils.cleanTitle(rawName);
-
-            const kpScore = cachedMovie?.kpRating || cachedMovie?.ratingKp || cachedMovie?.ratingKinopoisk 
-                || (typeof cachedMovie?.rating === 'object' ? cachedMovie.rating?.kp : null)
-                || movieData.kpRating || movieData.ratingKp 
-                || (typeof movieData.rating === 'object' ? movieData.rating?.kp : null)
-                || (typeof movieData.rating === 'number' ? movieData.rating : null) || 0;
-
-            const imdbScore = cachedMovie?.imdbRating || cachedMovie?.ratingImdb 
-                || (typeof cachedMovie?.rating === 'object' ? cachedMovie.rating?.imdb : null)
-                || movieData.imdbRating || movieData.ratingImdb 
-                || (typeof movieData.rating === 'object' ? movieData.rating?.imdb : null) || 0;
-            
-            const movieObj = {
-                kinopoiskId: movieId,
-                name: cleanName,
-                originalName: movieData.originalName || movieData.movieTitleOriginal || cachedMovie?.originalName || cachedMovie?.alternativeName || '',
-                year: movieData.year || movieData.releaseYear || cachedMovie?.year || cachedMovie?.releaseYear || '',
-                posterUrl: movieData.posterUrl || movieData.posterPath || cachedMovie?.posterUrl || cachedMovie?.posterPath || cachedMovie?.poster || '',
-                kpRating: Number(kpScore) || 0,
-                imdbRating: Number(imdbScore) || 0,
-                votes: { ...(movieData.votes || {}), ...(cachedMovie?.votes || {}) },
-                genres: (Array.isArray(movieData.genres) && movieData.genres.length > 0) ? movieData.genres : (cachedMovie?.genres || []),
-                description: movieData.description || cachedMovie?.description || ''
-            };
-
-            const cardData = {
-                movieId: movieObj.kinopoiskId,
-                id: movieData.id || movieObj.kinopoiskId, // ensure id is present for keys
-                ...movieData,
-                movie: movieObj, // Explicitly pass movie object
-                // Status for card logic
-                status: movieData.status, // Pass status to card
-                // Boolean flags for toggles
-                isFavorite: movieData.status === 'favorite',
-                isWatching: movieData.status === 'watching',
-                isWatched: movieData.status === 'watched',
-                isInWatchlist: movieData.status === 'plan_to_watch',
-                
-                // Collections
-                availableCollections: this.availableCollections || [],
-                movieCollections: (this.availableCollections || [])
-                    .filter(c => c.movieIds && (c.movieIds.includes(Number(movieObj.kinopoiskId)) || c.movieIds.includes(String(movieObj.kinopoiskId))))
-                    .map(c => c.id)
-            };
-
-            // Determine progress text
-            let progressText = null;
-            if (allProgress && allProgress[movieObj.kinopoiskId]) {
-                const p = allProgress[movieObj.kinopoiskId];
-                const type = movieData.type || movieData.movieType || 'unknown';
-                const isMovie = type === 'movie' || type === 'film';
-                const isSeries = ['tv-series', 'mini-series', 'cartoon', 'animated-series', 'anime', 'tv-show'].includes(type);
-
-                // Helper to format season/episode string
-                const formatSeasonEpisode = () => {
-                    if (!p.season && !p.episode) return null;
-                    const seasonIsNumber = typeof p.season === 'number' || /^\d+$/.test(p.season);
-                    const episodeIsNumber = typeof p.episode === 'number' || /^\d+$/.test(p.episode);
-                    
-                    let label = '';
-                    if (p.season) {
-                        label += seasonIsNumber ? `${p.season} сезон` : p.season;
-                    }
-                    if (p.season && p.episode) label += ', ';
-                    if (p.episode) {
-                        label += episodeIsNumber ? `${p.episode} серия` : p.episode;
-                    }
-                    return label;
-                };
-
-                if (isMovie) {
-                    // For movies: STRICTLY show timestamp if available
-                    if (p.timestamp) {
-                        progressText = this.formatTimestamp(p.timestamp);
-                    }
-                } else if (isSeries) {
-                    // For series: STRICTLY show season/episode
-                    // Ignore timestamp for series unless user specifically wants it (usually they don't)
-                    progressText = formatSeasonEpisode();
-                } else {
-                    // Fallback for unknown types (legacy logic)
-                    // Try season/episode first, then timestamp
-                    const se = formatSeasonEpisode();
-                    if (se) {
-                        progressText = se;
-                    } else if (p.timestamp) {
-                        progressText = this.formatTimestamp(p.timestamp);
-                    }
-                }
+    async loadRatings() {
+        const service = window.firebaseManager?.getRatingService?.();
+        if (!this.uid || !service?.getUserRatingsForMovies) return;
+        try {
+            const found = await service.getUserRatingsForMovies(this.uid, [...this.bookmarks.keys(), ...this.collections.flatMap(c => c.movieIds || [])]);
+            this.ratings.clear();
+            for (const [id, entry] of found || []) {
+                const score = Number(entry?.rating ?? entry);
+                if (score > 0) this.ratings.set(String(id), score);
             }
+        } catch (error) {
+            console.warn('Bookmarks: could not read the user\'s scores', error);
+        }
+    }
 
-            const card = MovieCard.create(cardData, {
-                watchingProgress: progressText,
-                showThreeDotMenu: true,
-                showBookmarkStatus: true,
-                animeStyle: false, // Standard clean card design
-                // Enable status toggles (like in Rated page)
-                showFavorite: true,
-                showWatching: true,
-                showWatched: true,
-                showWatchlist: true,
-                showRemoveFromBookmarks: false, // Disabled as requested, now we have status toggles
-                
-                showAverageRating: false, // User requested KP/IMDb instead of Avg Rating
-                showGenres: false, // User requested short info
-                showDescription: false, // User requested short info
-                // We'll update MovieCard to handle "status" visualization
-                currentStatus: movieData.status,
-                
-                // Pass collections
-                availableCollections: cardData.availableCollections,
-                movieCollections: cardData.movieCollections
+    /** The Calendar's saved snapshot: new episodes and the next air date, nothing else. */
+    async loadCalendar() {
+        if (!this.uid) return;
+        try {
+            const events = await readCalendarEvents({ userId: this.uid });
+            this.calendar = Array.isArray(events) && events.length
+                ? { events, missedEpisodes, nextEvent }
+                : null;
+        } catch (error) {
+            console.warn('Bookmarks: the calendar snapshot is not available', error);
+            this.calendar = null;
+        }
+    }
+
+    /** One-time moves: legacy «Избранное» to a heart, then rated titles to «Просмотрено». */
+    async runMigrations() {
+        const service = this.favoriteService;
+        const uid = this.uid;
+        if (!service || !uid) return;
+        let changed = false;
+        try {
+            changed = (await service.migrateLegacyFavorites(uid)) > 0;
+        } catch (error) {
+            console.warn('Bookmarks: the favourites move did not finish; it runs again next time', error);
+        }
+        try {
+            const moved = await service.migrateRatedToWatched(uid, {
+                loadMovies: ids => this.loadMovies(ids)
             });
+            changed = changed || moved.created > 0 || moved.moved > 0;
+        } catch (error) {
+            console.warn('Bookmarks: the rated-titles move did not finish; it runs again next time', error);
+        }
+        if (changed && uid === this.uid) {
+            await this.loadBookmarks();
+            window.navigation?.updateCounts?.();
+        }
+    }
 
-            cards.appendChild(card);
-
-            // Make the entire card clickable
-            card.style.cursor = 'var(--cursor-pointer, pointer)';
-            card.setAttribute('data-action', 'view-details');
-            card.setAttribute('data-movie-id', cardData.movieId);
+    watchStorage() {
+        if (typeof chrome === 'undefined' || !chrome.storage?.onChanged) return;
+        chrome.storage.onChanged.addListener((changes, area) => {
+            if (area !== 'local' || !this.uid) return;
+            const keys = Object.keys(changes);
+            if (keys.some(key => key.startsWith('watching_progress_'))) {
+                void this.loadProgress().then(() => { this.rebuild(); this.queueRender(); });
+            }
+            if (keys.includes('calendar_snapshot_v2')) {
+                void this.loadCalendar().then(() => this.queueRender());
+            }
+            const bookmarkKey = `${BOOKMARKS_CACHE_KEY_PREFIX}${this.uid}`;
+            const collectionKey = `${COLLECTIONS_CACHE_KEY_PREFIX}${this.uid}`;
+            // A removed cache means another page changed the data.
+            if (changes[bookmarkKey] && changes[bookmarkKey].newValue === undefined) this.scheduleReload('bookmarks');
+            if (changes[collectionKey] && changes[collectionKey].newValue === undefined) this.scheduleReload('collections');
         });
-        grid.appendChild(cards);
+        window.addEventListener('bookmarks:changed', event => {
+            const { movieId, status } = event.detail || {};
+            if (movieId == null) return;
+            if (event.detail?.source === 'rating') this.scheduleReload('bookmarks');
+            else this.applyStatus(movieId, status ?? null);
+        });
     }
 
-
-
-    /**
-     * A signed-out visitor is asked to sign in, an empty collection says so, and
-     * the other lists keep the bookmarks wording.
-     */
-    updateEmptyStateText() {
-        const state = this.elements.emptyState;
-        const title = state?.querySelector('h3');
-        const message = state?.querySelector('p');
-        if (!title || !message || typeof i18n === 'undefined') return;
-        let prefix = 'bookmarks.empty.';
-        if (this.signedOut) prefix = 'bookmarks.empty.signed_out_';
-        else if (this.statusFilter.startsWith('collection:')) prefix = 'bookmarks.empty.collection_';
-        title.textContent = i18n.get(`${prefix}title`);
-        message.textContent = i18n.get(`${prefix}message`);
+    scheduleReload(what) {
+        this.pendingReload = new Set([...(this.pendingReload || []), what]);
+        clearTimeout(this.reloadTimer);
+        this.reloadTimer = setTimeout(() => {
+            const pending = this.pendingReload;
+            this.pendingReload = null;
+            if (pending.has('collections')) void this.loadCollections();
+            if (pending.has('bookmarks')) void this.loadBookmarks();
+        }, 250);
     }
 
-    // Local showLoading/hideLoading removed in favor of this.page (PageStateManager)
-
-    closeCollectionMenu() {
-        if (!this.collectionMenu) return;
-        this.collectionMenu.remove();
-        this.collectionMenu = null;
-        this.elements.collectionMenuBtn?.setAttribute('aria-expanded', 'false');
+    /** Film data for a new bookmark, from the item and the cached film. */
+    movieData(id) {
+        const key = String(id);
+        const item = this.itemById.get(key);
+        const movie = this.movies.get(key) || {};
+        if (!item && !this.movies.get(key)) return null;
+        return {
+            ...movie,
+            movieId: Number(id),
+            name: item?.title || movie.name || '',
+            movieTitle: item?.title || movie.name || '',
+            alternativeName: item?.original || movie.alternativeName || '',
+            posterUrl: item?.poster || movie.posterUrl || '',
+            year: item?.year || movie.year || null,
+            genres: movie.genres || (item?.genre ? [item.genre] : []),
+            type: movie.type || (item?.kind === 'series' ? 'tv-series' : 'movie')
+        };
     }
 
-    toggleCollectionMenuDropdown() {
-        if (this.collectionMenu) {
-            this.closeCollectionMenu();
+    /** Items for every bookmark and every film of a collection. */
+    rebuild() {
+        const items = [];
+        const seen = new Set();
+        const add = (id, bookmark) => {
+            const key = String(id);
+            if (seen.has(key)) return;
+            seen.add(key);
+            const item = Model.toItem(key, bookmark, this.movies.get(key) || null, this.ratings.get(key) || 0);
+            const movie = this.movies.get(key);
+            // The first address that passes the filter: a bookmark may keep a poster on a
+            // host the filter refuses while the cached film has a usable one.
+            const firstSafe = (...values) => values.map(value => PosterUrl.safe(typeof value === 'string' ? value : '')).find(Boolean) || '';
+            item.poster = firstSafe(item.poster, bookmark?.posterPath, bookmark?.posterUrl,
+                movie?.posterUrl, movie?.poster?.url, movie?.poster, movie?.posterPreviewUrl, movie?.poster?.previewUrl);
+            item.backdrop = firstSafe(movie?.backdrop?.url, movie?.backdropUrl, movie?.backdrop);
+            item.imdbFromCard = item.imdb;
+            items.push(item);
+        };
+        for (const [id, bookmark] of this.bookmarks) add(id, bookmark);
+        for (const collection of this.collections) for (const id of collection.movieIds || []) add(id, null);
+        this.items = items;
+        this.itemById = new Map(items.map(item => [item.id, item]));
+    }
+
+    bookmarkedItems() {
+        return this.items.filter(item => item.inBookmarks);
+    }
+
+    // ---------- changes from actions ----------
+
+    applyStatus(id, next) {
+        const key = String(id);
+        const current = this.bookmarks.get(key);
+        if (!next) {
+            this.bookmarks.delete(key);
+        } else if (current) {
+            this.bookmarks.set(key, { ...current, status: next, updatedAt: Date.now() });
+        } else {
+            const data = this.movieData(key) || { movieId: Number(key) };
+            this.bookmarks.set(key, {
+                movieId: Number(key), status: next, isFavorite: false,
+                movieTitle: data.movieTitle || data.name || '', posterPath: data.posterUrl || '',
+                releaseYear: data.year || null, genres: data.genres || [], type: data.type || null,
+                createdAt: Date.now(), updatedAt: Date.now()
+            });
+        }
+        this.afterChange();
+    }
+
+    applyFavorite(id, isFavorite, bookmark) {
+        const key = String(id);
+        const current = this.bookmarks.get(key);
+        if (bookmark) this.bookmarks.set(key, { ...(current || {}), ...FavoriteService.normalizeBookmark(bookmark), updatedAt: Date.now() });
+        else if (current) this.bookmarks.set(key, { ...current, isFavorite, updatedAt: Date.now() });
+        this.afterChange();
+    }
+
+    afterChange() {
+        this.rebuild();
+        this.queueRender();
+        void this.writeBookmarksCache();
+    }
+
+    applyProviderRatings(id, ratings) {
+        const key = String(id);
+        const movie = this.movies.get(key) || {};
+        this.movies.set(key, {
+            ...movie,
+            kpRating: ratings.kpRating > 0 ? ratings.kpRating : movie.kpRating,
+            imdbRating: ratings.imdbRating > 0 ? ratings.imdbRating : movie.imdbRating
+        });
+        this.rebuild();
+        this.queueRender();
+    }
+
+    async confirmRemove(ids) {
+        if (typeof ConfirmDialog === 'undefined') return true;
+        const title = ids.length === 1
+            ? t('bookmarks.remove.one_title', 'Удалить «{title}» из закладок?', { title: this.itemById.get(String(ids[0]))?.title || '' })
+            : plural('bookmarks.remove.many_title', ids.length, { one: 'Удалить {n} тайтл из закладок?', few: 'Удалить {n} тайтла из закладок?', many: 'Удалить {n} тайтлов из закладок?', other: 'Удалить {n} тайтла из закладок?' });
+        return ConfirmDialog.confirm({
+            title,
+            message: t('bookmarks.remove.message', 'Оценки и коллекции останутся.'),
+            confirmLabel: t('confirm_dialog.delete', 'Удалить'),
+            danger: true
+        });
+    }
+
+    // ---------- events ----------
+
+    bindEvents() {
+        let searchTimer = null;
+        this.el.search.addEventListener('input', () => {
+            clearTimeout(searchTimer);
+            searchTimer = setTimeout(() => {
+                this.state.query = this.el.search.value;
+                this.state.limit = Model.PAGE_SIZE;
+                if (this.state.tab === 'collections') this.state.tab = 'all';
+                this.render();
+            }, 120);
+        });
+        this.el.collSearch.addEventListener('input', () => {
+            this.state.collQuery = this.el.collSearch.value;
+            this.render();
+        });
+        this.el.sort.addEventListener('change', () => {
+            this.state.sort = this.el.sort.value;
+            this.state.limit = Model.PAGE_SIZE;
+            this.render();
+        });
+        this.el.collSort.addEventListener('change', () => {
+            this.state.collSort = this.el.collSort.value;
+            this.render();
+        });
+        this.el.random.addEventListener('click', () => this.openRandom());
+
+        this.el.tabs.addEventListener('click', event => {
+            const tab = event.target.closest('[data-tab]')?.dataset.tab;
+            if (tab) this.setTab(tab);
+        });
+        this.el.tabs.addEventListener('keydown', event => this.onTabsKey(event));
+
+        this.el.libBar.addEventListener('click', event => {
+            const kind = event.target.closest('[data-kind]')?.dataset.kind;
+            if (kind) {
+                this.state.kind = kind;
+                this.state.limit = Model.PAGE_SIZE;
+                this.render();
+                return;
+            }
+            const view = event.target.closest('[data-view]')?.dataset.view;
+            if (view) {
+                this.state.view = view;
+                try { localStorage.setItem(VIEW_KEY, view); } catch { /* per-visit only */ }
+                this.render();
+            }
+        });
+        this.el.selectBtn.addEventListener('click', () => (this.state.selecting ? this.endSelection() : this.startSelection()));
+
+        // Every other control carries data-bm-action.
+        document.addEventListener('click', event => this.onAction(event));
+        // In selection mode a click anywhere on a card selects it.
+        this.el.page.addEventListener('click', event => {
+            if (!this.state.selecting) return;
+            const card = event.target.closest('[data-select-id]');
+            if (!card || event.target.closest('[data-bm-action="menu"]')) return;
+            event.preventDefault();
+            event.stopPropagation();
+            this.toggleSelected(card.dataset.selectId);
+        }, true);
+        this.el.page.addEventListener('keydown', event => {
+            if (!this.state.selecting || (event.key !== ' ' && event.key !== 'Enter')) return;
+            const card = event.target.closest('[data-select-id]');
+            if (!card || event.target !== card) return;
+            event.preventDefault();
+            this.toggleSelected(card.dataset.selectId);
+        });
+
+        this.el.popover.addEventListener('toggle', event => {
+            if (event.newState === 'closed') this.onPopoverClosed();
+        });
+        this.el.popover.addEventListener('input', event => {
+            if (!event.target.matches('[data-popover-search]')) return;
+            this.popover.query = event.target.value;
+            this.renderPopover({ keepSearchFocus: true });
+        });
+        this.el.popover.addEventListener('keydown', event => {
+            if (event.key === 'Enter' && event.target.matches('[data-popover-search]')) {
+                event.preventDefault();
+                this.el.popover.querySelector('[data-bm-action="pick-create"], [data-bm-action="pick-toggle"], [data-bm-action="coll-add"]')?.click();
+            }
+        });
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && this.state.selecting && !this.popoverOpen() && !document.querySelector('dialog[open]')) {
+                this.endSelection();
+            }
+        });
+
+        this.observer = 'IntersectionObserver' in window
+            ? new IntersectionObserver(entries => {
+                if (!entries.some(entry => entry.isIntersecting)) return;
+                if (this.state.collectionId) this.state.collLimit += Model.PAGE_SIZE;
+                else this.state.limit += Model.PAGE_SIZE;
+                this.render();
+            }, { rootMargin: '400px' })
+            : null;
+        if (this.observer) {
+            this.observer.observe(this.el.more);
+            this.observer.observe(this.el.collMore);
+        }
+    }
+
+    onTabsKey(event) {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        const tabs = [...this.el.tabs.querySelectorAll('[role="tab"]')];
+        const index = tabs.indexOf(document.activeElement);
+        if (index < 0) return;
+        event.preventDefault();
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+            : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+        tabs[next].focus();
+        this.setTab(tabs[next].dataset.tab);
+    }
+
+    setTab(tab) {
+        this.state.tab = tab;
+        this.state.limit = Model.PAGE_SIZE;
+        if (tab === 'collections') this.endSelection();
+        this.writeAddress();
+        this.render();
+    }
+
+    async onAction(event) {
+        const button = event.target.closest('[data-bm-action]');
+        if (!button) return;
+        const action = button.dataset.bmAction;
+        const id = button.dataset.id || null;
+        switch (action) {
+            case 'sign-in': window.navigation?.showAuthModal?.('login'); break;
+            case 'new-collection': await this.createCollection(); break;
+            case 'open-collection': this.openCollection(id); break;
+            case 'close-collection': this.closeCollection(); break;
+            case 'tab': this.setTab(button.dataset.tab); break;
+            case 'more': this.state.limit += Model.PAGE_SIZE; this.render(); break;
+            case 'coll-more': this.state.collLimit += Model.PAGE_SIZE; this.render(); break;
+            case 'menu': event.preventDefault(); this.openPopover('item', button, id); break;
+            case 'pick': event.preventDefault(); this.openPopover('item', button, id, { focusSearch: true }); break;
+            case 'pick-toggle': await this.toggleInCollection(this.popover.id, button.dataset.collectionId); break;
+            case 'pick-create': await this.createAndAdd(this.popover.id ? [this.popover.id] : [...this.state.selected], this.popover.query); break;
+            case 'popover-close': this.el.popover.hidePopover(); break;
+            case 'collection-menu': this.openPopover('collection', button, this.state.collectionId); break;
+            case 'collection-edit': this.el.popover.hidePopover(); await this.editCollection(); break;
+            case 'collection-delete': this.el.popover.hidePopover(); await this.deleteCollection(); break;
+            case 'add-to-collection': this.openPopover('add', button, this.state.collectionId, { focusSearch: true }); break;
+            case 'coll-add': await this.addToOpenCollection(button.dataset.id); break;
+            case 'play': this.play(id, button.dataset.season, button.dataset.episode); break;
+            case 'bulk-all': this.selectAll(); break;
+            case 'bulk-status': this.openPopover('bulk-status', button, null); break;
+            case 'bulk-set-status': this.el.popover.hidePopover(); await this.bulkStatus(button.dataset.status); break;
+            case 'bulk-collection': this.openPopover('bulk-collection', button, null, { focusSearch: true }); break;
+            case 'bulk-add': await this.bulkAddToCollection(button.dataset.collectionId); break;
+            case 'bulk-remove': await this.bulkRemove(); break;
+            case 'bulk-done': this.endSelection(); break;
+            default: break;
+        }
+    }
+
+    // ---------- render ----------
+
+    queueRender() {
+        if (this.renderQueued) return;
+        this.renderQueued = true;
+        requestAnimationFrame(() => {
+            this.renderQueued = false;
+            this.render();
+        });
+    }
+
+    showLoader() {
+        this.el.loader.hidden = false;
+        this.el.blank.hidden = true;
+        this.el.shelf.hidden = true;
+        this.el.collection.hidden = true;
+    }
+
+    render() {
+        // Before sign-in is known, only a cached copy of the last account paints.
+        if (!this.user && (this.authKnown || !this.cachedUid)) return;
+        if (!this.loaded.bookmarks) return this.showLoader();
+        this.el.loader.hidden = true;
+        const focus = this.focusKey();
+        if (this.state.collectionId) {
+            const collection = this.collections.find(entry => entry.id === this.state.collectionId);
+            if (collection) {
+                this.renderCollection(collection);
+                this.restoreFocus(focus);
+                this.syncPopover();
+                return;
+            }
+            if (this.loaded.collections) {
+                this.state.collectionId = null;
+                this.writeAddress();
+            }
+        }
+        const bookmarked = this.bookmarkedItems();
+        if (!bookmarked.length && !this.collections.length && this.loaded.collections) {
+            this.renderEmpty();
             return;
         }
-
-        // The menu is the button's sibling. It used to be appended inside the
-        // button with a class the styles never open ('show' instead of 'open'), so
-        // it stayed invisible, and a press on an item reached the button first and
-        // removed the menu before the item's click.
-        const dropdown = document.createElement('div');
-        dropdown.className = 'collection-dropdown';
-        dropdown.setAttribute('role', 'menu');
-        dropdown.innerHTML = `
-            <button type="button" class="dropdown-item" role="menuitem" data-action="edit-collection">
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
-                    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
-                </svg>
-                Edit Collection
-            </button>
-            <button type="button" class="dropdown-item delete" role="menuitem" data-action="delete-collection">
-                <svg data-icon="TRASH" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M7 4V3A1 1 0 0 1 8 2H12A1 1 0 0 1 13 3V4H16A1 1 0 0 1 17 5V6A1 1 0 0 1 16 7H4A1 1 0 0 1 3 6V5A1 1 0 0 1 4 4Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 8V15A2 2 0 0 0 7 17H13A2 2 0 0 0 15 15V8M10 10V13"/></svg>
-                Delete Collection
-            </button>
-        `;
-
-        const menuBtn = this.elements.collectionMenuBtn;
-        menuBtn.after(dropdown);
-        this.collectionMenu = dropdown;
-        menuBtn.setAttribute('aria-expanded', 'true');
-        // Read layout once so the opening transition starts from the closed state.
-        // (requestAnimationFrame would not run while the tab is in the background.)
-        void dropdown.offsetHeight;
-        dropdown.classList.add('open');
-
-        dropdown.querySelector('[data-action="edit-collection"]').addEventListener('click', (e) => {
-            e.stopPropagation();
-            this.closeCollectionMenu();
-            this.editActiveCollection();
-        });
-
-        dropdown.querySelector('[data-action="delete-collection"]').addEventListener('click', (e) => {
-            e.stopPropagation();
-            this.closeCollectionMenu();
-            this.deleteActiveCollection();
-        });
+        this.el.blank.hidden = true;
+        this.el.collection.hidden = true;
+        this.el.shelf.hidden = false;
+        this.renderHeader(bookmarked);
+        this.renderContinue();
+        this.renderShelves();
+        this.renderTabs(bookmarked);
+        this.renderLibrary();
+        this.renderBulk();
+        this.restoreFocus(focus);
+        this.syncPopover();
     }
 
-    async editActiveCollection() {
-        if (!this.activeCollectionId) return;
+    /** Which control has focus, so a re-render can give it back. */
+    focusKey() {
+        const active = document.activeElement;
+        if (!active || active === document.body || !this.el.page.contains(active)) return null;
+        if (active.id) return `#${CSS.escape(active.id)}`;
+        const holder = active.closest('[data-focus-id]');
+        const action = active.getAttribute('data-action') || active.getAttribute('data-bm-action');
+        if (holder && action) return `[data-focus-id="${CSS.escape(holder.dataset.focusId)}"] [data-${active.hasAttribute('data-action') ? 'action' : 'bm-action'}="${CSS.escape(action)}"]`;
+        if (holder && active === holder) return `[data-focus-id="${CSS.escape(holder.dataset.focusId)}"]`;
+        return null;
+    }
 
-        const collection = await this.collectionService.getCollection(this.activeCollectionId);
-        if (collection) {
-            this.showCollectionModal(collection);
+    restoreFocus(selector) {
+        if (!selector) return;
+        const target = this.el.page.querySelector(selector);
+        if (target && document.activeElement !== target) target.focus({ preventScroll: true });
+    }
+
+    renderGuest() {
+        this.el.loader.hidden = true;
+        this.el.shelf.hidden = true;
+        this.el.collection.hidden = true;
+        this.el.blank.hidden = false;
+        this.el.bulk.hidden = true;
+        this.el.blank.innerHTML = this.blankHtml('USER',
+            t('bookmarks.guest.title', 'Войдите, чтобы видеть закладки'),
+            t('bookmarks.guest.text', 'Закладки и коллекции хранятся в аккаунте, поэтому одинаковые на всех ваших компьютерах.'),
+            `<button type="button" class="btn btn-primary" data-bm-action="sign-in">${escapeHtml(t('bookmarks.guest.action', 'Войти'))}</button>`,
+            t('bookmarks.title', 'Закладки'));
+    }
+
+    renderEmpty() {
+        this.el.shelf.hidden = true;
+        this.el.collection.hidden = true;
+        this.el.blank.hidden = false;
+        this.el.bulk.hidden = true;
+        this.el.blank.innerHTML = this.blankHtml('BOOKMARK',
+            t('bookmarks.empty.title', 'Здесь будут ваши фильмы и сериалы'),
+            t('bookmarks.empty.text', 'Нажмите закладку на странице фильма: «Смотрю», «Буду смотреть» или «Просмотрено». Сериалы из «Смотрю» появятся наверху с кнопкой «Продолжить».'),
+            `<a class="btn btn-primary" href="../catalog/catalog.html">${escapeHtml(t('bookmarks.empty.catalog', 'Открыть каталог'))}</a>
+             <button type="button" class="btn btn-secondary" data-bm-action="new-collection">${icon('PLUS')}${escapeHtml(t('bookmarks.collections.create', 'Создать коллекцию'))}</button>`,
+            t('bookmarks.title', 'Закладки'));
+    }
+
+    blankHtml(iconName, title, text, actions, heading) {
+        return `<header class="bm-head"><div class="bm-head__text"><h1>${escapeHtml(heading)}</h1></div></header>
+            <div class="empty-state bm-empty">
+                <span class="empty-state-icon">${window.Icons?.[iconName] || ''}</span>
+                <h2 class="empty-state-title">${escapeHtml(title)}</h2>
+                <p class="empty-state-text">${escapeHtml(text)}</p>
+                <div class="bm-empty__actions">${actions}</div>
+            </div>`;
+    }
+
+    renderHeader(bookmarked) {
+        const counts = Model.countItems(bookmarked);
+        const parts = [
+            plural('bookmarks.summary.titles', counts.all, { one: '{n} тайтл', few: '{n} тайтла', many: '{n} тайтлов', other: '{n} тайтла' }),
+            t('bookmarks.summary.watching', '{n} в процессе', { n: counts.watching })
+        ];
+        const fresh = Model.totalNewEpisodes(bookmarked, this.progress, this.calendar);
+        if (fresh > 0) parts.push(plural('bookmarks.summary.new_episodes', fresh, { one: '{n} новая серия ждёт вас', few: '{n} новые серии ждут вас', many: '{n} новых серий ждут вас', other: '{n} новой серии ждут вас' }));
+        this.el.summary.textContent = parts.join(' · ');
+        this.el.random.hidden = counts.plan_to_watch === 0;
+        // With the Фильмы/Сериалы chip on, the pick follows it; nothing of that kind disables it.
+        const empty = counts.plan_to_watch > 0 && Model.randomPool(bookmarked, this.state.kind).length === 0;
+        this.el.random.disabled = empty;
+        if (empty) {
+            this.el.random.title = this.state.kind === 'series'
+                ? t('bookmarks.random_empty_series', 'В «Буду смотреть» нет сериалов')
+                : t('bookmarks.random_empty_movie', 'В «Буду смотреть» нет фильмов');
+        } else {
+            this.el.random.removeAttribute('title');
         }
     }
 
-    async deleteActiveCollection() {
-        if (!this.activeCollectionId) return;
+    renderContinue() {
+        const cards = Model.continueCards(this.items, this.progress, this.calendar);
+        const watchingCount = this.items.filter(item => item.inBookmarks && item.status === 'watching').length;
+        this.el.continueSection.hidden = cards.length === 0;
+        if (!cards.length) return;
+        this.el.continueAll.innerHTML = watchingCount > cards.length
+            ? `<button type="button" class="bm-link" data-bm-action="tab" data-tab="watching">${escapeHtml(t('bookmarks.continue.all', 'Все «Смотрю» · {n}', { n: watchingCount }))}${icon('CHEVRON_RIGHT')}</button>`
+            : '';
+        this.el.continueList.innerHTML = cards.map(card => this.continueCardHtml(card)).join('');
+    }
 
-        const collection = await this.collectionService.getCollection(this.activeCollectionId);
+    continueCardHtml(card) {
+        const { item, progress, variant } = card;
+        let where;
+        let left;
+        if (variant === 'movie' || (item.kind === 'movie')) {
+            where = t('bookmarks.continue.movie', 'Фильм');
+            left = card.leftMin > 0
+                ? t('bookmarks.continue.left_min', 'осталось {n} мин', { n: card.leftMin })
+                : (variant === 'fresh' ? t('bookmarks.continue.not_started', 'Не начато') : '');
+        } else if (variant === 'fresh') {
+            where = t('bookmarks.continue.not_started', 'Не начато');
+            left = card.seasonEpisodes
+                ? plural('bookmarks.continue.season_episodes', card.seasonEpisodes, { one: '{n} серия в сезоне', few: '{n} серии в сезоне', many: '{n} серий в сезоне', other: '{n} серии в сезоне' })
+                : '';
+        } else {
+            where = t('bookmarks.continue.position', '{season} сезон · {episode} серия', { season: progress.season || 1, episode: progress.episode });
+            left = variant === 'done'
+                ? t('bookmarks.continue.season_done', 'Сезон досмотрен')
+                : (card.leftMin > 0 ? t('bookmarks.continue.left_min', 'осталось {n} мин', { n: card.leftMin }) : '');
+        }
+        const next = item.kind === 'series' && card.next ? this.untilText(card.next.airDate) : '';
+        const right = next ? t('bookmarks.continue.next', 'след. серия {when}', { when: next }) : '';
+        const badge = card.newCount > 0
+            ? `<span class="bm-label bm-label--light">${escapeHtml(plural('bookmarks.continue.new', card.newCount, { one: '{n} новая серия', few: '{n} новые серии', many: '{n} новых серий', other: '{n} новой серии' }))}</span>`
+            : '';
+        const fresh = variant === 'fresh';
+        const playLabel = fresh
+            ? t('bookmarks.continue.start_aria', 'Начать «{title}»', { title: item.title })
+            : t('bookmarks.continue.resume_aria', 'Продолжить «{title}»', { title: item.title });
+        const target = Model.playTarget(card);
+        const play = card.play
+            ? `<button type="button" class="bm-play" data-bm-action="play" data-id="${escapeHtml(item.id)}"${target ? ` data-season="${target.season}" data-episode="${target.episode}"` : ''} aria-label="${escapeHtml(playLabel)}">${icon('PLAY', 20)}${fresh && item.kind === 'series' ? `<span>${escapeHtml(t('bookmarks.continue.from_first', 'С 1 серии'))}</span>` : ''}</button>`
+            : '';
+        const art = item.backdrop || item.poster;
+        return `<article class="bm-cont" data-focus-id="cont-${escapeHtml(item.id)}">
+            <div class="bm-cont__art">
+                ${art ? `<img src="${escapeHtml(art)}" alt="" loading="lazy" decoding="async">` : ''}
+                ${badge}
+                <a class="bm-cont__title" href="${detailsUrl(item.id)}"><b class="bm-clamp2">${escapeHtml(item.title)}</b><span>${escapeHtml(where)}</span></a>
+                ${play}
+            </div>
+            <div class="bm-cont__body">
+                <div class="bm-bar" role="presentation"><i style="width:${Math.max(0, Math.min(100, card.pct))}%"></i></div>
+                <div class="bm-cont__row"><span>${escapeHtml(left)}</span><span>${escapeHtml(right)}</span></div>
+            </div>
+        </article>`;
+    }
+
+    untilText(airDate) {
+        const days = Model.daysUntil(airDate);
+        if (days === null) return '';
+        if (days <= 0) return t('bookmarks.until.today', 'сегодня');
+        if (days === 1) return t('bookmarks.until.tomorrow', 'завтра');
+        return plural('bookmarks.until.days', days, { one: 'через {n} день', few: 'через {n} дня', many: 'через {n} дней', other: 'через {n} дня' });
+    }
+
+    /** Opens the film page and its player; a series on the episode «Продолжить» names. */
+    play(id, season, episode) {
+        if (!id) return;
+        const whole = value => /^\d+$/.test(String(value ?? ''));
+        const episodePart = whole(season) && whole(episode) ? `&season=${season}&episode=${episode}` : '';
+        window.location.href = `${detailsUrl(id)}&autoplay=true${episodePart}`;
+    }
+
+    renderShelves() {
+        const show = this.state.tab !== 'collections';
+        this.el.collectionsSection.hidden = !show;
+        if (!show) return;
+        const recent = Model.recentCollections(this.collections);
+        const extra = this.collections.length - recent.length;
+        this.el.collectionsAll.innerHTML = extra > 0
+            ? `<button type="button" class="bm-link" data-bm-action="tab" data-tab="collections">${escapeHtml(t('bookmarks.collections.all', 'Все коллекции · {n}', { n: this.collections.length }))}${icon('CHEVRON_RIGHT')}</button>`
+            : '';
+        this.el.shelves.innerHTML = recent.map(collection => this.shelfHtml(collection)).join('')
+            + (extra > 0 ? `<button type="button" class="bm-shelf bm-shelf--all" data-bm-action="tab" data-tab="collections"><b>${escapeHtml(t('bookmarks.collections.more', 'ещё {n}', { n: extra }))}</b><span>${escapeHtml(t('bookmarks.collections.all_short', 'Все коллекции'))}</span></button>` : '')
+            + `<button type="button" class="bm-shelf bm-shelf--add" data-bm-action="new-collection">${icon('PLUS', 20)}<span>${escapeHtml(t('bookmarks.collections.new', 'Новая коллекция'))}</span></button>`;
+    }
+
+    fanHtml(collection, limit = 3) {
+        const posters = (collection.movieIds || [])
+            .map(id => this.itemById.get(String(id)))
+            .filter(Boolean)
+            .slice(0, limit);
+        if (!posters.length) return `<div class="bm-fan bm-fan--n0"><span class="bm-thumb bm-thumb--empty">${CollectionService.renderIconHtml(collection.icon, { size: 18 })}</span></div>`;
+        return `<div class="bm-fan bm-fan--n${posters.length}">${posters.map(item => this.thumbHtml(item)).join('')}</div>`;
+    }
+
+    thumbHtml(item) {
+        return item.poster
+            ? `<span class="bm-thumb"><img src="${escapeHtml(item.poster)}" alt="" loading="lazy" decoding="async"></span>`
+            : `<span class="bm-thumb bm-thumb--none">${icon('FILM')}</span>`;
+    }
+
+    shelfHtml(collection) {
+        const count = collection.movieIds?.length || 0;
+        const size = count
+            ? plural('bookmarks.summary.titles', count, { one: '{n} тайтл', few: '{n} тайтла', many: '{n} тайтлов', other: '{n} тайтла' })
+            : t('bookmarks.collections.empty', 'пусто');
+        return `<button type="button" class="bm-shelf" data-bm-action="open-collection" data-id="${escapeHtml(collection.id)}" data-focus-id="shelf-${escapeHtml(collection.id)}" title="${escapeHtml(collection.name)}">
+            ${this.fanHtml(collection)}
+            <span class="bm-shelf__text"><b class="bm-clamp2">${escapeHtml(collection.name)}</b><span>${escapeHtml(size)}</span></span>
+        </button>`;
+    }
+
+    renderTabs(bookmarked) {
+        const counts = Model.countItems(bookmarked, this.collections.length);
+        this.el.tabs.querySelectorAll('[data-tab]').forEach(tab => {
+            const selected = tab.dataset.tab === this.state.tab;
+            tab.setAttribute('aria-selected', String(selected));
+            tab.tabIndex = selected ? 0 : -1;
+            const count = tab.querySelector('[data-count]');
+            if (count) count.textContent = String(counts[tab.dataset.tab] ?? 0);
+        });
+    }
+
+    renderLibrary() {
+        const collectionsTab = this.state.tab === 'collections';
+        this.el.libBar.hidden = collectionsTab;
+        this.el.collBar.hidden = !collectionsTab;
+        if (collectionsTab) {
+            this.el.more.hidden = true;
+            this.renderAllCollections();
+            return;
+        }
+        this.el.libBar.querySelectorAll('[data-kind]').forEach(chip => chip.setAttribute('aria-pressed', String(chip.dataset.kind === this.state.kind)));
+        this.el.libBar.querySelectorAll('[data-view]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.view === this.state.view)));
+        this.el.selectBtn.setAttribute('aria-pressed', String(this.state.selecting));
+
+        const items = this.libraryItems();
+        const shown = items.slice(0, this.state.limit);
+        if (!items.length) {
+            const message = this.state.query.trim()
+                ? t('bookmarks.library.no_results', 'По запросу «{query}» ничего нет.', { query: this.state.query.trim() })
+                : t('bookmarks.library.empty_tab', 'В этой вкладке пока пусто.');
+            this.el.list.innerHTML = `<p class="bm-empty-msg">${escapeHtml(message)}</p>`;
+        } else {
+            this.el.list.innerHTML = this.state.view === 'list' ? this.tableHtml(shown) : `<div class="bm-grid">${shown.map(item => this.cardHtml(item)).join('')}</div>`;
+        }
+        this.renderMore(this.el.more, shown.length, items.length, 'more');
+    }
+
+    libraryItems() {
+        const filtered = Model.filterItems(this.bookmarkedItems(), { tab: this.state.tab, kind: this.state.kind, query: this.state.query });
+        return Model.sortItems(filtered, this.state.sort, i18n.currentLocale || 'ru');
+    }
+
+    renderMore(holder, shown, total, action) {
+        holder.hidden = shown >= total;
+        if (holder.hidden) return;
+        holder.innerHTML = `<span>${escapeHtml(t('bookmarks.library.shown', 'Показано {shown} из {total}', { shown, total }))}</span>
+            <button type="button" class="btn btn-secondary btn-sm" data-bm-action="${action}">${escapeHtml(t('bookmarks.library.show_more', 'Показать ещё'))}</button>`;
+    }
+
+    renderAllCollections() {
+        const list = Model.sortCollections(this.collections, this.state.collSort, this.state.collQuery, i18n.currentLocale || 'ru');
+        if (list.length) {
+            this.el.list.innerHTML = `<div class="bm-shelves">${list.map(collection => this.shelfHtml(collection)).join('')}</div>`;
+            return;
+        }
+        const query = this.state.collQuery.trim();
+        this.el.list.innerHTML = this.collections.length && query
+            ? `<p class="bm-empty-msg">${escapeHtml(t('bookmarks.collections.not_found', 'Коллекции «{query}» нет.', { query }))}</p>`
+            : `<p class="bm-empty-msg">${escapeHtml(t('bookmarks.collections.none', 'Коллекций пока нет.'))}</p>`;
+    }
+
+    kindLabel(item) {
+        return item.kind === 'series' ? t('bookmarks.kind.one_series', 'сериал') : t('bookmarks.kind.one_movie', 'фильм');
+    }
+
+    statusLabel(status) {
+        return t(`bookmarks.tabs.${status}`, STATUS_FALLBACK[status] || '');
+    }
+
+    /** The line under a card: a known release for «Буду смотреть», else year, kind, genre. */
+    subLine(item) {
+        if (item.status === 'plan_to_watch' && this.calendar) {
+            let next;
+            try { next = this.calendar.nextEvent(this.calendar.events, item.movieId); } catch { next = null; }
+            const when = next ? this.untilText(next.airDate) : '';
+            if (when) {
+                return item.kind === 'movie'
+                    ? t('bookmarks.card.release', 'выходит {when}', { when })
+                    : t('bookmarks.card.new_season', 'новый сезон {when}', { when });
+            }
+        }
+        return [item.year, this.kindLabel(item), item.genre].filter(Boolean).join(' · ');
+    }
+
+    progressText(item) {
+        const progress = this.progress[item.id] || this.progress[item.movieId];
+        if (item.kind === 'movie') {
+            const { leftMin } = Model.progressShare(progress);
+            return leftMin > 0 ? t('bookmarks.continue.left_min', 'осталось {n} мин', { n: leftMin }) : t('bookmarks.card.not_started', 'не начато');
+        }
+        if (!progress?.episode) return t('bookmarks.card.not_started', 'не начато');
+        return t('bookmarks.continue.position', '{season} сезон · {episode} серия', { season: progress.season || 1, episode: progress.episode });
+    }
+
+    cardHtml(item) {
+        const id = escapeHtml(item.id);
+        const title = escapeHtml(item.title);
+        const selected = this.state.selected.has(item.id);
+        const progress = this.progress[item.id] || this.progress[item.movieId];
+        let overlay = '';
+        if (item.status === 'watching') {
+            const { pct } = Model.progressShare(progress);
+            overlay = `<div class="bm-card__prog"><span>${escapeHtml(this.progressText(item))}</span><div class="bm-bar bm-bar--light"><i style="width:${pct}%"></i></div></div>`;
+        } else if (item.myRating) {
+            overlay = `<span class="bm-card__mine" title="${escapeHtml(t('bookmarks.card.my_rating', 'Моя оценка'))}">${item.myRating}</span>`;
+        }
+        const badge = item.status
+            ? `<span class="bm-card__badge" title="${escapeHtml(this.statusLabel(item.status))}">${icon(STATUS_ICON[item.status])}<span class="bm-sr">${escapeHtml(this.statusLabel(item.status))}</span></span>`
+            : `<span class="bm-label bm-label--dark bm-card__nobm">${escapeHtml(t('bookmarks.card.not_bookmarked', 'не в закладках'))}</span>`;
+        const fav = item.isFavorite
+            ? `<span class="bm-card__fav" title="${escapeHtml(t('bookmarks.tabs.favorite', 'Избранное'))}">${icon('HEART_FILLED')}</span>`
+            : '';
+        const inCollections = Model.collectionsOf(this.collections, item.id).length > 0;
+        const poster = item.poster
+            ? `<img src="${escapeHtml(item.poster)}" alt="" loading="lazy" decoding="async">`
+            : `<span class="bm-poster__none">${icon('FILM', 20)}<span>${title}</span></span>`;
+        const selectAttrs = this.state.selecting
+            ? ` data-select-id="${id}" tabindex="0" role="checkbox" aria-checked="${selected}" aria-label="${title}"`
+            : '';
+        return `<article class="bm-card${selected ? ' is-selected' : ''}" data-focus-id="card-${id}"${selectAttrs}>
+            <div class="bm-card__media">
+                <a class="bm-poster" href="${detailsUrl(item.id)}" tabindex="-1" aria-hidden="true">${poster}</a>
+                ${badge}${fav}${overlay}
+                <div class="bm-quick" role="group" aria-label="${escapeHtml(t('bookmarks.card.quick', 'Быстрые действия'))}">
+                    ${this.quickButtonsHtml(item, inCollections)}
+                </div>
+                <span class="bm-card__check" aria-hidden="true">${selected ? icon('CHECK') : ''}</span>
+            </div>
+            <div class="bm-card__meta">
+                <div class="bm-card__text"><a class="bm-card__title bm-clamp2" href="${detailsUrl(item.id)}">${title}</a><span>${escapeHtml(this.subLine(item))}</span></div>
+                <button type="button" class="btn btn-ghost bm-icon-btn bm-icon-btn--sm" data-bm-action="menu" data-id="${id}" aria-haspopup="dialog" aria-label="${escapeHtml(t('bookmarks.card.actions', 'Действия: {title}', { title: item.title }))}">${icon('MORE')}</button>
+            </div>
+        </article>`;
+    }
+
+    quickButtonsHtml(item, inCollections, { picker = true } = {}) {
+        const id = escapeHtml(item.id);
+        const statuses = Model.STATUSES.map(status => {
+            const on = item.status === status;
+            const label = this.statusLabel(status);
+            return `<button type="button" class="${on ? 'is-on' : ''}" data-action="${STATUS_ACTION[status]}" data-movie-id="${id}" aria-pressed="${on}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">${icon(STATUS_ICON[status])}</button>`;
+        }).join('');
+        const favLabel = t('bookmarks.tabs.favorite', 'Избранное');
+        const pickLabel = escapeHtml(t('bookmarks.card.to_collection', 'В коллекцию'));
+        const pick = picker
+            ? `<button type="button" class="${inCollections ? 'is-on' : ''}" data-bm-action="pick" data-id="${id}" aria-haspopup="dialog" title="${pickLabel}" aria-label="${pickLabel}">${icon('FOLDER')}</button>`
+            : '';
+        return `${statuses}
+            <button type="button" class="${item.isFavorite ? 'is-on' : ''}" data-action="toggle-favorite" data-movie-id="${id}" aria-pressed="${item.isFavorite}" title="${escapeHtml(favLabel)}" aria-label="${escapeHtml(favLabel)}">${icon(item.isFavorite ? 'HEART_FILLED' : 'HEART')}</button>
+            ${pick}`;
+    }
+
+    tableHtml(items) {
+        const head = [
+            t('bookmarks.table.title', 'Название'), t('bookmarks.table.status', 'Статус'), t('bookmarks.table.progress', 'Прогресс / оценка'),
+            t('bookmarks.table.kp', 'Кинопоиск'), t('bookmarks.table.length', 'Длительность'), t('bookmarks.table.collections', 'Коллекции')
+        ].map(label => `<th scope="col">${escapeHtml(label)}</th>`).join('');
+        const rows = items.map(item => {
+            const id = escapeHtml(item.id);
+            const selected = this.state.selected.has(item.id);
+            const collections = Model.collectionsOf(this.collections, item.id);
+            const status = item.status
+                ? `${icon(STATUS_ICON[item.status])}${escapeHtml(this.statusLabel(item.status))}`
+                : '—';
+            const fav = item.isFavorite ? ` · ${icon('HEART_FILLED')}<span class="bm-sr">${escapeHtml(t('bookmarks.tabs.favorite', 'Избранное'))}</span>` : '';
+            let progress = '—';
+            if (item.status === 'watching') {
+                const record = this.progress[item.id] || this.progress[item.movieId];
+                const { pct } = Model.progressShare(record);
+                progress = item.kind === 'movie'
+                    ? `${pct}%`
+                    : (record?.episode ? `${record.season || 1}×${String(record.episode).padStart(2, '0')} · ${pct}%` : t('bookmarks.card.not_started', 'не начато'));
+            } else if (item.myRating) {
+                progress = t('bookmarks.table.my_rating', 'Моя оценка {n}', { n: item.myRating });
+            }
+            const length = item.kind === 'movie' && item.length ? t('bookmarks.table.minutes', '{n} мин', { n: item.length }) : '—';
+            const collectionText = collections.length
+                ? (collections.length > 1
+                    ? t('bookmarks.table.collections_more', '{name} и ещё {n}', { name: collections[0].name, n: collections.length - 1 })
+                    : collections[0].name)
+                : '—';
+            const selectAttrs = this.state.selecting ? ` data-select-id="${id}" tabindex="0" role="checkbox" aria-checked="${selected}" aria-label="${escapeHtml(item.title)}"` : '';
+            return `<tr class="${selected ? 'is-selected' : ''}" data-focus-id="row-${id}" data-kp-card data-movie-id="${id}" data-kp-rating="${item.kp || ''}" data-imdb-rating="${item.imdb || ''}" data-media-type="${item.kind === 'series' ? 'tv' : 'movie'}"${selectAttrs}>
+                <td><div class="bm-tt">${this.thumbHtml(item)}<div><a href="${detailsUrl(item.id)}"><b>${escapeHtml(item.title)}</b></a><span>${escapeHtml([item.original, item.year, this.kindLabel(item)].filter(Boolean).join(' · '))}</span></div></div></td>
+                <td><span class="bm-status">${status}${fav}</span></td>
+                <td class="bm-num">${escapeHtml(progress)}</td>
+                <td class="bm-num">${item.kp ? item.kp.toFixed(1) : '—'}</td>
+                <td class="bm-num">${escapeHtml(length)}</td>
+                <td class="bm-muted">${escapeHtml(collectionText)}</td>
+                <td><button type="button" class="btn btn-ghost bm-icon-btn bm-icon-btn--sm" data-bm-action="menu" data-id="${id}" aria-haspopup="dialog" aria-label="${escapeHtml(t('bookmarks.card.actions', 'Действия: {title}', { title: item.title }))}">${icon('MORE')}</button></td>
+            </tr>`;
+        }).join('');
+        return `<div class="bm-table-wrap"><table class="bm-table"><thead><tr>${head}<th scope="col"><span class="bm-sr">${escapeHtml(t('bookmarks.table.actions', 'Действия'))}</span></th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    }
+
+    // ---------- open collection ----------
+
+    openCollection(id) {
+        if (!id) return;
+        this.endSelection();
+        this.state.collectionId = id;
+        this.state.collLimit = Model.PAGE_SIZE;
+        this.writeAddress();
+        this.render();
+        window.scrollTo({ top: 0 });
+        this.el.collTitle.focus?.();
+    }
+
+    closeCollection() {
+        this.state.collectionId = null;
+        this.writeAddress();
+        this.render();
+        window.scrollTo({ top: 0 });
+    }
+
+    renderCollection(collection) {
+        this.el.blank.hidden = true;
+        this.el.shelf.hidden = true;
+        this.el.collection.hidden = false;
+        this.el.bulk.hidden = true;
+        const items = (collection.movieIds || []).map(id => this.itemById.get(String(id))).filter(Boolean);
+        const watched = items.filter(item => item.status === 'watched').length;
+        const outside = items.filter(item => !item.inBookmarks).length;
+        this.el.collFan.innerHTML = this.fanHtml(collection);
+        this.el.collTitle.textContent = collection.name;
+        this.el.collTitle.tabIndex = -1;
+        document.title = `${collection.name} — ${t('bookmarks.title', 'Закладки')}`;
+        const parts = [
+            plural('bookmarks.summary.titles', items.length, { one: '{n} тайтл', few: '{n} тайтла', many: '{n} тайтлов', other: '{n} тайтла' }),
+            t('bookmarks.collection.watched', '{n} просмотрено', { n: watched })
+        ];
+        if (outside) parts.push(t('bookmarks.collection.outside', '{n} не в закладках', { n: outside }));
+        this.el.collSummary.textContent = parts.join(' · ');
+        const shown = items.slice(0, this.state.collLimit);
+        this.el.collList.innerHTML = items.length
+            ? `<div class="bm-grid">${shown.map(item => this.cardHtml(item)).join('')}</div>`
+            : `<div class="empty-state bm-empty"><span class="empty-state-icon">${window.Icons?.FOLDER || ''}</span>
+                <h2 class="empty-state-title">${escapeHtml(t('bookmarks.collection.empty_title', 'Коллекция пуста'))}</h2>
+                <p class="empty-state-text">${escapeHtml(t('bookmarks.collection.empty_text', 'Добавьте фильмы кнопкой выше или через «В коллекцию» на любой карточке.'))}</p></div>`;
+        this.renderMore(this.el.collMore, shown.length, items.length, 'coll-more');
+    }
+
+    async createCollection() {
+        if (!this.collectionService || !this.user) return;
+        const created = await openCollectionModal({ collectionService: this.collectionService, t });
+        if (!created) return;
+        Utils.showToast(t('bookmarks.toast.collection_created', 'Коллекция создана'), 'success');
+        await this.loadCollections();
+    }
+
+    async editCollection() {
+        const collection = this.collections.find(entry => entry.id === this.state.collectionId);
         if (!collection) return;
+        const saved = await openCollectionModal({ collection, collectionService: this.collectionService, t });
+        if (!saved) return;
+        Utils.showToast(t('bookmarks.toast.collection_saved', 'Коллекция сохранена'), 'success');
+        await this.loadCollections();
+    }
 
+    async deleteCollection() {
+        const collection = this.collections.find(entry => entry.id === this.state.collectionId);
+        if (!collection) return;
         const confirmed = await ConfirmDialog.confirm({
-            title: i18n.get('confirm_dialog.delete_collection_title').replace('{name}', collection.name || ''),
-            message: i18n.get('confirm_dialog.delete_collection_message'),
-            confirmLabel: i18n.get('confirm_dialog.delete'),
+            title: t('confirm_dialog.delete_collection_title', 'Удалить коллекцию «{name}»?').replace('{name}', collection.name || ''),
+            message: t('confirm_dialog.delete_collection_message', 'Фильмы останутся в закладках.'),
+            confirmLabel: t('confirm_dialog.delete', 'Удалить'),
             danger: true
         });
         if (!confirmed) return;
-
         try {
-            await this.collectionService.deleteCollection(this.activeCollectionId);
-            
-            if (typeof Utils !== 'undefined' && Utils.showToast) {
-                Utils.showToast('Collection deleted', 'success');
-            }
-
-            // Reload collections and switch to "All" view
-            await this.loadCustomCollections();
-            this.setFilter('all');
+            await this.collectionService.deleteCollection(collection.id);
+            Utils.showToast(t('bookmarks.toast.collection_deleted', 'Коллекция удалена'), 'success');
+            this.state.collectionId = null;
+            this.writeAddress();
+            await this.loadCollections();
         } catch (error) {
-            console.error('Error deleting collection:', error);
-            (window.ConfirmDialog ? window.ConfirmDialog.alert({ message: 'Failed to delete collection: ' + error.message }) : window.alert('Failed to delete collection: ' + error.message));
+            console.error('Bookmarks: could not delete the collection', error);
+            Utils.showToast(t('bookmarks.toast.collection_error', 'Не удалось изменить коллекцию'), 'error');
         }
     }
-    
-    /**
-     * Format timestamp in seconds to H:MM:SS format
-     */
-    formatTimestamp(seconds) {
-        const hours = Math.floor(seconds / 3600);
-        const minutes = Math.floor((seconds % 3600) / 60);
-        const secs = Math.floor(seconds % 60);
-        return `${hours}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+
+    async addToOpenCollection(movieId) {
+        const collectionId = this.state.collectionId;
+        if (!collectionId || !movieId) return;
+        await this.setInCollection(collectionId, movieId, true);
+        this.renderPopover({ keepSearchFocus: true });
     }
 
+    // ---------- collections of a film ----------
 
+    touchCollection(collectionId, change) {
+        const collection = this.collections.find(entry => entry.id === collectionId);
+        if (!collection) return null;
+        change(collection);
+        collection.updatedAt = Date.now();
+        return collection;
+    }
+
+    async setInCollection(collectionId, movieId, add) {
+        const id = Number(movieId);
+        const collection = this.collections.find(entry => entry.id === collectionId);
+        if (!collection || !Number.isSafeInteger(id)) return false;
+        const before = [...(collection.movieIds || [])];
+        this.touchCollection(collectionId, entry => {
+            entry.movieIds = (entry.movieIds || []).filter(existing => String(existing) !== String(id));
+            if (add) entry.movieIds.push(id);
+        });
+        this.rebuild();
+        this.queueRender();
+        try {
+            if (add) await this.collectionService.addMovieToCollection(collectionId, id);
+            else await this.collectionService.removeMovieFromCollection(collectionId, id);
+        } catch (error) {
+            console.error('Bookmarks: collection write failed', error);
+            collection.movieIds = before;
+            this.rebuild();
+            this.queueRender();
+            Utils.showToast(t('bookmarks.toast.collection_error', 'Не удалось изменить коллекцию'), 'error');
+            return false;
+        }
+        void this.writeCollectionsCache();
+        return true;
+    }
+
+    async toggleInCollection(movieId, collectionId) {
+        const collection = this.collections.find(entry => entry.id === collectionId);
+        if (!collection || !movieId) return;
+        await this.setInCollection(collectionId, movieId, !Model.inCollection(collection, movieId));
+        this.renderPopover({ keepSearchFocus: true });
+    }
+
+    async createAndAdd(movieIds, name) {
+        const clean = String(name || '').trim();
+        if (!clean || !this.collectionService) return;
+        try {
+            const created = await this.collectionService.createCollection(clean);
+            this.collections.push({ ...created, updatedAt: Date.now() });
+            await eachLimited(movieIds, BULK_CONCURRENCY, id => this.setInCollection(created.id, id, true));
+            this.popover.query = '';
+            Utils.showToast(t('bookmarks.toast.collection_created', 'Коллекция создана'), 'success');
+            void this.writeCollectionsCache();
+            this.renderPopover({ keepSearchFocus: true });
+        } catch (error) {
+            console.error('Bookmarks: could not create the collection', error);
+            Utils.showToast(/already exists/i.test(error?.message || '')
+                ? t('bookmarks.collection_modal.duplicate', 'Коллекция с таким названием уже есть')
+                : t('bookmarks.toast.collection_error', 'Не удалось изменить коллекцию'), 'error');
+        }
+    }
+
+    // ---------- popover ----------
+
+    popoverOpen() {
+        try {
+            return this.el.popover.matches(':popover-open');
+        } catch {
+            return false;
+        }
+    }
+
+    openPopover(mode, anchor, id, { focusSearch = false } = {}) {
+        const popover = this.el.popover;
+        if (this.popoverOpen() && this.popover.mode === mode && this.popover.id === id && this.popover.anchor === anchor) {
+            popover.hidePopover();
+            return;
+        }
+        if (this.popoverOpen()) popover.hidePopover();
+        this.popover = { mode, id, query: '', anchor, anchorKey: this.anchorKey(anchor) };
+        this.setAnchor(anchor);
+        this.renderPopover();
+        popover.showPopover();
+        anchor.setAttribute('aria-expanded', 'true');
+        const first = (focusSearch && popover.querySelector('[data-popover-search]')) || popover.querySelector('button, input');
+        first?.focus();
+    }
+
+    anchorKey(anchor) {
+        const holder = anchor.closest('[data-focus-id]');
+        const action = anchor.dataset.bmAction;
+        return holder ? `[data-focus-id="${CSS.escape(holder.dataset.focusId)}"] [data-bm-action="${CSS.escape(action)}"]` : (anchor.id ? `#${CSS.escape(anchor.id)}` : null);
+    }
+
+    setAnchor(anchor) {
+        document.querySelectorAll('.bm-anchor').forEach(element => {
+            element.classList.remove('bm-anchor');
+            element.removeAttribute('aria-expanded');
+        });
+        anchor?.classList.add('bm-anchor');
+    }
+
+    /** After a re-render the anchor is a new element: point the popover at it again. */
+    syncPopover() {
+        if (!this.popoverOpen()) return;
+        const anchor = this.popover.anchorKey ? document.querySelector(this.popover.anchorKey) : null;
+        if (!anchor) {
+            this.el.popover.hidePopover();
+            return;
+        }
+        if (anchor !== this.popover.anchor) {
+            this.popover.anchor = anchor;
+            this.setAnchor(anchor);
+            anchor.setAttribute('aria-expanded', 'true');
+        }
+        this.renderPopover({ keepSearchFocus: true });
+    }
+
+    onPopoverClosed() {
+        const anchor = this.popover.anchor;
+        this.setAnchor(null);
+        const restore = anchor?.isConnected && this.el.popover.contains(document.activeElement);
+        this.popover = { mode: null, id: null, query: '', anchor: null };
+        if (restore || document.activeElement === document.body) anchor?.isConnected && anchor.focus({ preventScroll: true });
+    }
+
+    renderPopover({ keepSearchFocus = false } = {}) {
+        const popover = this.el.popover;
+        const { mode, id } = this.popover;
+        if (!mode) return;
+        const search = popover.querySelector('[data-popover-search]');
+        const hadFocus = keepSearchFocus && search && document.activeElement === search;
+        const caret = hadFocus ? search.selectionStart : null;
+        // A focused row or status button gets focus back after the list is redrawn.
+        const active = popover.contains(document.activeElement) && !hadFocus ? document.activeElement : null;
+        const activeKey = active
+            ? ['data-action', 'data-collection-id', 'data-bm-action'].map(name => (active.hasAttribute(name) ? `[${name}="${CSS.escape(active.getAttribute(name))}"]` : '')).join('')
+            : '';
+
+        let html = '';
+        if (mode === 'item') html = this.itemPopoverHtml(this.itemById.get(String(id)));
+        else if (mode === 'collection') html = this.collectionMenuHtml();
+        else if (mode === 'add') html = this.addPopoverHtml();
+        else if (mode === 'bulk-status') html = this.bulkStatusHtml();
+        else if (mode === 'bulk-collection') html = this.bulkCollectionHtml();
+        popover.innerHTML = html;
+        popover.setAttribute('role', mode === 'collection' || mode === 'bulk-status' ? 'menu' : 'dialog');
+        popover.setAttribute('aria-label', this.popoverLabel());
+
+        if (hadFocus) {
+            const next = popover.querySelector('[data-popover-search]');
+            next?.focus();
+            if (caret != null) next?.setSelectionRange(caret, caret);
+        } else if (activeKey) {
+            popover.querySelector(activeKey)?.focus();
+        }
+    }
+
+    popoverLabel() {
+        const item = this.itemById.get(String(this.popover.id));
+        switch (this.popover.mode) {
+            case 'item': return t('bookmarks.picker.label', 'Действия и коллекции: {title}', { title: item?.title || '' });
+            case 'collection': return t('bookmarks.collection.menu', 'Переименовать, иконка, удалить');
+            case 'add': return t('bookmarks.collection.add', 'Добавить');
+            case 'bulk-status': return t('bookmarks.select.status', 'Перенести в статус');
+            default: return t('bookmarks.select.collection', 'В коллекцию');
+        }
+    }
+
+    searchHtml(placeholder) {
+        return `<label class="bm-search bm-search--popover">
+            <span class="bm-search__icon">${window.Icons?.SEARCH || ''}</span>
+            <input type="search" data-popover-search autocomplete="off" value="${escapeHtml(this.popover.query)}" placeholder="${escapeHtml(placeholder)}" aria-label="${escapeHtml(placeholder)}">
+        </label>`;
+    }
+
+    itemPopoverHtml(item) {
+        if (!item) return '';
+        const { list, canCreate } = Model.pickerList(this.collections, item.id, this.popover.query);
+        const holding = Model.collectionsOf(this.collections, item.id).length;
+        const rows = list.map(collection => {
+            const on = Model.inCollection(collection, item.id);
+            return `<button type="button" class="bm-pick${on ? ' is-on' : ''}" data-bm-action="pick-toggle" data-collection-id="${escapeHtml(collection.id)}" role="checkbox" aria-checked="${on}">
+                <span class="bm-pick__box">${on ? icon('CHECK') : ''}</span><span class="bm-pick__name">${escapeHtml(collection.name)}</span><span class="bm-pick__count">${collection.movieIds?.length || 0}</span>
+            </button>`;
+        }).join('') || `<span class="bm-pick__none">${escapeHtml(this.collections.length ? t('bookmarks.picker.nothing', 'Ничего не найдено') : t('bookmarks.collections.none', 'Коллекций пока нет.'))}</span>`;
+        const footer = holding
+            ? plural('bookmarks.picker.in', holding, { one: 'В {n} коллекции', few: 'В {n} коллекциях', many: 'В {n} коллекциях', other: 'В {n} коллекциях' })
+            : t('bookmarks.picker.in_none', 'Ни в одной коллекции');
+        return `<div class="bm-pop__head"><b class="bm-clamp2">${escapeHtml(item.title)}</b></div>
+            <div class="bm-pop__statuses" role="group" aria-label="${escapeHtml(t('bookmarks.tabs.label', 'Статус'))}" data-focus-id="pop-${escapeHtml(item.id)}">${this.quickButtonsHtml(item, false, { picker: false })}</div>
+            ${this.searchHtml(t('bookmarks.picker.search', 'Найти или создать коллекцию'))}
+            <div class="bm-pick-list">${rows}</div>
+            ${canCreate ? `<button type="button" class="btn btn-secondary btn-sm bm-pick-create" data-bm-action="pick-create">${icon('PLUS')}${escapeHtml(t('bookmarks.picker.create', 'Создать «{name}»', { name: this.popover.query.trim() }))}</button>` : ''}
+            <div class="bm-pop__foot"><span>${escapeHtml(footer)}</span><button type="button" class="btn btn-secondary btn-sm" data-bm-action="popover-close">${escapeHtml(t('bookmarks.picker.done', 'Готово'))}</button></div>`;
+    }
+
+    collectionMenuHtml() {
+        return `<button type="button" class="bm-menu-item" role="menuitem" data-bm-action="collection-edit">${icon('EDIT')}${escapeHtml(t('bookmarks.collection.edit', 'Переименовать и сменить иконку'))}</button>
+            <button type="button" class="bm-menu-item bm-menu-item--danger" role="menuitem" data-bm-action="collection-delete">${icon('TRASH')}${escapeHtml(t('bookmarks.collection.delete', 'Удалить коллекцию'))}</button>`;
+    }
+
+    addPopoverHtml() {
+        const collection = this.collections.find(entry => entry.id === this.state.collectionId);
+        if (!collection) return '';
+        const candidates = Model.sortItems(
+            Model.filterItems(this.bookmarkedItems(), { query: this.popover.query }).filter(item => !Model.inCollection(collection, item.id)),
+            'activity'
+        ).slice(0, 40);
+        const rows = candidates.map(item => `<button type="button" class="bm-pick" data-bm-action="coll-add" data-id="${escapeHtml(item.id)}">
+                ${this.thumbHtml(item)}<span class="bm-pick__name">${escapeHtml(item.title)}</span><span class="bm-pick__count">${escapeHtml(String(item.year || ''))}</span>
+            </button>`).join('')
+            || `<span class="bm-pick__none">${escapeHtml(t('bookmarks.picker.nothing', 'Ничего не найдено'))}</span>`;
+        return `${this.searchHtml(t('bookmarks.collection.add_search', 'Найти в закладках'))}
+            <div class="bm-pick-list">${rows}</div>
+            <div class="bm-pop__foot"><span>${escapeHtml(t('bookmarks.collection.add_hint', 'Из ваших закладок'))}</span><button type="button" class="btn btn-secondary btn-sm" data-bm-action="popover-close">${escapeHtml(t('bookmarks.picker.done', 'Готово'))}</button></div>`;
+    }
+
+    bulkStatusHtml() {
+        return Model.STATUSES.map(status => `<button type="button" class="bm-menu-item" role="menuitem" data-bm-action="bulk-set-status" data-status="${status}">${icon(STATUS_ICON[status])}${escapeHtml(this.statusLabel(status))}</button>`).join('');
+    }
+
+    bulkCollectionHtml() {
+        const query = this.popover.query;
+        const list = Model.sortCollections(this.collections, 'recent', query);
+        const canCreate = Boolean(Model.searchKey(query)) && !this.collections.some(collection => Model.searchKey(collection.name) === Model.searchKey(query));
+        const selected = [...this.state.selected];
+        const rows = list.map(collection => {
+            const holding = selected.filter(id => Model.inCollection(collection, id)).length;
+            const state = holding === 0 ? 'false' : holding === selected.length ? 'true' : 'mixed';
+            return `<button type="button" class="bm-pick${state === 'true' ? ' is-on' : ''}" data-bm-action="bulk-add" data-collection-id="${escapeHtml(collection.id)}">
+                <span class="bm-pick__box">${state === 'true' ? icon('CHECK') : state === 'mixed' ? icon('MINUS') : ''}</span><span class="bm-pick__name">${escapeHtml(collection.name)}</span><span class="bm-pick__count">${collection.movieIds?.length || 0}</span>
+            </button>`;
+        }).join('') || `<span class="bm-pick__none">${escapeHtml(t('bookmarks.picker.nothing', 'Ничего не найдено'))}</span>`;
+        return `${this.searchHtml(t('bookmarks.picker.search', 'Найти или создать коллекцию'))}
+            <div class="bm-pick-list">${rows}</div>
+            ${canCreate ? `<button type="button" class="btn btn-secondary btn-sm bm-pick-create" data-bm-action="pick-create">${icon('PLUS')}${escapeHtml(t('bookmarks.picker.create', 'Создать «{name}»', { name: query.trim() }))}</button>` : ''}
+            <div class="bm-pop__foot"><span>${escapeHtml(t('bookmarks.select.add_hint', 'Добавит все выбранные'))}</span><button type="button" class="btn btn-secondary btn-sm" data-bm-action="popover-close">${escapeHtml(t('bookmarks.picker.done', 'Готово'))}</button></div>`;
+    }
+
+    // ---------- selection ----------
+
+    startSelection() {
+        this.state.selecting = true;
+        this.state.selected.clear();
+        document.body.classList.add('bm-selecting');
+        this.render();
+    }
+
+    endSelection() {
+        if (!this.state.selecting) return;
+        this.state.selecting = false;
+        this.state.selected.clear();
+        document.body.classList.remove('bm-selecting');
+        if (this.el?.bulk) this.el.bulk.hidden = true;
+        if (this.el) this.queueRender();
+    }
+
+    toggleSelected(id) {
+        if (this.state.selected.has(id)) this.state.selected.delete(id);
+        else this.state.selected.add(id);
+        this.render();
+    }
+
+    selectAll() {
+        const items = this.libraryItems();
+        const allSelected = items.every(item => this.state.selected.has(item.id));
+        if (allSelected) this.state.selected.clear();
+        else items.forEach(item => this.state.selected.add(item.id));
+        this.render();
+    }
+
+    renderBulk() {
+        const bulk = this.el.bulk;
+        bulk.hidden = !this.state.selecting || this.state.tab === 'collections';
+        if (bulk.hidden) return;
+        const count = this.state.selected.size;
+        this.el.bulkCount.textContent = t('bookmarks.select.count', 'Выбрано {n}', { n: count });
+        bulk.querySelectorAll('[data-bm-action="bulk-status"], [data-bm-action="bulk-collection"], [data-bm-action="bulk-remove"]').forEach(button => { button.disabled = count === 0; });
+    }
+
+    async bulkStatus(status) {
+        const ids = [...this.state.selected];
+        if (!ids.length || !this.uid) return;
+        const service = this.favoriteService;
+        let failed = 0;
+        await eachLimited(ids, BULK_CONCURRENCY, async id => {
+            const current = this.bookmarks.get(id);
+            if (current?.status === status) return;
+            try {
+                if (current) await service.updateStatus(this.uid, id, status);
+                else await service.addToFavorites(this.uid, this.movieData(id) || { movieId: Number(id) }, status);
+                this.applyStatus(id, status);
+            } catch (error) {
+                failed++;
+                console.error('Bookmarks: bulk status failed', id, error);
+            }
+        });
+        this.bulkToast(ids.length - failed, failed, t('bookmarks.toast.bulk_moved', 'Перенесено: {n}'));
+        window.navigation?.updateCounts?.();
+    }
+
+    async bulkAddToCollection(collectionId) {
+        const ids = [...this.state.selected];
+        const collection = this.collections.find(entry => entry.id === collectionId);
+        if (!collection || !ids.length) return;
+        const missing = ids.filter(id => !Model.inCollection(collection, id));
+        await eachLimited(missing, BULK_CONCURRENCY, id => this.setInCollection(collectionId, id, true));
+        Utils.showToast(t('bookmarks.toast.bulk_added', 'Добавлено в «{name}»', { name: collection.name }), 'success');
+        this.renderPopover({ keepSearchFocus: true });
+    }
+
+    async bulkRemove() {
+        const ids = [...this.state.selected].filter(id => this.bookmarks.has(id));
+        if (!ids.length || !(await this.confirmRemove(ids))) return;
+        let failed = 0;
+        await eachLimited(ids, BULK_CONCURRENCY, async id => {
+            try {
+                await this.favoriteService.removeFromFavorites(this.uid, id);
+                this.state.selected.delete(id);
+                this.applyStatus(id, null);
+            } catch (error) {
+                failed++;
+                console.error('Bookmarks: bulk remove failed', id, error);
+            }
+        });
+        this.bulkToast(ids.length - failed, failed, t('bookmarks.toast.bulk_removed', 'Удалено: {n}'));
+        window.navigation?.updateCounts?.();
+    }
+
+    bulkToast(done, failed, message) {
+        if (failed) Utils.showToast(t('bookmarks.toast.bulk_partial', 'Готово {done}, не удалось {failed}', { done, failed }), 'warning');
+        else Utils.showToast(message.replace('{n}', String(done)), 'success');
+    }
+
+    // ---------- «Что посмотреть?» ----------
+
+    openRandom() {
+        let last = null;
+        try { last = sessionStorage.getItem(RANDOM_LAST_KEY); } catch { /* no repeat check */ }
+        const pick = Model.pickRandom(this.items, { kind: this.state.kind, exclude: last });
+        if (!pick) return;
+        try { sessionStorage.setItem(RANDOM_LAST_KEY, pick.id); } catch { /* per click only */ }
+        // Same tab, like a card link.
+        window.location.href = detailsUrl(pick.id);
+    }
 }
 
-// Initialize
 document.addEventListener('DOMContentLoaded', () => {
-    window.bookmarksPage = new BookmarksPageManager();
+    const page = new BookmarksPage();
+    window.bookmarksPage = page;
+    page.init().catch(error => {
+        console.error('Bookmarks: the page could not start', error);
+        page.el?.loader && (page.el.loader.hidden = true);
+    });
 });
+
+export { BookmarksPage };

@@ -19,7 +19,11 @@ class PosterUrl {
                 'image.tmdb.org': '/t/p/',
                 'image.openmoviedb.com': '/'
             };
-            const prefix = Object.prototype.hasOwnProperty.call(paths, host) ? paths[host] : null;
+            // Kinopoisk also serves its posters from per-client Yandex CDN hosts,
+            // e.g. https://cdnrrviubnyuntopbez5.svc.cdn.yandex.net/get-kinopoisk-image/….
+            const prefix = Object.prototype.hasOwnProperty.call(paths, host)
+                ? paths[host]
+                : (/^[a-z0-9-]+\.svc\.cdn\.yandex\.net$/.test(host) ? '/get-kinopoisk-image/' : null);
             if (!prefix || url.username || url.password || url.port) return '';
             // URL.port hides default ports; reject explicit ports as well.
             const authority = input.replace(/^(?:https?:)?\/\//i, '').split(/[/?#]/, 1)[0];

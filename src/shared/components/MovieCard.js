@@ -25,19 +25,21 @@ class MovieCard {
         return '<svg data-icon="FOLDER" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 9V6A2 2 0 0 1 4 4H7.6A2 2 0 0 1 9 4.6L10.4 6H16A2 2 0 0 1 18 8V9Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9V14A2 2 0 0 0 5 16H15A2 2 0 0 0 17 14V9"/></svg>';
     }
 
+    /** «Избранное»: a heart on top of any status, not a status of its own (`isFavorite`). */
+    static FAVORITE_MENU_ITEM = {
+        action: 'toggle-favorite',
+        attribute: 'data-is-favorite',
+        labels: ['movie_card.remove_favorite', 'movie_card.add_favorite'],
+        icon: '<svg data-icon="HEART" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 16.6L4.2 10.8A3.9 3.9 0 0 1 9.7 5.3L10 5.6L10.3 5.3A3.9 3.9 0 0 1 15.8 10.8Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 5.6L10 16.6L15.8 10.8C17.13 9.25 17.04 6.94 15.6 5.5C14.16 4.06 11.85 3.97 10.3 5.3L10 5.6Z"/></svg>',
+        activeIcon: '<svg data-icon="HEART_FILLED" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 16.6L4.2 10.8A3.9 3.9 0 0 1 9.7 5.3L10 5.6L10.3 5.3A3.9 3.9 0 0 1 15.8 10.8Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 16.6L4.2 10.8A3.9 3.9 0 0 1 9.7 5.3L10 5.6L10.3 5.3A3.9 3.9 0 0 1 15.8 10.8Z"/></svg>'
+    };
+
     /**
-     * The four bookmark statuses in the card menu, keyed by the stored status value.
+     * The three bookmark statuses in the card menu, keyed by the stored status value.
      * A film has at most one of them; `statusMenuItemHtml` draws an item and
      * `setStatusButtons` repaints a rendered card, so both always agree.
      */
     static STATUS_MENU_ITEMS = {
-        favorite: {
-            action: 'toggle-favorite',
-            attribute: 'data-is-favorite',
-            labels: ['movie_card.remove_favorite', 'movie_card.add_favorite'],
-            icon: '<svg data-icon="HEART" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 16.6L4.2 10.8A3.9 3.9 0 0 1 9.7 5.3L10 5.6L10.3 5.3A3.9 3.9 0 0 1 15.8 10.8Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 5.6L10 16.6L15.8 10.8C17.13 9.25 17.04 6.94 15.6 5.5C14.16 4.06 11.85 3.97 10.3 5.3L10 5.6Z"/></svg>',
-            activeIcon: '<svg data-icon="HEART_FILLED" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 16.6L4.2 10.8A3.9 3.9 0 0 1 9.7 5.3L10 5.6L10.3 5.3A3.9 3.9 0 0 1 15.8 10.8Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 16.6L4.2 10.8A3.9 3.9 0 0 1 9.7 5.3L10 5.6L10.3 5.3A3.9 3.9 0 0 1 15.8 10.8Z"/></svg>'
-        },
         watching: {
             action: 'toggle-watching',
             attribute: 'data-is-watching',
@@ -64,19 +66,24 @@ class MovieCard {
     static ACTIVE_STATUS_BACKGROUND = '#c0c0c0';
     static ACTIVE_STATUS_COLOR = '#000';
 
+    /** A status item or, for `favorite`, the heart item. */
+    static menuItem(key) {
+        return key === 'favorite' ? MovieCard.FAVORITE_MENU_ITEM : MovieCard.STATUS_MENU_ITEMS[key];
+    }
+
     static statusIconHtml(status, isActive) {
-        const item = MovieCard.STATUS_MENU_ITEMS[status];
+        const item = MovieCard.menuItem(status);
         return isActive ? item.activeIcon : item.icon;
     }
 
     static statusLabel(status, isActive) {
-        const item = MovieCard.STATUS_MENU_ITEMS[status];
+        const item = MovieCard.menuItem(status);
         return window.i18n?.get(item.labels[isActive ? 0 : 1]) || '';
     }
 
-    /** One status item of the card menu (favorite, watching, watched or plan to watch). */
+    /** One item of the card menu: the heart (`favorite`) or a status (watching, watched, plan to watch). */
     static statusMenuItemHtml(status, isActive, { movieId = '', ratingId } = {}) {
-        const item = MovieCard.STATUS_MENU_ITEMS[status];
+        const item = MovieCard.menuItem(status);
         const active = Boolean(isActive);
         const ratingAttribute = ratingId === undefined ? '' : ` data-rating-id="${MovieCard.escapeHtml(ratingId || '')}"`;
         const activeStyle = active
@@ -91,24 +98,37 @@ class MovieCard {
                             </button>`;
     }
 
-    /** Repaints every status item inside `root` (a card) for the given status, or none for null. */
+    /** Paints one menu item (status or heart) as on or off. */
+    static paintMenuButton(button, key, isActive) {
+        const item = MovieCard.menuItem(key);
+        button.setAttribute(item.attribute, String(isActive));
+        button.style.backgroundColor = isActive ? MovieCard.ACTIVE_STATUS_BACKGROUND : '';
+        button.style.color = isActive ? MovieCard.ACTIVE_STATUS_COLOR : '';
+        const icon = button.querySelector('.mc-menu-item-icon');
+        if (icon) icon.innerHTML = MovieCard.statusIconHtml(key, isActive);
+        const text = button.querySelector('.mc-menu-item-text');
+        if (text) {
+            text.textContent = MovieCard.statusLabel(key, isActive);
+            text.style.fontWeight = isActive ? '500' : '';
+        }
+    }
+
+    /** Repaints every status item inside `root` (a card) for the given status, or none for null. The heart is left alone. */
     static setStatusButtons(root, status) {
         if (!root?.querySelectorAll) return;
         for (const [value, item] of Object.entries(MovieCard.STATUS_MENU_ITEMS)) {
             root.querySelectorAll(`[data-action="${item.action}"]`).forEach(button => {
-                const isActive = value === status;
-                button.setAttribute(item.attribute, String(isActive));
-                button.style.backgroundColor = isActive ? MovieCard.ACTIVE_STATUS_BACKGROUND : '';
-                button.style.color = isActive ? MovieCard.ACTIVE_STATUS_COLOR : '';
-                const icon = button.querySelector('.mc-menu-item-icon');
-                if (icon) icon.innerHTML = MovieCard.statusIconHtml(value, isActive);
-                const text = button.querySelector('.mc-menu-item-text');
-                if (text) {
-                    text.textContent = MovieCard.statusLabel(value, isActive);
-                    text.style.fontWeight = isActive ? '500' : '';
-                }
+                MovieCard.paintMenuButton(button, value, value === status);
             });
         }
+    }
+
+    /** Repaints the heart items inside `root`. */
+    static setFavoriteButton(root, isFavorite) {
+        if (!root?.querySelectorAll) return;
+        root.querySelectorAll(`[data-action="${MovieCard.FAVORITE_MENU_ITEM.action}"]`).forEach(button => {
+            MovieCard.paintMenuButton(button, 'favorite', Boolean(isFavorite));
+        });
     }
 
     /** The status a rendered card shows, or null when none of its status items is on. */
@@ -118,6 +138,12 @@ class MovieCard {
             if (root.querySelector(`[data-action="${item.action}"][${item.attribute}="true"]`)) return value;
         }
         return null;
+    }
+
+    /** Whether a rendered card shows the heart on. */
+    static favoriteFromCard(root) {
+        const item = MovieCard.FAVORITE_MENU_ITEM;
+        return Boolean(root?.querySelector?.(`[data-action="${item.action}"][${item.attribute}="true"]`));
     }
 
     static COLLECTION_CHECK_HTML = '<span class="mc-collection-check" style="margin-left: auto; font-weight: bold; color: var(--accent-color, #4CAF50);"><svg data-icon="CHECK" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10.6L8 14.6L16 5.4"/></svg></span>';

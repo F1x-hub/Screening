@@ -10,8 +10,14 @@ try {
     importScripts('../shared/services/ExternalRatingSync.js');
     importScripts('../shared/services/player/HdrezkaProtocol.js');
     importScripts('../shared/services/player/HdrezkaSessionService.js');
+    importScripts('calendarReminders.js');
 } catch (e) {
     console.error('Failed to import scripts:', e);
+}
+
+// Calendar reminders: one daily alarm and a notification on the release day.
+if (typeof CalendarReminders !== 'undefined') {
+    CalendarReminders.register(chrome);
 }
 
 // Hidden HTML discovery is separate from the closed CDN resolver. Only the

@@ -29,24 +29,32 @@
     <!-- Navigation will be inserted here by Navigation.js -->
 
     <main class="calendar-root">
-        <div class="calendar-header">
-            <h1 class="calendar-title">
-                <span data-i18n="calendar.title">Календарь</span>
-                <span class="calendar-total-badge" id="calendarTotal"></span>
-            </h1>
-            <p class="calendar-subtitle" data-i18n="calendar.subtitle">Ближайшие серии и премьеры из списков «Смотрю» и «Буду смотреть»</p>
-        </div>
-
-        <div id="calendarContent" class="calendar-months" aria-busy="true">
-            <div class="calendar-loading" id="calendarLoading" role="status" data-i18n="[aria-label]calendar.loading_label" aria-label="Загрузка календаря">
-                <div class="skeleton-month"></div>
-                <div class="skeleton-month"></div>
-                <div class="skeleton-month"></div>
+        <header class="cal-head">
+            <div class="cal-head-text">
+                <h1 class="cal-title" data-i18n="calendar.title">Календарь</h1>
+                <p class="cal-subtitle" id="calendarSubtitle" data-i18n="calendar.subtitle">Ближайшие серии и премьеры из списков «Смотрю» и «Буду смотреть»</p>
             </div>
+            <div class="cal-seg" role="group" id="calendarViewSwitch" data-i18n="[aria-label]calendar.view_label" aria-label="Вид календаря" hidden>
+                <button type="button" data-view="agenda" aria-pressed="true"><span class="cal-icon" data-cal-icon="LIST" aria-hidden="true"></span><span data-i18n="calendar.view_agenda">Лента</span></button>
+                <button type="button" data-view="month" aria-pressed="false"><span class="cal-icon" data-cal-icon="GRID" aria-hidden="true"></span><span data-i18n="calendar.view_month">Месяц</span></button>
+            </div>
+        </header>
+
+        <div class="cal-status-slot" id="calendarStatus"></div>
+
+        <div class="cal-filters" role="group" id="calendarFilters" data-i18n="[aria-label]calendar.filter_label" aria-label="Что показывать" hidden>
+            <button type="button" class="cal-chip" data-kind="all" aria-pressed="true" data-i18n="calendar.filter_all">Всё</button>
+            <button type="button" class="cal-chip" data-kind="series" aria-pressed="false" data-i18n="calendar.filter_series">Серии</button>
+            <button type="button" class="cal-chip" data-kind="movie" aria-pressed="false" data-i18n="calendar.filter_movies">Фильмы</button>
+            <button type="button" class="cal-chip" id="calendarOnlyWatching" aria-pressed="false"><span class="cal-icon" data-cal-icon="EYE" aria-hidden="true"></span><span data-i18n="calendar.only_watching">Только «Смотрю»</span></button>
         </div>
 
-        <div class="calendar-section" id="newsSection" style="display: none;">
-            <h2 class="calendar-section-title" data-i18n="calendar.news_title">Новости</h2>
+        <div id="calendarContent" class="cal-content" aria-busy="true">
+            <div class="cal-loading" role="status" data-i18n="[aria-label]calendar.loading_label" aria-label="Загрузка календаря">
+                <div class="cal-skeleton cal-skeleton--week"></div>
+                <div class="cal-skeleton"></div>
+                <div class="cal-skeleton"></div>
+            </div>
         </div>
     </main>
 

@@ -731,9 +731,11 @@ async function loadMine() {
         const favorites = await new FavoriteService(firebaseManager).getFavorites(state.uid, 'all', 'createdAt', 'desc', { throwOnError: true });
         state.context = Service.buildMineContext({ favorites, settings: state.settings });
         const allLists = { mine: { lists: { plan_to_watch: true, watching: true, favorite: true, watched: true } } };
+        // «Избранное» is the heart (`isFavorite`), not a status of its own.
+        const inList = (entry, status) => (status === 'favorite' ? entry.isFavorite === true : entry.status === status);
         state.listContexts = LIST_ORDER.map(status => ({
             status,
-            context: Service.buildMineContext({ favorites: favorites.filter(entry => entry.status === status), settings: allLists })
+            context: Service.buildMineContext({ favorites: favorites.filter(entry => inList(entry, status)), settings: allLists })
         }));
         if (state.phase === 'ready') render();
     } catch (error) {

@@ -82,8 +82,10 @@ assert.match(settingsHandler, /sender\.id !== chrome\.runtime\.id/);
 
 // Page escapers feed attribute values (alt=, title=, aria-label=), so they must escape quotes.
 // The textContent/innerHTML trick does not, and a display name with `"` broke out of alt="".
-for (const file of ['src/pages/search/search.js', 'src/pages/bookmarks/bookmarks.js',
-    'src/shared/components/Navigation.js']) {
+// Bookmarks escapes through a module-level helper that delegates the same way.
+assert.match(read('src/pages/bookmarks/bookmarks.js'), /\nconst escapeHtml = text => Utils\.escapeHtml\(String\(text \?\? ''\)\);/,
+    'src/pages/bookmarks/bookmarks.js: escapeHtml delegates to Utils');
+for (const file of ['src/pages/search/search.js', 'src/shared/components/Navigation.js']) {
     const escaper = read(file).match(/\n {4}escapeHtml\(text\) \{[\s\S]*?\n {4}\}/);
     assert.ok(escaper, `${file}: escapeHtml method`);
     assert.doesNotMatch(escaper[0], /textContent/, `${file}: escapeHtml must be quote-safe`);

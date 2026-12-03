@@ -8,6 +8,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { JSDOM } = require('jsdom');
 
 const root = path.resolve(__dirname, '..');
@@ -76,17 +77,26 @@ function checkRendering() {
     }
 }
 
-function loadBookmarksManager(window) {
-    const addListener = window.document.addEventListener;
-    window.document.addEventListener = function (type, listener, options) {
-        if (type !== 'DOMContentLoaded') addListener.call(this, type, listener, options);
+let openCollectionModal;
+
+/** The Bookmarks collection dialog (an ES module) bound to this window. */
+async function loadCollectionModal(window) {
+    // JSDOM has no modal dialogs.
+    window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+    window.HTMLDialogElement.prototype.close = function () {
+        this.removeAttribute('open');
+        this.dispatchEvent(new window.Event('close'));
     };
-    try {
-        window.eval(`${read('src/pages/bookmarks/bookmarks.js').replace(/^import .*;\r?\n/gm, '')}\nwindow.TestManager = BookmarksPageManager;`);
-    } finally {
-        window.document.addEventListener = addListener;
+    Object.assign(globalThis, {
+        window,
+        document: window.document,
+        Utils: window.Utils,
+        CollectionService: window.CollectionService
+    });
+    if (!openCollectionModal) {
+        ({ openCollectionModal } = await import(pathToFileURL(path.join(root, 'src/pages/bookmarks/collectionModal.js')).href));
     }
-    return window.TestManager;
+    return openCollectionModal;
 }
 
 async function settle(window) {
@@ -95,21 +105,20 @@ async function settle(window) {
 
 async function openPicker(collection) {
     const window = openWindow();
-    const Manager = loadBookmarksManager(window);
+    const open = await loadCollectionModal(window);
     const saved = [];
-    const page = {
-        escapeHtml: Manager.prototype.escapeHtml,
-        loadCustomCollections: async () => {},
+    void open({
+        collection,
+        t: (key, fallback) => fallback,
         collectionService: {
             createCollection: async (name, icon) => saved.push({ name, icon }),
             updateCollection: async (id, updates) => saved.push({ id, ...updates })
         }
-    };
-    Manager.prototype.showCollectionModal.call(page, collection);
+    });
     await settle(window);
-    const modal = window.document.querySelector('.collection-modal-overlay');
+    const modal = window.document.querySelector('dialog.bm-dialog');
     const submit = async () => {
-        modal.querySelector('#collectionForm').dispatchEvent(new window.Event('submit', { cancelable: true }));
+        modal.querySelector('form').dispatchEvent(new window.Event('submit', { cancelable: true }));
         await settle(window);
     };
     return { window, modal, saved, submit };
@@ -118,10 +127,10 @@ async function openPicker(collection) {
 async function checkPickerSavesWholeIcon() {
     const { window, modal, saved, submit } = await openPicker(null);
     try {
-        const buttons = [...modal.querySelectorAll('.emoji-icon-btn')];
+        const buttons = [...modal.querySelectorAll('.bm-icon-choice:not(.bm-icon-choice--tile)')];
         assert.ok(buttons.length > 2, 'The picker shows the default icons');
         buttons[1].click();
-        modal.querySelector('#collectionNameInput').value = 'Дюна';
+        modal.querySelector('input[name="name"]').value = 'Дюна';
         await submit();
         assert.equal(saved.length, 1, 'Create saves once');
         assert.match(saved[0].icon, /^<svg data-icon="MUSIC_CARD" viewBox="0 0 20 20" fill="none"><path .*<.svg>$/, 'The whole chosen SVG is saved');
@@ -156,9 +165,9 @@ async function checkPickerSavesFranchiseIcon() {
     const { window, modal, saved, submit } = await openPicker(null);
     try {
         const icons = window.CollectionIcons.FRANCHISE_ICONS;
-        const buttons = [...modal.querySelectorAll('.franchise-icon-btn')];
+        const buttons = [...modal.querySelectorAll('.bm-icon-choice--tile')];
         assert.equal(buttons.length, icons.length, 'The picker shows every franchise icon');
-        const text = modal.querySelector('#iconsGrid').textContent;
+        const text = modal.querySelector('.bm-icons').textContent;
         for (const group of window.CollectionIcons.GROUPS) {
             assert.ok(text.includes(`Франшизы · ${group.label}`), `The ${group.label} section has a heading`);
         }
@@ -166,7 +175,7 @@ async function checkPickerSavesFranchiseIcon() {
         const dune = icons.findIndex(icon => icon.id === 'sandworm');
         assert.equal(buttons[dune].getAttribute('title'), 'Дюна', 'A franchise icon is named on hover');
         buttons[dune].click();
-        modal.querySelector('#collectionNameInput').value = 'Дюна';
+        modal.querySelector('input[name="name"]').value = 'Дюна';
         await submit();
         assert.equal(saved[0].icon, icons[dune].svg, 'The chosen franchise icon is saved as it is');
     } finally {
@@ -178,7 +187,7 @@ async function checkPickerHasNoUpload() {
     const { window, modal } = await openPicker(null);
     try {
         assert.equal(modal.querySelector('input[type="file"]'), null, 'The dialog has no file input');
-        assert.equal(modal.querySelector('#uploadIconBtn'), null, 'The dialog has no upload button');
+        assert.equal(modal.querySelector('[data-upload]'), null, 'The dialog has no upload button');
         assert.equal(modal.querySelector('.custom-icon-btn'), null, 'The grid offers no uploaded pictures');
     } finally {
         window.close();
@@ -189,9 +198,9 @@ async function checkEditingReplacesUploadedIcon() {
     const uploaded = 'https://firebasestorage.googleapis.com/v0/b/x/o/collection_icons%2Fu%2Ficon.jpg?alt=media';
     const { window, modal, saved, submit } = await openPicker({ id: 'marvel', name: 'Марвел', icon: uploaded, movieIds: [] });
     try {
-        const selected = modal.querySelectorAll('.icon-select-btn[data-selected="true"]');
+        const selected = modal.querySelectorAll('.bm-icon-choice[aria-checked="true"]');
         assert.equal(selected.length, 1, 'One icon is highlighted for a collection with an uploaded picture');
-        assert.equal(selected[0], modal.querySelector('.emoji-icon-btn'), 'It is the first default icon');
+        assert.equal(selected[0], modal.querySelector('.bm-icon-choice'), 'It is the first default icon');
         await submit();
         assert.ok(window.CollectionService.isUsableIcon(saved[0].icon), 'Saving replaces the uploaded picture with a drawn icon');
     } finally {
@@ -202,9 +211,9 @@ async function checkEditingReplacesUploadedIcon() {
 async function checkEditingRepairsTruncatedIcon() {
     const { window, modal, saved, submit } = await openPicker({ id: 'dune', name: 'Дюна', icon: TRUNCATED, movieIds: [] });
     try {
-        const selected = modal.querySelectorAll('.icon-select-btn[data-selected="true"]');
+        const selected = modal.querySelectorAll('.bm-icon-choice[aria-checked="true"]');
         assert.equal(selected.length, 1, 'One icon is highlighted for a damaged collection');
-        assert.equal(selected[0], modal.querySelector('.emoji-icon-btn'), 'It is the first default icon');
+        assert.equal(selected[0], modal.querySelector('.bm-icon-choice'), 'It is the first default icon');
         await submit();
         assert.equal(saved.length, 1, 'Edit saves once');
         assert.equal(saved[0].id, 'dune');

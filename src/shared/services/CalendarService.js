@@ -1,12 +1,27 @@
-const DAYS_AHEAD = 730; // Show everything within the next 2 years
+import {
+    CALENDAR_SNAPSHOT_KEY,
+    DAYS_AHEAD,
+    MISSED_WINDOW_DAYS,
+    addDays,
+    compareEvents,
+    mergeEpisodeEvents,
+    normalizeAirDate,
+    snapshotEvents,
+    toDateKey
+} from '../utils/CalendarProgress.js';
+
 const SERIES_TYPE_HINTS = ['tv', 'series', 'anime', 'animated'];
 const PLACEHOLDER_TITLES = new Set(['unknown title', 'неизвестное название']);
 const FINISHED_SERIES_STATUSES = new Set(['Ended', 'Canceled']);
+const RELEASED_MOVIE_STATUSES = new Set(['Released', 'Canceled']);
+const TMDB_POSTER_BASE = 'https://image.tmdb.org/t/p/w185';
 
 // Every open used to re-search TMDB for each tracked title and refetch its
 // seasons, all at once. Results are now cached and requests run in a small pool.
-const CACHE_KEY = 'calendar_cache_v1';
-const SNAPSHOT_KEY = 'calendar_snapshot_v1';
+// v2 keeps the last 60 days (for «Вышло, пока вас не было»), season sizes and release kinds.
+const CACHE_KEY = 'calendar_cache_v2';
+const SNAPSHOT_KEY = CALENDAR_SNAPSHOT_KEY;
+const RETIRED_KEYS = ['calendar_cache_v1', 'calendar_snapshot_v1'];
 const EVENTS_TTL_MS = 6 * 60 * 60 * 1000;
 const TMDB_ID_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const TMDB_ID_MISS_TTL_MS = 3 * 24 * 60 * 60 * 1000;
@@ -86,38 +101,48 @@ async function runPool(items, limit, worker) {
 }
 
 function groupEvents(events) {
-    const sorted = [...events].sort((a, b) => String(a.airDate).localeCompare(String(b.airDate)));
     const grouped = {};
-    sorted.forEach((event) => {
+    let total = 0;
+    [...events].sort(compareEvents).forEach((event) => {
+        if (!event.airDate) return;
         const [year, month] = String(event.airDate).split('-').map(Number);
         // "YYYY-MM": the page names the month in the reader's language.
         const monthKey = `${year}-${String(month).padStart(2, '0')}`;
         grouped[monthKey] = grouped[monthKey] || {};
         grouped[monthKey][event.airDate] = grouped[monthKey][event.airDate] || [];
         grouped[monthKey][event.airDate].push(event);
+        total++;
     });
-    return { grouped, total: sorted.length };
+    return { grouped, total };
 }
 
-function isUpcoming(airDate, now = new Date()) {
-    const today = new Date(now);
-    today.setHours(0, 0, 0, 0);
-    const maxDate = new Date(today);
-    maxDate.setDate(maxDate.getDate() + DAYS_AHEAD);
-    const [year, month, day] = String(airDate).split('-').map(Number);
-    const date = new Date(year, month - 1, day);
-    return date >= today && date <= maxDate;
+/** Within the calendar's reach: 60 days back, two years ahead. Undated events are kept. */
+function isInWindow(airDate, now = new Date()) {
+    if (!airDate) return true;
+    const today = toDateKey(now);
+    return airDate >= addDays(today, -MISSED_WINDOW_DAYS) && airDate <= addDays(today, DAYS_AHEAD);
+}
+
+/**
+ * The page's data: `events` are all merged events in the window (past 60 days and undated
+ * included) joined with `shows`; `grouped`/`total` count the dated ones from today on.
+ */
+function buildResult(events, shows, userId, now = new Date()) {
+    const merged = snapshotEvents({ userId: userId || '_', shows, events: mergeEpisodeEvents(events) }, { userId: userId || '_', now });
+    const today = toDateKey(now);
+    const { grouped, total } = groupEvents(merged.filter(event => event.airDate && event.airDate >= today));
+    return { grouped, total, events: merged, shows };
 }
 
 /** Last calendar result for the signed-in user, for an instant first paint. */
-export async function readCalendarSnapshot({ userId: knownUserId } = {}) {
+export async function readCalendarSnapshot({ userId: knownUserId, now = new Date() } = {}) {
     const [snapshot, userId] = await Promise.all([
         readStorage(SNAPSHOT_KEY),
         knownUserId !== undefined ? knownUserId : getStoredUserId()
     ]);
     if (!snapshot || !userId || snapshot.userId !== userId || !Array.isArray(snapshot.events)) return null;
-    // Drop dates that have passed since the snapshot was taken.
-    return groupEvents(snapshot.events.filter(event => isUpcoming(event.airDate)));
+    // Dates that left the window since the snapshot was taken drop out here.
+    return buildResult(snapshot.events, snapshot.shows || {}, userId, now);
 }
 
 function resolveTMDBService(customService = null) {
@@ -511,106 +536,115 @@ async function getTmdbId(item, tmdbService = resolveTMDBService()) {
     return null;
 }
 
-async function getMovieRelease(tmdbId, showName, kinoId, tmdbService = resolveTMDBService()) {
+// TMDB release types: 1 premiere, 2 limited theatrical, 3 theatrical, 4 digital, 5 physical, 6 TV.
+const RELEASE_KINDS = { 1: 'premiere', 2: 'theatrical', 3: 'theatrical', 4: 'digital', 5: 'physical', 6: 'tv' };
+const RELEASE_REGIONS = ['RU', 'US'];
+const SHOWN_RELEASE_KINDS = ['theatrical', 'digital'];
+
+/**
+ * Dated releases of a movie, one per kind the calendar shows (in cinemas, digital), each
+ * named by the type TMDB actually gave. Russian dates win over American ones, then the
+ * earliest anywhere. With no typed date the primary `release_date` is used without a kind.
+ */
+export function pickMovieReleases(info) {
+    const byKind = {};
+    for (const region of info?.release_dates?.results || []) {
+        for (const release of region?.release_dates || []) {
+            const kind = RELEASE_KINDS[release?.type];
+            const airDate = normalizeAirDate(release?.release_date);
+            if (!kind || !airDate) continue;
+            (byKind[kind] ||= []).push({ airDate, region: region.iso_3166_1 });
+        }
+    }
+    const pick = (entries) => {
+        for (const region of RELEASE_REGIONS) {
+            const own = entries.filter(entry => entry.region === region).sort((a, b) => a.airDate.localeCompare(b.airDate));
+            if (own.length) return own[0].airDate;
+        }
+        return [...entries].sort((a, b) => a.airDate.localeCompare(b.airDate))[0]?.airDate || null;
+    };
+    const releases = SHOWN_RELEASE_KINDS
+        .filter(kind => byKind[kind]?.length)
+        .map(kind => ({ releaseKind: kind, airDate: pick(byKind[kind]) }));
+    if (releases.length) return releases;
+    const primary = normalizeAirDate(info?.release_date);
+    return primary ? [{ releaseKind: null, airDate: primary }] : [];
+}
+
+async function getMovieRelease(tmdbId, showName, kinoId, tmdbService = resolveTMDBService(), now = new Date()) {
     const tmdbBaseUrl = tmdbService?.baseUrl || 'https://api.themoviedb.org/3';
     const tmdbLanguage = tmdbService?.defaultLanguage || 'ru-RU';
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    const maxDate = new Date(today);
-    maxDate.setDate(maxDate.getDate() + DAYS_AHEAD);
-
-    // Fetch with release_dates fallback
     const info = await fetchTmdbJson(
         `${tmdbBaseUrl}/movie/${tmdbId}?append_to_response=release_dates&language=${tmdbLanguage}`,
         tmdbService
     );
-
-    let bestDate = info.release_date;
-
-    // If main release_date is missing, try to find one in regional release_dates
-    if (!bestDate && info.release_dates?.results) {
-        const allRegional = info.release_dates.results.flatMap(r => r.release_dates || []);
-        const sorted = allRegional
-            .map(rd => rd.release_date)
-            .filter(Boolean)
-            .sort();
-        if (sorted.length > 0) {
-            bestDate = sorted[0].split('T')[0];
-        }
+    const base = { showName, kinoId, tmdbId, isMovie: true, poster: info?.poster_path ? `${TMDB_POSTER_BASE}${info.poster_path}` : '' };
+    const releases = pickMovieReleases(info);
+    if (!releases.length) {
+        // Announced without any date yet.
+        return RELEASED_MOVIE_STATUSES.has(info?.status) ? [] : [{ ...base, airDate: null, releaseKind: null }];
     }
-
-    if (!bestDate) {
-        return [];
-    }
-
-    const releaseDate = new Date(bestDate);
-    releaseDate.setHours(0, 0, 0, 0);
-
-    if (releaseDate < today || releaseDate > maxDate) {
-        return [];
-    }
-
-    return [{
-        showName,
-        kinoId,
-        tmdbId,
-        isMovie: true,
-        airDate: bestDate
-    }];
+    return releases
+        .filter(release => isInWindow(release.airDate, now))
+        .map(release => ({ ...base, airDate: release.airDate, releaseKind: release.releaseKind }));
 }
 
-async function getUpcomingEpisodes(tmdbId, showName, kinoId, tmdbService = resolveTMDBService()) {
+async function getUpcomingEpisodes(tmdbId, showName, kinoId, tmdbService = resolveTMDBService(), now = new Date()) {
     const tmdbBaseUrl = tmdbService?.baseUrl || 'https://api.themoviedb.org/3';
     const tmdbLanguage = tmdbService?.defaultLanguage || 'ru-RU';
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    const maxDate = new Date(today);
-    maxDate.setDate(maxDate.getDate() + DAYS_AHEAD);
+    const today = toDateKey(now);
+    const windowStart = addDays(today, -MISSED_WINDOW_DAYS);
 
     const info = await fetchTmdbJson(
         `${tmdbBaseUrl}/tv/${tmdbId}?language=${tmdbLanguage}`,
         tmdbService
     );
+    const poster = info?.poster_path ? `${TMDB_POSTER_BASE}${info.poster_path}` : '';
+
+    // Episodes per season, for «Финал сезона», the season strip and numbering checks.
+    const seasonEpisodes = {};
+    for (const season of info.seasons || []) {
+        if (Number.isInteger(season?.season_number)) seasonEpisodes[season.season_number] = Number(season.episode_count) || 0;
+    }
 
     const episodes = [];
     const addedEpisodes = new Set();
     const seasonsToCheck = new Set();
     const nextSeason = info.next_episode_to_air?.season_number;
+    const lastAired = info.last_episode_to_air;
 
-    // Only seasons that can still have upcoming episodes: the one with the next
-    // episode and the newest announced one. Finished shows need no season fetch.
+    // Only seasons that can have episodes in the window: the one with the next episode,
+    // the newest announced one and the one that aired in the last 60 days.
     if (nextSeason) {
         seasonsToCheck.add(nextSeason);
         if (info.number_of_seasons > nextSeason) seasonsToCheck.add(info.number_of_seasons);
     } else if (!FINISHED_SERIES_STATUSES.has(info.status) && info.number_of_seasons) {
         seasonsToCheck.add(info.number_of_seasons);
     }
+    const lastAirDate = normalizeAirDate(lastAired?.air_date);
+    if (lastAired?.season_number && lastAirDate && lastAirDate >= windowStart) seasonsToCheck.add(lastAired.season_number);
 
+    let hasFutureDated = false;
+    let undatedSeason = null;
     for (const seasonNumber of seasonsToCheck) {
         const season = await fetchTmdbJson(
             `${tmdbBaseUrl}/tv/${tmdbId}/season/${seasonNumber}?language=${tmdbLanguage}`,
             tmdbService
         );
+        const list = season.episodes || [];
+        seasonEpisodes[seasonNumber] = Math.max(seasonEpisodes[seasonNumber] || 0, list.length);
 
-        for (const episode of season.episodes || []) {
-            if (!episode.air_date) {
+        for (const episode of list) {
+            const airDate = normalizeAirDate(episode.air_date);
+            if (!airDate) {
+                if (seasonNumber > 0) undatedSeason = undatedSeason ?? seasonNumber;
                 continue;
             }
+            if (airDate >= today) hasFutureDated = true;
+            if (!isInWindow(airDate, now)) continue;
 
-            const airDate = new Date(episode.air_date);
-            airDate.setHours(0, 0, 0, 0);
-
-            if (airDate < today || airDate > maxDate) {
-                continue;
-            }
-
-            const dedupeKey = `${tmdbId}_${episode.season_number}_${episode.episode_number}_${episode.air_date}`;
-            if (addedEpisodes.has(dedupeKey)) {
-                continue;
-            }
-
+            const dedupeKey = `${tmdbId}_${episode.season_number}_${episode.episode_number}_${airDate}`;
+            if (addedEpisodes.has(dedupeKey)) continue;
             addedEpisodes.add(dedupeKey);
             episodes.push({
                 showName,
@@ -619,7 +653,29 @@ async function getUpcomingEpisodes(tmdbId, showName, kinoId, tmdbService = resol
                 season: episode.season_number,
                 episode: episode.episode_number,
                 episodeName: episode.name || '',
-                airDate: episode.air_date
+                airDate,
+                poster
+            });
+        }
+    }
+
+    for (const episode of episodes) {
+        episode.seasonEpisodes = seasonEpisodes[episode.season] || null;
+        episode.prevSeasonEpisodes = seasonEpisodes[episode.season - 1] || null;
+    }
+
+    // An announced season with no dated episode ahead goes to «Дата пока неизвестна».
+    if (!hasFutureDated && !FINISHED_SERIES_STATUSES.has(info.status)) {
+        const announced = (info.seasons || [])
+            .filter(season => season?.season_number > 0)
+            .sort((a, b) => b.season_number - a.season_number)[0];
+        const announcedDate = normalizeAirDate(announced?.air_date);
+        const season = undatedSeason
+            ?? (announced && (!announcedDate || announcedDate >= today) ? announced.season_number : null);
+        if (season) {
+            episodes.push({
+                showName, kinoId, tmdbId, season, episode: null, airDate: null, poster,
+                seasonEpisodes: seasonEpisodes[season] || null, prevSeasonEpisodes: seasonEpisodes[season - 1] || null
             });
         }
     }
@@ -627,6 +683,17 @@ async function getUpcomingEpisodes(tmdbId, showName, kinoId, tmdbService = resol
     return episodes;
 }
 
+function chooseShowPoster(item, events) {
+    const own = item.posterPath || item.posterUrl || item.poster || '';
+    if (/^https?:\/\//i.test(own)) return own;
+    return events.find(event => event.poster)?.poster || '';
+}
+
+/**
+ * Loads the calendar for the user's «Смотрю» and «Буду смотреть». `onProgress(result,
+ * { done, total })` reports after each title, so the page shows what is found while
+ * the rest loads; the final result is also written as the snapshot for the next open.
+ */
 export async function fetchCalendarEpisodes(options = {}) {
     const tmdbService = resolveTMDBService(options.tmdbService);
     if (!isTmdbConfigured(tmdbService)) {
@@ -639,16 +706,25 @@ export async function fetchCalendarEpisodes(options = {}) {
         ? options.userId
         : (options.items ? await getStoredUserId() : await resolveCalendarUserId().catch(() => null));
     const items = options.items || await getTrackedItems(userId);
+    const writeSnapshot = async (events, shows) => {
+        if (!useCache || !userId) return;
+        await writeStorage(SNAPSHOT_KEY, { userId, at: Date.now(), shows, events: mergeEpisodeEvents(events) });
+        try { await chrome.storage.local.remove?.(RETIRED_KEYS); } catch { /* Nothing to clean. */ }
+    };
     if (!items.length) {
-        if (useCache && userId) await writeStorage(SNAPSHOT_KEY, { userId, at: Date.now(), events: [] });
-        return { grouped: {}, total: 0 };
+        await writeSnapshot([], {});
+        return buildResult([], {}, userId, now);
     }
 
     const cache = useCache ? (await readStorage(CACHE_KEY)) || {} : {};
     cache.ids = cache.ids || {};
     cache.events = cache.events || {};
     const allEvents = [];
+    const shows = {};
     const relevantItems = items.filter(item => !isLongReleasedMovie(item, now));
+    let done = 0;
+    const report = () => options.onProgress?.(buildResult(allEvents, shows, userId, now), { done, total: relevantItems.length });
+    report();
 
     await runPool(relevantItems, MAX_CONCURRENT_ITEMS, async (item) => {
         try {
@@ -674,27 +750,37 @@ export async function fetchCalendarEpisodes(options = {}) {
                 events = cachedEvents.events;
             } else {
                 events = isSeries
-                    ? await getUpcomingEpisodes(tmdbId, getPrimaryTitle(item), key, tmdbService)
-                    : await getMovieRelease(tmdbId, getPrimaryTitle(item), key, tmdbService);
+                    ? await getUpcomingEpisodes(tmdbId, getPrimaryTitle(item), key, tmdbService, now)
+                    : await getMovieRelease(tmdbId, getPrimaryTitle(item), key, tmdbService, now);
                 cache.events[eventsKey] = { at: Date.now(), events };
             }
 
-            // Names and links come from the user's own list entry.
-            allEvents.push(...events
-                .filter(event => isUpcoming(event.airDate, now))
-                .map(event => ({ ...event, showName: getPrimaryTitle(item) || event.showName, kinoId: item.movieId || item.kinopoiskId || item.id || event.kinoId, tmdbId })));
-            options.onProgress?.(groupEvents(allEvents));
+            const own = events.filter(event => isInWindow(event.airDate, now));
+            if (!own.length) return;
+            // Names, posters and links come from the user's own list entry.
+            const kinoId = String(item.movieId || item.kinopoiskId || item.id || own[0].kinoId);
+            shows[kinoId] = {
+                title: getPrimaryTitle(item) || own[0].showName || '',
+                poster: chooseShowPoster(item, own),
+                listStatus: item.status || null,
+                tmdbId,
+                isMovie: !isSeries
+            };
+            allEvents.push(...own.map(({ poster: _poster, ...event }) => ({ ...event, showName: shows[kinoId].title, kinoId, tmdbId })));
         } catch (error) {
             console.warn('[Calendar] Failed to resolve item', getPrimaryTitle(item), error);
+        } finally {
+            done++;
+            report();
         }
     });
 
     if (useCache) {
         await writeStorage(CACHE_KEY, { ids: pruneEntries(cache.ids), events: pruneEntries(cache.events) });
-        if (userId) await writeStorage(SNAPSHOT_KEY, { userId, at: Date.now(), events: allEvents });
     }
+    await writeSnapshot(allEvents, shows);
 
-    return groupEvents(allEvents);
+    return buildResult(allEvents, shows, userId, now);
 }
 
 export {

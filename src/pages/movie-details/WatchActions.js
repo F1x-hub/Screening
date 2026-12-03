@@ -104,6 +104,53 @@ class MovieDetailsWatchActionsMethods {
         this.playSelection(selectionPayload);
     }
 
+    /**
+     * The episode an address asks for with `autoplay=true&season=S&episode=E` (Bookmarks
+     * «Продолжить», the Calendar), or null: not a series, a malformed number, or a season or
+     * episode the loaded catalogue does not have. Null opens the page as without them.
+     */
+    episodeRouteFrom(params, movie) {
+        const read = name => {
+            const raw = String(params?.get?.(name) ?? '').trim();
+            return /^\d+$/.test(raw) ? Number(raw) : null;
+        };
+        const seasonNumber = read('season');
+        const episodeNumber = read('episode');
+        if (seasonNumber == null || episodeNumber == null || episodeNumber < 1) return null;
+        if (!movie || !(typeof isSeriesMedia === 'function' ? isSeriesMedia(movie)
+            : Boolean(movie.isSeries || movie.seasons?.length || movie.seasonsInfo?.length))) return null;
+        const seasons = [
+            ...(Array.isArray(movie.seasons) ? movie.seasons : []),
+            ...(Array.isArray(movie.seasonsInfo) ? movie.seasonsInfo : [])
+        ];
+        if (seasons.length) {
+            const numberOf = season => Number(season?.number ?? season?.seasonNumber ?? season?.season_number);
+            const known = seasons.filter(season => numberOf(season) === seasonNumber);
+            if (!known.length) return null;
+            const count = Math.max(...known.map(season => Number(season.episodeCount ?? season.episode_count
+                ?? season.episodesCount ?? (Array.isArray(season.episodes) ? season.episodes.length : 0)) || 0));
+            if (count > 0 && episodeNumber > count) return null;
+        }
+        return { seasonNumber, episodeNumber };
+    }
+
+    /** Plays a linked episode: from the saved position when it is that episode, unfinished; else from 0. */
+    async playEpisodeRoute(route) {
+        if (!this.selectedMovie || !route) return;
+        let timestamp = 0;
+        try {
+            const progress = this.progressService ? await this.progressService.getProgress(this.selectedMovie.kinopoiskId) : null;
+            const number = value => Number(String(value ?? '').match(/\d+/)?.[0]);
+            if (progress && !progress.completed
+                && number(progress.season) === route.seasonNumber && number(progress.episode) === route.episodeNumber) {
+                timestamp = Math.max(0, Number(progress.timestamp) || 0);
+            }
+        } catch (error) {
+            console.warn('[MovieDetails] Progress for the linked episode not read; it starts from the beginning', error);
+        }
+        this.handleEpisodePlay(route.seasonNumber, route.episodeNumber, null, timestamp);
+    }
+
     handleNextEpisodePlay(seasonNumber, episodeNumber, episodeTitle = null) {
         if (!this.selectedMovie) return;
         const movie = this.selectedMovie;

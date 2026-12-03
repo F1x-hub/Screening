@@ -114,7 +114,9 @@ const emptyResult = await fetchCalendarEpisodes({
     tmdbService: new MockTMDBServiceProxy(),
     items: []
 });
-assert.deepEqual(emptyResult, { grouped: {}, total: 0 }, 'Empty items must yield empty grouped object and 0 total');
+assert.deepEqual(emptyResult.grouped, {}, 'Empty items must yield an empty grouped object');
+assert.equal(emptyResult.total, 0, 'Empty items must yield 0 total');
+assert.deepEqual(emptyResult.events, [], 'Empty items must yield no events');
 
 // 5. Resolving series via IMDb and fetching upcoming episodes
 const mockSeriesItem = {
@@ -136,7 +138,7 @@ const dayKeys = Object.keys(result.grouped[monthKeys[0]]);
 assert.equal(dayKeys.length, 1, 'Should have 1 grouped day');
 const event = result.grouped[monthKeys[0]][dayKeys[0]][0];
 assert.equal(event.showName, 'Тестовый Сериал');
-assert.equal(event.kinoId, 1001);
+assert.equal(event.kinoId, '1001', 'Kinopoisk IDs are strings in events');
 assert.equal(event.tmdbId, 101);
 assert.equal(event.season, 1);
 assert.equal(event.episode, 1);
@@ -158,7 +160,7 @@ const movieMonthKeys = Object.keys(movieResult.grouped);
 const movieDayKeys = Object.keys(movieResult.grouped[movieMonthKeys[0]]);
 const movieEvent = movieResult.grouped[movieMonthKeys[0]][movieDayKeys[0]][0];
 assert.equal(movieEvent.showName, 'Mock Movie');
-assert.equal(movieEvent.kinoId, 2002);
+assert.equal(movieEvent.kinoId, '2002');
 assert.equal(movieEvent.tmdbId, 202);
 assert.equal(movieEvent.isMovie, true);
 
@@ -216,10 +218,11 @@ assert.equal(movieEvent.isMovie, true);
 // 9. Countdown wording, month and weekday names follow the page language.
 {
     const { i18n } = await import('../src/shared/i18n/I18n.js');
-    const { formatCountdown, formatMonthTitle, parseLocalDate, renderMonth, renderSignedOutState, renderEmptyState } =
+    const { formatCountdown, formatMonthTitle, parseLocalDate, buildAgenda, renderAgenda, renderSignedOutState, renderEmptyState, renderWeek, buildWeek } =
         await import('../src/pages/calendar/CalendarView.js');
     const previous = i18n.currentLocale;
-    const premiere = { '2027-01-03': [{ isMovie: true, showName: 'X' }] };
+    const now = new Date(2027, 0, 1);
+    const premiere = [{ kinoId: '1', isMovie: true, showName: 'X', airDate: '2027-01-03', releaseKind: 'theatrical', listStatus: 'plan_to_watch' }];
 
     i18n.currentLocale = 'ru';
     assert.equal(formatCountdown(0).text, 'Сегодня');
@@ -229,12 +232,14 @@ assert.equal(movieEvent.isMovie, true);
     assert.equal(formatCountdown(21).text, 'через 21 день');
     assert.equal(formatCountdown(22).text, 'через 22 дня');
     assert.equal(formatCountdown(25).text, 'через 25 дней');
+    assert.equal(formatCountdown(-1).text, 'вчера');
+    assert.equal(formatCountdown(-5).text, '5 дней назад');
     assert.equal(formatMonthTitle('2027-01'), 'Январь 2027');
-    const ruMonth = renderMonth('2027-01', premiere, true, new Date(2027, 0, 1));
-    assert.match(ruMonth, /Премьера фильма/);
-    assert.match(ruMonth, /через 2 дня/);
-    assert.match(ruMonth, />вс</);
-    assert.match(renderSignedOutState(), /Войдите в аккаунт/);
+    const ruAgenda = renderAgenda(buildAgenda(premiere, { now }), { now });
+    assert.match(ruAgenda, /Премьера в кино/);
+    assert.match(ruAgenda, /через 2 дня/);
+    assert.match(ruAgenda, /воскресенье/);
+    assert.match(renderSignedOutState(), /Войдите, чтобы видеть свой календарь/);
 
     i18n.currentLocale = 'en';
     assert.equal(formatCountdown(0).text, 'Today');
@@ -242,12 +247,13 @@ assert.equal(movieEvent.isMovie, true);
     assert.equal(formatCountdown(2).text, 'in 2 days');
     assert.equal(formatCountdown(21).text, 'in 21 days');
     assert.equal(formatMonthTitle('2027-01'), 'January 2027');
-    const enMonth = renderMonth('2027-01', premiere, true, new Date(2027, 0, 1));
-    assert.match(enMonth, /Movie premiere/);
-    assert.match(enMonth, /in 2 days/);
-    assert.match(enMonth, />Sun</, 'weekday names come from the page language');
+    const enAgenda = renderAgenda(buildAgenda(premiere, { now }), { now });
+    assert.match(enAgenda, /In cinemas/);
+    assert.match(enAgenda, /in 2 days/);
+    assert.match(enAgenda, /Sunday/, 'weekday names come from the page language');
     assert.match(renderSignedOutState(), /Sign in/);
-    assert.doesNotMatch(renderEmptyState() + renderSignedOutState() + enMonth, /[А-Яа-яЁё]/, 'no Russian text in the English calendar');
+    const enWeek = renderWeek(buildWeek(premiere, { now }), { offset: 0 });
+    assert.doesNotMatch(renderEmptyState() + renderSignedOutState() + enAgenda + enWeek, /[А-Яа-яЁё]/, 'no Russian text in the English calendar');
 
     i18n.currentLocale = previous;
     assert.equal(parseLocalDate('2026-03-01').getDate(), 1, 'YYYY-MM-DD is a local date, not UTC midnight');
@@ -265,7 +271,7 @@ assert.equal(movieEvent.isMovie, true);
     const store = {
         user: { uid: 'old-account' },
         'bookmarks_cache_old-account': { bookmarks: [{ movieId: 7, movieTitle: 'Old Show', status: 'watching', isSeries: true }] },
-        calendar_snapshot_v1: { userId: 'old-account', at: Date.now(), events: [{ airDate: '2999-01-01', showName: 'Old Show' }] }
+        calendar_snapshot_v2: { userId: 'old-account', at: Date.now(), shows: {}, events: [{ kinoId: '7', airDate: '2999-01-01', showName: 'Old Show' }] }
     };
     let backgroundAsked = false;
     globalThis.chrome = {
@@ -283,7 +289,7 @@ assert.equal(movieEvent.isMovie, true);
     assert.equal(backgroundAsked, false, 'the background fallback (which reads the stored copy) is not asked for a guest');
     const guestResult = await fetchCalendarEpisodes({ tmdbService: new MockTMDBServiceProxy() });
     assert.equal(guestResult.total, 0);
-    assert.equal(store.calendar_snapshot_v1.userId, 'old-account', 'a guest load writes no snapshot');
+    assert.equal(store.calendar_snapshot_v2.userId, 'old-account', 'a guest load writes no snapshot');
     assert.equal(await readCalendarSnapshot({ userId: null }), null, 'no snapshot paint for a guest');
 
     // While Firebase has not answered yet, the stored copy is the best guess for the signed-in account.
@@ -308,12 +314,12 @@ assert.equal(movieEvent.isMovie, true);
     const html = read('../src/pages/calendar/calendar.html');
     const page = read('../src/pages/calendar/calendar.js');
     const view = read('../src/pages/calendar/CalendarView.js');
-    for (const key of ['title', 'subtitle', 'loading_label', 'news_title', 'page_title']) {
+    for (const key of ['title', 'subtitle', 'loading_label', 'view_agenda', 'view_month', 'filter_all', 'only_watching', 'page_title']) {
         assert.ok(html.includes(`calendar.${key}`), `calendar.html translates calendar.${key}`);
     }
     const usedKeys = new Set([...(html + page + view).matchAll(/calendar\.([a-z_]+)/g)]
         .map(match => match[1])
-        .filter(key => !['html', 'js', 'css', 'in_days_'].includes(key)));
+        .filter(key => !['html', 'js', 'css'].includes(key)));
     for (const key of usedKeys) {
         assert.ok(locales.en.calendar[key], `en calendar.${key} exists`);
         assert.ok(locales.ru.calendar[key], `ru calendar.${key} exists`);
@@ -324,6 +330,184 @@ assert.equal(movieEvent.isMovie, true);
     assert.match(page, /isAuthReady/, 'an unresolved auth state is not treated as a guest');
     assert.match(page, /authStateChanged/);
     assert.match(page, /SETTINGS_UPDATED/);
+}
+
+// 13. The 60-day window, season sizes, a season dropped at once and undated seasons.
+{
+    const { addDays, toDateKey } = await import('../src/shared/utils/CalendarProgress.js');
+    const now = new Date(2026, 11, 2, 12);
+    const today = toDateKey(now);
+    class WindowTmdb extends MockTMDBServiceProxy {
+        async _fetchWithRotation(url) {
+            const json = body => ({ ok: true, json: async () => body });
+            if (url.includes('/tv/500/season/2')) {
+                return json({ episodes: [
+                    { season_number: 2, episode_number: 1, air_date: addDays(today, -90) },
+                    { season_number: 2, episode_number: 2, air_date: addDays(today, -59) },
+                    { season_number: 2, episode_number: 3, air_date: addDays(today, -10) }
+                ] });
+            }
+            if (url.includes('/tv/500')) {
+                return json({ id: 500, status: 'Returning Series', number_of_seasons: 3,
+                    seasons: [{ season_number: 1, episode_count: 8 }, { season_number: 2, episode_count: 3 }, { season_number: 3, episode_count: 0, air_date: null }],
+                    last_episode_to_air: { season_number: 2, air_date: addDays(today, -10) } });
+            }
+            if (url.includes('/tv/501/season/1')) {
+                return json({ episodes: Array.from({ length: 8 }, (_, i) => ({ season_number: 1, episode_number: i + 1, air_date: addDays(today, 7) })) });
+            }
+            if (url.includes('/tv/501')) {
+                return json({ id: 501, status: 'Returning Series', number_of_seasons: 1, seasons: [{ season_number: 1, episode_count: 8 }],
+                    next_episode_to_air: { season_number: 1, air_date: addDays(today, 7) } });
+            }
+            if (url.includes('/movie/502')) {
+                return json({ id: 502, status: 'Post Production', release_date: addDays(today, 30), release_dates: { results: [
+                    { iso_3166_1: 'US', release_dates: [{ type: 3, release_date: `${addDays(today, 30)}T00:00:00.000Z` }, { type: 4, release_date: `${addDays(today, 75)}T00:00:00.000Z` }] },
+                    { iso_3166_1: 'RU', release_dates: [{ type: 3, release_date: `${addDays(today, 31)}T00:00:00.000Z` }] }
+                ] } });
+            }
+            if (url.includes('/movie/503')) return json({ id: 503, status: 'In Production', release_dates: { results: [] } });
+            return super._fetchWithRotation(url);
+        }
+    }
+    let lastProgress = null;
+    const progressCalls = [];
+    const result = await fetchCalendarEpisodes({
+        tmdbService: new WindowTmdb(),
+        useCache: false,
+        now,
+        items: [
+            { movieId: 50, movieTitle: 'Window Show', tmdbId: 500, isSeries: true, status: 'watching' },
+            { movieId: 51, movieTitle: 'Drop Show', tmdbId: 501, isSeries: true, status: 'plan_to_watch' },
+            { movieId: 52, movieTitle: 'New Film', tmdbId: 502, isSeries: false, status: 'plan_to_watch', year: 2026 },
+            { movieId: 53, movieTitle: 'Far Film', tmdbId: 503, isSeries: false, status: 'plan_to_watch', year: 2027 }
+        ],
+        onProgress: (partial, progress) => { lastProgress = progress; progressCalls.push(progress.done); }
+    });
+    assert.deepEqual(lastProgress, { done: 4, total: 4 }, 'progress reports every title');
+    assert.equal(progressCalls[0], 0, 'progress starts before the first title resolves');
+
+    const show = result.events.filter(event => event.kinoId === '50' && event.airDate);
+    assert.deepEqual(show.map(event => event.episode), [2, 3], 'past episodes stay for 60 days, older ones go');
+    assert.equal(show[0].seasonEpisodes, 3);
+    assert.equal(show[0].prevSeasonEpisodes, 8);
+    assert.equal(show[1].tag, 'season_finale');
+    assert.ok(result.events.some(event => event.kinoId === '50' && event.airDate === null && event.season === 3), 'an announced season without dates is undated');
+
+    const drop = result.events.filter(event => event.kinoId === '51');
+    assert.equal(drop.length, 1, 'eight episodes on one day are one event');
+    assert.equal(drop[0].episodeEnd, 8);
+    assert.equal(drop[0].tag, 'full_season');
+    assert.equal(drop[0].listStatus, 'plan_to_watch');
+
+    const film = result.events.filter(event => event.kinoId === '52');
+    assert.deepEqual(film.map(event => `${event.releaseKind}:${event.airDate}`), [`theatrical:${addDays(today, 31)}`, `digital:${addDays(today, 75)}`],
+        'the Russian cinema date wins and the digital date comes from the type TMDB gave');
+    assert.ok(result.events.some(event => event.kinoId === '53' && event.airDate === null), 'a film without any date is undated');
+    assert.equal(result.total, 3, 'grouped counts dated events from today on');
+}
+
+// 14. A TMDB date stays the same day in any timezone.
+{
+    const { execFileSync } = await import('node:child_process');
+    const script = "import('./src/shared/utils/CalendarProgress.js').then(m => { process.stdout.write([m.normalizeAirDate('2026-12-18T00:00:00.000Z'), m.toDateKey(m.parseDateKey('2026-12-18')), String(m.daysBetween('2026-12-02', '2026-12-18'))].join(',')); })";
+    for (const tz of ['America/Los_Angeles', 'Europe/Moscow', 'Pacific/Kiritimati']) {
+        const out = execFileSync(process.execPath, ['--no-warnings', '-e', script], { cwd: new URL('..', import.meta.url), env: { ...process.env, TZ: tz } }).toString();
+        assert.equal(out, '2026-12-18,2026-12-18,16', `dates are not shifted in ${tz}`);
+    }
+}
+
+// 15. Limits: a week column shows three events, the agenda 30 days, a month cell three posters.
+{
+    const { i18n } = await import('../src/shared/i18n/I18n.js');
+    const view = await import('../src/pages/calendar/CalendarView.js');
+    const { addDays, toDateKey } = await import('../src/shared/utils/CalendarProgress.js');
+    i18n.currentLocale = 'ru';
+    const now = new Date(2026, 11, 2, 12);
+    const today = toDateKey(now);
+    const nine = Array.from({ length: 9 }, (_, i) => ({ kinoId: String(100 + i), showName: `Show ${i}`, season: 1, episode: 1, episodeEnd: 1, airDate: today, listStatus: 'watching' }));
+    const week = view.buildWeek(nine, { now });
+    assert.equal(week.length, 7);
+    assert.equal(week[0].date.getDay(), 1, 'weeks start on Monday');
+    assert.ok(week.find(day => day.isToday));
+    assert.ok(week.filter(day => day.isPast).every(day => day.key < today));
+    const weekHtml = view.renderWeek(week, { offset: 0 });
+    assert.equal((weekHtml.match(/class="cal-wev"/g) || []).length, 3, 'three events per column');
+    assert.match(weekHtml, /ещё 6/);
+    assert.equal((view.renderWeek(week, { offset: 0, openDay: today }).match(/class="cal-wev"/g) || []).length, 9, 'an opened column shows all');
+    assert.match(weekHtml, /data-action="week-prev"[^>]*disabled/, 'no going back before this week');
+
+    const spread = Array.from({ length: 90 }, (_, i) => ({ kinoId: '1', showName: 'S', season: 1, episode: i + 1, episodeEnd: i + 1, airDate: addDays(today, i) }));
+    const agenda = view.buildAgenda([...spread, { kinoId: '2', showName: 'T', season: 2, episode: null, airDate: null }], { now });
+    assert.equal(agenda.groups.length, 31, 'today and the next 30 days');
+    assert.equal(agenda.rest, 59);
+    assert.equal(agenda.tba.length, 1);
+    assert.equal(view.buildAgenda(spread, { now, days: 60 }).groups.length, 61, '«Показать ещё» adds 30 days');
+    const agendaHtml = view.renderAgenda(agenda, { now });
+    assert.match(agendaHtml, /Дальше ещё 59 событий/);
+    assert.match(agendaHtml, /Дата пока неизвестна/);
+
+    const sameShowTwice = [...nine, { ...nine[0], episode: 2, episodeEnd: 2 }];
+    const month = view.buildMonth(sameShowTwice, { now });
+    assert.equal(month.cells.length, 42);
+    const cell = month.cells.find(item => item.key === today);
+    assert.equal(cell.titles.length, 9, 'each title once per day');
+    const monthHtml = view.renderMonthView(month, { selectedDay: today, events: sameShowTwice, now });
+    assert.match(monthHtml, /\+6/);
+    assert.match(monthHtml, /data-action="month-prev"[^>]*disabled/);
+    assert.match(view.renderMonthView(view.buildMonth([], { now, offset: view.MONTHS_AHEAD }), { offset: view.MONTHS_AHEAD, selectedDay: today, now }), /data-action="month-next"[^>]*disabled/, 'no further than 23 months ahead');
+
+    // Missed block: five rows, hidden titles left out, «Смотрю» only.
+    const missedEvents = Array.from({ length: 7 }, (_, i) => ({ kinoId: String(200 + i), showName: `M${i}`, season: 1, episode: 3, episodeEnd: 3, seasonEpisodes: 8, airDate: addDays(today, -3 - i), listStatus: 'watching' }));
+    missedEvents.push({ kinoId: '300', showName: 'Plan', season: 1, episode: 3, episodeEnd: 3, seasonEpisodes: 8, airDate: addDays(today, -2), listStatus: 'plan_to_watch' });
+    const progress = Object.fromEntries([...Array.from({ length: 7 }, (_, i) => String(200 + i)), '300'].map(id => [id, { season: 1, episode: 2, completed: true }]));
+    const rows = view.buildMissed(missedEvents, progress, { now, hidden: new Set(['206']) });
+    assert.equal(rows.length, 6, 'hidden and plan-to-watch titles are left out');
+    const missedHtml = view.renderMissed(rows, { hiddenCount: 1, now });
+    assert.equal((missedHtml.match(/class="cal-missed-row"/g) || []).length, 5);
+    assert.match(missedHtml, /Показать ещё 1/);
+    assert.match(missedHtml, /Смотреть 3 серию/);
+    assert.match(missedHtml, /autoplay=true&amp;season=1&amp;episode=3/, 'the button names the first missed episode');
+    assert.match(missedHtml, /Скрыто: 1/);
+    assert.equal(view.renderMissed([], { hiddenCount: 0 }), '');
+}
+
+// 16. Reminders: pruning, and the background check shows each one once on its day.
+{
+    const { pruneReminders } = await import('../src/shared/services/CalendarReminderService.js');
+    const now = new Date(2026, 11, 2, 12);
+    const pruned = pruneReminders([
+        { id: 'a', kinoId: 1, airDate: '2026-11-01', title: 'Old' },
+        { id: 'b', kinoId: 2, airDate: '2026-12-02', title: 'Today', text: 'S1E1' },
+        { id: 'b', kinoId: 2, airDate: '2026-12-02', title: 'Dup' },
+        { id: 'c', kinoId: 3, airDate: 'soon' }
+    ], now);
+    assert.deepEqual(pruned.map(item => item.id), ['b']);
+    assert.equal(pruned[0].kinoId, '2');
+
+    const { createRequire } = await import('node:module');
+    const reminders = createRequire(import.meta.url)('../src/background/calendarReminders.js');
+    const store = { user: { uid: 'u1' }, calendar_reminders_v1: { userId: 'u1', updatedAtMs: 1, items: [
+        { id: 'b', kinoId: '2', airDate: '2026-12-02', title: 'Today', text: 'S1E1' },
+        { id: 'd', kinoId: '4', airDate: '2026-12-03', title: 'Tomorrow' }
+    ] } };
+    const shown = [];
+    const chromeApi = {
+        storage: { local: {
+            get: async keys => Object.fromEntries([].concat(keys).filter(key => key in store).map(key => [key, structuredClone(store[key])])),
+            set: async values => { Object.assign(store, structuredClone(values)); }
+        } },
+        notifications: { create: async (id, options) => { shown.push({ id, ...options }); } },
+        runtime: { getURL: path => `chrome-extension://x/${path}` }
+    };
+    const first = await reminders.runCheck({ chromeApi, fetchImpl: null, now });
+    assert.deepEqual(first.map(item => item.id), ['b']);
+    assert.equal(shown[0].title, 'Today');
+    assert.ok(shown[0].id.startsWith('calendar-reminder|2|'), 'the notification names the title to open');
+    assert.equal((await reminders.runCheck({ chromeApi, fetchImpl: null, now })).length, 0, 'a reminder is shown once');
+    store.user = { uid: 'other' };
+    assert.equal((await reminders.runCheck({ chromeApi, fetchImpl: null, now: new Date(2026, 11, 3, 12) })).length, 0, 'another account sees no reminders');
+    assert.ok(reminders.nextCheckTime(new Date(2026, 11, 2, 10)) > new Date(2026, 11, 2, 10).getTime());
+    assert.deepEqual(reminders.decodeFields({ items: { arrayValue: { values: [{ mapValue: { fields: { id: { stringValue: 'x' }, n: { integerValue: '3' } } } }] } } }), { items: [{ id: 'x', n: 3 }] });
 }
 
 console.log('✅ ALL CalendarService Tests Passed Successfully!');

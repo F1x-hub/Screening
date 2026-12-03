@@ -219,8 +219,11 @@ function buildMineContext({ favorites = [], ratings = [], followedPeople = [], p
     const watching = emptyTitleSet();
     for (const entry of favorites) {
         if (!entry) continue;
-        if (normalized.mine.lists[entry.status]) addTitle(mine, entry);
-        if (entry.status === 'watching') addTitle(watching, entry);
+        // «Избранное» is a heart on top of a status; an old record has it as its status.
+        const hearted = entry.isFavorite === true || entry.status === 'favorite';
+        const status = entry.status === 'favorite' ? 'watched' : entry.status;
+        if (normalized.mine.lists[status] || (hearted && normalized.mine.lists.favorite)) addTitle(mine, entry);
+        if (status === 'watching') addTitle(watching, entry);
     }
     if (normalized.mine.highRated) {
         for (const entry of ratings) {

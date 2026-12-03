@@ -479,6 +479,32 @@ keeps npm-compatible three-component semver metadata.
 <details open>
 <summary><strong>Unreleased</strong></summary>
 
+### Features
+
+- Bookmarks rebuilt. «Продолжить» opens the last four titles in «Смотрю» on the right
+  episode (the next one after a finished episode, 1×01 when nothing was played), with «N новых
+  серий» from the calendar. The sidebar became status tabs with counts plus a «Коллекции» tab with
+  search and sorting; the page shows the five recently changed collections and «ещё N». Cards show
+  status, heart, score and progress without a menu, have quick actions on hover and «⋯» for the
+  keyboard, and «В коллекцию» is a searchable list with checkboxes. Also: Фильмы/Сериалы chips, a
+  list view, cards loaded 48 at a time, search by Russian and original title, «Что посмотреть?»
+  (a random title from «Буду смотреть»), bulk actions, and screens for an empty list and a guest.
+- «Избранное» is a heart on top of a status (`isFavorite`) instead of a status of its own, so a
+  favourite stays «Просмотрено». Old favourites move once to «Просмотрено» with the heart.
+- A saved rating marks the film «Просмотрено» when it had no bookmark or was in «Буду смотреть»;
+  «Смотрю» stays, removing a rating keeps the bookmark, and the toast offers «Отменить». Rated films
+  without a bookmark move once by the same rule. Both one-time moves are recorded in the account
+  (`users/{uid}/settings/migrations`), so another computer does not repeat them.
+- Calendar rebuilt: «Лента» and «Месяц» views, Серии/Фильмы and «Только «Смотрю»» filters, «Эта
+  неделя» in seven columns, «Вышло, пока вас не было» (episodes of the last 60 days after your
+  position, opened on that episode), a whole season released at once shown as one row, labels for
+  season premieres and finales and for cinema or digital film releases, «Дата пока неизвестна»,
+  and visible progress while titles load. The hidden news section is gone.
+- Calendar reminders: the bell next to a release saves it in the account; a daily check at 09:00
+  shows a Chrome notification on the release day and opens the title.
+- A film page link with `autoplay=true&season=S&episode=E` starts that episode, resuming only an
+  unfinished position on the same episode.
+
 ### Fixes
 
 - An extension update that arrives while MediaPlayer or the update helper is being updated no
@@ -494,6 +520,8 @@ keeps npm-compatible three-component semver metadata.
   older one) gets the total from its own The Numbers page, one page at a time, cached for 12
   hours; a film released only in North America counts its domestic total. A dash with a hint is
   left only when that page fails too.
+- Calendar dates no longer move a day earlier in time zones west of Greenwich.
+- Posters that Kinopoisk serves from its Yandex CDN (`*.svc.cdn.yandex.net/get-kinopoisk-image/`) are no longer dropped as unknown addresses, so they show in Bookmarks, Random and compact film cards.
 
 </details>
 

@@ -128,27 +128,6 @@
 .filter-choice:disabled { color: var(--ui-color-content-muted); cursor: not-allowed; }
 .filter-choice:focus-visible, .filter-field:focus-visible, .filter-range__slider:focus-visible { outline: 2px solid var(--ui-color-interactive); outline-offset: 3px; }
 
-.bookmarks-sidebar .filter-choices { flex-direction: column; align-items: stretch; }
-.bookmarks-sidebar .filter-choice {
-    display: flex;
-    justify-content: flex-start;
-    width: 100%;
-    min-width: 0;
-    padding: 12px 14px;
-    border-radius: var(--radius-lg);
-    background: transparent;
-    color: var(--theme-text-secondary, var(--ui-color-content-muted));
-    font-size: var(--font-size-md);
-    font-weight: 500;
-    text-align: left;
-}
-.bookmarks-sidebar .filter-choice:hover:not(:disabled) { background: var(--theme-hover-bg); }
-.bookmarks-sidebar .filter-choice:is(.active, .is-active, [aria-pressed="true"]) {
-    background: var(--ui-color-surface-muted);
-    border-color: var(--ui-color-border-hover);
-    color: var(--ui-color-content);
-}
-
 .filter-field {
     box-sizing: border-box;
     min-width: 0;

@@ -3,11 +3,86 @@
  * Handles adding, removing, and retrieving movies with status
  */
 class FavoriteService {
+    /** The three statuses a bookmark has. «Избранное» is the `isFavorite` mark on top of one. */
+    static STATUSES = ['watching', 'plan_to_watch', 'watched'];
+
+    /** The status older records carry instead of `watched` + `isFavorite: true`. */
+    static LEGACY_FAVORITE = 'favorite';
+
+    static FAVORITE_MIGRATION_KEY_PREFIX = 'bookmarks_favorite_mark_migrated_v1_';
+    static RATING_MIGRATION_KEY_PREFIX = 'bookmarks_rating_watched_migrated_v1_';
+    // One-time moves: the account document decides (users/{uid}/settings/migrations, a field per
+    // move); the chrome.storage.local key is only a cache that saves the read.
+    static MIGRATIONS = {
+        favoriteMark: 'bookmarks_favorite_mark_migrated_v1_',
+        ratedToWatched: 'bookmarks_rating_watched_migrated_v1_'
+    };
+    // A move the rules refused (an unapproved account) is not tried again until the browser restarts.
+    static MIGRATION_DENIED_KEY = 'bookmarks_migration_denied_v1';
+    static deniedMigrations = new Set();
+    static MIGRATION_BATCH_SIZE = 400;
+
+    /** True when the bookmark carries the heart, in the new field or the legacy status. */
+    static isFavoriteBookmark(bookmark) {
+        return Boolean(bookmark && (bookmark.isFavorite === true || bookmark.status === FavoriteService.LEGACY_FAVORITE));
+    }
+
+    /**
+     * A bookmark as the rest of the extension reads it: one of the three statuses and a
+     * boolean `isFavorite`. A legacy `favorite` record reads as watched with the heart.
+     */
+    static normalizeBookmark(bookmark) {
+        if (!bookmark || typeof bookmark !== 'object') return bookmark;
+        if (bookmark.status === FavoriteService.LEGACY_FAVORITE) {
+            return { ...bookmark, status: 'watched', isFavorite: true };
+        }
+        return { ...bookmark, isFavorite: bookmark.isFavorite === true };
+    }
+
+    /** Whether a normalized bookmark belongs to a list: a status, `favorite` (hearts) or `all`. */
+    static matchesList(bookmark, list) {
+        if (!bookmark) return false;
+        if (!list || list === 'all') return true;
+        if (list === FavoriteService.LEGACY_FAVORITE) return FavoriteService.isFavoriteBookmark(bookmark);
+        return FavoriteService.normalizeBookmark(bookmark).status === list;
+    }
+
+    /**
+     * «Оценка → Просмотрено»: the status a saved rating sets, or null when nothing is written.
+     * No bookmark and «Буду смотреть» become «Просмотрено»; «Смотрю» and «Просмотрено»
+     * (the legacy favorite included) stay as they are.
+     */
+    static statusAfterRating(bookmark) {
+        if (!bookmark) return 'watched';
+        const status = FavoriteService.normalizeBookmark(bookmark).status;
+        return status === 'plan_to_watch' ? 'watched' : null;
+    }
+
+    /**
+     * The writes of the one-time move of rated titles: `ratedIds` are the rated Kinopoisk ids,
+     * `bookmarksById` maps an id to its bookmark. Returns `{ create: [ids], toWatched: [ids] }`,
+     * each id once.
+     */
+    static planRatingMigration(ratedIds, bookmarksById = {}) {
+        const create = [];
+        const toWatched = [];
+        const seen = new Set();
+        for (const raw of ratedIds || []) {
+            const id = Number(raw);
+            if (!Number.isSafeInteger(id) || id <= 0 || seen.has(id)) continue;
+            seen.add(id);
+            const bookmark = bookmarksById[id] || bookmarksById[String(id)] || null;
+            if (FavoriteService.statusAfterRating(bookmark) !== 'watched') continue;
+            (bookmark ? toWatched : create).push(id);
+        }
+        return { create, toWatched };
+    }
+
     constructor(firebaseManager) {
         this.db = firebaseManager.db;
         this.collection = 'favorites';
         this.favoritesLimit = 200; // Increased limit for combined collection
-        this.validStatuses = ['watching', 'plan_to_watch', 'favorite', 'watched'];
+        this.validStatuses = [...FavoriteService.STATUSES];
     }
 
     /**
@@ -42,7 +117,7 @@ class FavoriteService {
      * @param {string} status - Status ('watching', 'plan_to_watch', 'favorite')
      * @returns {Promise<Object>} - Created/Updated entry
      */
-    async addToFavorites(userId, movieData, status = 'favorite') {
+    async addToFavorites(userId, movieData, status = 'watched', { isFavorite } = {}) {
         try {
             if (!userId) {
                 throw new Error('User ID is required');
@@ -50,6 +125,12 @@ class FavoriteService {
 
             if (!movieData || (!movieData.movieId && !movieData.id)) {
                 throw new Error('Movie data with movieId is required');
+            }
+
+            // Older callers still ask for the «favorite» status: it is watched with the heart.
+            if (status === FavoriteService.LEGACY_FAVORITE) {
+                status = 'watched';
+                isFavorite = true;
             }
 
             if (!this.validStatuses.includes(status)) {
@@ -101,6 +182,12 @@ class FavoriteService {
             if (!doc.exists) {
                 favoriteData.createdAt = firebase.firestore.FieldValue.serverTimestamp();
                 favoriteData.favoritedAt = firebase.firestore.FieldValue.serverTimestamp(); // Legacy support
+                favoriteData.isFavorite = isFavorite === true;
+            } else if (typeof isFavorite === 'boolean') {
+                favoriteData.isFavorite = isFavorite;
+            } else if ((typeof doc.data === 'function' ? doc.data() : null)?.status === FavoriteService.LEGACY_FAVORITE) {
+                // A legacy favorite keeps its heart when its status changes.
+                favoriteData.isFavorite = true;
             }
 
             await favoriteRef.set(favoriteData, { merge: true });
@@ -108,7 +195,8 @@ class FavoriteService {
             // Invalidate cache so bookmarks page will fetch fresh data
             await this.invalidateBookmarksCache(userId);
 
-            return { id: docId, ...favoriteData };
+            const stored = doc.exists && typeof doc.data === 'function' ? doc.data() || {} : {};
+            return FavoriteService.normalizeBookmark({ id: docId, ...stored, ...favoriteData });
         } catch (error) {
             console.error('Error adding to bookmarks:', error);
             throw new Error(`Failed to add to bookmarks: ${error.message}`, { cause: error });
@@ -123,17 +211,27 @@ class FavoriteService {
      */
     async updateStatus(userId, movieId, newStatus) {
         try {
+            const updates = { updatedAt: firebase.firestore.FieldValue.serverTimestamp() };
+            if (newStatus === FavoriteService.LEGACY_FAVORITE) {
+                newStatus = 'watched';
+                updates.isFavorite = true;
+            }
             if (!this.validStatuses.includes(newStatus)) {
                 throw new Error(`Invalid status: ${newStatus}`);
             }
+            updates.status = newStatus;
 
             const docId = `${userId}_${movieId}`;
             const ref = this.db.collection(this.collection).doc(docId);
-            
-            await ref.update({
-                status: newStatus,
-                updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-            });
+
+            if (updates.isFavorite === undefined) {
+                // A legacy favorite moved to another status keeps its heart.
+                const current = await ref.get();
+                const data = current?.exists && typeof current.data === 'function' ? current.data() : null;
+                if (data?.status === FavoriteService.LEGACY_FAVORITE) updates.isFavorite = true;
+            }
+
+            await ref.update(updates);
 
             // Invalidate cache so bookmarks page will fetch fresh data
             await this.invalidateBookmarksCache(userId);
@@ -178,6 +276,225 @@ class FavoriteService {
     }
 
     /**
+     * Puts or takes the «Избранное» heart. The status stays; a film without a bookmark
+     * becomes «Просмотрено» with the heart (a favourite is something seen).
+     * @returns {Promise<Object>} the bookmark after the write
+     */
+    async setFavorite(userId, movieData, isFavorite) {
+        if (!userId) throw new Error('User ID is required');
+        const movieId = movieData?.movieId || movieData?.id || movieData?.kinopoiskId;
+        if (!movieId) throw new Error('Movie data with movieId is required');
+        const ref = this.db.collection(this.collection).doc(`${userId}_${movieId}`);
+        const doc = await ref.get();
+        if (!doc.exists) {
+            if (!isFavorite) return null;
+            return this.addToFavorites(userId, { ...movieData, movieId }, 'watched', { isFavorite: true });
+        }
+        const updates = {
+            isFavorite: Boolean(isFavorite),
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        };
+        if (doc.data()?.status === FavoriteService.LEGACY_FAVORITE) updates.status = 'watched';
+        await ref.update(updates);
+        await this.invalidateBookmarksCache(userId);
+        return FavoriteService.normalizeBookmark({ id: doc.id, ...doc.data(), ...updates });
+    }
+
+    /**
+     * «Оценка → Просмотрено» after a saved rating. Returns `{ status, previousStatus }`
+     * when it wrote (previousStatus null = there was no bookmark), else null.
+     * `movieData` names a newly created bookmark.
+     */
+    async applyRatingRule(userId, movieId, movieData = null) {
+        const id = Number(movieId);
+        if (!userId || !Number.isSafeInteger(id) || id <= 0) return null;
+        const bookmark = await this.getBookmark(userId, id, { throwOnError: true });
+        const next = FavoriteService.statusAfterRating(bookmark);
+        if (!next) return null;
+        if (bookmark) {
+            await this.updateStatus(userId, id, next);
+            return { status: next, previousStatus: bookmark.status };
+        }
+        await this.addToFavorites(userId, { ...(movieData || {}), movieId: id, name: movieData?.name || movieData?.movieTitle || '' }, next);
+        return { status: next, previousStatus: null };
+    }
+
+    /** Undoes `applyRatingRule`: puts the old status back, or removes the new bookmark. */
+    async undoRatingRule(userId, movieId, change) {
+        if (!change) return;
+        if (change.previousStatus) await this.updateStatus(userId, movieId, change.previousStatus);
+        else await this.removeFromFavorites(userId, movieId);
+    }
+
+    migrationsRef(userId) {
+        return this.db.collection('users').doc(userId).collection('settings').doc('migrations');
+    }
+
+    static isPermissionError(error) {
+        return error?.code === 'permission-denied' || /permission/i.test(String(error?.message || ''));
+    }
+
+    /**
+     * Whether a one-time move is done or must wait: the local cache, a refusal earlier in this
+     * browser session, then the account document. An unreadable account document also waits
+     * (the move is tried on a later visit), so a move never runs on a guess.
+     */
+    async isMigrationDone(userId, name) {
+        const localKey = `${FavoriteService.MIGRATIONS[name]}${userId}`;
+        const deniedKey = `${userId}:${name}`;
+        if (FavoriteService.deniedMigrations.has(deniedKey)) return true;
+        try {
+            if (typeof chrome === 'undefined' || !chrome.storage?.local) return true;
+            if ((await chrome.storage.local.get(localKey))?.[localKey]) return true;
+            if (chrome.storage.session) {
+                const key = FavoriteService.MIGRATION_DENIED_KEY;
+                if ((await chrome.storage.session.get(key))?.[key]?.[deniedKey]) return true;
+            }
+        } catch {
+            return true;
+        }
+        try {
+            const doc = await this.migrationsRef(userId).get();
+            const done = doc.exists ? doc.data()?.[name] : null;
+            if (!done) return false;
+            await chrome.storage.local.set({ [localKey]: done });
+            return true;
+        } catch (error) {
+            console.warn('FavoriteService: migration state not read; the move waits', error);
+            return true;
+        }
+    }
+
+    async markMigrationDone(userId, name) {
+        const now = Date.now();
+        try {
+            await this.migrationsRef(userId).set({ [name]: now }, { merge: true });
+        } catch (error) {
+            console.warn('FavoriteService: migration state not saved to the account', error);
+        }
+        try {
+            await chrome.storage.local.set({ [`${FavoriteService.MIGRATIONS[name]}${userId}`]: now });
+        } catch (error) {
+            console.warn('FavoriteService: migration cache not saved', error);
+        }
+    }
+
+    async markMigrationDenied(userId, name) {
+        const deniedKey = `${userId}:${name}`;
+        FavoriteService.deniedMigrations.add(deniedKey);
+        try {
+            if (typeof chrome === 'undefined' || !chrome.storage?.session) return;
+            const key = FavoriteService.MIGRATION_DENIED_KEY;
+            const denied = (await chrome.storage.session.get(key))?.[key] || {};
+            await chrome.storage.session.set({ [key]: { ...denied, [deniedKey]: Date.now() } });
+        } catch { /* this page only */ }
+    }
+
+    /** Runs a one-time move once per account; a refusal by the rules stops it for this browser session. */
+    async runMigrationOnce(userId, name, work, empty) {
+        if (!userId || await this.isMigrationDone(userId, name)) return empty;
+        try {
+            const result = await work();
+            await this.markMigrationDone(userId, name);
+            return result;
+        } catch (error) {
+            if (FavoriteService.isPermissionError(error)) await this.markMigrationDenied(userId, name);
+            throw error;
+        }
+    }
+
+    /** Commits `writes` (functions taking a batch) in Firestore batches. */
+    async commitInBatches(writes) {
+        for (let start = 0; start < writes.length; start += FavoriteService.MIGRATION_BATCH_SIZE) {
+            const batch = this.db.batch();
+            writes.slice(start, start + FavoriteService.MIGRATION_BATCH_SIZE).forEach(write => write(batch));
+            await batch.commit();
+        }
+    }
+
+    /**
+     * One-time move of legacy `favorite` records to `watched` + `isFavorite: true`.
+     * Idempotent; marked done (account + local cache) only after every batch is written.
+     * @returns {Promise<number>} how many records were moved (0 when already done)
+     */
+    async migrateLegacyFavorites(userId) {
+        return this.runMigrationOnce(userId, 'favoriteMark', () => this.moveLegacyFavorites(userId), 0);
+    }
+
+    async moveLegacyFavorites(userId) {
+        const snapshot = await this.db.collection(this.collection)
+            .where('userId', '==', userId)
+            .where('status', '==', FavoriteService.LEGACY_FAVORITE)
+            .get();
+        const refs = [];
+        snapshot.forEach(doc => refs.push(doc.ref));
+        const stamp = firebase.firestore.FieldValue.serverTimestamp();
+        await this.commitInBatches(refs.map(ref => batch => batch.update(ref, { status: 'watched', isFavorite: true, updatedAt: stamp })));
+        if (refs.length) await this.invalidateBookmarksCache(userId);
+        return refs.length;
+    }
+
+    /**
+     * One-time move of rated titles by the «оценка → Просмотрено» rule: a rated film without
+     * a bookmark becomes «Просмотрено», a rated one in «Буду смотреть» moves there.
+     * `loadMovies(ids)` returns `{ id: movie }` to name new bookmarks (optional).
+     * @returns {Promise<{created: number, moved: number}>}
+     */
+    async migrateRatedToWatched(userId, { loadMovies = null } = {}) {
+        return this.runMigrationOnce(userId, 'ratedToWatched', () => this.moveRatedToWatched(userId, loadMovies), { created: 0, moved: 0 });
+    }
+
+    async moveRatedToWatched(userId, loadMovies) {
+        const ratingsSnapshot = await this.db.collection('ratings').where('userId', '==', userId).get();
+        const ratedIds = [];
+        ratingsSnapshot.forEach(doc => {
+            const data = doc.data() || {};
+            const score = Number(data.rating);
+            if (Number.isInteger(score) && score >= 1 && score <= 10) ratedIds.push(data.movieId);
+        });
+        const bookmarksSnapshot = await this.db.collection(this.collection).where('userId', '==', userId).get();
+        const bookmarksById = {};
+        bookmarksSnapshot.forEach(doc => {
+            const data = doc.data() || {};
+            if (data.movieId != null) bookmarksById[Number(data.movieId)] = data;
+        });
+
+        const plan = FavoriteService.planRatingMigration(ratedIds, bookmarksById);
+        let movies = {};
+        if (plan.create.length && typeof loadMovies === 'function') {
+            try { movies = (await loadMovies(plan.create)) || {}; } catch (error) {
+                console.warn('FavoriteService: titles for rated films not loaded', error);
+            }
+        }
+        const stamp = firebase.firestore.FieldValue.serverTimestamp();
+        const collection = this.db.collection(this.collection);
+        const writes = [
+            ...plan.toWatched.map(id => batch => batch.update(collection.doc(`${userId}_${id}`), { status: 'watched', updatedAt: stamp })),
+            ...plan.create.map(id => {
+                const movie = movies[id] || movies[String(id)] || {};
+                return batch => batch.set(collection.doc(`${userId}_${id}`), {
+                    userId,
+                    movieId: id,
+                    movieTitle: movie.name || movie.movieTitle || '',
+                    movieTitleRu: movie.name || '',
+                    movieTitleOriginal: movie.alternativeName || movie.originalName || '',
+                    posterPath: movie.posterUrl || movie.posterPath || movie.poster || '',
+                    releaseYear: movie.year || movie.releaseYear || null,
+                    genres: Array.isArray(movie.genres) ? movie.genres : [],
+                    type: movie.type || null,
+                    status: 'watched',
+                    isFavorite: false,
+                    createdAt: stamp,
+                    updatedAt: stamp
+                }, { merge: true });
+            })
+        ];
+        await this.commitInBatches(writes);
+        if (writes.length) await this.invalidateBookmarksCache(userId);
+        return { created: plan.create.length, moved: plan.toWatched.length };
+    }
+
+    /**
      * Get user's bookmarks with sorting and filtering by status
      * @param {string} userId - User ID
      * @param {string} status - Filter by status ('all', 'watching', 'plan_to_watch', 'favorite')
@@ -194,27 +511,18 @@ class FavoriteService {
                 return [];
             }
 
-            let query = this.db.collection(this.collection)
-                .where('userId', '==', userId);
-
-            if (status !== 'all' && this.validStatuses.includes(status)) {
-                query = query.where('status', '==', status);
-            }
-
-            // Apply sorting if index exists. If not, we might need to sort in memory.
-            // Using a simple try/catch for the query execution with sort.
-            // Note: Compound queries with equality (status) and sort (range) require index.
-            
-            // To be safe against missing indexes, we fetch then sort in memory for now,
-            // or try to use orderBy if we are confident. 
-            // Given the refactor, let's fetch then sort to ensure reliability without manual index creation right away.
-            // HOWEVER, if the list is huge, this is bad. But extension context limits are usually low (hundreds).
-
+            // «Смотрю» and «Буду смотреть» are read by status; «Просмотрено» also takes the
+            // legacy «favorite» status; «Избранное» (a field or that status) and «all» read
+            // every bookmark of the user. The list is checked again in memory.
+            let query = this.db.collection(this.collection).where('userId', '==', userId);
+            if (status === 'watching' || status === 'plan_to_watch') query = query.where('status', '==', status);
+            else if (status === 'watched') query = query.where('status', 'in', ['watched', FavoriteService.LEGACY_FAVORITE]);
             const snapshot = await query.get();
             const favorites = [];
 
             snapshot.forEach(doc => {
-                favorites.push({ id: doc.id, ...doc.data() });
+                const bookmark = { id: doc.id, ...doc.data() };
+                if (FavoriteService.matchesList(bookmark, status)) favorites.push(FavoriteService.normalizeBookmark(bookmark));
             });
 
             // Memory sort
@@ -255,15 +563,16 @@ class FavoriteService {
                 return 0;
             }
 
-            let query = this.db.collection(this.collection)
-                .where('userId', '==', userId);
-            
-            if (status !== 'all' && this.validStatuses.includes(status)) {
-                query = query.where('status', '==', status);
-            }
-            
+            // Same reads as getFavorites: by status where the status alone decides.
+            let query = this.db.collection(this.collection).where('userId', '==', userId);
+            if (status === 'watching' || status === 'plan_to_watch') query = query.where('status', '==', status);
             const snapshot = await query.get();
-            return snapshot.size;
+            if (!status || status === 'all' || status === 'watching' || status === 'plan_to_watch') return snapshot.size;
+            let count = 0;
+            snapshot.forEach(doc => {
+                if (FavoriteService.matchesList(doc.data(), status)) count++;
+            });
+            return count;
         } catch (error) {
             console.error('Error getting bookmarks count:', error);
             if (throwOnError) throw error;
@@ -277,7 +586,7 @@ class FavoriteService {
      * @param {number} movieId - Kinopoisk movie ID
      * @returns {Promise<Object|null>} - Returns the document data if found, null otherwise
      */
-    async getBookmark(userId, movieId) {
+    async getBookmark(userId, movieId, { throwOnError = false } = {}) {
         try {
             if (!userId || !movieId) {
                 return null;
@@ -285,13 +594,14 @@ class FavoriteService {
 
             const docId = `${userId}_${movieId}`;
             const doc = await this.db.collection(this.collection).doc(docId).get();
-            
+
             if (doc.exists) {
-                return { id: doc.id, ...doc.data() };
+                return FavoriteService.normalizeBookmark({ id: doc.id, ...doc.data() });
             }
             return null;
         } catch (error) {
             console.error('Error checking bookmark:', error);
+            if (throwOnError) throw error;
             return null;
         }
     }
@@ -330,7 +640,7 @@ class FavoriteService {
                 snapshot.forEach(doc => {
                     const data = doc.data();
                     if (data && data.movieId) {
-                        bookmarksMap[data.movieId] = { id: doc.id, ...data };
+                        bookmarksMap[data.movieId] = FavoriteService.normalizeBookmark({ id: doc.id, ...data });
                     }
                 });
             }
@@ -368,8 +678,8 @@ class FavoriteService {
     async isFavoritesLimitReached(userId, limit = null) {
         try {
             const effectiveLimit = limit || this.favoritesLimit;
-            // distinct count for 'favorite' status
-            const count = await this.getFavoritesCount(userId, 'favorite');
+            // Hearts, in the new field or the legacy status.
+            const count = await this.getFavoritesCount(userId, FavoriteService.LEGACY_FAVORITE);
             return count >= effectiveLimit;
         } catch (error) {
             console.error('Error checking favorites limit:', error);
@@ -380,7 +690,7 @@ class FavoriteService {
     // Deprecated / Alias methods for backward compatibility during migration
     async isFavorite(userId, movieId) {
         const item = await this.getBookmark(userId, movieId);
-        return item && item.status === 'favorite';
+        return FavoriteService.isFavoriteBookmark(item);
     }
 }
 

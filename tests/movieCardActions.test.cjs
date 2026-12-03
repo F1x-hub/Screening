@@ -29,11 +29,11 @@ const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 const ACTIONS = ['toggle-favorite', 'toggle-watching', 'toggle-watched', 'toggle-watchlist'];
 const SVG_ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"></circle></svg>';
 
-function makeCard(status = null, { collections = [], inCollections = [] } = {}) {
+function makeCard(status = null, { collections = [], inCollections = [], favorite = false } = {}) {
     document.body.innerHTML = '';
     const card = MovieCard.create({
         movie: { kinopoiskId: 101, name: 'Film' },
-        isFavorite: status === 'favorite',
+        isFavorite: favorite,
         isWatching: status === 'watching',
         isWatched: status === 'watched',
         isInWatchlist: status === 'plan_to_watch'
@@ -64,7 +64,12 @@ function makeService({ fail = false, limit = false } = {}) {
         isFavoritesLimitReached: async () => limit,
         addToFavorites: write('add'),
         updateStatus: write('update'),
-        removeFromFavorites: write('remove')
+        removeFromFavorites: write('remove'),
+        setFavorite: async (...args) => {
+            calls.push(['favorite', ...args]);
+            if (fail) throw new Error('offline');
+            return args[2] ? { movieId: 101, status: 'watched', isFavorite: true } : null;
+        }
     };
 }
 
@@ -82,15 +87,21 @@ const movie = { kinopoiskId: 101, name: 'Film' };
         const card = makeCard('watching');
         assert.equal(MovieCard.statusFromCard(card), 'watching');
         assert.match(button(card, 'toggle-watching').getAttribute('style') || '', /background-color/);
-        MovieCard.setStatusButtons(card, 'favorite');
-        assert.deepEqual(activeStates(card), ['true', 'false', 'false', 'false'], 'one status at a time');
+        MovieCard.setStatusButtons(card, 'watched');
+        assert.deepEqual(activeStates(card), ['false', 'false', 'true', 'false'], 'one status at a time');
         assert.equal(button(card, 'toggle-watching').style.backgroundColor, '', 'old highlight cleared');
-        assert.ok(button(card, 'toggle-favorite').style.backgroundColor, 'new highlight painted');
+        assert.ok(button(card, 'toggle-watched').style.backgroundColor, 'new highlight painted');
+        // The heart is a mark on top of the status: painting one leaves the other alone.
+        MovieCard.setFavoriteButton(card, true);
+        assert.deepEqual(activeStates(card), ['true', 'false', 'true', 'false'], 'the heart joins the status');
+        assert.equal(MovieCard.favoriteFromCard(card), true);
         assert.equal(button(card, 'toggle-favorite').querySelector('.mc-menu-item-text').textContent, 'movie_card.remove_favorite');
         const iconNames = () => ['favorite', 'watching', 'watched', 'watchlist']
             .map(status => button(card, `toggle-${status}`).querySelector('svg').dataset.icon);
-        assert.deepEqual(iconNames(), ['HEART_FILLED', 'EYE', 'WATCHED', 'BOOKMARK'], 'only the active status is drawn solid');
+        assert.deepEqual(iconNames(), ['HEART_FILLED', 'EYE', 'WATCHED_FILLED', 'BOOKMARK'], 'the active status and the heart are drawn solid');
         MovieCard.setStatusButtons(card, null);
+        assert.equal(MovieCard.favoriteFromCard(card), true, 'clearing the status keeps the heart');
+        MovieCard.setFavoriteButton(card, false);
         assert.deepEqual(iconNames(), ['HEART', 'EYE', 'WATCHED', 'BOOKMARK'], 'no status, no solid icon');
         assert.equal(MovieCard.statusFromCard(card), null);
     }
@@ -163,11 +174,66 @@ const movie = { kinopoiskId: 101, name: 'Film' };
 
     // The page's own record wins over a stale card.
     {
-        const card = makeCard('favorite');
+        const card = makeCard('watching');
         const service = makeService();
         const actions = new MovieCardActions({ getUser: () => user, getMovie: () => movie, getStatus: () => null, favoriteService: service });
-        await actions.toggleStatus('101', 'favorite', button(card, 'toggle-favorite'));
+        await actions.toggleStatus('101', 'watching', button(card, 'toggle-watching'));
         assert.equal(service.calls[0][0], 'add', 'getStatus says there is no bookmark yet');
+    }
+
+    // The heart on a film without a bookmark makes it «Просмотрено» with the heart.
+    {
+        const card = makeCard();
+        const service = makeService();
+        const statusChanges = [];
+        const hearts = [];
+        toasts.length = 0;
+        const actions = new MovieCardActions({
+            getUser: () => user,
+            getMovie: () => movie,
+            favoriteService: service,
+            onStatusChange: (id, next, previous) => statusChanges.push([id, next, previous]),
+            onFavoriteChange: (id, isFavorite, bookmark) => hearts.push([id, isFavorite, bookmark?.status])
+        });
+        await actions.toggleFavorite('101', button(card, 'toggle-favorite'));
+        assert.deepEqual(service.calls, [['favorite', 'user-a', { ...movie, movieId: '101' }, true]]);
+        assert.deepEqual(activeStates(card), ['true', 'false', 'true', 'false']);
+        assert.deepEqual(statusChanges, [['101', 'watched', null]]);
+        assert.deepEqual(hearts, [['101', true, 'watched']]);
+        assert.deepEqual(toasts, [['movie_card.toast.favorite_added', 'success']]);
+    }
+
+    // Taking the heart off keeps the status.
+    {
+        const card = makeCard('plan_to_watch', { favorite: true });
+        const service = makeService();
+        const statusChanges = [];
+        const actions = new MovieCardActions({
+            getUser: () => user,
+            getMovie: () => movie,
+            favoriteService: service,
+            onStatusChange: (...args) => statusChanges.push(args)
+        });
+        await actions.toggleFavorite('101', button(card, 'toggle-favorite'));
+        assert.deepEqual(service.calls, [['favorite', 'user-a', { ...movie, movieId: '101' }, false]]);
+        assert.equal(MovieCard.statusFromCard(card), 'plan_to_watch');
+        assert.equal(MovieCard.favoriteFromCard(card), false);
+        assert.deepEqual(statusChanges, []);
+    }
+
+    // A failed heart write rolls back.
+    {
+        const card = makeCard('watched');
+        const service = makeService({ fail: true });
+        toasts.length = 0;
+        const actions = new MovieCardActions({ getUser: () => user, getMovie: () => movie, favoriteService: service });
+        const error = console.error;
+        console.error = () => {};
+        await actions.toggleFavorite('101', button(card, 'toggle-favorite'));
+        console.error = error;
+        assert.equal(MovieCard.favoriteFromCard(card), false, 'rolled back');
+        assert.equal(MovieCard.statusFromCard(card), 'watched');
+        assert.deepEqual(toasts, [['movie_card.toast.status_error', 'error']]);
     }
 
     // A failed write rolls the card back and says so.
@@ -196,9 +262,10 @@ const movie = { kinopoiskId: 101, name: 'Film' };
         const service = makeService({ limit: true });
         toasts.length = 0;
         const actions = new MovieCardActions({ getUser: () => user, getMovie: () => movie, favoriteService: service });
-        await actions.toggleStatus('101', 'favorite', button(card, 'toggle-favorite'));
+        await actions.toggleFavorite('101', button(card, 'toggle-favorite'));
         assert.deepEqual(service.calls, []);
         assert.equal(MovieCard.statusFromCard(card), null);
+        assert.equal(MovieCard.favoriteFromCard(card), false);
         assert.deepEqual(toasts, [['movie_card.toast.favorites_limit', 'warning']]);
     }
 
@@ -304,7 +371,9 @@ const movie = { kinopoiskId: 101, name: 'Film' };
                 assert.ok(!source.includes(copy), `${page} keeps no copy: ${copy}`);
             }
             const shared = html.indexOf('shared/components/MovieCardActions.js');
-            assert.ok(shared > html.indexOf('shared/components/MovieCard.js'), `${page}.html loads the handler after MovieCard`);
+            assert.ok(shared > 0, `${page}.html loads the handler`);
+            // Bookmarks draws its own cards and loads no MovieCard.
+            if (page !== 'bookmarks') assert.ok(shared > html.indexOf('shared/components/MovieCard.js'), `${page}.html loads the handler after MovieCard`);
             assert.ok(shared < html.indexOf(`src="${page}.js"`), `${page}.html loads the handler before the page`);
         }
     }
@@ -320,12 +389,12 @@ const movie = { kinopoiskId: 101, name: 'Film' };
             used.add(`${prefix}_removed`);
         }
         assert.deepEqual([...used].sort(), keys, 'every toast key is used and none is missing');
-        for (const key of ['removed', 'remove_error']) {
+        for (const key of ['rated_to_watched', 'collection_error']) {
             assert.ok(locales.en.bookmarks.toast[key] && locales.ru.bookmarks.toast[key], `bookmarks.toast.${key}`);
         }
     }
 
-    console.log('Movie card quick actions passed: one shared handler on Search, Ratings and Bookmarks; one status at a time, guest toast, rollback, favorites limit, in-flight guard, collections and locales.');
+    console.log('Movie card quick actions passed: one shared handler on Search, Ratings and Bookmarks; one status at a time, the heart on top of it, guest toast, rollback, favorites limit, in-flight guard, collections and locales.');
 })().catch(error => {
     console.error(error);
     process.exit(1);

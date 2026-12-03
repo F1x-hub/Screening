@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-provider-ratings-backfill="true">
+<html lang="ru">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -10,9 +10,7 @@
     <link rel="stylesheet" href="../../shared/styles/theme.css">
     <link rel="stylesheet" href="../../shared/styles/components.css">
     <link rel="stylesheet" href="../../shared/styles/navigation.css">
-    <link rel="stylesheet" href="../../shared/styles/movie-card.css">
     <link rel="stylesheet" href="bookmarks.css">
-    <link rel="stylesheet" href="../../shared/styles/filter-controls.css">
     <link rel="stylesheet" href="../../shared/styles/report-widget.css">
     <script src="../../shared/services/ThemeService.js"></script>
     <script src="../../shared/services/CursorService.js"></script>
@@ -24,102 +22,139 @@
     <!-- Navigation will be inserted here -->
 
     <main class="main-content">
-        <div class="bookmarks-container">
-            <!-- Sidebar -->
-            <aside class="bookmarks-sidebar">
-                <div class="sidebar-header">
-                    <h2 data-i18n="bookmarks.title">Bookmarks</h2>
-                </div>
-                <nav class="sidebar-nav" aria-label="Списки фильмов">
-                    <button type="button" class="sidebar-item filter-choice active" data-filter="all" aria-pressed="true">
-                        <span class="sidebar-icon"><svg data-icon="DOCUMENT" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 3H6A2 2 0 0 0 4 5V15A2 2 0 0 0 6 17H14A2 2 0 0 0 16 15V8"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M11 2H11.2A2 2 0 0 1 12.6 2.6L16.4 6.4A2 2 0 0 1 17 7.8V8H12A1 1 0 0 1 11 7Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12H12"/></svg></span>
-                        <span class="sidebar-label" data-i18n="bookmarks.sidebar.all">All</span>
-                        <span class="sidebar-count" id="count-all">0</span>
-                    </button>
-                    <button type="button" class="sidebar-item filter-choice" data-filter="watching" aria-pressed="false">
-                        <span class="sidebar-icon"><svg data-icon="EYE" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2 10C3.8 6.6 6.6 5 10 5C13.4 5 16.2 6.6 18 10C16.2 13.4 13.4 15 10 15C6.6 15 3.8 13.4 2 10Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 7.5A2.5 2.5 0 1 0 10 12.5A2.5 2.5 0 1 0 10 7.5Z"/></svg></span>
-                        <span class="sidebar-label" data-i18n="bookmarks.sidebar.watching">Watching</span>
-                        <span class="sidebar-count" id="count-watching">0</span>
-                    </button>
-                    <button type="button" class="sidebar-item filter-choice" data-filter="watched" aria-pressed="false">
-                        <span class="sidebar-icon"><svg data-icon="WATCHED" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 3H14A3 3 0 0 1 17 6V14A3 3 0 0 1 14 17H6A3 3 0 0 1 3 14V6A3 3 0 0 1 6 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6.6 10.2L9 12.6L13.4 7.6"/></svg></span>
-                        <span class="sidebar-label" data-i18n="bookmarks.sidebar.watched">Watched</span>
-                        <span class="sidebar-count" id="count-watched">0</span>
-                    </button>
-                    <button type="button" class="sidebar-item filter-choice" data-filter="plan_to_watch" aria-pressed="false">
-                        <span class="sidebar-icon"><svg data-icon="BOOKMARK" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5A2 2 0 0 1 7 3H13A2 2 0 0 1 15 5V17L10 13.6L5 17Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3L10 13.6L15 17L15 5C15 3.9 14.1 3 13 3L10 3Z"/></svg></span>
-                        <span class="sidebar-label" data-i18n="bookmarks.sidebar.plan_to_watch">Plan to Watch</span>
-                        <span class="sidebar-count" id="count-plan_to_watch">0</span>
-                    </button>
-                    <button type="button" class="sidebar-item filter-choice" data-filter="favorite" aria-pressed="false">
-                        <span class="sidebar-icon"><svg data-icon="HEART" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 16.6L4.2 10.8A3.9 3.9 0 0 1 9.7 5.3L10 5.6L10.3 5.3A3.9 3.9 0 0 1 15.8 10.8Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 5.6L10 16.6L15.8 10.8C17.13 9.25 17.04 6.94 15.6 5.5C14.16 4.06 11.85 3.97 10.3 5.3L10 5.6Z"/></svg></span>
-                        <span class="sidebar-label" data-i18n="bookmarks.sidebar.favorites">Favorites</span>
-                        <span class="sidebar-count" id="count-favorite">0</span>
-                    </button>
-                </nav>
-                
-                <div class="sidebar-divider"></div>
+        <div class="bookmarks-page" id="bookmarksPage">
+            <div id="bmLoader" class="app-loader app-loader--section" role="status" aria-live="polite">
+                <div class="app-loader__indicator" aria-label="Загружаем закладки" data-i18n="[aria-label]bookmarks.loading"></div>
+            </div>
 
-                <div class="sidebar-section">
-                    <div class="sidebar-header-sm">
-                        <span data-i18n="bookmarks.sidebar.collections">COLLECTIONS</span>
-                        <button class="icon-btn" id="createCollectionBtn" title="Create Collection">
-                            <svg data-icon="PLUS" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 4V16M4 10H16"/></svg>
+            <!-- Guest and new user: one screen with an explanation and an action -->
+            <section id="bmBlank" class="bm-blank" hidden></section>
+
+            <!-- Shelf: header, «Продолжить», collections, library -->
+            <div id="bmShelf" class="bm-page" hidden>
+                <header class="bm-head">
+                    <div class="bm-head__text">
+                        <h1 data-i18n="bookmarks.title">Закладки</h1>
+                        <p class="bm-head__sub" id="bmSummary"></p>
+                    </div>
+                    <div class="bm-head__actions">
+                        <label class="bm-search">
+                            <span class="bm-search__icon" data-bm-icon="SEARCH"></span>
+                            <input id="bmSearch" type="search" autocomplete="off" placeholder="Найти по названию"
+                                   data-i18n="[placeholder]bookmarks.search.placeholder" aria-label="Найти в закладках">
+                        </label>
+                        <button type="button" class="btn btn-secondary bm-random" id="bmRandomBtn" hidden>
+                            <span class="btn-icon" data-bm-icon="DICE"></span><span data-i18n="bookmarks.random">Что посмотреть?</span>
                         </button>
-                    </div>
-                    <div id="customCollectionsList" class="custom-collections-list">
-                        <!-- Collections will be loaded here -->
-                    </div>
-                </div>
-
-                <!-- Migration section removed -->
-            </aside>
-
-            <!-- Main Grid Area -->
-            <section class="bookmarks-content">
-                <header class="content-header">
-                    <div style="display: flex; align-items: center; gap: 12px;">
-                        <h1 id="pageTitle" data-i18n="bookmarks.header.all_bookmarks">All Bookmarks</h1>
-                        <div class="collection-menu-anchor">
-                            <button type="button" id="collectionMenuBtn" class="collection-menu-btn" style="display: none;" title="Collection options" aria-label="Collection options" aria-haspopup="menu" aria-expanded="false">
-                                <svg data-icon="MORE_VERTICAL" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 2.4A1.6 1.6 0 1 0 10 5.6A1.6 1.6 0 1 0 10 2.4ZM10 8.4A1.6 1.6 0 1 0 10 11.6A1.6 1.6 0 1 0 10 8.4ZM10 14.4A1.6 1.6 0 1 0 10 17.6A1.6 1.6 0 1 0 10 14.4Z"/></svg>
-                            </button>
-                        </div>
-                    </div>
-                    <div class="header-controls">
-                        <div class="search-wrapper">
-                            <input type="text" id="bookmarksSearchInput" data-i18n="bookmarks.search.placeholder" placeholder="Search in bookmarks...">
-                            <span class="search-icon"><svg data-icon="SEARCH" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3A6 6 0 1 0 9 15A6 6 0 1 0 9 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 3L9 15C12.32 15 15 12.31 15 9C15 5.69 12.32 3 9 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13.6 13.6L17.6 17.6"/></svg></span>
-                        </div>
-                        <div class="sort-wrapper">
-                            <label class="sort-control__label--sr-only" for="sortFilter" data-i18n="ratings.filters.sort">Sort By</label>
-                            <select id="sortFilter" data-sort-control class="custom-select">
-                                <option value="updatedAt-desc" data-i18n="bookmarks.sort.updated_desc">Recently Updated</option>
-                                <option value="createdAt-desc" data-i18n="bookmarks.sort.created_desc">Recently Added</option>
-                                <option value="movieTitle-asc" data-i18n="bookmarks.sort.title_asc">Title (A-Z)</option>
-                                <option value="releaseYear-desc" data-i18n="bookmarks.sort.year_desc">Year (Newest)</option>
-                                <option value="avgRating-desc" data-i18n="bookmarks.sort.rating_desc">Rating</option>
-                            </select>
-                        </div>
                     </div>
                 </header>
 
-                <div id="loadingSection" class="loading-section app-loader app-loader--section" role="status" aria-live="polite">
-                    <div class="app-loader__indicator" aria-label="Loading bookmarks"></div>
-                </div>
+                <section class="bm-section" id="bmContinue" hidden aria-labelledby="bmContinueTitle">
+                    <div class="bm-section__head">
+                        <h2 id="bmContinueTitle" data-i18n="bookmarks.continue.title">Продолжить</h2>
+                        <span class="bm-section__meta" data-i18n="bookmarks.continue.meta">по последнему просмотру</span>
+                        <div class="bm-section__right" id="bmContinueAll"></div>
+                    </div>
+                    <div class="bm-continue" id="bmContinueList"></div>
+                </section>
 
-                <div id="moviesGrid" class="movies-grid">
-                    <!-- Movies will be rendered here -->
-                </div>
+                <section class="bm-section" id="bmCollections" hidden aria-labelledby="bmCollectionsTitle">
+                    <div class="bm-section__head">
+                        <h2 id="bmCollectionsTitle" data-i18n="bookmarks.collections.title">Коллекции</h2>
+                        <span class="bm-section__meta" data-i18n="bookmarks.collections.meta">недавно изменённые</span>
+                        <div class="bm-section__right" id="bmCollectionsAll"></div>
+                    </div>
+                    <div class="bm-shelves" id="bmShelves"></div>
+                </section>
 
-                <div id="emptyState" class="empty-state" style="display: none;">
-                    <div class="empty-icon"><svg data-icon="FOLDER" aria-hidden="true" width="40" height="40" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 9V6A2 2 0 0 1 4 4H7.6A2 2 0 0 1 9 4.6L10.4 6H16A2 2 0 0 1 18 8V9Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9V14A2 2 0 0 0 5 16H15A2 2 0 0 0 17 14V9"/></svg></div>
-                    <h3 data-i18n="bookmarks.empty.title">No bookmarks found</h3>
-                    <p data-i18n="bookmarks.empty.message">Add using the bookmarks menu on any movie.</p>
-                </div>
-            </section>
+                <section class="bm-section bm-library" aria-label="Библиотека" data-i18n="[aria-label]bookmarks.library.label">
+                    <div class="bm-tabs" role="tablist" id="bmTabs" aria-label="Статус" data-i18n="[aria-label]bookmarks.tabs.label">
+                        <button type="button" role="tab" data-tab="all" aria-selected="true"><span data-i18n="bookmarks.tabs.all">Все</span><span class="bm-count" data-count="all">0</span></button>
+                        <button type="button" role="tab" data-tab="watching" aria-selected="false"><span class="btn-icon" data-bm-icon="EYE"></span><span data-i18n="bookmarks.tabs.watching">Смотрю</span><span class="bm-count" data-count="watching">0</span></button>
+                        <button type="button" role="tab" data-tab="plan_to_watch" aria-selected="false"><span class="btn-icon" data-bm-icon="BOOKMARK"></span><span data-i18n="bookmarks.tabs.plan_to_watch">Буду смотреть</span><span class="bm-count" data-count="plan_to_watch">0</span></button>
+                        <button type="button" role="tab" data-tab="watched" aria-selected="false"><span class="btn-icon" data-bm-icon="WATCHED"></span><span data-i18n="bookmarks.tabs.watched">Просмотрено</span><span class="bm-count" data-count="watched">0</span></button>
+                        <button type="button" role="tab" data-tab="favorite" aria-selected="false"><span class="btn-icon" data-bm-icon="HEART"></span><span data-i18n="bookmarks.tabs.favorite">Избранное</span><span class="bm-count" data-count="favorite">0</span></button>
+                        <span class="bm-tabs__sep" aria-hidden="true"></span>
+                        <button type="button" role="tab" data-tab="collections" aria-selected="false"><span class="btn-icon" data-bm-icon="FOLDER"></span><span data-i18n="bookmarks.tabs.collections">Коллекции</span><span class="bm-count" data-count="collections">0</span></button>
+                    </div>
+
+                    <div class="bm-toolbar" id="bmLibBar">
+                        <div class="bm-chips" role="group" aria-label="Тип" data-i18n="[aria-label]bookmarks.kind.label">
+                            <button type="button" class="bm-chip" data-kind="all" aria-pressed="true" data-i18n="bookmarks.kind.all">Всё</button>
+                            <button type="button" class="bm-chip" data-kind="movie" aria-pressed="false" data-i18n="bookmarks.kind.movie">Фильмы</button>
+                            <button type="button" class="bm-chip" data-kind="series" aria-pressed="false" data-i18n="bookmarks.kind.series">Сериалы</button>
+                        </div>
+                        <span class="bm-toolbar__spacer"></span>
+                        <label class="sort-control__label--sr-only" for="bmSort" data-i18n="bookmarks.sort.label">Сортировка</label>
+                        <select id="bmSort" data-sort-control>
+                            <option value="activity" data-i18n="bookmarks.sort.activity">Последние действия</option>
+                            <option value="title" data-i18n="bookmarks.sort.title">По названию</option>
+                            <option value="year" data-i18n="bookmarks.sort.year">По году</option>
+                            <option value="mine" data-i18n="bookmarks.sort.mine">По моей оценке</option>
+                        </select>
+                        <div class="bm-seg" role="group" aria-label="Вид" data-i18n="[aria-label]bookmarks.view.label">
+                            <button type="button" data-view="grid" aria-pressed="true" title="Постеры" aria-label="Постеры" data-i18n="[aria-label]bookmarks.view.grid"><span class="btn-icon" data-bm-icon="GRID"></span></button>
+                            <button type="button" data-view="list" aria-pressed="false" title="Список" aria-label="Список" data-i18n="[aria-label]bookmarks.view.list"><span class="btn-icon" data-bm-icon="LIST"></span></button>
+                        </div>
+                        <button type="button" class="btn btn-secondary btn-sm" id="bmSelectBtn"><span class="btn-icon" data-bm-icon="WATCHED"></span><span data-i18n="bookmarks.select.start">Выбрать</span></button>
+                    </div>
+
+                    <div class="bm-toolbar" id="bmCollBar" hidden>
+                        <label class="bm-search bm-search--small">
+                            <span class="bm-search__icon" data-bm-icon="SEARCH"></span>
+                            <input id="bmCollSearch" type="search" autocomplete="off" placeholder="Найти коллекцию"
+                                   data-i18n="[placeholder]bookmarks.collections.search" aria-label="Найти коллекцию">
+                        </label>
+                        <span class="bm-toolbar__spacer"></span>
+                        <label class="sort-control__label--sr-only" for="bmCollSort" data-i18n="bookmarks.collections.sort_label">Порядок коллекций</label>
+                        <select id="bmCollSort" data-sort-control>
+                            <option value="recent" data-i18n="bookmarks.collections.sort_recent">Недавно изменённые</option>
+                            <option value="name" data-i18n="bookmarks.collections.sort_name">По названию</option>
+                            <option value="size" data-i18n="bookmarks.collections.sort_size">По размеру</option>
+                        </select>
+                        <button type="button" class="btn btn-secondary btn-sm" data-bm-action="new-collection"><span class="btn-icon" data-bm-icon="PLUS"></span><span data-i18n="bookmarks.collections.new">Новая коллекция</span></button>
+                    </div>
+
+                    <div id="bmList" class="bm-list-root"></div>
+                    <div id="bmMore" class="bm-loadmore" hidden></div>
+                </section>
+            </div>
+
+            <!-- An open collection -->
+            <div id="bmCollection" class="bm-page" hidden>
+                <div><button type="button" class="bm-link" data-bm-action="close-collection"><span class="btn-icon" data-bm-icon="ARROW_LEFT"></span><span data-i18n="bookmarks.title">Закладки</span></button></div>
+                <header class="bm-head">
+                    <div class="bm-coll-head">
+                        <div class="bm-coll-fan" id="bmCollFan" aria-hidden="true"></div>
+                        <div class="bm-head__text">
+                            <h1 class="bm-clamp2" id="bmCollTitle"></h1>
+                            <p class="bm-head__sub" id="bmCollSummary"></p>
+                        </div>
+                    </div>
+                    <div class="bm-head__actions">
+                        <button type="button" class="btn btn-secondary" data-bm-action="add-to-collection"><span class="btn-icon" data-bm-icon="PLUS"></span><span data-i18n="bookmarks.collection.add">Добавить</span></button>
+                        <button type="button" class="btn btn-secondary bm-icon-btn" id="bmCollMenuBtn" data-bm-action="collection-menu"
+                                aria-haspopup="menu" aria-label="Переименовать, иконка, удалить" data-i18n="[aria-label]bookmarks.collection.menu"><span class="btn-icon" data-bm-icon="MORE"></span></button>
+                    </div>
+                </header>
+                <div id="bmCollList" class="bm-list-root"></div>
+                <div id="bmCollMore" class="bm-loadmore" hidden></div>
+            </div>
         </div>
     </main>
+
+    <!-- Selection toolbar -->
+    <div class="bm-bulk" id="bmBulk" role="toolbar" aria-label="Действия с выбранными" data-i18n="[aria-label]bookmarks.select.toolbar" hidden>
+        <span class="bm-bulk__count" id="bmBulkCount" aria-live="polite"></span>
+        <button type="button" class="btn btn-sm" data-bm-action="bulk-all" data-i18n="bookmarks.select.all">Выбрать все</button>
+        <button type="button" class="btn btn-sm" data-bm-action="bulk-status" data-i18n="bookmarks.select.status">Перенести в статус</button>
+        <button type="button" class="btn btn-sm" data-bm-action="bulk-collection" data-i18n="bookmarks.select.collection">В коллекцию</button>
+        <button type="button" class="btn btn-sm" data-bm-action="bulk-remove" data-i18n="bookmarks.select.remove">Удалить</button>
+        <button type="button" class="btn btn-sm" data-bm-action="bulk-done" data-i18n="bookmarks.select.done">Готово</button>
+    </div>
+
+    <!-- One popover for every menu and list of the page («В коллекцию», «⋯», statuses) -->
+    <div id="bmPopover" class="popover-surface bm-popover" popover="auto"></div>
 
     <!-- Scripts -->
     <script src="../../../libs/firebase-app-compat.js"></script>
@@ -127,7 +162,7 @@
     <script src="../../../libs/firebase-auth-compat.js"></script>
     <script src="../../shared/firestore.js"></script>
     <script defer src="../../shared/config/kinopoisk.config.js"></script>
-    
+
     <script src="../../shared/services/UserService.js"></script>
     <script src="../../shared/services/MovieCacheService.js"></script>
     <script src="../../shared/config/rating.config.js"></script>
@@ -137,20 +172,19 @@
     <script src="../../shared/services/CollectionService.js"></script>
     <script src="../../shared/data/collectionIcons.js"></script>
     <script src="../../shared/services/ProgressService.js"></script>
-    
+
     <script src="../../shared/utils/Utils.js"></script>
     <script src="../../shared/utils/Icons.js"></script>
-    <script src="../../shared/components/MovieCard.js"></script>
+    <script src="../../shared/utils/PosterUrl.js"></script>
     <script src="../../shared/components/MovieCardActions.js"></script>
     <script src="../../shared/services/KinopoiskGraphqlService.js"></script>
     <script src="../../shared/services/RatingsRefreshService.js"></script>
     <script src="../../shared/services/ProviderRatingsBackfill.js"></script>
     <script src="../../shared/components/BackToTop.js"></script>
     <script src="../../shared/components/Navigation.js"></script>
-    
+
     <script src="../../shared/components/ConfirmDialog.js"></script>
     <script defer src="../../shared/components/SortControl.js"></script>
-    <script defer src="../../shared/components/FilterControls.js"></script>
     <script type="module" src="bookmarks.js"></script>
     <script defer src="../../shared/components/ReportWidget.js"></script>
 </body>

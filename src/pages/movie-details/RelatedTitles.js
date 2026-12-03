@@ -349,10 +349,10 @@ class MovieDetailsRelatedTitlesMethods {
                     const kpId = Number(rec.kinopoiskId);
                     const deferPoster = index >= initialPosterCount;
                     const bookmark = bookmarksMap ? bookmarksMap[kpId] : null;
-                    const isFav = bookmark?.status === 'favorite';
+                    const isFav = bookmark?.isFavorite === true || bookmark?.status === 'favorite';
                     const isWatch = bookmark?.status === 'watching';
                     const isPlan = bookmark?.status === 'plan_to_watch';
-                    const isDone = bookmark?.status === 'watched';
+                    const isDone = bookmark?.status === 'watched' || bookmark?.status === 'favorite';
 
                     const card = MovieCard.create({
                         movie: {

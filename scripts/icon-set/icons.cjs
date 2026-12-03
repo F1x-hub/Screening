@@ -98,6 +98,14 @@ icons.PALETTE = stroke('M10 3C6 3 3 6 3 10C3 14 6 17 10 17C11.4 17 12.1 16.1 11.
     icons.HEART_FILLED = solid(heart);
 }
 
+// Calendar reminder: a bell with its clapper below; the active state is solid.
+{
+    const bell = 'M5 13V9A5 5 0 0 1 15 9V13L16.5 15H3.5Z';
+    const clapper = stroke('M8.5 17.5H11.5');
+    icons.BELL = half(bell, 10) + clapper;
+    icons.BELL_FILLED = solid(bell) + clapper;
+}
+
 {
     const eye = 'M2 10C3.8 6.6 6.6 5 10 5C13.4 5 16.2 6.6 18 10C16.2 13.4 13.4 15 10 15C6.6 15 3.8 13.4 2 10Z';
     icons.EYE = stroke(eye) + fill(dot(10, 10, 2.5));

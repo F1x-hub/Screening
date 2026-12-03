@@ -99,13 +99,17 @@ checklist; `npm run test:visual-design` enforces much of it.
   `--popover-bg`/`--popover-border`) and `.movie-actions-container`. Page styles add only scoped
   layout, placement, density or content variants. Loaders use the `app-loader` namespace from
   `common.css`. Every movie card is `src/shared/components/MovieCard.js`, which also owns its menu.
-- Card menu quick actions (the four status items and the collection items) on Search, Ratings
-  and Bookmarks run through `src/shared/components/MovieCardActions.js`, loaded after
-  `MovieCard.js` and before the page script. One status per film: the shown one removes the
-  bookmark, another switches it; the card repaints at once (`MovieCard.setStatusButtons`) and
-  rolls back on a failed write. Pages pass only callbacks (film data, their own status record,
-  Bookmarks' remove confirmation and fade-out); keep no per-page copies. Movie Details has its
-  own status buttons. Person Details draws the status items but nothing handles them yet.
+- Card menu quick actions (three status items, the «Избранное» heart and the collection items)
+  on Search, Ratings and Bookmarks run through `src/shared/components/MovieCardActions.js`,
+  loaded before the page script (after `MovieCard.js` where the page has it). One status per
+  film: the shown one removes the bookmark, another switches it. The heart (`toggleFavorite`,
+  `FavoriteService.setFavorite`) sits on top of the status and never changes it; on a film
+  without a bookmark it creates «Просмотрено» with the heart. A MovieCard repaints at once
+  (`setStatusButtons`, `setFavoriteButton`) and rolls back on a failed write. Pages pass only
+  callbacks (film data, `getStatus`/`getFavorite`, `onStatusChange`/`onFavoriteChange`, a remove
+  confirmation); keep no per-page copies. Bookmarks draws its own cards (no MovieCard), so there
+  `paint` is a no-op and the page redraws from the callbacks. Movie Details has its own status
+  buttons. Person Details draws the status items but nothing handles them yet.
 - HTML entry points link `common.css` and `components.css` once, and no stylesheet re-imports
   them. Adding or moving a stylesheet means updating its classification in `test:visual-design`.
 - **Search compatibility boundary**: `search.css` is still loaded by Ratings for its filters,
@@ -213,10 +217,29 @@ checklist; `npm run test:visual-design` enforces much of it.
 - Unrated films are never written to Firestore: their metadata and parsed KP/IMDb ratings live in
   `local_movie_cache_{kinopoiskId}` and are promoted on the first rating. Such a record may hold
   ratings without a film, so `getCachedMovie` ignores one without a title.
-- Bookmarks: `FavoriteService` (`favorites`, statuses `watching`, `plan_to_watch`, `favorite`,
-  `watched`) is the only source; `WatchlistService` and `WatchingService` are deprecated and their
-  pages only redirect. Views with many cards read bookmark states once with
-  `getBookmarksBatch(userId, movieIds)` and fall back to `false` when signed out or on failure.
+- Bookmarks: `FavoriteService` (`favorites`) is the only source; `WatchlistService` and
+  `WatchingService` are deprecated and their pages only redirect. Statuses are `watching`,
+  `plan_to_watch`, `watched`; «Избранное» is the `isFavorite` mark on top of one. A stored legacy
+  `favorite` status reads everywhere as `watched` + heart (`FavoriteService.normalizeBookmark`,
+  `matchesList`); `getFavorites(uid, 'watched')` also queries that status, `'favorite'` and
+  `'all'` read every bookmark and filter in memory. Writes never store `favorite` again
+  (`updateStatus` maps it). Consumers (Bookmarks, MovieCard, Ratings, News «Моё», Movie Details)
+  read the heart from `isFavorite` and treat a leftover `favorite` status as watched + heart. Views with many cards read bookmark
+  states once with `getBookmarksBatch(userId, movieIds)` and fall back to `false` when signed out
+  or on failure.
+- One-time moves `migrateLegacyFavorites` and `migrateRatedToWatched` (Bookmarks starts both
+  after load) run once per account, not per computer: done is the field `favoriteMark` /
+  `ratedToWatched` in `users/{uid}/settings/migrations`, written only after every batch, so a
+  failed run repeats. The `chrome.storage.local` keys (`bookmarks_favorite_mark_migrated_v1_`,
+  `bookmarks_rating_watched_migrated_v1_` + uid) are only a cache of it. An unreadable account
+  document makes the move wait (a rerun elsewhere would bring back titles the user removed). A
+  `permission-denied` refusal (unapproved account) is remembered in `chrome.storage.session`
+  (`bookmarks_migration_denied_v1`) and not retried until the browser restarts.
+- «Оценка → Просмотрено»: after a saved title rating `RatingService.applyBookmarkRule` calls
+  `FavoriteService.applyRatingRule` (`statusAfterRating`: no bookmark or «Буду смотреть» →
+  «Просмотрено»; «Смотрю» and «Просмотрено» stay), fires `bookmarks:changed` with
+  `source: 'rating'` and shows a toast with «Отменить» (`undoRatingRule`). It never throws into
+  the rating save.
 - Custom collections open only inside Bookmarks (`bookmarks.html?filter=collection:<id>`), which
   owns their rename and delete (through `ConfirmDialog`). `collection/collection.html?id=` and
   `ratings.html?collection=` only redirect there with `location.replace`; build no second view.
@@ -1047,6 +1070,11 @@ checklist; `npm run test:visual-design` enforces much of it.
   completion counts, earlier episodes are never inferred as watched, and later hydration keeps an
   explicit user selection. The tab lists only released seasons; a dated future episode stays in
   its season's list, muted (`.is-upcoming`, «Выйдет …»), and out of the counts.
+- Episode links: `?movieId=X&autoplay=true&season=S&episode=E` (Bookmarks «Продолжить», the
+  Calendar) plays that episode through `handleEpisodePlay` (`WatchActions.episodeRouteFrom`,
+  `playEpisodeRoute`), resuming only when the saved progress is that episode and unfinished. A
+  film, malformed numbers or an episode the loaded catalogue lacks fall back to plain «Смотреть».
+  This is not the broadcast lock (`configureBroadcastEpisode`, embedded «Эфир» only).
 - Trailers: TMDB structured videos first, then Kinopoisk's, and the scraper only as an async
   fallback. Recommendations: one Kinopoisk `/like/` parse first and TMDB recommendations when it
   yields fewer than four; at least four cards. Franchise parts are batch-mapped once and never
@@ -1156,6 +1184,57 @@ checklist; `npm run test:visual-design` enforces much of it.
   `sourceId` and ignored when any of them no longer matches.
 - Settings v2 (`languages`, `preferLang`, `origin`, `kinds`, `types.digest`) come from
   `normalizeNewsSettings`; the pane keeps one language on by disabling the last checked one.
+
+### Bookmarks
+
+- `src/pages/bookmarks/`: `bookmarks.js` (ES module, `BookmarksPage`) draws and handles events;
+  pure logic (items, counts, filters, sorting, collections, picker, «Продолжить», random pick) is
+  in `bookmarksModel.js` and is tested there (`tests/bookmarksModel.test.mjs`); the create/edit
+  collection `<dialog>` is `collectionModal.js`. The page uses no MovieCard: cards, table rows,
+  the `popover="auto"` menus (anchor positioning) and the bulk bar are its own markup.
+- Data: one `getFavorites(uid, 'all')` and one `getCollections()` per visit, cached as
+  `bookmarks_cache_{uid}` / `collections_cache_{uid}` for 7 days (a removed key means another page
+  changed the data → reload). Films come once per visit from `getBatchCachedMovies`; tab, chip,
+  sort and search changes filter in memory and load nothing. Progress, user scores and the
+  Calendar snapshot (`CalendarProgress.js`, no own TMDB calls) only add labels and load after.
+- Addresses: `?filter=` takes a tab (`watchlist`→`plan_to_watch`, `favorites`→`favorite`) or
+  `collection:<id>`; the page writes it back with `replaceState`. The old Favorites, Watchlist,
+  Watching and collection pages only redirect here.
+- A guest sees the sign-in screen and no collections (a guest's local ones are never shown). The
+  empty screen shows only with no bookmarks and no collections, so collections stay reachable.
+- «Продолжить» play opens `movie-details.html?movieId=X&autoplay=true`. «Что посмотреть?» picks a
+  random «Буду смотреть» title of the kind chip (never the last pick twice in a row, kept in
+  `sessionStorage`) and opens it in the same tab; hidden when that list is empty, disabled with a
+  hint when the chip leaves nothing. It is not `random.html` and adds no mode there.
+- The Calendar snapshot is read through a static import of `CalendarProgress.js` (owned by the
+  Calendar; ids there are strings). ProgressService stays the progress source, since the bars need
+  `timestamp`/`duration`, which `readWatchingProgress` does not carry.
+
+### Calendar
+
+- `CalendarService.js` loads «Смотрю» and «Буду смотреть» through TMDB (ID and event caches in
+  `calendar_cache_v2`, a pool of 6) and writes `calendar_snapshot_v2` `{ userId, shows, events }`:
+  merged events from 60 days back to two years ahead plus undated ones (`airDate: null`).
+  `onProgress(result, { done, total })` feeds the page's «Обновляется: N из M».
+- `src/shared/utils/CalendarProgress.js` is the only reader of the snapshot and is shared with
+  Bookmarks: `readCalendarEvents`, `missedEpisodes`, `nextEvent`, no network. Changing the event
+  shape or the snapshot key breaks Bookmarks; keep the contract fields (`kinoId` is a string).
+- Dates are TMDB days kept as `YYYY-MM-DD` and compared as strings; never `new Date('YYYY-MM-DD')`
+  (UTC midnight moves the day west of Greenwich). They are not shifted to the viewer's
+  timezone: TMDB gives no air time, so the day cannot be derived reliably.
+- Same-day consecutive episodes of a season merge into one event (`episode`..`episodeEnd`);
+  tags `season_premiere`, `season_finale`, `full_season` use the season size from TMDB. Movies
+  get one event per TMDB release type shown (cinema, digital; RU before US), or an untyped one.
+- «Вышло, пока вас не было»: «Смотрю» series only, position from local `watching_progress_*`;
+  a title with no season/episode, season 0 or numbering beyond TMDB's season size is skipped.
+  Hidden titles live in `calendar_missed_hidden_{uid}`. «Смотреть N серию» opens Movie Details
+  with `autoplay=true&season=S&episode=E` of the first missed episode.
+- Reminders: `users/{uid}/settings/calendarReminders` `{ items, updatedAtMs }`, mirrored to local
+  `calendar_reminders_v1` (`CalendarReminderService.js`). `src/background/calendarReminders.js`
+  runs one daily alarm (`calendarReminders`, 09:00 local) and on startup, refreshes the mirror
+  over Firestore REST with the stored ID token, notifies once per reminder per day
+  (`calendar_reminders_notified_v1`) and opens the title on click. Never one alarm per event.
+- The view choice is per browser (`localStorage.calendarView`); filters are not kept.
 
 ### Studio
 
