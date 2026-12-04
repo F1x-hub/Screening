@@ -481,6 +481,12 @@ keeps npm-compatible three-component semver metadata.
 
 ### Features
 
+- New Year decoration: hoarfrost grows in from the left and right edges of the page's panels,
+  found automatically on every page. Each panel gets its own frost, fitted to its size: which
+  sides, how many patches, their shape, size and place along the edge, picked from nine
+  pre-rendered patches per side and tinted for the dark and the light theme. The choice
+  follows the panel's place on the page, so the same panel looks the same on every visit.
+  It lies under the text, keeps the panel's own gradient and appears only during the season.
 - Year in review («Сеанс года») on your own profile: a full-screen story of up to 15 pages
   (hours with hours a week, the average film and a month-by-month chart, rhythm, genre, actor and director, a guess about the title
   you and other viewers disagreed on most, your score against theirs, film of the year,

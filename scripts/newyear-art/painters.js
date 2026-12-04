@@ -845,9 +845,162 @@
     }
 
 
+    /* ---------- Frost on the side edges of panels ---------- */
+
+    /*
+     * One patch of hoarfrost growing in from the left edge; the right-edge patches are
+     * painted mirrored. `anchor` says where it clings: to the top corner, the bottom
+     * corner, or the middle of the edge, fading out toward its free ends. Every patch
+     * has its own seed, so its outline, depth and density differ from the others; the
+     * page picks among them per panel (src/shared/seasonal/newyear/frost.js).
+     * Ice branches at 60 degrees, so the crystals do too.
+     */
+    function frostPatch(ctx, w, h, flip, seed, anchor) {
+        const cs = getComputedStyle(document.documentElement);
+        const ink = A.parse(cs.getPropertyValue('--ny-frost'));
+        const deep = A.parse(cs.getPropertyValue('--ny-frost-deep'));
+        const strength = parseFloat(cs.getPropertyValue('--ny-frost-strength')) || 1;
+        const r = rng(seed);
+        if (flip) { ctx.translate(w, 0); ctx.scale(-1, 1); }
+
+        // Along the edge: where the patch lives and how its ends taper.
+        const span = 0.72 + r() * 0.24;
+        const centre = 0.42 + r() * 0.16;
+        const env = y => {
+            const t = y / h;
+            let k;
+            if (anchor === 'top') k = 1 - t / span;
+            else if (anchor === 'bottom') k = 1 - (1 - t) / span;
+            else k = 1 - Math.abs(t - centre) / (span / 2);
+            k = clamp(k, 0, 1);
+            return k * k * (3 - 2 * k);
+        };
+        // Across: long tongues and short gaps, never the same twice.
+        const depth = 0.55 + r() * 0.4;
+        const ph = [r() * TAU, r() * TAU, r() * TAU, r() * TAU];
+        const fr = [1.5 + r() * 2, 3 + r() * 3, 7 + r() * 5, 13 + r() * 6];
+        const reach = y => {
+            const t = y / h * TAU;
+            const d = 0.5 + 0.26 * Math.sin(fr[0] * t + ph[0]) + 0.16 * Math.sin(fr[1] * t + ph[1])
+                + 0.07 * Math.sin(fr[2] * t + ph[2]) + 0.04 * Math.sin(fr[3] * t + ph[3]);
+            return w * depth * (0.25 + 0.75 * clamp(d, 0, 1)) * (0.15 + 0.85 * env(y));
+        };
+        const fade = (x, y) => {
+            if (y < 0 || y > h) return 0;
+            const k = clamp(1 - x / reach(y), 0, 1);
+            return k * k * (3 - 2 * k) * env(y);
+        };
+        const pickY = () => {
+            for (let i = 0; i < 40; i++) {
+                const y = r() * h;
+                if (r() < env(y)) return y;
+            }
+            return h / 2;
+        };
+
+        // A cold haze, densest on the edge.
+        for (let y = 0; y < h; y++) {
+            const R = reach(y), e = env(y);
+            if (e < 0.01 || R < 1) continue;
+            const g = ctx.createLinearGradient(0, 0, R, 0);
+            g.addColorStop(0, rgb(ink, 0.3 * strength * e));
+            g.addColorStop(0.08, rgb(mix(ink, deep, 0.4), 0.16 * strength * e));
+            g.addColorStop(0.45, rgb(deep, 0.05 * strength * e));
+            g.addColorStop(1, rgb(deep, 0));
+            ctx.fillStyle = g;
+            ctx.fillRect(0, y, R, 1);
+        }
+
+        // Crystals go on their own layer first, so they can glow before the sharp copy goes on top.
+        const base = ctx.getTransform();
+        const M = 12;
+        const layer = document.createElement('canvas');
+        layer.width = ctx.canvas.width;
+        layer.height = ctx.canvas.height + Math.round(2 * M * base.d);
+        const ice = layer.getContext('2d');
+        ice.setTransform(base.a, base.b, base.c, base.d, base.e, base.f + M * base.d);
+        ice.lineCap = 'round';
+        const segment = (x0, y0, x1, y1, width, alpha) => {
+            const a = alpha * fade((x0 + x1) / 2, (y0 + y1) / 2) * strength;
+            if (a < 0.01) return;
+            ice.strokeStyle = rgb(ink, a);
+            ice.lineWidth = width;
+            ice.beginPath();
+            ice.moveTo(x0, y0);
+            ice.lineTo(x1, y1);
+            ice.stroke();
+        };
+
+        // One dendrite: a bending stem feathered on both sides, side branches at 60 degrees.
+        const feather = 0.12 + r() * 0.1;
+        const branch = (x, y, ang, len, width, alpha, level) => {
+            const steps = Math.max(3, Math.round(len / 2.5));
+            const bend = (r() - 0.5) * 0.06;
+            let px = x, py = y, a = ang;
+            for (let i = 1; i <= steps; i++) {
+                const t = i / steps;
+                a += bend + (r() - 0.5) * 0.16;
+                const nx = px + Math.cos(a) * len / steps;
+                const ny = py + Math.sin(a) * len / steps;
+                const wdt = width * (1 - t * 0.7);
+                segment(px, py, nx, ny, wdt, alpha * (1 - t * 0.55));
+                if (len > 8) {
+                    const tick = len * feather * (1 - t) * (0.5 + r() * 0.7);
+                    const s = i % 2 ? 1 : -1;
+                    const ta = a + s * Math.PI / 3;
+                    segment(nx, ny, nx + Math.cos(ta) * tick, ny + Math.sin(ta) * tick, wdt * 0.55, alpha * 0.7);
+                }
+                if (level > 0 && i > 1 && i < steps - 1 && r() < 0.16) {
+                    const s = r() < 0.5 ? -1 : 1;
+                    branch(nx, ny, a + s * Math.PI / 3, len * (0.3 + r() * 0.25) * (1 - t * 0.5), wdt * 0.85, alpha * 0.85, level - 1);
+                }
+                px = nx; py = ny;
+            }
+        };
+
+        // Crystals start on the edge and grow inward; smaller ones nest further in.
+        const density = 0.7 + r() * 0.6;
+        const lengthK = 0.8 + r() * 0.45;
+        for (let i = 0; i < Math.round(26 * density); i++) {
+            const y = pickY();
+            branch(r() * 3, y, (r() - 0.5) * 1.9, reach(y) * (0.4 + r() * 0.45) * lengthK, 1.1, 0.55, 2);
+        }
+        for (let i = 0; i < Math.round(44 * density); i++) {
+            const y = pickY();
+            const R = reach(y);
+            const x = R * Math.pow(r(), 1.3) * 0.75;
+            branch(x, y, r() * TAU, 5 + r() * 12 * (1 - x / R), 0.7, 0.5, 1);
+        }
+
+        // Glints of rime.
+        for (let i = 0; i < Math.round(170 * density); i++) {
+            const y = pickY();
+            const x = reach(y) * Math.pow(r(), 1.8);
+            const a = 0.75 * fade(x, y) * strength * (0.4 + r() * 0.6);
+            if (a < 0.02) continue;
+            ice.fillStyle = rgb(ink, a);
+            const s = 0.5 + r() * 0.8;
+            ice.fillRect(x - s / 2, y - s / 2, s, s);
+        }
+
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        const top = -Math.round(M * base.d);
+        ctx.filter = 'blur(' + (2.5 * base.d) + 'px)';
+        ctx.drawImage(layer, 0, top);
+        ctx.filter = 'none';
+        ctx.globalAlpha = 0.9;
+        ctx.drawImage(layer, 0, top);
+        ctx.restore();
+    }
+
+
     /* ---------- One job: size, scale, painter ---------- */
 
     const WING_W = 272, WING_H = 1124;
+    // Must match PATCHES and ANCHORS in src/shared/seasonal/newyear/frost.js.
+    const FROST_W = 150, FROST_H = 300, FROST_PATCHES = 9;
+    const FROST_ANCHORS = ['top', 'middle', 'bottom'];
     const nearLeft = h => ({
         glowY: h * 0.68,
         firs: [
@@ -883,6 +1036,11 @@
                 jobs.push({ name: 'wing-far-right-' + theme, theme, w: WING_W, h: WING_H, scale: 2, kind: 'farR' });
                 jobs.push({ name: 'wing-near-left-' + theme, theme, w: WING_W, h: WING_H, scale: 2, kind: 'nearL' });
                 jobs.push({ name: 'wing-near-right-' + theme, theme, w: WING_W, h: WING_H, scale: 2, kind: 'nearR' });
+                for (let i = 0; i < FROST_PATCHES; i++) {
+                    ['l', 'r'].forEach(side => {
+                        jobs.push({ name: `frost-${side}${i}-${theme}`, theme, w: FROST_W, h: FROST_H, scale: 2, kind: 'frost', side, patch: i });
+                    });
+                }
             });
             jobs.push({ name: 'tree-body', theme: 'dark', w: g.NyTree.BASE_W, h: g.NyTree.BASE_H, scale: 2.5, kind: 'tree' });
             jobs.push({ name: 'tree-sprigs', theme: 'dark', w: g.NyTree.BASE_W, h: g.NyTree.BASE_H, scale: 2, kind: 'sprigs' });
@@ -902,6 +1060,7 @@
                 else if (job.kind === 'farR') wingFar(ctx, w, h, P, true, 417);
                 else if (job.kind === 'nearL') wingNear(ctx, w, h, P, false, 21, nearLeft(h));
                 else if (job.kind === 'nearR') wingNear(ctx, w, h, P, true, 63, nearRight(h));
+                else if (job.kind === 'frost') frostPatch(ctx, w, h, job.side === 'r', 900 + job.patch * 37 + (job.side === 'r' ? 400 : 0), FROST_ANCHORS[job.patch % 3]);
                 else if (job.kind === 'tree') treeBody(ctx, w, h, P);
                 else if (job.kind === 'sprigs') treeSprigs(ctx, w, h, P);
                 else paintGift(ctx, G.GIFTS[job.gift], 1, job.part, G.GIFTS[job.gift].x < 0 ? 1 : -1);

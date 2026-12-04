@@ -173,6 +173,17 @@ cinema under the snow at night, and it belongs to this season alone:
   while that band has scrolled away, and the next one comes 45 seconds after the last;
 - a snowy forest in the page margins at 1640px and wider, with pointer parallax;
 - in `#seasonalDecor`: falling snow in three depths that the cursor pushes aside;
+- hoarfrost on the left and right edges of panels. `src/shared/seasonal/newyear/frost.js`
+  finds them (a neutral solid or gradient fill, rounded corners, at least 160×34, not
+  clickable, not a menu, popover, poster card or the sign, not inside a frosted panel) and
+  gives each its own frost: which sides, how many patches, which of the nine pre-rendered
+  patches per side (`frost-{l,r}{0-8}-{dark,light}.webp`: three cling to the top corner,
+  three to the bottom, three to the middle), how wide (at most 26% and 200px), how tall and
+  where. The choice is seeded by the panel's place (page path, its stable classes and its
+  index among like siblings), so a panel keeps the same frost on every visit and in both
+  themes; sizes come from the panel's height and keep the patch near its 1:2 proportions. They are background layers under the text set through `--ny-frost-*`
+  (`.ny-frosted`), the panel's own gradient stays beneath them, and the colors are the
+  `--ny-frost*` tokens;
 - snow piles on the top edges of slider cards, movie cards and the sign. They live
   on `.ny-piles`, a layer inside the page's scroll, so they cannot lag behind a poster.
   Calm scrolling and the page sliding when the sign collapses leave them alone; a

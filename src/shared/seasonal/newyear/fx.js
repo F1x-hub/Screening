@@ -1013,6 +1013,7 @@
             this.unmount();
             currentLayer = layer;
             start(layer);
+            g.NyFrost?.start();
             /* A theme switch changes the sky and the snow's colors. */
             let wasLight = document.documentElement.classList.contains('light-theme');
             themeObserver = new MutationObserver(() => {
@@ -1025,6 +1026,7 @@
             themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
         },
         unmount() {
+            g.NyFrost?.stop();
             themeObserver?.disconnect();
             themeObserver = null;
             current?.destroy();

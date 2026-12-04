@@ -52,6 +52,10 @@
     --ny-flake: 255, 255, 255;
     --ny-sky-glow: #0f1d38;
     --ny-sky-fade: transparent;
+    /* Hoarfrost on the side edges of panels (pre-rendered into frost-*.webp). */
+    --ny-frost: #e4f1ff;
+    --ny-frost-deep: #7fa6d6;
+    --ny-frost-strength: 1;
 
     /* The sign: a night scene in both themes. */
     --ny-sign-ground-top: #dbe8f6;
@@ -157,6 +161,9 @@
     --ny-warm: #ffc477;
     --ny-flake: 112, 156, 208;
     --ny-sky-glow: #e3edf8;
+    --ny-frost: #5f8fc4;
+    --ny-frost-deep: #9dbde0;
+    --ny-frost-strength: 1.1;
     --ny-logo-snow-line: #7ea7cf;
     --ny-pile-line: rgba(70, 105, 150, 0.34);
 }
@@ -312,6 +319,19 @@ html.season-newyear .popup-logo-img {
 :root.season-newyear .search-section :is(.search-input, .filters) {
     background-color: var(--theme-bg-secondary);
     background-image: none;
+}
+
+/*
+ * Hoarfrost on the left and right edges of panels. frost.js finds the panels and
+ * gives each its own patches (which, how many, how big, where) in these variables.
+ * They are background layers: under the text, clipped to the panel's corners, and a
+ * panel's own gradient stays beneath them.
+ */
+:root.season-newyear .ny-frosted {
+    background-image: var(--ny-frost-img);
+    background-position: var(--ny-frost-pos);
+    background-size: var(--ny-frost-size);
+    background-repeat: var(--ny-frost-repeat);
 }
 
 /* The profile's header, tabs and statistics are text without cards: one sheet under all of it. */
