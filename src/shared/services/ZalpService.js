@@ -4,7 +4,6 @@
  * Responses carry `serverTimeMs`, so turn deadlines are compared on the server's clock.
  */
 export const ZALP_FUNCTION_URL = 'https://us-central1-movielistdb-13208.cloudfunctions.net/zalp';
-export const ZALP_PAGE_PATH = 'src/pages/zalp/zalp.html';
 export const ZALP_CODE_PATTERN = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/;
 const CLOCK_SAMPLE_TTL_MS = 5 * 60 * 1000;
 

@@ -436,8 +436,10 @@ class MovieDetailsUserRatingsMethods {
                 if (isInitialSnapshot) {
                     // Refresh names and avatars after profile data arrives. The
                     // renderer resolves the live section rather than the old
-                    // closure, so a same-movie rerender remains safe.
-                    this.renderRatingsSnapshot(movieId, allRatings, currentUser);
+                    // closure, so a same-movie rerender remains safe. A newer snapshot may
+                    // have arrived during the lookups: paint the newest list, not this one.
+                    if (this.latestRatingsSnapshotMovieId !== String(movieId)) return;
+                    this.renderRatingsSnapshot(movieId, this.latestRatingsSnapshot || allRatings, currentUser);
                     return;
                 }
 

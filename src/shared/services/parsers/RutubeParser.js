@@ -595,19 +595,6 @@ class RutubeParser extends BaseParserService {
     }
 
     /**
-     * Fetch metadata about a video from Rutube API.
-     * @private
-     */
-    async _fetchVideoMetadata(videoId) {
-        const apiUrl = `${this.baseUrl}/api/video/${videoId}/`;
-        const response = await this.fetchWithTimeout(apiUrl, {
-            headers: { 'Accept': 'application/json' }
-        });
-        if (!response.ok) throw new Error(`API request failed: ${response.status}`);
-        return await response.json();
-    }
-
-    /**
      * Format duration in seconds to human-readable string.
      * @param {number} seconds
      * @returns {string} e.g. "23:59" or "1:23:45"

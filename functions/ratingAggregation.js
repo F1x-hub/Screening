@@ -103,4 +103,5 @@ module.exports = {
   isAggregateRelevantRatingChange,
   isMovieRatingProjectionHealthy,
   selectUniqueMovieRatings,
+  timestampToMillis,
 };

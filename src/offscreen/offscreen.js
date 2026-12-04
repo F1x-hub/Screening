@@ -140,7 +140,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
 
         case 'RADIO_SET_VOLUME':
-            audio.volume = message.volume;
+            // Out of range or not a number throws, and the sender would get no answer.
+            audio.volume = Math.min(1, Math.max(0, Number(message.volume) || 0));
             sendResponse({ success: true });
             return false;
 

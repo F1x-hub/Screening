@@ -175,31 +175,6 @@ class UserService {
     }
 
     /**
-     * Update user statistics (ratings count, average rating)
-     * @param {string} userId - User ID
-     * @param {Object} stats - Statistics to update
-     * @returns {Promise<Object>} - Updated user profile
-     */
-    async updateUserStats(userId, stats) {
-        try {
-            const userRef = this.db.collection(this.collection).doc(userId);
-            
-            const updateData = {
-                'stats.totalRatings': stats.totalRatings || 0,
-                'stats.averageRating': stats.averageRating || 0,
-                updatedAt: (typeof firebase !== 'undefined' && firebase.firestore) ? firebase.firestore.FieldValue.serverTimestamp() : new Date()
-            };
-
-            await userRef.update(updateData);
-            const updatedDoc = await userRef.get();
-            return { id: userId, ...updatedDoc.data() };
-        } catch (error) {
-            console.error('Error updating user stats:', error);
-            throw new Error(`Failed to update user stats: ${error.message}`, { cause: error });
-        }
-    }
-
-    /**
      * Get multiple user profiles by IDs
      * @param {Array<string>} userIds - Array of user IDs
      * @returns {Promise<Array>} - Array of user profiles
@@ -243,72 +218,6 @@ class UserService {
             profiles: results.flatMap(result => result.profiles),
             failedIds: results.flatMap(result => result.failedIds)
         };
-    }
-
-    /**
-     * Search users by display name
-     * @param {string} query - Search query
-     * @param {number} limit - Maximum results
-     * @returns {Promise<Array>} - Array of matching users
-     */
-    async searchUsers(query, limit = 20) {
-        try {
-            const queryLower = query.toLowerCase();
-            
-            const nameQuery = this.db.collection(this.collection)
-                .where('displayName', '>=', query)
-                .where('displayName', '<=', query + '\uf8ff')
-                .limit(limit);
-
-            const results = await nameQuery.get();
-            const users = [];
-            
-            results.forEach(doc => {
-                const data = doc.data();
-                if (data.displayName.toLowerCase().includes(queryLower)) {
-                    users.push({ id: doc.id, ...data });
-                }
-            });
-
-            return users;
-        } catch (error) {
-            console.error('Error searching users:', error);
-            return [];
-        }
-    }
-
-    /**
-     * Get user activity (recent ratings)
-     * @param {string} userId - User ID
-     * @param {number} limit - Maximum results
-     * @returns {Promise<Array>} - User's recent activity
-     */
-    async getUserActivity(userId, limit = 10) {
-        try {
-            // This would typically join with ratings collection
-            // For now, return basic user info
-            const userProfile = await this.getUserProfile(userId);
-            return userProfile ? [userProfile] : [];
-        } catch (error) {
-            console.error('Error getting user activity:', error);
-            return [];
-        }
-    }
-
-    /**
-     * Delete user profile
-     * @param {string} userId - User ID
-     * @returns {Promise<boolean>} - Success status
-     */
-    async deleteUserProfile(userId) {
-        try {
-            const userRef = this.db.collection(this.collection).doc(userId);
-            await userRef.delete();
-            return true;
-        } catch (error) {
-            console.error('Error deleting user profile:', error);
-            throw new Error(`Failed to delete user profile: ${error.message}`, { cause: error });
-        }
     }
 
     /**

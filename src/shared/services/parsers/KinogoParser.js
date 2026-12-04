@@ -1001,16 +1001,6 @@ class KinogoParser extends BaseParserService {
         return 50;
     }
 
-    /**
-     * Backward-compatible single source extractor.
-     * @param {string} html
-     * @returns {VideoSource|null}
-     */
-    extractKinogoDirectSource(html) {
-        const sources = this.extractKinogoDirectSources(html);
-        return sources.length > 0 ? sources[0] : null;
-    }
-
     // ─── Helpers ──────────────────────────────────────────────────────
 
     /**

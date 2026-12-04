@@ -106,10 +106,6 @@ class SeriesEpisodeRatingService {
         }
     }
 
-    refreshEpisodeRatings(userId, movieId) {
-        return this.getEpisodeRatings(userId, movieId, { forceRefresh: true });
-    }
-
     clearEpisodeRatingsCache(userId, movieId) {
         const key = this._cacheKey(userId, movieId);
         this.stateVersions.set(key, (this.stateVersions.get(key) || 0) + 1);

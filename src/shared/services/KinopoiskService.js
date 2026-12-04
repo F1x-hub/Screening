@@ -1180,70 +1180,6 @@ class KinopoiskService {
     }
 
     /**
-     * Get movies by filters (e.g. for similar movies fallback)
-     * @param {Object} filters - Search filters
-     * @param {number} page - Page number
-     * @param {number} limit - Results limit
-     * @returns {Promise<Object>} - Search results
-     */
-    async getMoviesByFilters(filters = {}, page = 1, limit = 10) {
-        try {
-            const url = `${this.baseUrl}${KINOPOISK_CONFIG.ENDPOINTS.MOVIE}`;
-            const params = new URLSearchParams({
-                page: page.toString(),
-                limit: limit.toString(),
-                'votes.kp': '1000-10000000', // Ensure popular movies
-                'poster.url': '!null', // Ensure poster exists
-                'name': '!null' // Ensure title exists
-            });
-
-            if (filters.genres) {
-                if (Array.isArray(filters.genres)) {
-                    filters.genres.forEach(g => params.append('genres.name', g));
-                } else {
-                    params.append('genres.name', filters.genres);
-                }
-            }
-
-            if (filters.year) {
-                params.append('year', filters.year);
-            }
-            
-            if (filters.excludeId) {
-                // Not all endpoints support id exclusion, but we can filter client-side too
-                // params.append('id', `!${filters.excludeId}`); 
-            }
-
-            // Exclude cartoons if original movie is not a cartoon
-            if (filters.excludeGenres && Array.isArray(filters.excludeGenres)) {
-                 filters.excludeGenres.forEach(g => params.append('genres.name', `!${g}`));
-            }
-
-            const fullUrl = `${url}?${params}`;
-            console.log(`KinopoiskService: Filter Request URL: ${fullUrl}`);
-
-            const response = await this._fetchWithRotation(fullUrl, {
-                method: 'GET'
-            });
-
-            if (!response.ok) {
-                throw new Error(`HTTP error! status: ${response.status}`);
-            }
-
-            const data = await response.json();
-            return {
-                docs: data.docs ? data.docs.map(movie => this.normalizeMovieData(movie)) : [],
-                total: data.total || 0,
-                page: data.page || page,
-                pages: data.pages || 0
-            };
-        } catch (error) {
-            console.error('Error getting movies by filters:', error);
-            return { docs: [] };
-        }
-    }
-
-    /**
      * Helper to resolve a list of TMDB candidate items to Kinopoisk normalized movie objects.
      * Matches by name/altName and release year, and attaches TMDB posters/ratings if missing on KP.
      * @param {Array<Object>} tmdbItems - Array of TMDB items
@@ -1702,34 +1638,6 @@ class KinopoiskService {
         }
     }
 
-    /**
-     * Get movie awards by ID
-     * @param {number} movieId - Kinopoisk movie ID
-     * @returns {Promise<Array>} - Movie awards
-     */
-    async getMovieAwards(movieId) {
-        try {
-            // Correct endpoint for kinopoisk.dev is /movie/awards?movieId={id}
-            const url = `${this.baseUrl}/movie/awards?movieId=${movieId}&limit=250`;
-            console.log('Fetching awards from:', url);
-
-            const response = await this._fetchWithRotation(url, {
-                method: 'GET'
-            });
-
-            if (!response.ok) {
-                console.warn(`Failed to get awards: ${response.status}`);
-                return [];
-            }
-
-            const data = await response.json();
-            return data.items || data.docs || [];
-        } catch (error) {
-            console.error('Error getting movie awards:', error);
-            return [];
-        }
-    }
-
 
 
     /**
@@ -2065,18 +1973,6 @@ class KinopoiskService {
      */
     isConfigured() {
         return Boolean(KINOPOISK_CONFIG.PROXY_URL || DEFAULT_KINOPOISK_PROXY_URL);
-    }
-
-    /**
-     * Get API usage statistics (if available)
-     * @returns {Object} - API usage info
-     */
-    getApiInfo() {
-        return {
-            baseUrl: this.baseUrl,
-            configured: this.isConfigured(),
-            endpoints: KINOPOISK_CONFIG.ENDPOINTS
-        };
     }
 
     /**

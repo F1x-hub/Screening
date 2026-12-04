@@ -1,6 +1,7 @@
 const {
   buildMovieRatingProjection,
   isMovieRatingProjectionHealthy,
+  timestampToMillis,
 } = require("./ratingAggregation");
 
 const REPAIR_BATCH_LIMIT = 450;
@@ -22,13 +23,6 @@ function groupRatingEntries(ratingEntries) {
     groups.get(movieId).push(entry);
   }
   return groups;
-}
-
-function timestampToMillis(value) {
-  if (!value) return 0;
-  if (typeof value.toMillis === "function") return value.toMillis();
-  const millis = new Date(value).getTime();
-  return Number.isFinite(millis) ? millis : 0;
 }
 
 function projectionDiff(expected, current) {

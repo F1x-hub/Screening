@@ -128,7 +128,15 @@ async function relayUpstreamResponse(upstream, res) {
     return;
   }
 
-  const body = await upstream.text();
+  let body;
+  try {
+    body = await upstream.text();
+  } catch (error) {
+    // The connection can drop after the headers; answer instead of rejecting the handler.
+    console.warn("[kinopoiskProxy] Upstream body read failed:", error?.name || "network error");
+    sendProxyError(res, 502, "KP_UPSTREAM_UNAVAILABLE", "Kinopoisk upstream is unavailable", true);
+    return;
+  }
   if (body.length > MAX_RESPONSE_BYTES) {
     sendProxyError(res, 502, "KP_UPSTREAM_UNAVAILABLE", "Kinopoisk response is too large", true);
     return;
@@ -300,10 +308,7 @@ function createKinopoiskProxyHandler({
 }
 
 module.exports = {
-  KINOPOISK_API_PREFIX,
-  KINOPOISK_ORIGIN,
   createKinopoiskProxyHandler,
-  isAllowedKinopoiskOrigin,
   parseKinopoiskApiKeys,
   parseKinopoiskTarget
 };

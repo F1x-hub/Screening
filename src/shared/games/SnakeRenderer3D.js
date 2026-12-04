@@ -23,13 +23,13 @@ import {
     PointLight,
     RingGeometry,
     Scene,
-    Shape,
     SphereGeometry,
     SRGBColorSpace,
     Vector3,
     WebGLRenderer
 } from '../../../libs/three.games.min.js';
 import { fitCameraToPoints } from './cameraFit.js';
+import { roundedRectShape } from './renderSupport.js';
 
 const GRID = 20;
 const HALF = GRID / 2 - 0.5;
@@ -51,21 +51,6 @@ const COLORS = {
     gold: '#ffcc33',
     apple: '#e5322d'
 };
-
-function roundedRectShape(size, radius) {
-    const half = size / 2;
-    const shape = new Shape();
-    shape.moveTo(-half + radius, -half);
-    shape.lineTo(half - radius, -half);
-    shape.quadraticCurveTo(half, -half, half, -half + radius);
-    shape.lineTo(half, half - radius);
-    shape.quadraticCurveTo(half, half, half - radius, half);
-    shape.lineTo(-half + radius, half);
-    shape.quadraticCurveTo(-half, half, -half, half - radius);
-    shape.lineTo(-half, -half + radius);
-    shape.quadraticCurveTo(-half, -half, -half + radius, -half);
-    return shape;
-}
 
 /** A unit cube with soft rounded edges, centred on the origin. */
 function roundedCube(bevel = 0.17) {

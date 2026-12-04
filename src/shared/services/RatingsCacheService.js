@@ -618,28 +618,6 @@ class RatingsCacheService {
     }
 
     /**
-     * Check if there are new ratings by comparing hashes
-     * @param {string|null} userId - Optional user ID
-     * @returns {Promise<boolean>} - True if there are new ratings
-     */
-    async hasNewRatings(userId = null) {
-        try {
-            const cachedData = await this.getCacheData(userId);
-            if (!cachedData || !cachedData.hash) return true;
-
-            // Fetch latest ratings to compare
-            const ratingService = this.firebaseManager.getRatingService();
-            const result = await ratingService.getAllRatings(10, null, userId, { throwOnError: true }); // Just check first 10
-            const newHash = this.generateRatingsHash(result.ratings);
-
-            return newHash !== cachedData.hash;
-        } catch (error) {
-            console.error('Error checking for new ratings:', error);
-            return true; // Assume there are new ratings on error
-        }
-    }
-
-    /**
      * Clear all cached ratings data
      * @param {string|null} userId - Optional user ID
      */
@@ -793,21 +771,6 @@ class RatingsCacheService {
         } catch (error) {
             console.error('Error getting cached average ratings:', error);
             return null;
-        }
-    }
-
-    /**
-     * Clear cached average ratings
-     */
-    async clearAverageRatingsCache() {
-        try {
-            await chrome.storage.local.remove([
-                this.AVERAGE_RATINGS_CACHE_KEY,
-                this.AVERAGE_RATINGS_TIMESTAMP_KEY
-            ]);
-            console.log('Average ratings cache cleared');
-        } catch (error) {
-            console.error('Error clearing average ratings cache:', error);
         }
     }
 }

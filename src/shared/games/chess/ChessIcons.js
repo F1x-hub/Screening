@@ -25,5 +25,3 @@ export function pieceGlyph(type, color, { className = '', label = '' } = {}) {
     const a11y = label ? `role="img" aria-label="${escapeAttribute(label)}"` : 'aria-hidden="true"';
     return `<svg class="chess-glyph chess-glyph--${color === 'b' ? 'b' : 'w'} ${className}" viewBox="0 0 40 40" ${a11y}>${body}</svg>`;
 }
-
-export const PIECE_TYPES = Object.freeze(['k', 'q', 'r', 'b', 'n', 'p']);

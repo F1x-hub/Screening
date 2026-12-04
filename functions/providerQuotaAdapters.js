@@ -54,7 +54,7 @@ function createKinopoiskAdapter({ fetchImpl = (...args) => fetch(...args) } = {}
           "X-API-KEY": secret,
         },
       });
-      let payload = null;
+      let payload;
       try {
         payload = await response.json();
       } catch {
@@ -194,13 +194,9 @@ function getProviderAdapter(provider, options = {}) {
 }
 
 module.exports = {
-  DEEPSEEK_BALANCE_URL,
-  KINOPOISK_TOKEN_URL,
-  TMDB_AUTHENTICATION_URL,
   createDeepseekAdapter,
   createKinopoiskAdapter,
   createTmdbAdapter,
-  createTmdbQuota,
   getProviderAdapter,
   normalizeDeepseekBalance,
   normalizeKinopoiskQuota,

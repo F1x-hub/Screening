@@ -50,7 +50,6 @@ class Navigation {
         this.currentPage = currentPage;
         this.user = null;
         this.authCheckInterval = null;
-        this.collectionService = null;
         this.userId = null;
         this.watchlistService = null;
         this.favoriteService = null;
@@ -893,7 +892,7 @@ class Navigation {
         const radioBlock = document.getElementById('navigationLeft');
         if (radioBlock) {
             chrome.storage.local.get('showAnimeRadio', (data) => {
-                radioBlock.style.display = (data.showAnimeRadio ?? false) ? 'flex' : 'none';
+                radioBlock.style.display = (data?.showAnimeRadio ?? false) ? 'flex' : 'none';
             });
         }
 
@@ -1139,179 +1138,9 @@ class Navigation {
         }
     }
 
-    initializeCollectionService() {
-        if (typeof CollectionService !== 'undefined') {
-            this.collectionService = new CollectionService();
-        } else {
-            setTimeout(() => {
-                if (typeof CollectionService !== 'undefined') {
-                    this.collectionService = new CollectionService();
-                }
-            }, 200);
-        }
-    }
 
 
 
-
-
-    async showCollectionSelector(movieId, buttonElement) {
-        if (!this.collectionService) {
-            this.initializeCollectionService();
-            await new Promise(resolve => setTimeout(resolve, 100));
-        }
-
-        if (!this.collectionService) {
-            if (typeof Utils !== 'undefined' && Utils.showToast) {
-                Utils.showToast('Collection service not available', 'error');
-            }
-            return;
-        }
-
-        const collections = await this.collectionService.getCollections();
-        const movieCollections = await this.collectionService.getCollectionsForMovie(movieId);
-
-        const modal = document.createElement('div');
-        modal.className = 'collection-selector-modal';
-        modal.style.cssText = `
-            position: fixed;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            background: rgba(0, 0, 0, 0.7);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            z-index: 10000;
-        `;
-
-        modal.innerHTML = `
-            <div style="
-                background: #1e293b;
-                padding: 24px;
-                border-radius: 12px;
-                max-width: 500px;
-                width: 90%;
-                color: #e2e8f0;
-                box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
-                max-height: 80vh;
-                overflow-y: auto;
-            ">
-                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px;">
-                    <h3 style="margin: 0; font-size: 20px;">Add to Collections</h3>
-                    <button class="modal-close-btn" style="
-                        background: none;
-                        border: none;
-                        color: #94a3b8;
-                        font-size: 24px;
-                        cursor: var(--cursor-pointer, pointer);
-                        padding: 0;
-                        width: 32px;
-                        height: 32px;
-                        display: flex;
-                        align-items: center;
-                        justify-content: center;
-                    ">×</button>
-                </div>
-                ${collections.length === 0 ? `
-                    <div style="text-align: center; padding: 20px; color: #94a3b8;">
-                        <p>No collections yet. Create one from the navigation menu!</p>
-                    </div>
-                ` : `
-                    <div style="display: flex; flex-direction: column; gap: 8px;">
-                        ${collections.map(collection => {
-                            const isInCollection = movieCollections.some(c => c.id === collection.id);
-                            const iconHtml = CollectionService.renderIconHtml(collection.icon, { size: 22 });
-                            return `
-                                <label style="
-                                    display: flex;
-                                    align-items: center;
-                                    gap: 12px;
-                                    padding: 12px;
-                                    border-radius: 8px;
-                                    background: ${isInCollection ? '#1e3a5f' : '#0f172a'};
-                                    cursor: var(--cursor-pointer, pointer);
-                                    transition: background 0.2s;
-                                ">
-                                    <input type="checkbox" 
-                                           ${isInCollection ? 'checked' : ''} 
-                                           data-collection-id="${collection.id}"
-                                           style="width: 18px; height: 18px; cursor: var(--cursor-pointer, pointer);">
-                                    <span style="font-size: 20px; display: flex; align-items: center; justify-content: center;">${iconHtml}</span>
-                                    <span style="flex: 1; font-weight: 500;">${this.escapeHtml(collection.name)}</span>
-                                    <span style="color: #94a3b8; font-size: 12px;">(${collection.movieIds?.length || 0})</span>
-                                </label>
-                            `;
-                        }).join('')}
-                    </div>
-                `}
-                <div style="display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px;">
-                    <button type="button" id="cancelCollectionSelectorBtn" style="
-                        background: #334155;
-                        color: #e2e8f0;
-                        border: none;
-                        padding: 10px 16px;
-                        border-radius: 8px;
-                        cursor: var(--cursor-pointer, pointer);
-                        font-weight: 500;
-                    ">Close</button>
-                </div>
-            </div>
-        `;
-
-        document.body.appendChild(modal);
-
-        const close = () => modal.remove();
-        modal.querySelector('.modal-close-btn').addEventListener('mousedown', close);
-        modal.querySelector('#cancelCollectionSelectorBtn').addEventListener('mousedown', close);
-        modal.addEventListener('mousedown', (e) => {
-            if (e.target === modal) close();
-        });
-
-        const checkboxes = modal.querySelectorAll('input[type="checkbox"]');
-        checkboxes.forEach(checkbox => {
-            checkbox.addEventListener('change', async (e) => {
-                const collectionId = checkbox.dataset.collectionId;
-                const isChecked = checkbox.checked;
-
-                try {
-                    if (isChecked) {
-                        await this.collectionService.addMovieToCollection(collectionId, movieId);
-                    } else {
-                        await this.collectionService.removeMovieFromCollection(collectionId, movieId);
-                    }
-
-                    const label = checkbox.closest('label');
-                    if (isChecked) {
-                        label.style.background = '#1e3a5f';
-                    } else {
-                        label.style.background = '#0f172a';
-                    }
-
-                    const countSpan = label.querySelector('span:last-child');
-                    const updatedCollections = await this.collectionService.getCollections();
-                    const collection = updatedCollections.find(c => c.id === collectionId);
-                    if (countSpan && collection) {
-                        countSpan.textContent = `(${collection.movieIds?.length || 0})`;
-                    }
-
-                    if (typeof Utils !== 'undefined' && Utils.showToast) {
-                        Utils.showToast(
-                            isChecked ? 'Фильм добавлен в коллекцию' : 'Фильм удален из коллекции',
-                            'success'
-                        );
-                    }
-                } catch (error) {
-                    console.error('Error toggling movie in collection:', error);
-                    checkbox.checked = !isChecked;
-                    if (typeof Utils !== 'undefined' && Utils.showToast) {
-                        Utils.showToast('Failed to update collection', 'error');
-                    }
-                }
-            });
-        });
-    }
 
     escapeHtml(text) {
         // Quote-safe: the result also goes into attribute values. Utils is not loaded on every page.

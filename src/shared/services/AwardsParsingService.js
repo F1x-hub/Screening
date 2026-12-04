@@ -240,8 +240,12 @@ class AwardsParsingService {
 
         let winnersPromise = this.ceremonyWinnersCache.get(ceremonyPath);
         if (!winnersPromise) {
-            winnersPromise = this.fetchPage(ceremonyPath)
-                .then(html => (html ? this.parseCeremonyWinners(html) : {}));
+            winnersPromise = this.fetchPage(ceremonyPath).then(html => {
+                if (html) return this.parseCeremonyWinners(html);
+                // A page that did not load is asked for again next time, not remembered as empty.
+                this.ceremonyWinnersCache.delete(ceremonyPath);
+                return {};
+            });
             this.ceremonyWinnersCache.set(ceremonyPath, winnersPromise);
         }
 

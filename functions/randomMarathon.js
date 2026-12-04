@@ -503,15 +503,11 @@ function toMillis(value) {
 
 module.exports = {
   EXTENSION_ORIGIN,
-  ITEM_STATES,
   MAX_MOVIES_PER_USER,
-  ROUND_STATUSES,
-  createMarathonError,
   createRandomMarathonHandler,
   createRandomMarathonService,
   displayNameFromProfile,
   isApprovedProfile,
   normalizeMovie,
   normalizePoster,
-  setMarathonCors,
 };

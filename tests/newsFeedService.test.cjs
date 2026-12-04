@@ -139,7 +139,15 @@ async function testSettings() {
     assert.deepEqual(normalized.sources, { ign: false }, 'only switched-off, well-formed ids are kept');
     assert.deepEqual(normalized.keywords, { show: ['Dune'], hide: ['Kardashian'] });
     assert.equal(normalized.spoilers.scope, 'watching', 'unknown values fall back to the default');
-    assert.equal(normalized.view.density, 'compact');
+    assert.deepEqual(
+        { spacing: normalized.view.spacing, images: normalized.view.images, textSize: normalized.view.textSize, summary: normalized.view.summary },
+        { spacing: 'dense', images: 'none', textSize: 'm', summary: true },
+        'the old «Компактно» becomes tight rows without pictures'
+    );
+    assert.equal('density' in normalized.view, false);
+    const chosen = normalizeNewsSettings({ view: { density: 'compact', textSize: 'l', spacing: 'roomy', images: 'top', summary: false } }).view;
+    assert.deepEqual([chosen.textSize, chosen.spacing, chosen.images, chosen.summary], ['l', 'roomy', 'top', false], 'new choices win over the old switch');
+    assert.equal(normalizeNewsSettings({ view: { textSize: 'xl', images: 'some' } }).view.textSize, 'm');
     assert.equal(normalized.translation.mode, 'auto_titles');
     assert.deepEqual(normalizeNewsSettings(null), JSON.parse(JSON.stringify(DEFAULTS)));
     assert.ok(Object.isFrozen(DEFAULTS));

@@ -69,7 +69,6 @@ const exceptionScopedFiles = [
     'src/shared/styles/navigation.css',
     'src/shared/styles/overflow-fixes.css',
     'src/shared/styles/poster-fixes.css',
-    'src/shared/styles/router.css',
 ];
 
 // Seasonal decoration is a bounded exception owned by SeasonalThemeService:

@@ -38,6 +38,11 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
         for (const key of [`lang_${lang}`, `sources_${lang}`]) paneKeys.add(key);
     }
     for (const kind of ['blog', 'promo']) pageKeys.add(`kind_${kind}`);
+    // «Вид»: one label per choice and one per value (`view_${key}`, `view_${key}_${value}`).
+    for (const [key, values] of [['textSize', ['s', 'm', 'l']], ['spacing', ['dense', 'normal', 'roomy']], ['images', ['all', 'top', 'none']]]) {
+        pageKeys.add(`view_${key}`);
+        for (const value of values) pageKeys.add(`view_${key}_${value}`);
+    }
     for (const kind of ['editorial', 'blog', 'promo']) { paneKeys.add(`kind_${kind}`); paneKeys.add(`kind_${kind}_text`); }
     for (const origin of ['foreign', 'ru_cis']) paneKeys.add(`origin_${origin}`);
     for (const prefer of ['ru', 'original', 'earliest']) paneKeys.add(`prefer_${prefer}`);

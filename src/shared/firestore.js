@@ -283,12 +283,6 @@ class FirebaseManager {
         return this.user;
     }
 
-    async changePasswordWithReauth(currentPassword, newPassword) {
-        await this.reauthenticateWithPassword(currentPassword);
-        await this.updatePassword(newPassword);
-        return true;
-    }
-
     /**
      * Confirms the current password without changing anything, so a caller can
      * reject a wrong password before it writes other data.
@@ -606,12 +600,6 @@ class FirebaseManager {
         }
     }
 
-    async deleteBanner(bannerPath) {
-        if (!bannerPath) return;
-        // Reuse delete logic as it's just a path
-        return this.deleteProfilePhoto(bannerPath);
-    }
-
     async signInWithGoogle() {
         try {
             if (!this.isInitialized) {
@@ -837,36 +825,6 @@ class FirebaseManager {
         }
     }
 
-    async addRecord(title, content) {
-        try {
-            if (!this.isInitialized) {
-                throw new Error('Firebase not initialized');
-            }
-
-            if (!this.user) {
-                throw new Error('User not authenticated');
-            }
-
-            if (!this.db) {
-                throw new Error('Database not available');
-            }
-
-            const recordData = {
-                title: title,
-                content: content,
-                userId: this.user.uid,
-                createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-                updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-            };
-
-            const docRef = await this.db.collection('records').add(recordData);
-            return { id: docRef.id, ...recordData };
-        } catch (error) {
-            console.error('Error adding record:', error);
-            throw error;
-        }
-    }
-
     async getRecords() {
         try {
             if (!this.isInitialized) {
@@ -899,93 +857,6 @@ class FirebaseManager {
         } catch (error) {
             console.error('Error getting records:', error);
             throw error;
-        }
-    }
-
-    async updateRecord(recordId, title, content) {
-        try {
-            if (!this.isInitialized) {
-                throw new Error('Firebase not initialized');
-            }
-
-            if (!this.user) {
-                throw new Error('User not authenticated');
-            }
-
-            if (!this.db) {
-                throw new Error('Database not available');
-            }
-
-            const recordRef = this.db.collection('records').doc(recordId);
-            const recordDoc = await recordRef.get();
-
-            if (!recordDoc.exists) {
-                throw new Error('Record not found');
-            }
-
-            if (recordDoc.data().userId !== this.user.uid) {
-                throw new Error('Unauthorized to update this record');
-            }
-
-            await recordRef.update({
-                title: title,
-                content: content,
-                updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-            });
-
-            return { id: recordId, title, content };
-        } catch (error) {
-            console.error('Error updating record:', error);
-            throw error;
-        }
-    }
-
-    async deleteRecord(recordId) {
-        try {
-            if (!this.user) {
-                throw new Error('User not authenticated');
-            }
-
-            const recordRef = this.db.collection('records').doc(recordId);
-            const recordDoc = await recordRef.get();
-
-            if (!recordDoc.exists) {
-                throw new Error('Record not found');
-            }
-
-            if (recordDoc.data().userId !== this.user.uid) {
-                throw new Error('Unauthorized to delete this record');
-            }
-
-            await recordRef.delete();
-            return true;
-        } catch (error) {
-            throw new Error(`Delete record failed: ${error.message}`, { cause: error });
-        }
-    }
-
-    async listenToRecords(callback) {
-        try {
-            if (!this.user) {
-                throw new Error('User not authenticated');
-            }
-
-            return this.db
-                .collection('records')
-                .where('userId', '==', this.user.uid)
-                .orderBy('createdAt', 'desc')
-                .onSnapshot((querySnapshot) => {
-                    const records = [];
-                    querySnapshot.forEach((doc) => {
-                        records.push({
-                            id: doc.id,
-                            ...doc.data()
-                        });
-                    });
-                    callback(records);
-                });
-        } catch (error) {
-            throw new Error(`Listen to records failed: ${error.message}`, { cause: error });
         }
     }
 
@@ -1149,8 +1020,10 @@ class FirebaseManager {
         try {
             if (!this.isInitialized) throw new Error('Firebase not initialized');
             
-            // Delete photo if exists
-            if (photoPath) {
+            // Delete the photo only at the path addReport() writes: `photoPath` comes from a
+            // document any visitor can create, and the admin's token may delete other folders.
+            const ownPhoto = new RegExp(`^reports/${String(reportId).replace(/[^\w-]/g, '')}/photo\\.[^/]+$`);
+            if (photoPath && ownPhoto.test(photoPath)) {
                 try {
                     const bucket = 'movielistdb-13208.firebasestorage.app';
                     const encodedPath = encodeURIComponent(photoPath);

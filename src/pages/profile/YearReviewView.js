@@ -79,11 +79,6 @@ export class YearReviewView {
         }
     }
 
-    /** What a menu entry finds when the year has too few ratings. */
-    static get MIN_RATINGS() {
-        return MIN_YEAR_RATINGS;
-    }
-
     async isBannerHidden(year) {
         try {
             const stored = await chrome.storage.local.get([HIDDEN_KEY]);

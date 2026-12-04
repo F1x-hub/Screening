@@ -405,74 +405,6 @@ class AdminService {
     }
 
     /**
-     * Get all ratings with user and movie details
-     * @param {number} limit - Maximum number of ratings to return
-     * @param {Object} filters - Filter options (userId, movieId, dateFrom, dateTo)
-     * @returns {Promise<Array>} - Array of ratings with enriched data
-     */
-    async getAllRatingsWithDetails(limit = 500, filters = {}) {
-        try {
-            let query = this.db.collection('ratings');
-
-            // Apply basic filter if only one is provided (to avoid composite index issues)
-            if (filters.userId && !filters.movieId && !filters.dateFrom && !filters.dateTo) {
-                query = query.where('userId', '==', filters.userId);
-            } else if (filters.movieId && !filters.userId && !filters.dateFrom && !filters.dateTo) {
-                query = query.where('movieId', '==', filters.movieId);
-            } else if (filters.dateFrom && !filters.userId && !filters.movieId) {
-                const dateFrom = filters.dateFrom instanceof Date ? filters.dateFrom : new Date(filters.dateFrom);
-                query = query.where('createdAt', '>=', firebase.firestore.Timestamp.fromDate(dateFrom));
-            }
-
-            query = query.orderBy('createdAt', 'desc').limit(limit);
-
-            const results = await query.get();
-            const ratings = [];
-
-            for (const doc of results.docs) {
-                const ratingData = { id: doc.id, ...doc.data() };
-                
-                // Apply client-side filters
-                if (filters.userId && ratingData.userId !== filters.userId) continue;
-                if (filters.movieId && ratingData.movieId !== filters.movieId) continue;
-                
-                if (filters.dateFrom) {
-                    const dateFrom = filters.dateFrom instanceof Date ? filters.dateFrom : new Date(filters.dateFrom);
-                    const ratingDate = ratingData.createdAt?.toDate?.() || new Date(ratingData.createdAt);
-                    if (ratingDate < dateFrom) continue;
-                }
-                
-                if (filters.dateTo) {
-                    const dateTo = filters.dateTo instanceof Date ? filters.dateTo : new Date(filters.dateTo);
-                    const ratingDate = ratingData.createdAt?.toDate?.() || new Date(ratingData.createdAt);
-                    if (ratingDate > dateTo) continue;
-                }
-                
-                // Get user info
-                try {
-                    const userRef = this.db.collection('users').doc(ratingData.userId);
-                    const userDoc = await userRef.get();
-                    if (userDoc.exists) {
-                        ratingData.user = {
-                            id: userDoc.id,
-                            ...userDoc.data()
-                        };
-                    }
-                } catch (userError) {
-                    console.warn('Error loading user for rating:', userError);
-                }
-
-                ratings.push(ratingData);
-            }
-
-            return ratings;
-        } catch (error) {
-            console.error('Error getting all ratings with details:', error);
-            throw new Error(`Failed to fetch ratings: ${error.message}`, { cause: error });
-        }
-    }
-
-    /**
      * Reads one rating with its review text, for the admin editor.
      * @param {string} ratingId
      * @returns {Promise<Object|null>} null when the rating no longer exists
@@ -635,62 +567,6 @@ class AdminService {
     }
 
     /**
-     * Bulk delete movies and their ratings
-     * @param {Array<number>} movieIds - Array of Kinopoisk movie IDs
-     * @param {string} currentAdminId - ID of admin performing the deletion
-     * @returns {Promise<Object>} - Deletion summary
-     */
-    async bulkDeleteMoviesAndRatings(movieIds, currentAdminId) {
-        try {
-            // Verify admin status
-            const isAdmin = await this.isUserAdmin(currentAdminId);
-            if (!isAdmin) {
-                throw new Error('Unauthorized: Admin access required');
-            }
-
-            const results = {
-                moviesDeleted: 0,
-                ratingsDeleted: 0,
-                errors: []
-            };
-
-            // Process each movie
-            for (const movieId of movieIds) {
-                try {
-                    // Delete all ratings for this movie
-                    const ratingsSnapshot = await this.db.collection('ratings')
-                        .where('movieId', '==', movieId)
-                        .get();
-                    
-                    const ratingDeletePromises = ratingsSnapshot.docs.map(doc => doc.ref.delete());
-                    await Promise.all(ratingDeletePromises);
-                    results.ratingsDeleted += ratingsSnapshot.size;
-
-                    // Delete movie from cache
-                    const movieRef = this.db.collection('movies').doc(movieId.toString());
-                    const movieDoc = await movieRef.get();
-                    if (movieDoc.exists) {
-                        await movieRef.delete();
-                        results.moviesDeleted++;
-                    }
-
-                    // Clear local storage cache
-                    localStorage.removeItem(`kp_movie_${movieId}`);
-                } catch (error) {
-                    console.error(`Error deleting movie ${movieId}:`, error);
-                    results.errors.push({ movieId, error: error.message });
-                }
-            }
-
-            console.log(`[AdminService] Bulk delete completed:`, results);
-            return results;
-        } catch (error) {
-            console.error('Error in bulk delete:', error);
-            throw new Error(`Bulk delete failed: ${error.message}`, { cause: error });
-        }
-    }
-
-    /**
      * Bulk update movie info from Kinopoisk
      * @param {Array<number>} movieIds - Array of Kinopoisk movie IDs
      * @param {string} currentAdminId - ID of admin performing the update
@@ -742,45 +618,6 @@ class AdminService {
         } catch (error) {
             console.error('Error in bulk update:', error);
             throw new Error(`Bulk update failed: ${error.message}`, { cause: error });
-        }
-    }
-
-    /**
-     * Bulk clear movie caches
-     * @param {Array<number>} movieIds - Array of Kinopoisk movie IDs
-     * @param {string} currentAdminId - ID of admin performing the action
-     * @returns {Promise<Object>} - Result summary
-     */
-    async bulkClearMoviesCache(movieIds, currentAdminId) {
-        try {
-            // Verify admin status
-            const isAdmin = await this.isUserAdmin(currentAdminId);
-            if (!isAdmin) {
-                throw new Error('Unauthorized: Admin access required');
-            }
-
-            const results = {
-                cleared: 0,
-                errors: []
-            };
-
-            const movieCacheService = this.firebaseManager.getMovieCacheService();
-
-            for (const movieId of movieIds) {
-                try {
-                    await movieCacheService.clearMovieCache(movieId);
-                    results.cleared++;
-                } catch (error) {
-                    console.error(`Error clearing cache for movie ${movieId}:`, error);
-                    results.errors.push({ movieId, error: error.message });
-                }
-            }
-
-            console.log(`[AdminService] Bulk cache clear completed:`, results);
-            return results;
-        } catch (error) {
-            console.error('Error in bulk cache clear:', error);
-            throw new Error(`Bulk cache clear failed: ${error.message}`, { cause: error });
         }
     }
 

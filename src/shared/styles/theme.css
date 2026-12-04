@@ -175,25 +175,6 @@ iframe:not(.live-frame, [src^="chrome-extension:"]) {
     background: var(--theme-border);
 }
 
-/* Light theme collection dropdown */
-.light-theme .collection-dropdown {
-    background: var(--theme-bg-secondary);
-    border: 1px solid var(--theme-border);
-    box-shadow: var(--elevation-2);
-}
-
-.light-theme .collection-dropdown .dropdown-item {
-    color: var(--theme-text-primary);
-}
-
-.light-theme .collection-dropdown .dropdown-item:hover {
-    background: var(--theme-hover-bg);
-}
-
-.light-theme .collection-dropdown .dropdown-divider {
-    background: var(--theme-border);
-}
-
 /* Light theme forms and inputs */
 .light-theme input,
 .light-theme textarea,

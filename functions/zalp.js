@@ -459,9 +459,6 @@ function createZalpHandler({ db, auth, now = () => Date.now(), random = Math.ran
 module.exports = {
   EXTENSION_ORIGIN,
   GAMES,
-  LISTING_TTL_MS,
-  MAX_SKIPS,
-  TURNS,
   TURN_MS,
   createZalpHandler,
   createZalpService,

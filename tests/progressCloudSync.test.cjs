@@ -131,6 +131,20 @@ const flush = () => new Promise(resolve => setTimeout(resolve, 0));
     await flush();
     assert.strictEqual(writes.length, signedOutWrites);
 
+    // Three writes queued in one tick: the middle one (the episode's end) is dropped as stale,
+    // and its completion still reaches the write that replaced it.
+    const first = service.saveProgress(9002, { season: 1, episode: 4, timestamp: 590, duration: 600 });
+    const ended = service.saveProgress(9002, { season: 1, episode: 4, timestamp: 600, duration: 600, completed: true });
+    const trailing = service.saveProgress(9002, { season: 1, episode: 4, timestamp: 600, duration: 600, completed: false });
+    await Promise.all([first, ended, trailing]);
+    assert.strictEqual(storage.watching_progress_9002.completed, true);
+    // A dropped completion belongs to its own episode only.
+    const endedOld = service.saveProgress(9002, { season: 1, episode: 4, timestamp: 600, duration: 600, completed: true });
+    const nextEpisode = service.saveProgress(9002, { season: 1, episode: 5, timestamp: 3, duration: 600, completed: false });
+    await Promise.all([endedOld, nextEpisode]);
+    assert.strictEqual(storage.watching_progress_9002.episode, 5);
+    assert.strictEqual(storage.watching_progress_9002.completed, false);
+
     // The rules keep the document to the owner and to the current position only.
     const rules = require('fs').readFileSync(path.join(__dirname, '..', 'rules', 'firestore.rules'), 'utf8');
     assert.match(rules, /match \/watchProgress\/\{progressId\}/);

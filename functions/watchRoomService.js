@@ -624,15 +624,7 @@ function createWatchRoomService({
 }
 
 module.exports = {
-  DEFAULT_INVITE_TTL_MS,
-  DEFAULT_ROOM_TTL_MS,
-  MAX_ROOM_LIFETIME_MS,
-  ROOM_EXTENSION_STEP_MS,
-  MAX_PARTICIPANTS,
-  createSafeRoomDto,
   createWatchRoomError,
   createWatchRoomService,
-  hashInviteSecret,
   normalizeContent,
-  normalizeMemberRole,
 };

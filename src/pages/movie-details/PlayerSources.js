@@ -1439,7 +1439,6 @@ class MovieDetailsPlayerSourcesMethods {
 
     /**
      * Load video source via a registered parser.
-     * Generalized replacement for the old loadSeasonvarSource().
      * @param {string} parserId - ID of the parser to use
      */
     async loadParserSource(parserId, sourceRequestId = null, { forceRefresh = false, providerSource = null } = {}) {
@@ -1793,11 +1792,6 @@ class MovieDetailsPlayerSourcesMethods {
             }
             return false;
         }
-    }
-
-    /** @deprecated Use loadParserSource('seasonvar') instead */
-    async loadSeasonvarSource() {
-        return this.loadParserSource('seasonvar');
     }
 
     /** @param {string} url What the frame loads; the source list knows the source by the same address. */

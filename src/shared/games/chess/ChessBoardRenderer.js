@@ -32,7 +32,8 @@ import {
     Vector3,
     WebGLRenderer
 } from '../../../../libs/three.games.min.js';
-import { createPieceGeometries, PIECE_HEIGHTS } from './ChessPieceGeometry.js';
+import { createPieceGeometries } from './ChessPieceGeometry.js';
+import { isWebGLAvailable, mulberry32 } from '../renderSupport.js';
 
 /**
  * WebGL chess board: a lacquered walnut frame with a brass inlay and engraved
@@ -92,16 +93,6 @@ const PALETTE = Object.freeze({
     check: [229, 72, 77],
     hint: '#ffffff'
 });
-
-function mulberry32(seed) {
-    let state = seed >>> 0;
-    return () => {
-        state = (state + 0x6d2b79f5) | 0;
-        let t = Math.imul(state ^ (state >>> 15), 1 | state);
-        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-}
 
 const rgba = ([r, g, b], alpha) => `rgba(${r}, ${g}, ${b}, ${alpha})`;
 
@@ -364,13 +355,7 @@ function studioEnvironment(renderer) {
 
 export class ChessBoardRenderer {
     static isSupported(doc = globalThis.document) {
-        if (typeof globalThis.WebGLRenderingContext === 'undefined') return false;
-        try {
-            const canvas = doc.createElement('canvas');
-            return Boolean(canvas.getContext('webgl2') || canvas.getContext('webgl'));
-        } catch {
-            return false;
-        }
+        return isWebGLAvailable(doc);
     }
 
     /**
@@ -1737,5 +1722,3 @@ export class ChessBoardRenderer {
         canvas.remove();
     }
 }
-
-export const CHESS_BOARD_CONSTANTS = Object.freeze({ TILE_TOP, GROUND_Y, PIECE_HEIGHTS });

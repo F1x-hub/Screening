@@ -646,13 +646,6 @@
             this.populateSourceSelector?.();
             return this.handleWatchClick();
         },
-        getPlayerCapabilitySnapshot() {
-            const providerId = this.playbackController?.getActiveProvider?.() || this.activePlayerId;
-            return global.ProviderCapabilities?.describe({ providerId,
-                adapter: this.playbackController?.getAdapter?.(providerId), parser: this.parserRegistry?.get?.(providerId),
-                selection: this.playbackController?.getSelection?.(), readiness: this.elements?.videoContainer?.dataset?.sourceState
-            });
-        },
         observePlayerMetrics(state, { requestId, parserId = null, reason = state } = {}) {
             const attempt = this.playerMetricsAttempt;
             if (!attempt || attempt.requestId !== requestId || !this.isSourceSwitchRequestCurrent(requestId)) return;

@@ -106,24 +106,6 @@ class SearchHistoryService {
     }
 
     /**
-     * Search in history by query
-     * @param {string} searchTerm - Term to search for
-     * @returns {Promise<Array>} Filtered history items
-     */
-    async searchHistory(searchTerm) {
-        if (!searchTerm || searchTerm.trim().length === 0) {
-            return await this.getHistory();
-        }
-
-        const history = await this.getHistory();
-        const lowerSearchTerm = searchTerm.toLowerCase();
-        
-        return history.filter(item => 
-            item.query.toLowerCase().includes(lowerSearchTerm)
-        );
-    }
-
-    /**
      * Generate unique ID for history items
      * @returns {string} Unique ID
      */

@@ -13,7 +13,6 @@ import {
     Quaternion,
     Raycaster,
     Scene,
-    Shape,
     ShapeGeometry,
     SRGBColorSpace,
     Vector2,
@@ -21,6 +20,7 @@ import {
     WebGLRenderer
 } from '../../../libs/three.games.min.js';
 import { dot, moveFromLayerTurn } from './RubiksCubeModel.js';
+import { isWebGLAvailable, roundedRectShape } from './renderSupport.js';
 
 const STICKER_COLORS = {
     white: '#f4f6f8',
@@ -37,21 +37,6 @@ const AXES = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 // Screen pixels before a press becomes a drag, and pixels per quarter turn.
 const DRAG_THRESHOLD = 7;
 const PIXELS_PER_QUARTER = 130;
-
-function roundedRectShape(size, radius) {
-    const half = size / 2;
-    const shape = new Shape();
-    shape.moveTo(-half + radius, -half);
-    shape.lineTo(half - radius, -half);
-    shape.quadraticCurveTo(half, -half, half, -half + radius);
-    shape.lineTo(half, half - radius);
-    shape.quadraticCurveTo(half, half, half - radius, half);
-    shape.lineTo(-half + radius, half);
-    shape.quadraticCurveTo(-half, half, -half, half - radius);
-    shape.lineTo(-half, -half + radius);
-    shape.quadraticCurveTo(-half, -half, -half + radius, -half);
-    return shape;
-}
 
 /** Rounded plastic cubie body: an extruded rounded square with bevelled faces. */
 function createBodyGeometry() {
@@ -88,13 +73,7 @@ function roundAxis(vector) {
  */
 export class RubiksCubeRenderer {
     static isSupported(doc = globalThis.document) {
-        if (typeof globalThis.WebGLRenderingContext === 'undefined') return false;
-        try {
-            const canvas = doc.createElement('canvas');
-            return Boolean(canvas.getContext('webgl2') || canvas.getContext('webgl'));
-        } catch {
-            return false;
-        }
+        return isWebGLAvailable(doc);
     }
 
     /**

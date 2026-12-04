@@ -181,7 +181,10 @@ cinema under the snow at night, and it belongs to this season alone:
   three to the bottom, three to the middle), how wide (at most 26% and 200px), how tall and
   where. The choice is seeded by the panel's place (page path, its stable classes and its
   index among like siblings), so a panel keeps the same frost on every visit and in both
-  themes; sizes come from the panel's height and keep the patch near its 1:2 proportions. They are background layers under the text set through `--ny-frost-*`
+  themes; sizes come from the panel's height and keep the patch near its 1:2 proportions.
+  A patch reaches only into the empty margin between the edge and the panel's text, pictures
+  and controls, and a side with no such margin stays clear; `data-no-frost` keeps a panel out
+  entirely (the «Новости» cards carry it). They are background layers set through `--ny-frost-*`
   (`.ny-frosted`), the panel's own gradient stays beneath them, and the colors are the
   `--ny-frost*` tokens;
 - snow piles on the top edges of slider cards, movie cards and the sign. They live

@@ -159,9 +159,5 @@ function createProviderKeyPool({
 }
 
 module.exports = {
-  DEFAULT_CACHE_TTL_MS,
-  DEFAULT_UNAVAILABLE_TTL_MS,
-  PROVIDER_KEY_COLLECTION,
   createProviderKeyPool,
-  normalizeRegistryEntry,
 };

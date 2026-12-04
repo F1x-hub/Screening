@@ -4660,9 +4660,6 @@
                         activeItem = items.find(i => i.isActive) || items[0];
                         activeIndex = items.indexOf(activeItem);
                     },
-                    updateSeasons: (newSeasons) => {
-                        seasons = newSeasons;
-                    },
                     setVideoActive: (label) => {
                         const idx = items.findIndex(i => i.label === label);
                         if (idx !== -1) {

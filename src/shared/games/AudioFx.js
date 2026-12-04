@@ -14,7 +14,7 @@ export class AudioFx {
 
     init() {
         if (!this.ctx) {
-            const AudioContext = globalThis.window?.AudioContext || globalThis.window?.webkitAudioContext;
+            const AudioContext = globalThis.window?.AudioContext;
             if (AudioContext) {
                 this.ctx = new AudioContext();
             }

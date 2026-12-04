@@ -123,4 +123,4 @@ function createSpotifyTokenHandler({
   };
 }
 
-module.exports = { createSpotifyTokenHandler, setSpotifyCors };
+module.exports = { createSpotifyTokenHandler };

@@ -572,14 +572,6 @@
 }
 
 /* Ratings Section */
-.ratings-section {
-    background: var(--gradient-card);
-    border-radius: var(--radius-lg);
-    padding: var(--space-xl);
-    border: 1px solid rgba(var(--theme-ink-rgb), 0.1);
-    margin-top: var(--space-xl);
-}
-
 .ratings-filters {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -1483,63 +1475,6 @@
     border-color: var(--ui-color-border);
 }
 
-/* Priority Badges */
-.tmdb-priority-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 3px 8px;
-    font-size: var(--font-size-2xs);
-    font-weight: 700;
-    text-transform: uppercase;
-    border-radius: var(--radius-sm);
-    letter-spacing: 0.5px;
-}
-.tmdb-priority-critical {
-    background: rgba(239, 68, 68, 0.2);
-    color: #f87171;
-    border: 1px solid rgba(239, 68, 68, 0.45);
-    box-shadow: 0 0 10px rgba(239, 68, 68, 0.15);
-}
-.tmdb-priority-high {
-    background: rgba(245, 158, 11, 0.2);
-    color: #fbbf24;
-    border: 1px solid rgba(245, 158, 11, 0.4);
-}
-.tmdb-priority-medium {
-    background: var(--theme-hover-bg);
-    color: var(--ui-color-content);
-    border: 1px solid var(--ui-color-border-hover);
-}
-.tmdb-priority-low {
-    background: rgba(148, 163, 184, 0.12);
-    color: var(--theme-text-secondary);
-    border: 1px solid rgba(148, 163, 184, 0.25);
-}
-
-/* Tag Pills — neutral chrome; meaning comes from the label itself. */
-.tmdb-tag-hot,
-.tmdb-tag-frequent,
-.tmdb-tag-fresh {
-    background: var(--theme-hover-bg);
-    color: var(--ui-color-content);
-    border-color: var(--ui-color-border);
-}
-
-/* Impact Banner */
-.tmdb-impact-banner {
-    background: rgba(239, 68, 68, 0.08);
-    border: 1px solid rgba(239, 68, 68, 0.25);
-    border-radius: var(--radius-md);
-    padding: 3px 8px;
-    font-size: var(--font-size-2xs);
-    color: #fca5a5;
-    font-weight: 600;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-}
-
 /* Action Links */
 .tmdb-link-btn {
     text-decoration: none;
@@ -1558,39 +1493,6 @@
     color: var(--theme-text-primary);
     background: rgba(var(--theme-ink-rgb), 0.1);
     border-color: rgba(var(--theme-ink-rgb), 0.2);
-}
-
-/* Verification Preview Box */
-.tmdb-preview-card {
-    background: var(--theme-bg-secondary);
-    border: 1px solid rgba(var(--theme-ink-rgb), 0.12);
-    border-radius: var(--radius-lg);
-    padding: 12px 16px;
-    margin-top: 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    box-shadow: var(--elevation-2);
-}
-.tmdb-preview-poster {
-    width: 44px;
-    height: 62px;
-    object-fit: cover;
-    border-radius: var(--radius-sm);
-    background: var(--theme-bg-tertiary);
-    flex-shrink: 0;
-}
-.tmdb-compat-ok { color: #4ade80; font-size: var(--font-size-2xs); font-weight: 600; }
-.tmdb-compat-warn { color: #f87171; font-size: var(--font-size-2xs); font-weight: 600; }
-.tmdb-year-warn { color: #fbbf24; font-size: var(--font-size-2xs); font-weight: 500; }
-
-.tmdb-confirm-center-wrap {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    width: 100%;
-    padding-top: 10px;
-    border-top: 1px solid rgba(var(--theme-ink-rgb), 0.08);
 }
 
 /* Queue Filter Bar */
@@ -1691,12 +1593,6 @@
     background: rgba(var(--theme-ink-rgb), 0.015);
     border: 1px dashed rgba(var(--theme-ink-rgb), 0.08);
     border-radius: var(--radius-lg);
-}
-
-.tmdb-empty-icon {
-    font-size: var(--font-size-3xl);
-    margin-bottom: 10px;
-    opacity: 0.7;
 }
 
 .tmdb-empty-title {
@@ -3047,8 +2943,6 @@
 }
 
 /* Light theme: darker semantic tones so status text keeps readable contrast */
-.light-theme .tmdb-priority-critical,
-.light-theme .tmdb-compat-warn,
 .light-theme .admin-nav-count-warning {
     color: #b91c1c;
 }
@@ -3062,13 +2956,6 @@
     font-size: var(--font-size-sm);
     padding: 6px 12px;
     border-radius: var(--radius-md);
-}
-
-.admin-btn-sm--icon {
-    padding: 6px 14px;
-    display: flex;
-    align-items: center;
-    gap: 6px;
 }
 
 .admin-section-title {

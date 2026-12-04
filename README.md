@@ -286,7 +286,7 @@ settings and pairing. See the
 
 | Command | Purpose |
 | --- | --- |
-| `npm run build` | Clean, copy, bundle Home's deferred scripts (`scripts/bundle-pages.js`), and minify the production build into `dist/` |
+| `npm run build` | Clean, copy, bundle the deferred scripts of Home, the film page and eleven more pages (`scripts/bundle-pages.js`), and minify the production build into `dist/` |
 | `npm run dev` | Build once and rebuild when source files change |
 | `npm run lint` | Run ESLint for source and content-script JavaScript |
 | `npm test` | Run the complete regression suite |
@@ -498,6 +498,16 @@ keeps npm-compatible three-component semver metadata.
   `yearReviews/{year}`, written by the new scheduled Cloud Function `buildYearReviewAudience`
   (approved viewers only; a viewer reads only their own match), so the client never downloads
   other users' data.
+- «Новости» redesigned for reading. Cards are opaque (the page's background no longer shows
+  under the text), headlines are 18px and teasers 15px with more line spacing, and «Новое» is a
+  small mark in the source line instead of a label on every item; category and type sit in that
+  line too, and the picture moves to the right of the text. A left column holds «Всё / Фильмы /
+  Сериалы / Аниме» with counts, «Только моё» and the sources with switches and counts (saved at
+  once, like «Скрыть источник»). New: search over the loaded days (headlines, teasers, outlets,
+  titles), story types as one row of chips, and «Вид» on the page — text size S/M/L, spacing
+  (tight, normal, roomy), pictures (all, only stories several outlets told, none) and the teaser
+  on or off, saved in the profile at once and also in Settings → «Новости». The old «Компактно»
+  setting becomes tight spacing without pictures. On a phone the picture goes above the text.
 - Bookmarks rebuilt. «Продолжить» opens the last four titles in «Смотрю» on the right
   episode (the next one after a finished episode, 1×01 when nothing was played), with «N новых
   серий» from the calendar. The sidebar became status tabs with counts plus a «Коллекции» tab with
@@ -524,6 +534,38 @@ keeps npm-compatible three-component semver metadata.
 
 ### Fixes
 
+- Speed, New Year season: the aurora is now painted in a worker
+  (`src/shared/seasonal/newyear/aurora.js`, on a canvas handed over with
+  `transferControlToOffscreen`) instead of on the page's own thread, where it recomputed
+  92,000 pixels 24 times a second on every page; the picture is the same. With the decor
+  on, an idle Search page in Chromium with a GPU keeps the page's thread busy for 499 ms
+  out of 5 s instead of 829 ms (script 167 ms instead of 463 ms); without a GPU the film
+  page, Search and «Новости» went from about 1,600 ms to 900–1,000 ms. Home changed less
+  (4,069 → 3,593 ms with a GPU, inside the spread between runs): there the time goes to
+  the snow, the tree and the sign. If the worker cannot start, the page paints the aurora
+  itself as before. Measured in the e2e rig; not measured in the owner's Chrome.
+- Speed, built extension: `npm run build` now bundles the deferred scripts of the film
+  page, Search, the catalogue, «Оценки», the person and studio pages, «Новости», the
+  calendar, the box office, games, downloads and the broadcast, not only Home's. The film
+  page asks for 34 scripts instead of 160 and is ready in 301 ms instead of 446 ms;
+  Search 79 instead of 111 ms, «Новости» 248 instead of 301 ms, «Оценки» 624 instead of
+  697 ms (median of nine warm loads of `dist/` in the rig, local emulators, no network
+  delay). A bundle is now split wherever an earlier file mentions a name that a later file
+  declares: in one script such a `typeof X` throws instead of answering `'undefined'`,
+  which is what had broken the film page in a bundle. Home's two bundles become five by
+  the same rule and its load time is unchanged (199 ms). The unpacked extension in the
+  repository root is not bundled, so it loads as before.
+- New Year frost keeps clear of a panel's text, pictures and controls: it reaches only into the
+  empty margin by the edge, and a side whose content runs to the edge stays clear. «Новости»
+  cards, whose whole width is text, get no frost at all.
+- «Новости»: the video and picture of an article now reach the feed even when its RSS has none.
+  The collector reads the article's page for its YouTube player (or the outlet's own video file,
+  as on «Мир фантастики») and its cover picture, never for its text, so the full article stays on
+  the outlet's site. The video plays in the opened item, captioned «Трейлер» or «Видео»; outlets
+  whose RSS sent no picture (THR, IndieWire, ANN, «Мир фантастики», Shikimori and others) now
+  show one. An item whose feed sends only a headline says so instead of promising a teaser, and
+  the button opens the outlet's site, not «YouTube», for articles with a video. News of the last
+  48 hours is filled in over the next runs.
 - Home no longer crashes with «Ой, не удалось открыть страницу» (out of memory) when the New Year
   tree is built on a page that has no width yet: its film garland used to loop forever.
 - An extension update that arrives while MediaPlayer or the update helper is being updated no
@@ -549,6 +591,44 @@ keeps npm-compatible three-component semver metadata.
   minutes before the end. Frames are read at 128×72, the playing search lets one second without a
   line pass, and the background search checks a frame without text again 5 s later. Credits the
   older search had kept are dropped and found again.
+- Admin → reports: every field of a report is escaped, its picture is shown only from an `https`
+  address and its page is linked only when it is a page; deleting a report removes a Storage
+  file only at `reports/<id>/photo.<ext>`. A report is written by any visitor, and before this a
+  crafted one could put markup into the panel or make «Удалить» remove another file with the
+  admin's rights. The approvals table escapes the applicant's name and photo address too.
+- Film page: year, countries, genres, the Russian premiere with its distributor, collection names
+  in the card menu and season names in the episode picker are escaped, so a `<`, `&` or `"` in
+  them no longer breaks the markup.
+- Film page comments: when a newer snapshot arrived while user profiles were loading, the older
+  list was painted over it and fresh comments vanished until the next change.
+- An episode's «просмотрено» mark is no longer lost when the end of the episode and a trailing
+  position update were saved within one write.
+- The radio keeps playing in the side panel or popup when an ordinary tab is closed: only tabs
+  counted as open extension pages before.
+- Service worker: the daily box-office refresh no longer restarts its 24 hours on every browser
+  start (a browser restarted daily never reached it), and the hourly sign-in check is also set
+  after an install or update. A failed storage read no longer leaves a page waiting forever for
+  its ID token; only extension pages may send a screening announcement.
+- Bookmarks: scores and calendar data loaded for one account are dropped if the account changed
+  meanwhile. Awards: a ceremony page that failed to load is asked for again instead of staying
+  empty until reload. A provider page that opens `new WebSocket(new URL(…))` works again.
+- Cloud Functions (not live until deployed): `tmdbProxy` and `kinopoiskProxy` answer 503/502
+  instead of leaving the request without a response when the key registry or the upstream body
+  fails; `watchRoomsStaging` and `cleanupUnratedMovies` answer 401/403 for a bad token instead
+  of 500. Telegram bot: an announcement with a relative poster address is sent as text instead
+  of not being sent.
+- Windows updater and Hub: an update no longer fails as `EXECUTION_FAILED` after the host was
+  killed while holding the update lock; a feed that stalls after its headers no longer leaves
+  the Hub answering `HUB_BUSY` until restart.
+
+### Refactor
+
+- Removed code nothing used: about 1,900 lines of service and component methods (the legacy
+  `records` collection, old rating, user, watchlist and collection helpers, the disabled page
+  router with its stylesheet, loaded by six pages), about 400 lines of CSS rules with no markup,
+  71 unused exports in `functions/` and an unused copy routine in the updater. The 3D games'
+  WebGL check, rounded-square shape and seeded random source now live once in
+  `src/shared/games/renderSupport.js`. Nothing a user sees changes.
 
 ### Docs
 

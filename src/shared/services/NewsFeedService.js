@@ -84,8 +84,12 @@ const DEFAULT_NEWS_SETTINGS = Object.freeze({
     spoilers: { hide: true, scope: 'watching' },
     /** Translation through Chrome's Translator API: 'original', 'button' or 'auto_titles'. */
     translation: { mode: 'button', summaries: false },
-    /** View. `readOn`: 'open' or 'scroll'. `expandFirst`: 'media' or 'text'. */
-    view: { density: 'images', expandFirst: 'media', readOn: 'open', showNavCount: true },
+    /**
+     * View. `textSize`: 's', 'm' or 'l'. `spacing`: 'dense', 'normal' or 'roomy'. `images`: 'all',
+     * 'top' (only stories several outlets told) or 'none'. `summary`: the teaser under the headline.
+     * `readOn`: 'open' or 'scroll'. `expandFirst`: 'media' or 'text'.
+     */
+    view: { textSize: 'm', spacing: 'normal', images: 'all', summary: true, expandFirst: 'media', readOn: 'open', showNavCount: true },
     /** «Главное за сутки» folded. */
     topCollapsed: false
 });
@@ -153,7 +157,12 @@ function normalizeNewsSettings(raw) {
     settings.spoilers.scope = oneOf(input.spoilers?.scope, ['watching', 'mine', 'all'], 'watching');
     settings.translation.mode = oneOf(input.translation?.mode, ['original', 'button', 'auto_titles'], 'button');
     settings.translation.summaries = boolOr(input.translation?.summaries, false);
-    settings.view.density = oneOf(input.view?.density, ['images', 'compact'], 'images');
+    // Before the view choices there was one switch, `density`: 'compact' meant no pictures, tight rows.
+    const compact = input.view?.density === 'compact';
+    settings.view.textSize = oneOf(input.view?.textSize, ['s', 'm', 'l'], 'm');
+    settings.view.spacing = oneOf(input.view?.spacing, ['dense', 'normal', 'roomy'], compact ? 'dense' : 'normal');
+    settings.view.images = oneOf(input.view?.images, ['all', 'top', 'none'], compact ? 'none' : 'all');
+    settings.view.summary = boolOr(input.view?.summary, true);
     settings.view.expandFirst = oneOf(input.view?.expandFirst, ['media', 'text'], 'media');
     settings.view.readOn = oneOf(input.view?.readOn, ['open', 'scroll'], 'open');
     settings.view.showNavCount = boolOr(input.view?.showNavCount, true);

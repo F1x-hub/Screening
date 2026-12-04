@@ -418,16 +418,13 @@ function createTvLoginHandlers({ db, auth, ...options } = {}) {
 
 module.exports = {
   COLLECTION,
-  CUSTOM_TOKEN_CLAIMS,
   LOGIN_TTL_MS,
   MAX_GLOBAL_STARTS_PER_MINUTE,
   MAX_STARTS_PER_WINDOW,
   MAX_WRONG_CODES_PER_WINDOW,
-  POLL_INTERVAL_SEC,
   USER_CODE_ALPHABET,
   clientIp,
   createTvLoginHandlers,
-  createTvLoginService,
   generateUserCode,
   isApprovedProfile,
   normalizeDeviceName,

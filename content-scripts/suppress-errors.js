@@ -67,7 +67,9 @@
     const OriginalWebSocket = window.WebSocket;
     if (OriginalWebSocket) {
         window.WebSocket = function(url, protocols) {
-            if (url && (url.includes('myangular.life') || url.includes('ref_id='))) {
+            // A page may pass a URL object: read it as text, or the wrapper breaks that socket.
+            const address = String(url ?? '');
+            if (address.includes('myangular.life') || address.includes('ref_id=')) {
                 // Return a dummy WebSocket that does nothing to prevent connection attempts
                 return {
                     send: () => {},

@@ -167,10 +167,12 @@ have been measured only in the rig so far.
   `tmdbProxy` takes no token and `movies` is publicly readable, so loading could start
   sooner, but the rule that no provider work starts before auth is deliberate and a test
   enforces it. A guest would spend a TMDB request. This needs a decision.
-- **123 separate scripts.** Home is bundled by `scripts/bundle-pages.js` and the film page
-  is not. Adding it breaks the page: `typeof EpisodeHistoryService` at
-  `PlaybackController.js:40` throws inside a bundle, because the class is declared later
-  in the same script. There may be more such places, and the gain has not been measured.
+- **Separate scripts.** Done for `dist/` on 2026-12-04: `scripts/bundle-pages.js` now
+  bundles the film page too (160 script requests become 34) and splits a bundle wherever
+  an earlier file mentions a name a later file declares, which is what broke
+  `typeof EpisodeHistoryService` at `PlaybackController.js:40`. In the rig the page is
+  ready in 301 ms instead of 446 ms. The unpacked extension in the repository root still
+  loads every file separately.
 - **Loading on hover.** Now possible, since it can use the same cache, but it spends a
   `tmdbProxy` request per hover. Worth deciding after a real-browser measurement.
 

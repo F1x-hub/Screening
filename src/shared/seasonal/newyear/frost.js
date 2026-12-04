@@ -34,6 +34,8 @@
     let observer = null, themeObserver = null, timer = 0, plainCursor = '';
     /* A panel's own background layers (a gradient), kept under the frost. */
     const own = new WeakMap();
+    /* The frost chosen for a panel, before it is fitted to the panel's content. */
+    const fitted = new WeakMap();
 
     function themeName() {
         return document.documentElement.classList.contains('light-theme') ? 'light' : 'dark';
@@ -121,7 +123,7 @@
         // The patch keeps near its drawn proportions (1:2): a low panel gets a narrow
         // frost, not a squashed one, and the width never takes more than a share of the panel.
         const cap = Math.round(Math.min(rand(r, 110, 200), height * rand(r, 0.65, 1)));
-        return { id, pos: `${side === 'l' ? 'left' : 'right'} 0 ${top}`, size: `min(${share}%, ${cap}px) ${height}px` };
+        return { id, side, pos: `${side === 'l' ? 'left' : 'right'} 0 ${top}`, share, cap, height };
     }
 
     function layersFor(el) {
@@ -150,24 +152,55 @@
         return layers;
     }
 
+    /*
+     * How far the panel's own content stays from each side: text, pictures and controls.
+     * Frost may reach a little past that gap, where it has faded, but never lies under
+     * the words; a side whose content runs to the edge gets no frost at all.
+     */
+    function contentGaps(el) {
+        const box = el.getBoundingClientRect();
+        let left = Infinity, right = Infinity;
+        const take = rect => {
+            if (!rect.width || !rect.height || rect.bottom < box.top || rect.top > box.bottom) return;
+            left = Math.min(left, rect.left - box.left);
+            right = Math.min(right, box.right - rect.right);
+        };
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        for (let node = walker.nextNode(), seen = 0; node && seen < 400; node = walker.nextNode()) {
+            if (!node.data.trim()) continue;
+            seen++;
+            range.selectNodeContents(node);
+            for (const rect of range.getClientRects()) take(rect);
+        }
+        const solid = el.querySelectorAll('img, svg, video, canvas, button, input, select, textarea, [role="button"]');
+        for (let i = 0; i < solid.length && i < 200; i++) take(solid[i].getBoundingClientRect());
+        return { l: Math.max(0, left), r: Math.max(0, right) };
+    }
+
+    const FADE_REACH = 1.7, MIN_FROST = 26;
+
     /* The panel's layers: its frost first, then whatever background it had. */
     function paint(el) {
         const theme = themeName();
-        const ids = (el.dataset.nyFrost || '').split(',').filter(Boolean);
+        const gaps = contentGaps(el);
+        const layers = (fitted.get(el) || []).flatMap(layer => {
+            const room = gaps[layer.side] * FADE_REACH;
+            const width = Math.round(Math.min(layer.cap, room));
+            return width < MIN_FROST ? [] : [{ ...layer, width }];
+        });
+        el.dataset.nyFrost = layers.map(layer => layer.id).join(',');
         const base = own.get(el);
-        const join = (list, extra) => list.join(', ') + (base ? ', ' + extra : '');
-        el.style.setProperty('--ny-frost-img', join(ids.map(id => `url("${url(`frost-${id}-${theme}.webp`)}")`), base?.image));
-        el.style.setProperty('--ny-frost-pos', join(el.dataset.nyFrostPos.split('|'), base?.pos));
-        el.style.setProperty('--ny-frost-size', join(el.dataset.nyFrostSize.split('|'), base?.size));
-        el.style.setProperty('--ny-frost-repeat', join(ids.map(() => 'no-repeat'), base?.repeat));
+        const list = (items, extra, empty) => [...items, ...(base ? [extra] : [])].join(', ') || empty;
+        el.style.setProperty('--ny-frost-img', list(layers.map(layer => `url("${url(`frost-${layer.id}-${theme}.webp`)}")`), base?.image, 'none'));
+        el.style.setProperty('--ny-frost-pos', list(layers.map(layer => layer.pos), base?.pos, '0% 0%'));
+        el.style.setProperty('--ny-frost-size', list(layers.map(layer => `min(${layer.share}%, ${layer.width}px) ${layer.height}px`), base?.size, 'auto'));
+        el.style.setProperty('--ny-frost-repeat', list(layers.map(() => 'no-repeat'), base?.repeat, 'no-repeat'));
     }
 
     function frost(el) {
-        const layers = layersFor(el);
+        fitted.set(el, layersFor(el));
         own.set(el, readOwnLayers(el));
-        el.dataset.nyFrost = layers.map(layer => layer.id).join(',');
-        el.dataset.nyFrostPos = layers.map(layer => layer.pos).join('|');
-        el.dataset.nyFrostSize = layers.map(layer => layer.size).join('|');
         paint(el);
         el.classList.add('ny-frosted');
     }
@@ -184,6 +217,8 @@
         timer = 0;
         if (!document.body) return;
         plainCursor = getComputedStyle(document.body).cursor;
+        // Content arrives and changes inside panels already frosted: fit them again.
+        document.body.querySelectorAll('.ny-frosted').forEach(paint);
         for (const el of document.body.querySelectorAll('div, section, article, aside, form, header, footer, main, li, dialog, details, fieldset')) {
             if (isPanel(el)) frost(el);
         }
@@ -200,8 +235,6 @@
     function clear(el) {
         el.classList.remove('ny-frosted');
         delete el.dataset.nyFrost;
-        delete el.dataset.nyFrostPos;
-        delete el.dataset.nyFrostSize;
         ['--ny-frost-img', '--ny-frost-pos', '--ny-frost-size', '--ny-frost-repeat'].forEach(name => el.style.removeProperty(name));
     }
 
@@ -213,7 +246,8 @@
             // The season's own moving parts (the sign's clock, the logo's clap) change all the
             // time and never make a new panel: they are not a reason to look again.
             observer = new MutationObserver(records => {
-                if (records.some(record => !record.target.closest?.(SKIP + ', .ny-frosted, .season-logo'))) schedule();
+                if (records.some(record => !record.target.closest?.(SKIP + ', .season-logo')
+                    && !(record.type === 'attributes' && record.target.classList?.contains('ny-frosted')))) schedule();
             });
             observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'class'] });
             let theme = themeName();

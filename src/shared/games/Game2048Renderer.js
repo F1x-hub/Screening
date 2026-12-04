@@ -19,7 +19,6 @@ import {
     PMREMGenerator,
     Raycaster,
     Scene,
-    Shape,
     ShapeGeometry,
     SRGBColorSpace,
     Vector2,
@@ -27,6 +26,7 @@ import {
     WebGLRenderer
 } from '../../../libs/three.games.min.js';
 import { fitCameraToPoints } from './cameraFit.js';
+import { isWebGLAvailable, roundedRectShape } from './renderSupport.js';
 
 /**
  * WebGL view of 2048: heavy glossy blocks that hover over their own soft
@@ -69,21 +69,6 @@ const rankOf = value => Math.max(0, Math.log2(Math.max(2, value)) - 1);
 /** Block body height, hover height and glow grow with the value. */
 const heightOf = value => 0.24 + Math.min(11, rankOf(value)) * 0.03;
 const hoverOf = value => 0.1 + Math.min(11, rankOf(value)) * 0.022;
-
-function roundedRectShape(size, radius) {
-    const half = size / 2;
-    const shape = new Shape();
-    shape.moveTo(-half + radius, -half);
-    shape.lineTo(half - radius, -half);
-    shape.quadraticCurveTo(half, -half, half, -half + radius);
-    shape.lineTo(half, half - radius);
-    shape.quadraticCurveTo(half, half, half - radius, half);
-    shape.lineTo(-half + radius, half);
-    shape.quadraticCurveTo(-half, half, -half, half - radius);
-    shape.lineTo(-half, -half + radius);
-    shape.quadraticCurveTo(-half, -half, -half + radius, -half);
-    return shape;
-}
 
 /** A rounded-square outline, for the flash that rings a merge. */
 function outlineShape(size, width, radius) {
@@ -208,13 +193,7 @@ const easeInOutSine = t => -(Math.cos(Math.PI * t) - 1) / 2;
 
 export class Game2048Renderer {
     static isSupported(doc = globalThis.document) {
-        if (typeof globalThis.WebGLRenderingContext === 'undefined') return false;
-        try {
-            const canvas = doc.createElement('canvas');
-            return Boolean(canvas.getContext('webgl2') || canvas.getContext('webgl'));
-        } catch {
-            return false;
-        }
+        return isWebGLAvailable(doc);
     }
 
     /**

@@ -26,33 +26,38 @@
 <body>
     <!-- Navigation will be inserted here by Navigation.js -->
 
-    <main class="news" id="newsPage">
-        <!-- One header row: title with status, view switch, «Прочитать все», settings -->
-        <header class="news-head">
-            <div>
-                <h1 class="news-title" data-i18n="news.title">Новости</h1>
-                <p class="news-subtitle" id="newsSubtitle"></p>
-            </div>
-            <div class="news-tools">
-                <div class="news-seg" role="group" data-i18n="[aria-label]news.view_images" aria-label="Вид ленты" id="newsViewSwitch">
-                    <button type="button" data-view="images" aria-pressed="true" data-i18n="[aria-label]news.view_images" aria-label="С картинками"></button>
-                    <button type="button" data-view="compact" aria-pressed="false" data-i18n="[aria-label]news.view_compact" aria-label="Компактно"></button>
+    <main class="news" id="newsPage" data-size="m" data-spacing="normal">
+        <!-- Left column: sections with counts, «Только моё», sources with on/off switches -->
+        <aside class="news-side" id="newsSide" data-i18n="[aria-label]news.side_label" aria-label="Разделы и источники"></aside>
+
+        <div class="news-main">
+            <header class="news-head">
+                <div class="news-head__text">
+                    <h1 class="news-title" data-i18n="news.title">Новости</h1>
+                    <p class="news-subtitle" id="newsSubtitle"></p>
                 </div>
-                <button type="button" class="btn btn-ghost btn-sm" id="newsMarkAll"></button>
-                <button type="button" class="btn btn-secondary btn-sm btn-icon-only" id="newsOpenSettings" aria-haspopup="dialog" aria-controls="newsSettingsPanel" data-i18n="[aria-label]news.settings" aria-label="Настроить ленту"></button>
-            </div>
-        </header>
+                <div class="news-tools">
+                    <label class="news-search">
+                        <span class="news-search__icon" id="newsSearchIcon" aria-hidden="true"></span>
+                        <input type="search" id="newsSearch" autocomplete="off" spellcheck="false" data-i18n="[placeholder]news.search_placeholder" placeholder="Поиск по новостям" aria-label="Поиск по новостям">
+                    </label>
+                    <button type="button" class="btn btn-secondary btn-sm news-viewbtn" id="newsViewBtn" popovertarget="newsViewMenu" aria-haspopup="dialog"></button>
+                    <button type="button" class="btn btn-ghost btn-sm" id="newsMarkAll"></button>
+                    <button type="button" class="btn btn-secondary btn-sm btn-icon-only" id="newsOpenSettings" aria-haspopup="dialog" aria-controls="newsSettingsPanel" data-i18n="[aria-label]news.settings" aria-label="Настроить ленту"></button>
+                </div>
+                <!-- «Вид»: text size, spacing, pictures, teaser; saved at once, like the settings panel -->
+                <div class="news-viewmenu popover-surface" id="newsViewMenu" popover role="dialog" data-i18n="[aria-label]news.view_menu" aria-label="Вид ленты"></div>
+            </header>
 
-        <!-- Quick filters, one row. They change only this view; Settings → «Новости» keeps the defaults. -->
-        <section class="news-filters" data-i18n="[aria-label]news.filters" aria-label="Фильтры ленты">
-            <div class="news-filters__row" role="group" data-i18n="[aria-label]news.category" aria-label="Категория" id="newsCategories"></div>
-        </section>
-        <!-- One quiet line: chosen types as removable tags, what the settings hide, the keys -->
-        <p class="news-active" id="newsActive" role="status"></p>
+            <!-- Story types: one row, several at once. They change only this view. -->
+            <div class="news-types" id="newsTypes" role="group" data-i18n="[aria-label]news.types_list" aria-label="Типы новостей"></div>
+            <!-- One quiet line: what the quick filters show, or what the settings hide, and the keys -->
+            <p class="news-active" id="newsActive" role="status"></p>
 
-        <div class="news-stale" id="newsStale" hidden></div>
+            <div class="news-stale" id="newsStale" hidden></div>
 
-        <div id="newsFeed" aria-busy="true"></div>
+            <div id="newsFeed" aria-busy="true"></div>
+        </div>
     </main>
 
     <!-- The feed's settings, on this page: the same pane as Settings → «Новости», saved at once. -->

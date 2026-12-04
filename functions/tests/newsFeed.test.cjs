@@ -12,6 +12,7 @@ const { buildIdf, findCluster, addToCluster, tokenize } = require("../newsCluste
 const { createNewsLinker, createTmdbClient, extractCandidates, MISS_RETRY_MS } = require("../newsTmdb");
 const { runNewsCollector, dayKey, fetchFeed, sourceStatuses } = require("../newsCollector");
 const { NEWS_SOURCES, getSourceById, listFeeds } = require("../newsSources");
+const { extractPageMedia, pageMediaAllowed } = require("../newsPageMedia");
 const { createMemoryFirestore } = require("./helpers/memoryFirestore.cjs");
 
 const FIXTURES = path.join(__dirname, "fixtures", "news");
@@ -119,6 +120,18 @@ async function testParsing() {
   assert.deepEqual(youtube[0].video, { youtubeId: "abc123XYZ_0" });
   assert.equal(youtube[0].image.url, "https://i.ytimg.com/vi/abc123XYZ_0/hqdefault.jpg");
   assert.equal(youtube[0].url, "https://www.youtube.com/watch?v=abc123XYZ_0");
+
+  // A trailer embedded in an article's HTML becomes the item's video; a plain YouTube link does not.
+  const embedXml = `<?xml version="1.0"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>T</title>
+    <item><title>Teaser</title><link>https://example.com/teaser</link><pubDate>Mon, 30 Nov 2026 10:00:00 GMT</pubDate>
+      <content:encoded><![CDATA[<p>Watch it.</p><iframe width="560" src="https://www.youtube-nocookie.com/embed/AbCdEfGhI_1?rel=0"></iframe>]]></content:encoded></item>
+    <item><title>Link only</title><link>https://example.com/link</link><pubDate>Mon, 30 Nov 2026 09:00:00 GMT</pubDate>
+      <description><![CDATA[<p>See <a href="https://www.youtube.com/watch?v=ZZZZZZZZZZZ">here</a>.</p>]]></description></item>
+  </channel></rss>`;
+  const embedded = parseFeed(embedXml, feedOf("ign"));
+  assert.deepEqual(embedded[0].video, { youtubeId: "AbCdEfGhI_1" });
+  assert.equal(embedded[0].image.url, "https://i.ytimg.com/vi/AbCdEfGhI_1/hqdefault.jpg");
+  assert.equal(embedded[1].video, null);
 
   // Not a feed: Crunchyroll's old address answers with the HTML site.
   assert.throws(() => parseFeed("<!doctype html><html><body>News</body></html>", feedOf("crunchyroll")), { code: "NEWS_NOT_A_FEED" });
@@ -301,7 +314,7 @@ async function testTmdb() {
   assert.deepEqual(await legacyClient("/search/multi", {}), { ok: false, status: 503, data: null }, "a registered but unavailable pool never falls back to the legacy secret");
 }
 
-function fixtureServer({ fail = new Set(), html = new Set() } = {}) {
+function fixtureServer({ fail = new Set(), html = new Set(), pages = new Map() } = {}) {
   const byUrl = new Map();
   const files = { variety: "variety", deadline: "deadline", thr: "thr", indiewire: "indiewire", thewrap: "thewrap", screenrant: "screenrant", collider: "collider", slashfilm: "slashfilm", denofgeek: "denofgeek", ign: "ign", ann: "ann", crunchyroll: "crunchyroll", myanimelist: "myanimelist", animecorner: "animecorner" };
   const russian = {
@@ -327,8 +340,14 @@ function fixtureServer({ fail = new Set(), html = new Set() } = {}) {
   const fetchImpl = async (url, options = {}) => {
     const entry = byUrl.get(String(url));
     const feedId = listFeeds().find(feed => feed.url === String(url))?.id;
-    requests.push({ feedId, ifNoneMatch: options.headers?.["If-None-Match"] || null });
+    requests.push({ feedId, url: String(url), ifNoneMatch: options.headers?.["If-None-Match"] || null });
     const headers = new Map();
+    if (!entry) {
+      // An article page: the given HTML, otherwise «not found».
+      const page = pages.get(String(url));
+      const get = name => (name.toLowerCase() === "content-type" ? "text/html; charset=utf-8" : null);
+      return { ok: Boolean(page), status: page ? 200 : 404, headers: { get }, text: async () => page || "" };
+    }
     if (fail.has(feedId)) return { ok: false, status: 500, headers, text: async () => "" };
     if (html.has(feedId)) return { ok: true, status: 200, headers, text: async () => "<!doctype html><html></html>" };
     if (entry.etag && options.headers?.["If-None-Match"] === entry.etag) return { ok: false, status: 304, headers, text: async () => "" };
@@ -355,7 +374,7 @@ async function testCollector() {
     if (pathName === "/tv/79744") return { ok: true, data: { name: "Новичок" } };
     return { ok: true, data: { results: [] } };
   };
-  const first = await runNewsCollector({ db, fetchImpl: server.fetchImpl, request, now: () => NOW, logger: quiet, maxTmdbRequests: 200 });
+  const first = await runNewsCollector({ db, fetchImpl: server.fetchImpl, request, now: () => NOW, logger: quiet, maxTmdbRequests: 200, maxPageRequests: 1000 });
   assert.equal(first.feedErrors, 2, "one failing and one HTML feed, each on its own");
   assert.ok(first.created > 20);
 
@@ -651,6 +670,61 @@ async function testRussian() {
   assert.deepEqual(week.types, ["digest"]);
 }
 
+async function testPageMedia() {
+  // Extraction: the first real player (lazy data-src too), og:image in either attribute order.
+  const page = `<html><head><meta content="https://cdn.example.com/a&amp;b.jpg" property="og:image">
+    <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"></head>
+    <body><a href="https://www.youtube.com/watch?v=LINKLINKLIN">link</a>
+    <iframe data-src="https://www.youtube.com/embed/FirstVid_01?feature=oembed"></iframe>
+    <iframe src="https://www.youtube.com/embed/SecondVid02"></iframe></body></html>`;
+  assert.deepEqual(extractPageMedia(page, { pageUrl: "https://example.com/a" }), {
+    video: { youtubeId: "FirstVid_01" },
+    image: { url: "https://cdn.example.com/a&b.jpg", width: 1200, height: 630 },
+  });
+  assert.deepEqual(extractPageMedia('<a href="https://youtu.be/LINKLINKLIN">x</a><meta name="twitter:image" content="/i.png">', { pageUrl: "http://example.com/n/1" }), {
+    video: null,
+    image: { url: "https://example.com/i.png", width: null, height: null },
+  }, "a link is not a player; a relative picture resolves against the page");
+  const mirf = getSourceById("mirf");
+  const mirfPage = '{"file":"https://www.mirf.ru/backend/wp-content/uploads/2026/12/TPUqHqpTxO6eTSP1.mp4","label":"x"}';
+  assert.deepEqual(extractPageMedia(mirfPage, { videoFilePattern: mirf.pageVideoFile }).video, { file: "https://www.mirf.ru/backend/wp-content/uploads/2026/12/TPUqHqpTxO6eTSP1.mp4" });
+  assert.equal(extractPageMedia(mirfPage).video, null, "video files count only where the source names them");
+  const shikimoriPage = '<div class="b-video youtube"><a class="video-link" data-href="https://youtube.com/embed/13wjnh_3gx8" href="https://youtu.be/13wjnh_3gx8"></a></div>';
+  assert.deepEqual(extractPageMedia(shikimoriPage).video, { youtubeId: "13wjnh_3gx8" }, "Shikimori's click-to-play player");
+
+  // Which sources' pages are opened.
+  assert.equal(pageMediaAllowed(mirf), true);
+  assert.equal(pageMediaAllowed(getSourceById("crunchyroll")), false);
+  assert.equal(pageMediaAllowed(getSourceById("dtf")), false);
+  assert.equal(pageMediaAllowed(NEWS_SOURCES.find(source => source.youtube)), false);
+
+  // Collector: a new item gets the page's trailer and picture, and its page is never opened again.
+  const db = createMemoryFirestore();
+  const thrPage = '<meta property="og:image" content="https://cdn.example.com/thr.jpg"><iframe src="https://www.youtube-nocookie.com/embed/ThrTrailer1"></iframe>';
+  const pages = new Map(parse("thr").filter(entry => !entry.image && !entry.video).map(entry => [entry.url, thrPage]));
+  assert.ok(pages.size, "the THR fixture has items without a picture");
+  const server = fixtureServer({ pages });
+  const first = await runNewsCollector({ db, fetchImpl: server.fetchImpl, request: null, now: () => NOW, logger: quiet, maxPageRequests: 1000 });
+  assert.ok(first.pages > 0);
+  const stored = db.read("newsFeed/head").days.flatMap(day => day.parts.flatMap(part => db.read(`newsDays/${part.id}`).items));
+  const item = stored.find(entry => pages.has(entry.url));
+  assert.deepEqual(item.video, { youtubeId: "ThrTrailer1" });
+  assert.equal(item.image.url, "https://cdn.example.com/thr.jpg");
+  assert.equal(item.pageChecked, true);
+  assert.ok(stored.filter(entry => entry.sourceId === "crunchyroll").every(entry => !entry.pageChecked), "pages of an excluded source are not opened");
+  const pageRequests = () => server.requests.filter(entry => !entry.feedId).length;
+  const before = pageRequests();
+  await runNewsCollector({ db, fetchImpl: server.fetchImpl, request: null, now: () => NOW + 10 * 60 * 1000, logger: quiet, maxPageRequests: 1000 });
+  assert.equal(pageRequests(), before, "checked pages, «not found» ones included, are not opened again");
+
+  // The page budget: at most `maxPageRequests` pages a run, the rest on later runs.
+  const limitedDb = createMemoryFirestore();
+  const limited = fixtureServer();
+  const run = await runNewsCollector({ db: limitedDb, fetchImpl: limited.fetchImpl, request: null, now: () => NOW, logger: quiet, maxPageRequests: 3 });
+  assert.equal(run.pages, 3);
+  assert.equal(limited.requests.filter(entry => !entry.feedId).length, 3);
+}
+
 (async () => {
   await testParsing();
   testTagging();
@@ -661,6 +735,7 @@ async function testRussian() {
   await testRetentionAndParts();
   await testFetchFeed();
   await testRussian();
+  await testPageMedia();
   console.log("newsFeed tests passed");
 })().catch(error => {
   console.error(error);

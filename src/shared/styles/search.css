@@ -244,24 +244,6 @@
     font-weight: 500;
 }
 
-.checkbox-item.filter-include {
-    background: rgba(34, 197, 94, 0.12);
-    border-color: rgba(34, 197, 94, 0.3);
-}
-
-.checkbox-item.filter-include label {
-    color: #4ade80;
-}
-
-.checkbox-item.filter-exclude {
-    background: rgba(239, 68, 68, 0.12);
-    border-color: rgba(239, 68, 68, 0.3);
-}
-
-.checkbox-item.filter-exclude label {
-    color: #f87171;
-}
-
 .filter-actions {
     display: flex;
     gap: 12px;

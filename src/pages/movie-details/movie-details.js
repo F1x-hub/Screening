@@ -461,16 +461,6 @@ class MovieDetailsManager {
             // Trailer Modal (Independent)
             trailerModal: document.getElementById('trailerModal'),
             trailerContainer: document.getElementById('trailerContainer'),
-            playerPreloadContainer: (() => {
-                let el = document.getElementById('player-preload-container');
-                if (!el) {
-                    el = document.createElement('div');
-                    el.id = 'player-preload-container';
-                    el.style.display = 'none';
-                    document.body.appendChild(el);
-                }
-                return el;
-            })(),
             trailerTitle: document.getElementById('trailerTitle'),
             closeTrailerBtn: document.getElementById('closeTrailerBtn'),
 
@@ -3463,7 +3453,7 @@ class MovieDetailsManager {
                             <div class="tab-content">
                                 <div class="tab-pane active" id="tab-about" role="tabpanel" aria-labelledby="tab-btn-about" tabindex="0">
                                     <div class="movie-detail-meta-grid">
-                                        <div class="meta-item"><span class="meta-label">${this.metaLabel('movie_details.meta.year')}</span><span class="meta-value">${year}</span></div>
+                                        <div class="meta-item"><span class="meta-label">${this.metaLabel('movie_details.meta.year')}</span><span class="meta-value">${this.escapeHtml(year)}</span></div>
                                         ${statusLabel ? `<div class="meta-item meta-item-status"><span class="meta-label">${this.metaLabel('movie_details.meta.status')}</span><span class="meta-value status-badge status-badge--${statusBadgeClass}">${this.escapeHtml(statusLabel)}</span></div>` : ''}
                                         ${tmdbRating > 0 ? `
                                         <div class="meta-item meta-item--tmdb">
@@ -3473,9 +3463,9 @@ class MovieDetailsManager {
                                                 ${tmdbVotes > 0 ? `<span class="meta-tmdb-separator">·</span><span class="meta-tmdb-votes">${i18n.get('movie_details.votes_count').replace('{count}', this.formatVotes(tmdbVotes))}</span>` : ''}
                                             </span>
                                         </div>` : ''}
-                                        ${localizedCountries ? `<div class="meta-item"><span class="meta-label">${this.metaLabel('movie_details.meta.country')}</span><span class="meta-value">${localizedCountries}</span></div>` : ''}
+                                        ${localizedCountries ? `<div class="meta-item"><span class="meta-label">${this.metaLabel('movie_details.meta.country')}</span><span class="meta-value">${this.escapeHtml(localizedCountries)}</span></div>` : ''}
                                         ${productionCompaniesHtml ? `<div class="meta-item meta-item--companies"><span class="meta-label">${this.metaLabel('movie_details.meta.studios')}</span><span class="meta-value">${productionCompaniesHtml}</span></div>` : ''}
-                                        ${localizedGenres ? `<div class="meta-item"><span class="meta-label">${this.metaLabel('movie_details.meta.genre')}</span><span class="meta-value">${localizedGenres}</span></div>` : ''}
+                                        ${localizedGenres ? `<div class="meta-item"><span class="meta-label">${this.metaLabel('movie_details.meta.genre')}</span><span class="meta-value">${this.escapeHtml(localizedGenres)}</span></div>` : ''}
                                         ${movie.slogan ? `<div class="meta-item"><span class="meta-label">${this.metaLabel('movie_details.meta.slogan')}</span><span class="meta-value">«${this.escapeHtml(movie.slogan)}»</span></div>` : ''}
                                         ${directorsStr ? `<div class="meta-item"><span class="meta-label">${this.metaLabel('movie_details.meta.director')}</span><span class="meta-value">${directorsStr}</span></div>` : ''}
                                         ${writersStr ? `<div class="meta-item"><span class="meta-label">${this.metaLabel('movie_details.meta.writer')}</span><span class="meta-value">${writersStr}</span></div>` : ''}
@@ -3494,7 +3484,7 @@ class MovieDetailsManager {
                                             </div>
                                         </div>` : ''}
                                         ${this.renderFinanceMetaItem(movie, kinopoiskService)}
-                                        ${premiereRussiaStr ? `<div class="meta-item"><span class="meta-label">${this.metaLabel('movie_details.meta.premiere_russia')}</span><span class="meta-value">${premiereRussiaStr}</span></div>` : ''}
+                                        ${premiereRussiaStr ? `<div class="meta-item"><span class="meta-label">${this.metaLabel('movie_details.meta.premiere_russia')}</span><span class="meta-value">${this.escapeHtml(premiereRussiaStr)}</span></div>` : ''}
                                         ${premiereWorldStr ? `<div class="meta-item"><span class="meta-label">${this.metaLabel('movie_details.meta.premiere_world')}</span><span class="meta-value">${premiereWorldStr}</span></div>` : ''}
                                         ${premiereDigitalStr ? `<div class="meta-item"><span class="meta-label">${this.metaLabel('movie_details.meta.premiere_digital')}</span><span class="meta-value">${this.escapeHtml(premiereDigitalStr)}</span></div>` : ''}
                                         ${criticRatingsHtml ? `<div class="meta-item meta-item--critics"><span class="meta-label">${this.metaLabel('movie_details.meta.critics')}</span><span class="meta-value">${criticRatingsHtml}</span></div>` : ''}
@@ -3562,9 +3552,9 @@ class MovieDetailsManager {
                     return `
                         <button class="mc-menu-item" data-action="toggle-collection"
                                 data-movie-id="${movie.kinopoiskId}"
-                                data-collection-id="${col.id}">
+                                data-collection-id="${this.escapeHtml(col.id)}">
                             <span class="mc-menu-item-icon">${iconHtml}</span>
-                            <span class="mc-menu-item-text" style="${isInCollection ? 'font-weight: 500;' : ''}">${col.name}</span>
+                            <span class="mc-menu-item-text" style="${isInCollection ? 'font-weight: 500;' : ''}">${this.escapeHtml(col.name)}</span>
                             ${isInCollection ? '<span class="mc-collection-check" style="margin-left: auto; font-weight: bold; color: var(--accent-color, #4CAF50);"><svg data-icon="CHECK" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10.6L8 14.6L16 5.4"/></svg></span>' : ''}
                         </button>
                     `;

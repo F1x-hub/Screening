@@ -2192,13 +2192,6 @@
 .news-settings .mode-info h4 { margin-top: 0; display: flex; align-items: center; gap: 8px; }
 .news-settings .mode-info h4 svg { width: 18px; height: 18px; }
 .ns-modes-3 { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
-.ns-mini { display: grid; gap: 5px; height: 64px; margin-bottom: 12px; padding: 8px; border-radius: var(--radius-md); background: var(--theme-bg-primary); }
-        .ns-mini--list i { height: 8px; border-radius: var(--radius-xs); background: rgba(var(--theme-ink-rgb), 0.12); }
-.ns-mini--list { align-content: space-between; }
-.ns-mini--rows { align-content: space-between; }
-.ns-mini--rows b { display: grid; grid-template-columns: 34px 1fr; gap: 6px; align-items: center; }
-.ns-mini--rows b i { height: 20px; border-radius: var(--radius-xs); background: rgba(var(--theme-ink-rgb), 0.16); }
-.ns-mini--rows b s { height: 8px; border-radius: var(--radius-xs); background: rgba(var(--theme-ink-rgb), 0.12); }
 
 .ns-seg-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 

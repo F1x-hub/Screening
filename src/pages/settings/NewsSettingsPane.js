@@ -368,9 +368,11 @@ export class NewsSettingsPane {
             <div class="settings-section">
                 <h3 class="section-title">${this.icon('GRID', 20)}${this.esc(this.t('view_title'))}</h3>
                 <p class="section-description">${this.esc(this.t('view_text'))}</p>
-                <div class="mode-options ns-modes-3" role="radiogroup" aria-label="${this.esc(this.t('view_title'))}">
-                    <label class="mode-card"><input type="radio" name="newsDensity" value="images" data-news-radio="density"${s.view.density === 'images' ? ' checked' : ''}><div class="mode-content"><div class="ns-mini ns-mini--rows" aria-hidden="true"><b><i></i><s></s></b><b><i></i><s></s></b></div><div class="mode-info"><h4>${this.esc(this.t('view_images'))}</h4><p>${this.esc(this.t('view_images_text'))}</p></div></div></label>
-                    <label class="mode-card"><input type="radio" name="newsDensity" value="compact" data-news-radio="density"${s.view.density === 'compact' ? ' checked' : ''}><div class="mode-content"><div class="ns-mini ns-mini--list" aria-hidden="true"><i></i><i></i><i></i><i></i></div><div class="mode-info"><h4>${this.esc(this.t('view_compact'))}</h4><p>${this.esc(this.t('view_compact_text'))}</p></div></div></label>
+                <div class="ns-stack">
+                    ${this.segRow('textSize', s.view.textSize, this.t('text_size'), '', [['s', this.t('text_size_s')], ['m', this.t('text_size_m')], ['l', this.t('text_size_l')]])}
+                    ${this.segRow('spacing', s.view.spacing, this.t('spacing'), '', [['dense', this.t('spacing_dense')], ['normal', this.t('spacing_normal')], ['roomy', this.t('spacing_roomy')]])}
+                    ${this.segRow('images', s.view.images, this.t('images'), this.t('images_text'), [['all', this.t('images_all')], ['top', this.t('images_top')], ['none', this.t('images_none')]])}
+                    ${this.toggleRow('summary', s.view.summary, this.t('summary'), this.t('summary_text'))}
                 </div>
                 <div class="ns-stack" style="margin-top: 16px;">
                     ${this.segRow('expandFirst', s.view.expandFirst, this.t('expand_first'), '', [['media', this.t('expand_media')], ['text', this.t('expand_text')]])}
@@ -445,7 +447,6 @@ export class NewsSettingsPane {
                 return;
             }
             if (input.dataset.newsRadio === 'translation') { this.change(settings => { settings.translation.mode = input.value; }); return; }
-            if (input.dataset.newsRadio === 'density') { this.change(settings => { settings.view.density = input.value; }); return; }
             const name = input.dataset.newsCheck;
             if (!name) return;
             this.change(settings => {
@@ -457,6 +458,7 @@ export class NewsSettingsPane {
                 else if (name === 'spoilersHide') settings.spoilers.hide = input.checked;
                 else if (name === 'summaries') settings.translation.summaries = input.checked;
                 else if (name === 'showNavCount') settings.view.showNavCount = input.checked;
+                else if (name === 'summary') settings.view.summary = input.checked;
                 else if (name === 'topCollapsed') settings.topCollapsed = input.checked;
             });
         });

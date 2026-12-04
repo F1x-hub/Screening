@@ -220,10 +220,6 @@ function addToCluster(cluster, item) {
 }
 
 module.exports = {
-  ALSO_LIMIT,
-  CLUSTER_WINDOW_MS,
-  CROSS_LANGUAGE_WINDOW_MS,
-  MERGE_THRESHOLD,
   addToCluster,
   buildIdf,
   findCluster,

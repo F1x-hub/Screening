@@ -53,38 +53,6 @@ class AuthManager {
     }
 
     /**
-     * Check if stored token is still valid
-     * @param {Object} authData - Auth data from getAuthData()
-     * @returns {boolean} True if token is valid and not expired
-     */
-    static isTokenValid(authData) {
-        if (!authData || !authData.authToken || !authData.authTokenExpiry) {
-            return false;
-        }
-
-        const now = Date.now();
-        
-        // Check if token has expired
-        if (now >= authData.authTokenExpiry) {
-            console.log('[AuthManager] Token has expired');
-            return false;
-        }
-
-        // Check if token validation is still valid (within 24 hours)
-        const TOKEN_VALIDATION_TTL = 24 * 60 * 60 * 1000; // 24 hours
-        if (authData.tokenValidationTimestamp) {
-            const timeSinceValidation = now - authData.tokenValidationTimestamp;
-            if (timeSinceValidation >= TOKEN_VALIDATION_TTL) {
-                console.log('[AuthManager] Token needs re-validation (24h passed)');
-                // Token needs validation but might still be usable
-                // Let Firebase handle the validation
-            }
-        }
-
-        return true;
-    }
-
-    /**
      * Clear all authentication data from storage
      * @returns {Promise<void>}
      */
@@ -109,46 +77,6 @@ class AuthManager {
     }
 
     /**
-     * Save authentication data to storage
-     * @param {Object} user - User object from Firebase
-     * @param {string} authToken - Firebase auth token
-     * @param {number} authTokenExpiry - Token expiry timestamp
-     * @param {number} tokenValidationTimestamp - Last validation timestamp
-     * @param {string} refreshToken - Firebase refresh token (optional)
-     * @returns {Promise<void>}
-     */
-    static async saveAuthData(user, authToken, authTokenExpiry, tokenValidationTimestamp, refreshToken = null) {
-        return new Promise((resolve) => {
-            const authData = {
-                [AuthManager.STORAGE_KEYS.USER]: {
-                    uid: user.uid,
-                    email: user.email,
-                    displayName: user.displayName,
-                    photoURL: user.photoURL
-                },
-                [AuthManager.STORAGE_KEYS.AUTH_TOKEN]: authToken,
-                [AuthManager.STORAGE_KEYS.AUTH_TOKEN_EXPIRY]: authTokenExpiry,
-                [AuthManager.STORAGE_KEYS.IS_AUTHENTICATED]: true,
-                [AuthManager.STORAGE_KEYS.TOKEN_VALIDATION_TIMESTAMP]: tokenValidationTimestamp,
-                [AuthManager.STORAGE_KEYS.AUTH_TIMESTAMP]: Date.now()
-            };
-
-            if (refreshToken) {
-                authData[AuthManager.STORAGE_KEYS.REFRESH_TOKEN] = refreshToken;
-            }
-
-            chrome.storage.local.set(authData, () => {
-                if (chrome.runtime.lastError) {
-                    console.error('[AuthManager] Error saving auth data:', chrome.runtime.lastError);
-                } else {
-                    console.log('[AuthManager] Auth data saved successfully');
-                }
-                resolve();
-            });
-        });
-    }
-
-    /**
      * Quick synchronous check if user appears to be authenticated
      * This is a fast check that doesn't validate the token
      * @returns {Promise<boolean>}
@@ -156,16 +84,6 @@ class AuthManager {
     static async isAuthenticated() {
         const authData = await AuthManager.getAuthData();
         return authData !== null && authData.isAuthenticated === true;
-    }
-
-    /**
-     * Get user info from storage without full auth validation
-     * Useful for quick UI updates
-     * @returns {Promise<Object|null>}
-     */
-    static async getUserInfo() {
-        const authData = await AuthManager.getAuthData();
-        return authData ? authData.user : null;
     }
 }
 

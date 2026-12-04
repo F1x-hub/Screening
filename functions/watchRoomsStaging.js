@@ -153,7 +153,16 @@ function createWatchRoomsStagingHandler({ service, verifyIdToken, getRealtimeDat
       return;
     }
     try {
-      const token = await verifyIdToken(requireBearerToken(req));
+      let token;
+      try {
+        token = await verifyIdToken(requireBearerToken(req));
+      } catch (error) {
+        // An expired or malformed ID token is the caller's problem (401), not an outage (500).
+        if (String(error?.code || "").startsWith("auth/")) {
+          throw createWatchRoomError("AUTH_REQUIRED", "Authentication is required", 401);
+        }
+        throw error;
+      }
       const actorUid = token?.uid;
       const displayName = memberDisplayName(token, req.body?.displayName);
       const action = String(req.body?.action || "");
@@ -260,6 +269,5 @@ module.exports = {
   normalizeProviderHint,
   normalizeProviderSource,
   revokeRoomAccess,
-  setStagingCors,
   syncRoomMemberRole,
 };

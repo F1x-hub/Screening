@@ -807,7 +807,9 @@ exports.cleanupUnratedMovies = onRequest(
       res.status(200).json(response);
     } catch (error) {
       console.error("[cleanupUnratedMovies] Error:", error);
-      res.status(500).json({ success: false, error: error.message });
+      // Auth failures carry 401/403 from verifyAdminRequest; they are not server errors.
+      const statusCode = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+      res.status(statusCode).json({ success: false, error: error.message });
     }
   }
 );

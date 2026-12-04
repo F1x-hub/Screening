@@ -433,8 +433,10 @@ class BookmarksPage {
     async loadRatings() {
         const service = window.firebaseManager?.getRatingService?.();
         if (!this.uid || !service?.getUserRatingsForMovies) return;
+        const uid = this.uid;
         try {
-            const found = await service.getUserRatingsForMovies(this.uid, [...this.bookmarks.keys(), ...this.collections.flatMap(c => c.movieIds || [])]);
+            const found = await service.getUserRatingsForMovies(uid, [...this.bookmarks.keys(), ...this.collections.flatMap(c => c.movieIds || [])]);
+            if (uid !== this.uid) return;
             this.ratings.clear();
             for (const [id, entry] of found || []) {
                 const score = Number(entry?.rating ?? entry);
@@ -448,8 +450,10 @@ class BookmarksPage {
     /** The Calendar's saved snapshot: new episodes and the next air date, nothing else. */
     async loadCalendar() {
         if (!this.uid) return;
+        const uid = this.uid;
         try {
-            const events = await readCalendarEvents({ userId: this.uid });
+            const events = await readCalendarEvents({ userId: uid });
+            if (uid !== this.uid) return;
             this.calendar = Array.isArray(events) && events.length
                 ? { events, missedEpisodes, nextEvent }
                 : null;

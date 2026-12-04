@@ -862,7 +862,7 @@
             });
             // Reload only after the host has finished replacing files. Reloading
             // while queued restarts the old version and interrupts this observer.
-            void pollNativeOperation(nextState.operationId);
+            void pollNativeOperation(nextState.operationId).catch(() => createOperationAlarm());
             return nextState;
         } catch (error) {
             clearOperationAlarm();

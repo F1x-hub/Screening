@@ -55,13 +55,6 @@ const gameKey = id => (id === '2048' ? 'game_2048' : id.replace('-', '_'));
 export class GamesModal {
     static instance = null;
 
-    static getInstance() {
-        if (!GamesModal.instance) {
-            GamesModal.instance = new GamesModal();
-        }
-        return GamesModal.instance;
-    }
-
     /**
      * @param {{ mount?: HTMLElement }} [options] With `mount` the games render as the
      *   «Мини-игры» page (src/pages/games/) inside that element: a catalogue and one screen

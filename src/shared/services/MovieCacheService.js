@@ -526,53 +526,6 @@ class MovieCacheService {
     }
 
     /**
-     * Update cached movie data
-     * @param {number} kinopoiskId - Kinopoisk movie ID
-     * @param {Object} updateData - Data to update
-     * @returns {Promise<Object>} - Updated movie data
-     */
-    async updateMovieCache(kinopoiskId, updateData) {
-        try {
-            const movieId = kinopoiskId.toString();
-            const docRef = this.db.collection(this.collection).doc(movieId);
-            
-            const updatePayload = {
-                ...updateData,
-                lastUpdated: new Date().toISOString(),
-                updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-            };
-
-            // Strip protected aggregate fields from metadata payload
-            delete updatePayload.hasRatings;
-            delete updatePayload.hasCommunityRating;
-            delete updatePayload.ratingsCount;
-            delete updatePayload.ratingsSum;
-            delete updatePayload.avgRating;
-            delete updatePayload.lastRatingUpdatedAt;
-
-            const movieDoc = await docRef.get();
-            const existingMovieData = movieDoc.exists ? movieDoc.data() : {};
-            const safeUpdatePayload = this.mergeMovieMetadata(updatePayload, existingMovieData);
-            if (movieDoc.exists && movieDoc.data().hasCommunityRating === true) {
-                await docRef.set(safeUpdatePayload, { merge: true });
-                const updatedDoc = await docRef.get();
-                return { id: updatedDoc.id, ...updatedDoc.data() };
-            }
-
-            const localMovie = await this.getLocalMovieCache(movieId);
-            const updatedLocalMovie = this.mergeMovieMetadata(
-                { ...(localMovie || {}), ...updateData, kinopoiskId: Number(kinopoiskId), lastUpdated: updatePayload.lastUpdated },
-                localMovie || {}
-            );
-            await this.setLocalMovieCache(movieId, updatedLocalMovie);
-            return { id: movieId, ...updatedLocalMovie };
-        } catch (error) {
-            console.error('Error updating movie cache:', error);
-            throw new Error(`Failed to update movie cache: ${error.message}`, { cause: error });
-        }
-    }
-
-    /**
      * Search cached movies by query
      * @param {string} query - Search query
      * @param {number} limit - Maximum results
@@ -649,21 +602,6 @@ class MovieCacheService {
             
             return bVotes - aVotes;
         });
-    }
-
-    /**
-     * Get multiple cached movies by IDs
-     * @param {Array<number>} kinopoiskIds - Array of Kinopoisk IDs
-     * @returns {Promise<Array>} - Array of cached movies
-     */
-    async getCachedMoviesByIds(kinopoiskIds) {
-        try {
-            const movieMap = await this.getBatchCachedMovies(kinopoiskIds);
-            return Object.values(movieMap);
-        } catch (error) {
-            console.error('Error getting cached movies by IDs:', error);
-            return [];
-        }
     }
 
     /**

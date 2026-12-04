@@ -29,6 +29,12 @@ MediaPlayer service.
 
 ## Cross-cutting rules
 
+- **Bundled pages in `dist/`**: `scripts/bundle-pages.js` merges runs of adjacent classic
+  `defer` scripts on the pages in its `PAGES` list; the unpacked extension in the repository
+  root is not bundled. Inside one bundle a later file's `const`, `let` or `class` exists
+  before it is declared, so `typeof X` throws instead of giving `'undefined'`: the build
+  splits a run wherever an earlier file mentions a name a later file declares. A page whose
+  scripts are not `defer` (Profile, Bookmarks, Settings, Random, the popup) gains nothing.
 - **Server changes deploy separately**: Firestore, RTDB and Storage rules and Cloud Functions are
   not part of an extension build. A change there is not live until it is deployed on its own.
 - **Credentials**: Kinopoisk, TMDB and DeepSeek keys live only in Secret Manager behind `kinopoiskProxy`,
@@ -273,7 +279,17 @@ checklist; `npm run test:visual-design` enforces much of it.
   until the next run is due. Keep parts under `PART_BYTE_LIMIT` (750 KB, well below 1 MiB), keep
   long fields as JSON strings or `bodies.{id}` strings (not maps of maps) so index entries stay
   few, and never query collections: retention deletes days older than 7 by id from the head.
-- Only RSS content: article pages are never fetched (Penske sites answer 402). Days are
+- Text comes only from RSS: an outlet whose feed carries none (mirf, ANN, IndieWire, Kinonews
+  and others) shows only the headline, and article text is never taken from pages (the owner's
+  decision, 2026-12-04: no republishing of whole articles). A YouTube `<iframe>`/`<embed>` in the
+  item's HTML becomes `video.youtubeId`; a plain YouTube link does not.
+- Article pages are opened only for media (`functions/newsPageMedia.js`): new items without a
+  video, then stored clusters of the last 48 hours without `pageChecked`, at most
+  `maxPageRequests` (30) pages a run. The first YouTube player (or Shikimori's `data-href`
+  placeholder) becomes the video, a source's `pageVideoFile` pattern gives `video.file` (mirf's
+  own MP4s), `og:image` fills a missing picture. `pageChecked` is set unless the page may answer
+  later (network error, 5xx); `pageMedia: false` excludes a source (Crunchyroll's pages are a JS
+  app). The page plays `video.file` in a `<video>` only for https `.mp4`/`.webm` URLs. Days are
   Asia/Tbilisi dates; after a feed's first success only items of the last 48 hours are added.
   TMDB links use the shared key pool with a per-run request cap; an empty answer is cached for 3
   days only and a failed request not at all (the candidate stays in `pendingLookups`).
@@ -449,6 +465,9 @@ checklist; `npm run test:visual-design` enforces much of it.
   too; 0 once completed) or, for an explicit selection, its `initialTimestamp`; the cleaner
   seeks the content video once (−10 s), only on the named episode, within 45 s, before 20 s
   were played and when the local resume is not already within 20 s.
+- `ProgressService.saveProgress` runs only the newest queued write of a title. A dropped write
+  that carried `completed: true` hands it to the write that replaced it, for the same season and
+  episode only (`_droppedCompletions`); test: `tests/progressCloudSync.test.cjs`.
 - Progress is shared with the Android TV app through `watchProgress/{uid}_{kpId}`: one document
   per title with only the current season, episode and seconds (no per-episode history),
   overwritten on an episode change. `ProgressService.saveProgress` sends it after the local
@@ -1164,9 +1183,17 @@ checklist; `npm run test:visual-design` enforces much of it.
 ### News page
 
 - `src/pages/news/` draws only; reading, caching and filtering stay in `NewsFeedService` (the
-  page never calls `collection()`). Quick filters (category, «Типы ▾», «Только моё») pass to
-  `filterNewsItems` as `quick` and never change saved settings; the item menu and the fold of
-  «Главное» save through `NewsFeedService.saveSettings`. Read marks (`news_read_v1`) and the last
+  page never calls `collection()`). Quick filters (section, type chips, «Только моё») pass to
+  `filterNewsItems` as `quick`, and the search filters its result on the page (`matchesSearch`,
+  loaded days only); none of them changes saved settings. «Вид», the source switches in the left
+  column, the item menu and the fold of «Главное» save through `updateSettings` at once.
+- «Вид» is `settings.view`: `textSize` (s/m/l) and `spacing` (dense/normal/roomy) become
+  `data-size`/`data-spacing` on `#newsPage` and CSS variables in `news.css`; `images` (all/top/
+  none, «top» = `visibleOutletCount >= 2`) and `summary` are applied when items are drawn.
+  `normalizeNewsSettings` maps the old `density: 'compact'` to dense spacing without pictures
+  and drops `density`. The menu is a native `popover` anchored to its button (CSS anchor
+  positioning); repaints keep focus with `keepFocus`, so a choice never closes it.
+- Cards carry `data-no-frost`: the New Year frost stays off them (their whole width is text). Read marks (`news_read_v1`) and the last
   visit (`news_last_visit_v1`, for «Вы остановились здесь» and the «Афиша» count) are local only.
 - Offline with a cached head the page sets `service.headReadAt` itself (the service has no stale
   mode) and shows the stale bar. «Моё» is the user's bookmarks only: followed people, rated 8+
@@ -1180,8 +1207,8 @@ checklist; `npm run test:visual-design` enforces much of it.
   the feed at once, a debounced save follows, `flush()` on close). The page links
   `../settings/settings.css` for the pane's controls; every rule there is class-scoped, keep it so.
 - Both hosts and the page follow `chrome.storage.onChanged` on `newsSettings`
-  (`applyExternal`; a dirty Settings draft stays). The page's own writes (item menu, fold of
-  «Главное») go through `updateSettings`, which starts from the stored copy: saving the tab's
+  (`applyExternal`; a dirty Settings draft stays). The page's own writes («Вид», source switches,
+  item menu, fold of «Главное») go through `updateSettings`, which starts from the stored copy: saving the tab's
   copy is what once brought English news back after «Русскоязычные» alone was saved elsewhere.
   Tests: `tests/newsPage.test.cjs` (keys, scripts, wiring, sync), rig
   `tests/e2e/specs/news.spec.cjs` (seeded feed, two tabs, the panel, both themes, phone width).
@@ -1279,6 +1306,10 @@ checklist; `npm run test:visual-design` enforces much of it.
   `#feedContent`; cache reads use `throwOnError` so an outage is not an empty feed, and
   `RatingsCacheService` results marked `isSuperseded` are ignored. At most two automatic page
   loads happen in a row until the user scrolls, and failed pagination waits for a retry.
+- Admin reports: a `reports` document is written by any visitor, guests included. Escape every
+  field, show its picture only from `https`, link its page only for `chrome-extension:` or
+  `https:`. `firebaseManager.deleteReport` deletes a Storage file only at
+  `reports/<id>/photo.<ext>`, whatever `photoPath` says: the admin's token can delete elsewhere.
 - Profile: viewer-only data such as continue watching never shows on another user's profile.
   `ProfileInsightsView` renders the overview calendar (`ProfileActivityCalendar`) and taste match
   from the ratings snapshot and one movie batch; reactions and marathons are read only when
@@ -1383,7 +1414,10 @@ checklist; `npm run test:visual-design` enforces much of it.
   A page in a frame takes the stored theme: its own media query describes the page around it. The
   toolbar icon follows the browser's mode (`toolbarScheme`), because the worker has no media queries. `SeasonalThemeService` owns the holiday windows, the opt-out, the `season-*`
   class and `#seasonalDecor`, loads `src/shared/seasonal/<id>/` only in season and never changes
-  the theme. Seasonal achievements count only ratings inside their window and stay out of
+  the theme. The New Year aurora is painted in a worker (`newyear/aurora.js`, both the page's
+  script and the worker's) on a canvas given away with `transferControlToOffscreen`: such a
+  canvas takes no 2D context on the page again, so `NyAurora.create` puts a copy in its place
+  when the same element comes back. Seasonal achievements count only ratings inside their window and stay out of
   `maxPoints()`; `tests/seasonalTheme.test.cjs` keeps their dates in step. «Путешественник»
   counts `countryKey` (an ISO code, or the folded name of a historical or unknown country), so
   one country spelled two ways counts once; earned tiers never go down (`mergeUnlocks`).
@@ -1435,6 +1469,8 @@ checklist; `npm run test:visual-design` enforces much of it.
   map view, 2048 straight on from front and above, all through long lenses). The owner rejected
   sideways turns (azimuth/spin) on Tetris and 2048 as a "weird tilt": keep them square to the screen. `cameraFit.js` frames
   each angle and centres it with a view offset, so a camera move must keep the offset in place.
+  `renderSupport.js` holds what the scenes share (WebGL check, rounded square, seeded random):
+  import from it rather than copying into a renderer.
 - `GamesModal` owns the menu, lifecycle, stats, overlays and keyboard routing. Each game is a
   module under `src/shared/games/`, created only when selected, with strings from `gamesI18n.js`.
   Bundled data (WordGuess, the quiz pool) lives under `src/shared/data/` and is never copied into

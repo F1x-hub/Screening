@@ -13,6 +13,8 @@
  * editorial, so turning promo off never hides them.
  * `mixed` sources also publish games and deals; their items are kept only when they look
  * like film, TV or anime news. `imageWidth` asks WordPress VIP image hosts for a smaller copy.
+ * The collector opens article pages only for a trailer and a picture (functions/newsPageMedia.js):
+ * `pageMedia: false` turns that off for a source, `pageVideoFile` names its own video files.
  */
 
 const YOUTUBE_FEED = channelId => `https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`;
@@ -88,7 +90,7 @@ const NEWS_SOURCES = [
   {
     // crunchyroll.com/news/rss answers with the HTML site; this is the feed the site itself uses.
     id: "crunchyroll", name: "Crunchyroll News", domain: "crunchyroll.com", group: "anime",
-    category: "anime", perDay: 12,
+    category: "anime", perDay: 12, pageMedia: false,
     feeds: [{ id: "crunchyroll", url: "https://cr-news-api-service.prd.crunchyrollsvc.com/v1/en-US/rss" }],
   },
   {
@@ -153,6 +155,8 @@ const NEWS_SOURCES = [
   {
     id: "mirf", name: "Мир фантастики", domain: "mirf.ru", group: "film_tv", category: "other",
     lang: "ru", perDay: 8,
+    // Its trailers are its own MP4 uploads, named in the page's data, not YouTube players.
+    pageVideoFile: /https:\/\/www\.mirf\.ru\/backend\/wp-content\/uploads\/[\w/-]+\.mp4/,
     feeds: [{ id: "mirf", url: "https://www.mirf.ru/feed/" }],
   },
   {
@@ -173,8 +177,6 @@ const NEWS_SOURCES = [
     feeds: [{ id: "shikimori", url: "https://shikimori.io/forum/news.rss" }],
   },
 ].map(source => ({ lang: "en", kind: "editorial", ...source }));
-
-const NEWS_SOURCE_GROUPS = ["film_tv", "anime", "trailers"];
 
 function getSourceById(id) {
   return NEWS_SOURCES.find(source => source.id === id) || null;
@@ -209,7 +211,6 @@ function publicSourceList(sources = NEWS_SOURCES) {
 
 module.exports = {
   NEWS_SOURCES,
-  NEWS_SOURCE_GROUPS,
   getSourceById,
   listFeeds,
   publicSourceList,

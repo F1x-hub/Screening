@@ -480,8 +480,8 @@ class MovieDetailsEpisodeNavigationMethods {
                     const isSelected = Number(s.seasonNumber) === browsingSeason;
                     const name = s.name || `${s.seasonNumber} сезон`;
                     const label = short ? (Number(s.seasonNumber) === 0 ? 'Спец.' : String(s.seasonNumber)) : name;
-                    const named = short ? ` aria-label="${name}" title="${name}"` : '';
-                    return `<button type="button" class="picker-season-btn ${isSelected ? 'active' : ''}" data-season-number="${s.seasonNumber}" data-season-url="${s.url || ''}" aria-pressed="${isSelected}"${named}>${label}</button>`;
+                    const named = short ? ` aria-label="${this.escapeHtml(name)}" title="${this.escapeHtml(name)}"` : '';
+                    return `<button type="button" class="picker-season-btn ${isSelected ? 'active' : ''}" data-season-number="${this.escapeHtml(s.seasonNumber)}" data-season-url="${this.escapeHtml(s.url || '')}" aria-pressed="${isSelected}"${named}>${this.escapeHtml(label)}</button>`;
                 }).join('');
 
                 const activeSeasonButton = seasonsList.querySelector('.picker-season-btn.active');

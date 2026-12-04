@@ -64,6 +64,8 @@ import {
     strikeStartFor,
     ticketOutlinePath
 } from './announceStampCore.js';
+import { isWebGLAvailable } from '../../../shared/games/renderSupport.js';
+export { isWebGLAvailable };
 
 const DEG = Math.PI / 180;
 const POSTER_THICKNESS = 0.008;
@@ -95,16 +97,6 @@ const PALETTE = Object.freeze({
     rollerFrame: '#5b5b64',
     engrave: '#d4d4d8'
 });
-
-export function isWebGLAvailable(doc = globalThis.document) {
-    if (typeof globalThis.WebGLRenderingContext === 'undefined') return false;
-    try {
-        const canvas = doc.createElement('canvas');
-        return Boolean(canvas.getContext('webgl2') || canvas.getContext('webgl'));
-    } catch {
-        return false;
-    }
-}
 
 const abortError = () => new DOMException('Announce stamp scene closed', 'AbortError');
 const lerp = (from, to, t) => from + (to - from) * t;

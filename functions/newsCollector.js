@@ -20,6 +20,7 @@ const { parseFeed, hashId, decodeFeedBody } = require("./newsParser");
 const { categorize, detectSpoiler, detectTypes, isRelevant } = require("./newsTagging");
 const { addToCluster, buildIdf, findCluster, tokenize } = require("./newsClustering");
 const { createNewsLinker, parseCache } = require("./newsTmdb");
+const { addPageMedia } = require("./newsPageMedia");
 
 const TIME_ZONE = "Asia/Tbilisi";
 const RETENTION_DAYS = 7;
@@ -211,6 +212,7 @@ function newCluster(item) {
     titles: item.titles || [],
     people: item.people || [],
     video: item.video || null,
+    pageChecked: item.pageChecked || undefined,
     spoiler: item.spoiler || { flagged: false },
     bodyRef: null,
     tokens: item.tokens,
@@ -238,6 +240,7 @@ async function runNewsCollector({
   logger = console,
   sources = NEWS_SOURCES,
   maxTmdbRequests = 60,
+  maxPageRequests = 30,
   toTimestamp = null,
   partByteLimit = PART_BYTE_LIMIT,
   bodyPartByteLimit = BODY_PART_BYTE_LIMIT,
@@ -250,7 +253,7 @@ async function runNewsCollector({
   const head = headSnap.exists ? { ...emptyHead(), ...headSnap.data() } : emptyHead();
   const previousState = stateSnap.exists ? stateSnap.data() || {} : {};
   const feedStates = { ...(previousState.feeds || {}) };
-  const summary = { feeds: 0, feedErrors: 0, notModified: 0, fetched: 0, fresh: 0, created: 0, merged: 0, linked: 0, deletedDays: 0, reads: 2, writes: 0, deletes: 0, tmdbRequests: 0 };
+  const summary = { feeds: 0, feedErrors: 0, notModified: 0, fetched: 0, fresh: 0, created: 0, merged: 0, linked: 0, deletedDays: 0, reads: 2, writes: 0, deletes: 0, tmdbRequests: 0, pages: 0 };
 
   // 1. Feeds, each on its own: one failing feed never stops the others.
   const feeds = listFeeds(sources);
@@ -324,6 +327,18 @@ async function runNewsCollector({
 
   const fresh = [...candidates.values()].filter(item => !urlIndex.has(item.url));
   summary.fresh = fresh.length;
+  fresh.sort((left, right) => right.publishedAt - left.publishedAt);
+
+  // 2b. A trailer and a picture from article pages, never their text: new items first, then
+  // stored clusters of the last 48 hours not checked yet, within the run's page budget.
+  const unchecked = pool
+    .filter(cluster => !cluster.pageChecked && runAt - Date.parse(cluster.publishedAt) <= FRESH_WINDOW_MS)
+    .sort((left, right) => Date.parse(right.publishedAt) - Date.parse(left.publishedAt));
+  summary.pages = await addPageMedia([...fresh, ...unchecked], sources, {
+    fetchImpl,
+    limit: maxPageRequests,
+    onChange: target => { if (target._part) target._part.dirty = true; },
+  });
   const pendingClusters = pool.filter(cluster => cluster.pendingLookups?.length);
 
   // 3. TMDB links, newest first, within the run's request budget.
@@ -338,7 +353,6 @@ async function runNewsCollector({
       now: runAt,
     });
   }
-  fresh.sort((left, right) => right.publishedAt - left.publishedAt);
   for (const item of fresh) {
     const link = linker ? await linker.link(item) : { titles: [], people: [], pending: [] };
     item.titles = link.titles;
@@ -491,15 +505,9 @@ async function runNewsCollector({
 }
 
 module.exports = {
-  BODY_PART_BYTE_LIMIT,
-  DOWN_AFTER_FAILURES,
-  PART_BYTE_LIMIT,
   PATHS,
-  RETENTION_DAYS,
-  TIME_ZONE,
   dayKey,
   fetchFeed,
-  nextFeedState,
   runNewsCollector,
   sourceStatuses,
 };

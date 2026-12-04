@@ -228,51 +228,6 @@ class AdminRatingsCacheService {
     }
 
     /**
-     * Fetch movies page from Firestore
-     * @param {Object} lastVisibleDoc - Last visible document from previous page
-     * @param {number} pageSize - Number of items to fetch
-     * @returns {Promise<{movies: Array, lastDoc: Object, hasMore: boolean}>}
-     */
-    async fetchMoviesPage(lastVisibleDoc = null, pageSize = 20) {
-        try {
-            console.log('[AdminCacheService] Fetching movies page from Firestore');
-            
-            let query = this.db.collection('movies')
-                .orderBy('lastUpdated', 'desc')
-                .limit(pageSize);
-
-            if (lastVisibleDoc) {
-                query = query.startAfter(lastVisibleDoc);
-            }
-
-            const snapshot = await query.get();
-            const movies = [];
-            
-            snapshot.forEach(doc => {
-                movies.push({
-                    id: doc.id,
-                    kinopoiskId: parseInt(doc.id, 10),
-                    ...doc.data()
-                });
-            });
-
-            const lastDoc = snapshot.docs[snapshot.docs.length - 1];
-            const hasMore = snapshot.size === pageSize;
-
-            console.log(`[AdminCacheService] Fetched ${movies.length} movies`);
-
-            return { 
-                movies, 
-                lastDoc,
-                hasMore
-            };
-        } catch (error) {
-            console.error('[AdminCacheService] Error fetching movies page:', error);
-            throw error;
-        }
-    }
-
-    /**
      * Fetch all movies from Firestore (legacy, for cache refresh)
      * @param {Function} onBatchLoaded - Callback for progressive loading
      * @returns {Promise<{movies: Array, total: number}>}
@@ -633,28 +588,6 @@ class AdminRatingsCacheService {
             }
         } catch (e) {
             console.error('[AdminCacheService] Error updating cache after delete:', e);
-        }
-    }
-
-    /**
-     * Update a single movie in cache
-     * @param {Object} movie
-     */
-    updateMovieInCache(movie) {
-        try {
-            const movies = this.getCachedMovies();
-            if (!movies) return;
-            
-            const index = movies.findIndex(m => m.kinopoiskId === movie.kinopoiskId);
-            if (index !== -1) {
-                movies[index] = { ...movies[index], ...movie };
-            } else {
-                movies.unshift(movie);
-            }
-            
-            this.saveMoviesToCache(movies);
-        } catch (e) {
-            console.error('[AdminCacheService] Error updating movie in cache:', e);
         }
     }
 

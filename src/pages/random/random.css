@@ -387,17 +387,6 @@ body {
 }
 
 /* Tag States include/exclude */
-.tag-btn.state-include {
-    background-color: var(--theme-active-bg);
-    border-color: var(--ui-color-border-hover);
-    color: var(--ui-color-content);
-}
-
-.tag-btn.state-exclude {
-    background-color: var(--theme-active-bg);
-    border-color: var(--ui-color-border-hover);
-    color: var(--ui-color-content);
-}
 
 .tag-status-icon {
     width: 12px;

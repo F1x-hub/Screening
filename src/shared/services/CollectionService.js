@@ -360,54 +360,8 @@ class CollectionService {
         }
     }
 
-    async getMoviesInCollection(collectionId) {
-        try {
-            const collections = await this.getCollections();
-            const collection = collections.find(c => c.id === collectionId);
-            
-            if (!collection) {
-                return [];
-            }
-
-            return collection.movieIds || [];
-        } catch (error) {
-            console.error('Error getting movies in collection:', error);
-            return [];
-        }
-    }
-
-    async getCollectionsForMovie(movieId) {
-        try {
-            const collections = await this.getCollections();
-            return collections.filter(c => c.movieIds.includes(movieId));
-        } catch (error) {
-            console.error('Error getting collections for movie:', error);
-            return [];
-        }
-    }
-
-    async isMovieInCollection(collectionId, movieId) {
-        try {
-            const movies = await this.getMoviesInCollection(collectionId);
-            return movies.includes(movieId);
-        } catch (error) {
-            console.error('Error checking movie in collection:', error);
-            return false;
-        }
-    }
-
     getRandomIcon() {
         return this.defaultIcons[Math.floor(Math.random() * this.defaultIcons.length)];
-    }
-
-    async getCollectionCount(collectionId) {
-        try {
-            const movies = await this.getMoviesInCollection(collectionId);
-            return movies.length;
-        } catch (error) {
-            console.error('Error getting collection count:', error);
-            return 0;
-        }
     }
 
     async getCollection(collectionId) {

@@ -133,6 +133,7 @@ class ProgressService {
         this.STORAGE_PREFIX = 'watching_progress_';
         this._writeQueues = new Map();
         this._writeGenerations = new Map();
+        this._droppedCompletions = new Map();
         this._lastCloudPush = new Map();
     }
 
@@ -275,12 +276,21 @@ class ProgressService {
         const writePromise = previousPromise.then(async () => {
             // Drop stale async writes if a newer write was queued for this movie
             if (this._writeGenerations.get(movieId) !== currentGen) {
+                // The write that replaces this one must not lose the episode's completion.
+                if (normalizedNew.completed === true) {
+                    this._droppedCompletions.set(movieId, { season: normalizedNew.season, episode: normalizedNew.episode });
+                }
                 return;
             }
 
             const existing = await this._getLocalProgress(movieId);
+            const dropped = this._droppedCompletions.get(movieId);
+            this._droppedCompletions.delete(movieId);
 
             let completed = normalizedNew.completed;
+            if (dropped && dropped.season === normalizedNew.season && dropped.episode === normalizedNew.episode) {
+                completed = true;
+            }
             // Enforce monotonic completion preservation for the exact same S/E
             if (existing && existing.season === normalizedNew.season && existing.episode === normalizedNew.episode) {
                 if (existing.completed === true && !completed) {
@@ -400,36 +410,6 @@ class ProgressService {
             console.error('[ProgressService] getAllProgress FAILED:', error);
             throw error;
         }
-    }
-
-    /**
-     * Remove progress for a specific movie
-     * @param {string|number} movieId 
-     * @returns {Promise<void>}
-     */
-    async removeProgress(movieId) {
-        if (!movieId) return;
-        const key = `${this.STORAGE_PREFIX}${movieId}`;
-        const kp = Number(movieId);
-        const context = await this._cloudContext().catch(() => null);
-        if (context && Number.isInteger(kp) && kp > 0) {
-            this._lastCloudPush.delete(`${context.uid}_${kp}`);
-            context.db.collection(PROGRESS_CLOUD_COLLECTION).doc(`${context.uid}_${kp}`).delete().catch(() => {});
-        }
-        
-        return new Promise((resolve, reject) => {
-            if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-                chrome.storage.local.remove(key, () => {
-                    if (chrome.runtime && chrome.runtime.lastError) {
-                        reject(chrome.runtime.lastError);
-                    } else {
-                        resolve();
-                    }
-                });
-            } else {
-                resolve();
-            }
-        });
     }
 }
 

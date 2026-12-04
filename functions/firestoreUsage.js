@@ -322,18 +322,11 @@ function resetUsageCache() {
 }
 
 module.exports = {
-  FIRESTORE_FREE_LIMITS,
   FIRESTORE_METRICS,
-  PACIFIC_TIME_ZONE,
-  createAvailableMetric,
-  createUnavailableMetric,
   getFirestoreUsage,
   getPacificDayStart,
   getUsageStatus,
   hourlyDeltaTimeSeries,
   labelDeltaTimeSeries,
   resetUsageCache,
-  sumDeltaTimeSeries,
-  sumLatestGaugeTimeSeries,
-  timestampToMilliseconds,
 };

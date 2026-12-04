@@ -3,7 +3,7 @@
   "description": "Cloud Functions for MovieList Extension",
   "main": "index.js",
   "scripts": {
-    "lint": "node --check index.js && node ../node_modules/eslint/bin/eslint.js --config eslint.config.cjs seriesEpisodeAggregation.js tests/seriesEpisodeAggregation.test.cjs achievementStats.js tests/achievementStats.test.cjs battleship.js battleshipRules.js chess.js chessRules.js tvLogin.js tests/tvLogin.test.cjs newsSources.js newsParser.js newsTagging.js newsClustering.js newsTmdb.js newsCollector.js tests/newsFeed.test.cjs tests/helpers/memoryFirestore.cjs identityAiJudge.js yearReviewAudience.js tests/yearReviewAudience.test.cjs",
+    "lint": "node --check index.js && node ../node_modules/eslint/bin/eslint.js --config eslint.config.cjs seriesEpisodeAggregation.js tests/seriesEpisodeAggregation.test.cjs achievementStats.js tests/achievementStats.test.cjs battleship.js battleshipRules.js chess.js chessRules.js tvLogin.js tests/tvLogin.test.cjs newsSources.js newsParser.js newsTagging.js newsClustering.js newsTmdb.js newsPageMedia.js newsCollector.js tests/newsFeed.test.cjs tests/helpers/memoryFirestore.cjs identityAiJudge.js yearReviewAudience.js tests/yearReviewAudience.test.cjs",
     "test": "node tests/seriesEpisodeAggregation.test.cjs && node tests/achievementStats.test.cjs && node tests/tvLogin.test.cjs && node tests/newsFeed.test.cjs && node tests/yearReviewAudience.test.cjs"
   },
   "dependencies": {

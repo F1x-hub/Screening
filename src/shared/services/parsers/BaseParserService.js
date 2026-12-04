@@ -280,6 +280,8 @@ class BaseParserService {
         };
         const current = () => frame.isConnected && (!options.isRequestCurrent || options.isRequestCurrent());
         const listen = event => {
+            // A frame replaced before it loaded never arms the timer: let go of it here.
+            if (!frame.isConnected) { stop(); return; }
             if (event.source === frame.contentWindow && /^PLAYER_/.test(String(event.data?.type || ''))) stop();
         };
         const expire = async () => {
@@ -304,7 +306,9 @@ class BaseParserService {
         };
         const arm = () => {
             view.clearTimeout(timer);
-            timer = view.setTimeout(expire, FRAME_HELLO_TIMEOUT_MS);
+            timer = view.setTimeout(() => {
+                expire().catch(error => console.warn('[BaseParserService] Frame recovery failed:', error));
+            }, FRAME_HELLO_TIMEOUT_MS);
         };
         frame.addEventListener('load', arm);
         view.addEventListener('message', listen);

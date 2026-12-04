@@ -101,7 +101,7 @@ class MovieDetailsRelatedTitlesMethods {
                                      data-year="${this.escapeHtml(year)}">
                             </div>
                             <div class="sequel-info">
-                                <span class="sequel-year">${year}</span>
+                                <span class="sequel-year">${this.escapeHtml(year)}</span>
                                 <span class="sequel-title" title="${this.escapeHtml(name)}">${this.escapeHtml(name)}</span>
                             </div>
                         </${tagName}>

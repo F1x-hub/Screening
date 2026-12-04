@@ -1,8 +1,9 @@
 /**
  * «Новости»: the feed from a seeded `newsFeed/head` and one day part, in both themes and at
  * phone width. Checks the count in «Афиша», «Главное», the three picture variants (own
- * picture, TMDB still, none), opening an item with its RSS text, the «Типы ▾» filter, the
- * J/O keys and Settings → «Новости» with a source that does not respond. Russian-language
+ * picture, TMDB still, none), opening an item with its RSS text, the type chips, the search,
+ * «Вид» (text size, spacing, pictures, teaser, saved at once), a source switch in the left
+ * column, the J/O keys and Settings → «Новости» with a source that does not respond. Russian-language
  * sources: the RU/EN mark, translation only for an item in another language than the
  * interface (both directions), `preferLang` choosing which copy of a two-language story leads,
  * blogs hidden until Settings turns them on (then marked «Блог»), and the v2 blocks in Settings.
@@ -48,6 +49,8 @@ const ITEMS = [
     {
         ...base, id: 'n-anime', url: 'https://animenewsnetwork.com/x', sourceId: 'ann', category: 'anime', types: ['release_date'],
         title: 'Starfall Academy season 2 sets April premiere', summary: 'The studio confirmed the returning cast.', publishedAt: at(600),
+        // A video file of the outlet itself (the collector takes these from Мир фантастики's pages).
+        video: { file: 'https://animenewsnetwork.com/e2e/starfall-teaser.mp4' },
         titles: [{ tmdbId: 14, mediaType: 'tv', title: 'Starfall Academy', titleRu: 'Академия звездопада', year: 2025, posterPath: '/e2e-poster-14.jpg', backdropPath: '/e2e-backdrop-14.jpg' }]
     },
     {
@@ -115,7 +118,9 @@ for (const theme of ['dark', 'light']) {
         await test.step('pictures: the blocked own picture falls back to the TMDB still; no title means no picture', async () => {
             await expect(page.locator('.news-item[data-key="n-cast"] .news-thumb__label')).toHaveText('Кадр TMDB');
             await expect(page.locator('.news-item[data-key="n-festival"]')).toHaveClass(/news-item--noimg/);
-            await expect(page.locator('.news-item[data-key="n-festival"] .news-item__mark')).toHaveText('H');
+            await expect(page.locator('.news-item[data-key="n-festival"] .news-meta .news-source__mark')).toHaveText('H');
+            // Unread is a mark in the meta line, not a label on every item.
+            await expect(page.locator('.news-item[data-key="n-festival"] .news-unread')).toHaveAttribute('aria-label', 'Новое');
         });
 
         await test.step('languages: RU/EN beside the source, lang on the text, the Russian copy leads by default', async () => {
@@ -142,7 +147,7 @@ for (const theme of ['dark', 'light']) {
             await expect(open).toHaveAttribute('data-open', 'true');
             await expect(open.locator('.news-open__text p')).toHaveCount(2);
             await expect(open.locator('.news-outlets a')).toHaveCount(2);
-            await expect(open.locator('.news-tag--read')).toBeVisible();
+            await expect(open).toHaveAttribute('data-read', 'true');
             await expect(open.locator('a.btn-primary')).toHaveAttribute('href', 'https://deadline.com/cast');
             await expect(open.locator('.news-outlets a .news-lang')).toHaveText(['EN', 'EN']);
             await expect(open.locator('[data-action="translate"]')).toBeVisible();
@@ -164,14 +169,72 @@ for (const theme of ['dark', 'light']) {
             await ru.locator('[data-action="collapse"]').click();
         });
 
-        await test.step('«Типы ▾»: one type, as a removable tag', async () => {
-            await page.locator('#newsTypesBtn').click();
-            await page.locator('.news-types__item[data-type="trailer"]').click();
-            await expect(page.locator('#newsTypesBtn .news-types__n')).toHaveText('1');
-            await page.keyboard.press('Escape');
+        await test.step('type chips: one type, then «Все типы» again', async () => {
+            await page.locator('.news-type[data-type="trailer"]').click();
+            await expect(page.locator('.news-type[data-type="trailer"]')).toHaveAttribute('aria-pressed', 'true');
             await expect(page.locator('.news-item')).toHaveCount(1);
             await expect(page.locator('.news-top')).toHaveCount(0);
-            await page.locator('.news-chip[data-type="trailer"]').click();
+            await page.locator('.news-type[data-action="types-clear"]').click();
+            await expect(page.locator('.news-item')).toHaveCount(VISIBLE);
+        });
+
+        await test.step('search: headlines, outlets and titles, in any case', async () => {
+            await page.locator('#newsSearch').fill('ГАВАНЬ');
+            await expect(page.locator('.news-item')).toHaveCount(1);
+            await expect(page.locator('.news-item')).toHaveAttribute('data-key', 'n-cast');
+            await expect(page.locator('#newsActive')).toContainText('Найдено 1');
+            await page.locator('#newsSearch').fill('no such story');
+            await expect(page.locator('.news-item')).toHaveCount(0);
+            await expect(page.locator('.empty-state-title')).toHaveText('Ничего не нашлось');
+            await page.locator('.news-empty-actions [data-action="reset"]').click();
+            await expect(page.locator('#newsSearch')).toHaveValue('');
+            await expect(page.locator('.news-item')).toHaveCount(VISIBLE);
+        });
+
+        await test.step('«Вид»: size, spacing, pictures and teaser apply at once and are saved', async () => {
+            await page.locator('#newsViewBtn').click();
+            const menu = page.locator('#newsViewMenu');
+            await expect(menu).toBeVisible();
+            await menu.locator('[data-view-key="textSize"][data-value="l"]').click();
+            await expect(page.locator('#newsPage')).toHaveAttribute('data-size', 'l');
+            await menu.locator('[data-view-key="spacing"][data-value="dense"]').click();
+            await expect(page.locator('#newsPage')).toHaveAttribute('data-spacing', 'dense');
+            await menu.locator('[data-view-key="images"][data-value="none"]').click();
+            await expect(page.locator('.news-thumb')).toHaveCount(0);
+            await menu.locator('.toggle-switch:has([data-view-summary])').click();
+            await expect(page.locator('.news-item__summary')).toHaveCount(0);
+            await expect(menu).toBeVisible();
+            await waitForStillness(page);
+            await testInfo.attach(`news-view-${theme}`, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+            const saved = await page.evaluate(() => chrome.storage.local.get('newsSettings'));
+            expect(saved.newsSettings.view).toMatchObject({ textSize: 'l', spacing: 'dense', images: 'none', summary: false });
+            await page.keyboard.press('Escape');
+            await expect(menu).toBeHidden();
+            await page.reload();
+            await expect(page.locator('.news-item')).toHaveCount(VISIBLE, { timeout: 20000 });
+            await expect(page.locator('#newsPage')).toHaveAttribute('data-size', 'l');
+            await expect(page.locator('.news-thumb')).toHaveCount(0);
+            await page.locator('#newsViewBtn').click();
+            await menu.locator('[data-view-key="images"][data-value="top"]').click();
+            // «У главных»: only stories several outlets told keep a picture (n-anime has one outlet).
+            await expect(page.locator('.news-item[data-key="n-anime"]')).toHaveClass(/news-item--noimg/);
+            await expect(page.locator('.news-item[data-key="n-cast"] .news-thumb')).toHaveCount(1);
+            await menu.locator('[data-view-key="textSize"][data-value="m"]').click();
+            await menu.locator('[data-view-key="spacing"][data-value="normal"]').click();
+            await menu.locator('[data-view-key="images"][data-value="all"]').click();
+            await menu.locator('.toggle-switch:has([data-view-summary])').click();
+            await page.keyboard.press('Escape');
+        });
+
+        await test.step('a source switch in the left column hides its news and is saved', async () => {
+            const source = page.locator('.news-src:has([data-source="ann"])');
+            await expect(source.locator('.news-count')).toHaveText('1');
+            await source.click();
+            await expect(page.locator('.news-item[data-key="n-anime"]')).toHaveCount(0);
+            await expect(source).toHaveAttribute('data-off', 'true');
+            const saved = await page.evaluate(() => chrome.storage.local.get('newsSettings'));
+            expect(saved.newsSettings.sources).toEqual({ ann: false });
+            await source.click();
             await expect(page.locator('.news-item')).toHaveCount(VISIBLE);
         });
 
@@ -183,6 +246,17 @@ for (const theme of ['dark', 'light']) {
             await page.keyboard.press('o');
             await expect(page.locator('.news-item[data-key="n-trailer"]')).toHaveAttribute('data-open', 'true');
             await expect(page.locator('.news-item[data-key="n-trailer"] button.news-play')).toBeVisible();
+        });
+
+        await test.step("an outlet's own video file plays in place", async () => {
+            const item = page.locator('.news-item[data-key="n-anime"]');
+            await item.locator('.news-item__toggle').click();
+            await expect(item).toHaveAttribute('data-open', 'true');
+            await expect(item.locator('.news-hero__caption').first()).toHaveText('Видео');
+            await item.locator('button.news-play').click();
+            const video = item.locator('.news-hero video');
+            await expect(video).toHaveAttribute('src', 'https://animenewsnetwork.com/e2e/starfall-teaser.mp4');
+            await expect(video).toHaveAttribute('controls', '');
         });
     });
 

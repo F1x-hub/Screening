@@ -138,6 +138,7 @@ chrome.runtime.onInstalled.addListener((details) => {
     }
     console.log('Movie Rating Extension installed');
     updateIconFromStorage();
+    setupAuthCheckAlarm();
     setupTheNumbersRefreshAlarm();
     if (typeof UpdateService !== 'undefined') {
         UpdateService.confirmInstalled(details).catch((error) => {
@@ -152,17 +153,27 @@ chrome.runtime.onStartup.addListener(() => {
     setupTheNumbersRefreshAlarm();
 });
 
+// Creating an alarm under a name it already has restarts its period, so a browser that is
+// restarted every day would never reach the daily one: create only what is missing.
+async function ensureAlarm(name, periodInMinutes) {
+    try {
+        if (!(await chrome.alarms.get(name))) await chrome.alarms.create(name, { periodInMinutes });
+    } catch (error) {
+        console.warn(`[Background] Could not set the ${name} alarm:`, error);
+    }
+}
+
 function setupAuthCheckAlarm() {
-    chrome.alarms.create('authCheck', { periodInMinutes: 60 });
+    return ensureAlarm('authCheck', 60);
 }
 
 function setupTheNumbersRefreshAlarm() {
-    chrome.alarms.create('theNumbersRefresh', { periodInMinutes: 24 * 60 });
+    return ensureAlarm('theNumbersRefresh', 24 * 60);
 }
 
 chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === 'authCheck') {
-        checkAuthToken();
+        checkAuthToken().catch(error => console.warn('[Background] Auth token check failed:', error));
     } else if (alarm.name === 'theNumbersRefresh') {
         refreshTrackedTheNumbersMovies();
     } else if (['checkUpdates', 'checkUpdatesSafeRetry', 'checkUpdateOperation'].includes(alarm.name)
@@ -200,7 +211,7 @@ chrome.storage.onChanged.addListener(async (changes, areaName) => {
                 try {
                     const hasDoc = await chrome.offscreen.hasDocument();
                     if (hasDoc) {
-                        chrome.runtime.sendMessage({ 
+                        await chrome.runtime.sendMessage({
                             type: 'RADIO_SET_SOURCE', 
                             streamUrl: STREAM_URLS[newSource],
                             target: 'offscreen-radio' 
@@ -226,76 +237,64 @@ function updateIconFromStorage() {
 
 
 async function getIdToken() {
-    return new Promise((resolve, reject) => {
-        chrome.storage.local.get(['user', 'authToken', 'authTokenExpiry', 'tokenValidationTimestamp', 'refreshToken'], async (result) => {
-            if (!result.user || !result.user.uid) {
-                reject(new Error('User not authenticated'));
-                return;
-            }
+    // Awaited, not a callback: a failed storage read must reject, or the page that asked for the
+    // token waits until the worker dies.
+    const result = await chrome.storage.local.get(['user', 'authToken', 'authTokenExpiry', 'tokenValidationTimestamp', 'refreshToken']);
+    if (!result?.user?.uid) throw new Error('User not authenticated');
 
-            // Check if token validation is still valid (less than 24 hours)
-            const TOKEN_VALIDATION_TTL = 24 * 60 * 60 * 1000; // 24 hours
-            const validationValid = result.tokenValidationTimestamp && 
-                                   (Date.now() - result.tokenValidationTimestamp) < TOKEN_VALIDATION_TTL;
+    // Check if token validation is still valid (less than 24 hours)
+    const TOKEN_VALIDATION_TTL = 24 * 60 * 60 * 1000; // 24 hours
+    const validationValid = result.tokenValidationTimestamp &&
+                           (Date.now() - result.tokenValidationTimestamp) < TOKEN_VALIDATION_TTL;
 
-            // Check if we have a valid cached token
-            if (result.authToken && result.authTokenExpiry && validationValid) {
-                const now = Date.now();
-                if (now < result.authTokenExpiry) {
-                    // Token is still valid and validation is recent, use it
-                    resolve(result.authToken);
-                    return;
-                }
-            }
+    // A cached token that is still valid and recently validated is used as is.
+    if (result.authToken && result.authTokenExpiry && validationValid && Date.now() < result.authTokenExpiry) {
+        return result.authToken;
+    }
 
-            // If we have a refresh token, try to refresh it
-            if (result.refreshToken) {
-                console.log('[Background] Token expired or validation needed, attempting refresh...');
-                refreshAuthToken(result.refreshToken)
-                    .then(newToken => resolve(newToken))
-                    .catch(err => {
-                        console.error('[Background] Token refresh failed:', err);
-                        reject(new Error('Token expired and refresh failed. Please open the extension popup.'));
-                    });
-                return;
-            }
+    // If we have a refresh token, try to refresh it
+    if (result.refreshToken) {
+        console.log('[Background] Token expired or validation needed, attempting refresh...');
+        try {
+            return await refreshAuthToken(result.refreshToken);
+        } catch (err) {
+            console.error('[Background] Token refresh failed:', err);
+            throw new Error('Token expired and refresh failed. Please open the extension popup.', { cause: err });
+        }
+    }
 
-            // Token expired, validation expired, or doesn't exist - need to get a new one
-            // Reject and let the user know they need to open popup to refresh authentication
-            reject(new Error('Token expired or validation expired. Please open the extension popup to refresh authentication.'));
-        });
-    });
+    // Token expired, validation expired, or doesn't exist: the popup has to sign in again.
+    throw new Error('Token expired or validation expired. Please open the extension popup to refresh authentication.');
 }
 
 async function checkAuthToken() {
     console.log('[Background] Checking auth token status...');
-    chrome.storage.local.get(['user', 'authToken', 'authTokenExpiry', 'tokenValidationTimestamp', 'refreshToken'], async (result) => {
-        if (!result.user || !result.refreshToken) {
-            console.log('[Background] No user or refresh token found, skipping check');
-            return;
-        }
+    const result = await chrome.storage.local.get(['user', 'authToken', 'authTokenExpiry', 'tokenValidationTimestamp', 'refreshToken']);
+    if (!result?.user || !result.refreshToken) {
+        console.log('[Background] No user or refresh token found, skipping check');
+        return;
+    }
 
-        const now = Date.now();
-        
-        // Check if token is expired or about to expire
-        const isExpired = !result.authTokenExpiry || now >= result.authTokenExpiry;
-        const isAboutToExpire = result.authTokenExpiry && (result.authTokenExpiry - now < 5 * 60 * 1000);
-        
-        // Also check validation timestamp (24h)
-        const TOKEN_VALIDATION_TTL = 24 * 60 * 60 * 1000;
-        const isValidationOld = !result.tokenValidationTimestamp || (now - result.tokenValidationTimestamp > TOKEN_VALIDATION_TTL - 60 * 60 * 1000); // Refresh 1h before validation expiry
+    const now = Date.now();
 
-        if (isExpired || isAboutToExpire || isValidationOld) {
-            console.log('[Background] Token needs refresh. Expired:', isExpired, 'About to expire:', isAboutToExpire, 'Validation old:', isValidationOld);
-            try {
-                await refreshAuthToken(result.refreshToken);
-            } catch (error) {
-                console.error('[Background] Scheduled token refresh failed:', error);
-            }
-        } else {
-            console.log('[Background] Token is valid and fresh');
+    // Check if token is expired or about to expire
+    const isExpired = !result.authTokenExpiry || now >= result.authTokenExpiry;
+    const isAboutToExpire = result.authTokenExpiry && (result.authTokenExpiry - now < 5 * 60 * 1000);
+
+    // Also check validation timestamp (24h)
+    const TOKEN_VALIDATION_TTL = 24 * 60 * 60 * 1000;
+    const isValidationOld = !result.tokenValidationTimestamp || (now - result.tokenValidationTimestamp > TOKEN_VALIDATION_TTL - 60 * 60 * 1000); // Refresh 1h before validation expiry
+
+    if (isExpired || isAboutToExpire || isValidationOld) {
+        console.log('[Background] Token needs refresh. Expired:', isExpired, 'About to expire:', isAboutToExpire, 'Validation old:', isValidationOld);
+        try {
+            await refreshAuthToken(result.refreshToken);
+        } catch (error) {
+            console.error('[Background] Scheduled token refresh failed:', error);
         }
-    });
+    } else {
+        console.log('[Background] Token is valid and fresh');
+    }
 }
 
 async function refreshAuthToken(refreshToken) {
@@ -326,13 +325,15 @@ async function refreshAuthToken(refreshToken) {
         refreshToken: data.refresh_token // Update refresh token if it changed
     };
 
-    await new Promise(resolve => chrome.storage.local.set(updates, resolve));
+    await chrome.storage.local.set(updates);
     console.log('[Background] Token successfully refreshed via REST API');
     
     return data.id_token;
 }
 
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((rawMessage, sender, sendResponse) => {
+    // A message that is not an object has no type: let it fall through every branch.
+    const message = rawMessage && typeof rawMessage === 'object' ? rawMessage : {};
     if (message.type === 'WHATS_NEW_PLAYBACK_SAFE') {
         if (sender.id !== chrome.runtime.id || typeof WhatsNewPlaybackService === 'undefined') {
             sendResponse({ safe: false });
@@ -417,6 +418,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             .catch(() => sendResponse({ ok: false }));
         return true;
     } else if (message.type === 'SCHEDULE_ANNOUNCE') {
+        // Only extension pages announce a screening, never a content script inside a site.
+        if (sender.id !== chrome.runtime.id || sender.tab?.url && !sender.tab.url.startsWith(chrome.runtime.getURL(''))) {
+            sendResponse({ success: false, error: 'forbidden' });
+            return false;
+        }
         fetch('https://movie-preview-bot.vercel.app/api/schedule', {
             method: 'POST',
             headers: { 
@@ -689,7 +695,13 @@ function enqueueSearchRequest(item) {
             }
         });
     }
-    if (recent) _recentSearchResults.delete(requestKey);
+    // Drop every expired answer, not only this key's: nothing else ever removes them.
+    if (recent || _recentSearchResults.size > 200) {
+        const now = Date.now();
+        for (const [key, entry] of _recentSearchResults) {
+            if (entry.expiresAt <= now) _recentSearchResults.delete(key);
+        }
+    }
 
     const existing = _searchInFlight.get(requestKey);
     if (existing) {
@@ -965,7 +977,8 @@ async function startSearchRequest(item, slot) {
 // --- Auto-stop radio when all extension pages are closed ---
 async function checkExtensionPagesOpen() {
     const extUrl = chrome.runtime.getURL('');
-    const views = await chrome.runtime.getContexts({ contextTypes: ['TAB'] });
+    // The popup and the side panel carry the radio too: a closed tab must not stop it under them.
+    const views = await chrome.runtime.getContexts({ contextTypes: ['TAB', 'POPUP', 'SIDE_PANEL'] });
     const extPages = views.filter(v => v.documentUrl && v.documentUrl.startsWith(extUrl));
     if (extPages.length === 0) {
         // No extension pages open — stop radio and close offscreen

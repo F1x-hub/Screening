@@ -237,30 +237,6 @@ class EpisodeHistoryService {
     }
 
     /**
-     * Returns an array of completed episode descriptor objects.
-     * @param {number|string} movieId 
-     * @returns {Promise<Array<{ seasonNumber: number, episodeNumber: number, completedAt: number, source: string }>>}
-     */
-    async getCompletedEpisodes(movieId) {
-        const history = await this.getHistory(movieId);
-        const list = [];
-
-        for (const [key, val] of Object.entries(history)) {
-            const parsed = parseEpisodeHistoryKey(key);
-            if (parsed) {
-                list.push({
-                    seasonNumber: parsed.seasonNumber,
-                    episodeNumber: parsed.episodeNumber,
-                    completedAt: val.cAt,
-                    source: val.src
-                });
-            }
-        }
-
-        return list;
-    }
-
-    /**
      * Returns the count of completed episodes for a movie, optionally filtered by season.
      * @param {number|string} movieId 
      * @param {number|string} [seasonNumber] Optional season filter

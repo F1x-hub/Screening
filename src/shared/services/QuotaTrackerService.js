@@ -29,10 +29,6 @@ class QuotaTrackerService {
         if (type === 'skipped') this.counters[sourceName].skipped++;
     }
 
-    getSnapshot() {
-        return JSON.parse(JSON.stringify(this.counters));
-    }
-
     logSummary(label = 'Quota Summary') {
         // A per-page-load table is a diagnostic; opt in like other traces.
         let enabled;

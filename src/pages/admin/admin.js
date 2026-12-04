@@ -149,7 +149,7 @@ class AdminPanelManager {
                         firebaseManager.waitForAuthReady().then(() => {
                             console.log('[Admin Panel] Auth is ready');
                             resolve();
-                        });
+                        }, resolve);
                     } else {
                         // Fallback: wait a bit for auth to initialize
                         setTimeout(() => {
@@ -1656,12 +1656,12 @@ class AdminPanelManager {
 
             row.innerHTML = `
                 <td style="text-align: center;">
-                    <input type="checkbox" class="approval-checkbox" data-user-id="${user.id}" ${isChecked ? 'checked' : ''}>
+                    <input type="checkbox" class="approval-checkbox" data-user-id="${this.escapeHtml(user.id)}" ${isChecked ? 'checked' : ''}>
                 </td>
                 <td>
                     <div class="user-info">
-                        <img src="${user.photoURL || IconUtils.getCurrentThemeIconPath(48)}"
-                             alt="${user.displayName || 'Пользователь'}"
+                        <img src="${this.escapeHtml(user.photoURL || IconUtils.getCurrentThemeIconPath(48))}"
+                             alt="${this.escapeHtml(user.displayName || 'Пользователь')}"
                              class="user-avatar"
                              loading="lazy">
                         <div>
@@ -3099,21 +3099,30 @@ class AdminPanelManager {
                 this.formatAdminDate(report.createdAt, true)
                 : 'Недавно';
             
-            let photoHtml = '';
-            if (report.photoUrl) {
-                photoHtml = `<img class="report-photo" src="${report.photoUrl}" alt="Прикрепленное фото" data-photo-url="${report.photoUrl}">`;
-            }
-            
+            // A report is written by any visitor, so every field of it is escaped, the picture is
+            // shown only from an https address and the page is linked only when it is a page.
+            const reportId = this.escapeHtml(report.id);
+            const photoUrl = /^https:\/\//.test(report.photoUrl || '') ? this.escapeHtml(report.photoUrl) : '';
+            const photoHtml = photoUrl
+                ? `<img class="report-photo" src="${photoUrl}" alt="Прикрепленное фото" data-photo-url="${photoUrl}">`
+                : '';
+
             let actionHtml = '';
             if (isPending) {
-                actionHtml = `<button class="btn-resolve" data-id="${report.id}">Решено</button>`;
+                actionHtml = `<button class="btn-resolve" data-id="${reportId}">Решено</button>`;
             }
-            actionHtml += `<button class="btn-report-delete" data-id="${report.id}" data-photo="${report.photoPath || ''}">Удалить</button>`;
-            
+            actionHtml += `<button class="btn-report-delete" data-id="${reportId}" data-photo="${this.escapeHtml(report.photoPath || '')}">Удалить</button>`;
+
+            const pageUrl = String(report.pageUrl || '');
+            const pageLabel = this.escapeHtml(`${pageUrl.replace('chrome-extension://', '').substring(0, 30)}...`);
+            const pageLink = /^(chrome-extension|https):\/\//.test(pageUrl)
+                ? `<a href="${this.escapeHtml(pageUrl)}" target="_blank" rel="noopener" class="report-url" title="${this.escapeHtml(pageUrl)}">${pageLabel}</a>`
+                : `<span class="report-url" title="${this.escapeHtml(pageUrl)}">${pageLabel}</span>`;
+
             card.innerHTML = `
                 <div class="report-header">
                     <span class="report-date">${dateStr}</span>
-                    <a href="${report.pageUrl}" target="_blank" class="report-url" title="${report.pageUrl}">${report.pageUrl.replace('chrome-extension://', '').substring(0, 30)}...</a>
+                    ${pageLink}
                 </div>
                 <div class="report-text">${this.escapeHtml(report.text)}</div>
                 ${photoHtml}

@@ -169,36 +169,6 @@ body.player-modal-open {
     gap: 12px;
 }
 
-.video-heading__text-group {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-}
-
-.video-heading__mark {
-    width: 38px;
-    height: 38px;
-    flex: 0 0 38px;
-    display: grid;
-    place-items: center;
-    color: var(--theme-text-primary);
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid var(--theme-border-hover);
-    border-radius: var(--radius-lg, 12px);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18), inset 0 1px rgba(255, 255, 255, 0.06);
-}
-
-.light-theme .video-heading__mark {
-    background: rgba(9, 9, 11, 0.04);
-    box-shadow: 0 8px 24px rgba(9, 9, 11, 0.08), inset 0 1px rgba(255, 255, 255, 0.8);
-}
-
-.video-heading__mark svg {
-    width: 21px;
-    height: 21px;
-}
-
 .video-header .modal-title {
     min-width: 0;
     margin: 0;

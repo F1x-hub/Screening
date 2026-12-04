@@ -430,7 +430,6 @@
                 update(time);
             },
             update,
-            hasSegments: () => Boolean(segments),
             isEpisodic: () => episodic,
             getPrefs: () => ({ ...prefs }),
             setPrefs(next) { prefs = normalizePrefs(next); refresh(); },

@@ -184,31 +184,6 @@ a:hover {
     color: var(--ui-color-interactive-hover);
 }
 
-/* Utility Classes */
-.text-right { text-align: right; }
-
-.text-primary { color: var(--ui-color-content); }
-.text-secondary { color: var(--ui-color-content-muted); }
-.text-muted { color: var(--ui-color-content-subtle); }
-
-.bg-primary { background-color: var(--theme-bg-primary); }
-.bg-secondary { background-color: var(--ui-color-surface); }
-
-.d-grid { display: grid; }
-
-.align-start { align-items: flex-start; }
-
-
-
-
-/* Spacing utilities */
-
-
-/* Border radius utilities */
-
-/* Shadow utilities */
-.shadow-xl { box-shadow: var(--elevation-3); }
-
 /* Animation utilities */
 .motion-image[data-motion-image] {
     transition: opacity var(--motion-duration-base) var(--motion-ease-out),
@@ -219,10 +194,6 @@ a:hover {
 
 .fade-in {
     animation: ui-fade-in var(--transition-base);
-}
-
-.scale-in {
-    animation: ui-scale-in var(--transition-fast);
 }
 
 @keyframes ui-fade-in {
@@ -437,8 +408,7 @@ a:hover {
 @starting-style {
     .app-loader__indicator,
     .app-loader__label,
-    .loader-container,
-    .skeleton-grid {
+    .loader-container {
         opacity: 0;
     }
 }
@@ -459,57 +429,6 @@ a:hover {
     white-space: nowrap;
 }
 
-.skeleton-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-    gap: 20px;
-    width: 100%;
-    transition: opacity var(--motion-duration-base) var(--motion-ease-out) 150ms;
-}
-
-.skeleton-card {
-    display: flex;
-    gap: var(--space-md);
-    padding: var(--space-smd);
-    border: 1px solid var(--theme-border);
-    border-radius: var(--radius-lg);
-    background: var(--theme-bg-card);
-}
-
-.skeleton-card__poster,
-.skeleton-card__lines span {
-    background: linear-gradient(90deg,
-        rgba(var(--theme-ink-rgb), 0.04) 25%,
-        rgba(var(--theme-ink-rgb), 0.09) 50%,
-        rgba(var(--theme-ink-rgb), 0.04) 75%);
-    background-size: 200% 100%;
-    animation: skeleton-shimmer 1.4s ease-in-out infinite;
-}
-
-.skeleton-card__poster {
-    flex: 0 0 96px;
-    height: 144px;
-    border-radius: var(--radius-md);
-}
-
-.skeleton-card__lines {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: 10px;
-    padding-top: 6px;
-}
-
-.skeleton-card__lines span {
-    display: block;
-    height: 12px;
-    border-radius: var(--radius-md);
-}
-
-.skeleton-card__lines span:first-child { width: 80%; height: 16px; }
-.skeleton-card__lines span:nth-child(2) { width: 55%; }
-.skeleton-card__lines span:nth-child(3) { width: 35%; }
-
 @keyframes skeleton-shimmer {
     from { background-position: 100% 0; }
     to { background-position: -100% 0; }
@@ -528,9 +447,7 @@ a:hover {
 
 @media (prefers-reduced-motion: reduce) {
     .empty-state,
-    .ui-pop,
-    .skeleton-card__poster,
-    .skeleton-card__lines span {
+    .ui-pop {
         animation: none;
     }
 }

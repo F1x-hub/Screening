@@ -1756,6 +1756,3 @@ class SearchManager {
 
 // Initialize search manager when DOM is loaded
 document.addEventListener('DOMContentLoaded', () => new SearchManager());
-
-// Alias for router compatibility
-window.SearchPageManager = SearchManager;

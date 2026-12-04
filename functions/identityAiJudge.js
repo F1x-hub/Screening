@@ -304,11 +304,8 @@ function createIdentityAiJudgeHandler({ judgeService, verifyAdminRequest, setCor
 }
 
 module.exports = {
-  DEFAULT_MODEL,
   SYSTEM_PROMPT,
   createIdentityAiJudge,
   createIdentityAiJudgeHandler,
-  normalizeCandidates,
-  normalizeSource,
   parseVerdict,
 };

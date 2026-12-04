@@ -27,25 +27,6 @@ class LazyLoader {
     }
 
     /**
-     * Dynamically load a CSS stylesheet.
-     * @param {string} href - Stylesheet URL
-     * @param {Object} [options]
-     * @param {number} [options.timeout=10000] - Timeout in ms
-     * @param {number} [options.retries=2] - Number of retry attempts on failure
-     * @returns {Promise<void>}
-     */
-    static loadCSS(href, { timeout = 10000, retries = 2 } = {}) {
-        if (this._cache.has(href)) {
-            return this._cache.get(href);
-        }
-
-        const promise = this._loadWithRetry(href, 'css', timeout, retries);
-        this._cache.set(href, promise);
-        promise.catch(() => this._cache.delete(href));
-        return promise;
-    }
-
-    /**
      * Internal: load with retry logic.
      */
     static async _loadWithRetry(url, type, timeout, retries) {

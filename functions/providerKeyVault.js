@@ -163,9 +163,6 @@ function createProviderKeyVault({ client = new SecretManagerServiceClient(), pro
 }
 
 module.exports = {
-  MAX_SECRET_LENGTH,
-  assertKeyId,
-  assertProvider,
   createCredentialFingerprint,
   createOpaqueKeyId,
   createProviderKeyVault,

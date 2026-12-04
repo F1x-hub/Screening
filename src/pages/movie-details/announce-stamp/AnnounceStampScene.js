@@ -252,7 +252,7 @@ export async function blobToStampImage(blob) {
 
 function playThud() {
     try {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        const AudioCtx = window.AudioContext;
         if (!AudioCtx) return;
         const audio = new AudioCtx();
         const now = audio.currentTime;

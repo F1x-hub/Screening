@@ -95,6 +95,20 @@ function trimEllipsis(text) {
   return text.replace(/\s*\[(?:…|\.\.\.|&#8230;)\]\s*$/, "…").replace(/\s*(?:…|\.\.\.)\s*$/, "…");
 }
 
+const YOUTUBE_EMBED = /<(?:iframe|embed)\b[^>]*\bsrc\s*=\s*["']?(?:https?:)?\/\/(?:www\.)?youtube(?:-nocookie)?\.com\/embed\/([\w-]{11})/i;
+
+/**
+ * A YouTube player the outlet embedded in the item's HTML (a trailer in the article). Only real
+ * players count, not links to YouTube, so a story that merely mentions a video gets none.
+ */
+function embeddedYoutubeId(...htmls) {
+  for (const html of htmls) {
+    const match = YOUTUBE_EMBED.exec(decodeEntities(String(html || "")));
+    if (match) return match[1];
+  }
+  return null;
+}
+
 /** HTML to plain paragraphs: no tags, no scripts, figures, ads or «appeared first on». */
 function htmlToParagraphs(html) {
   if (!html) return [];
@@ -312,6 +326,9 @@ function normalizeBlock(block, kind, feed, base) {
   let image = pickImage(block, [contentHtml, descriptionHtml], base);
   if (youtubeId) image = { url: `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg`, width: 480, height: 360 };
   image = withImageWidth(image, feed.imageWidth);
+  // A trailer embedded in the article plays in place too; the article's own picture stays its cover.
+  const videoId = youtubeId || embeddedYoutubeId(contentHtml, descriptionHtml);
+  if (!image && videoId) image = { url: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`, width: 480, height: 360 };
 
   return {
     url,
@@ -321,7 +338,7 @@ function normalizeBlock(block, kind, feed, base) {
     publishedAt,
     categories,
     image: image || null,
-    video: youtubeId ? { youtubeId } : null,
+    video: videoId ? { youtubeId: videoId } : null,
     emphasized: emphasizedPhrases([descriptionHtml, contentHtml]),
     sourceId: feed.sourceId,
     feedId: feed.id,
@@ -468,19 +485,14 @@ function parseFeed(xml, feed) {
 }
 
 module.exports = {
-  SUMMARY_LIMIT,
-  BODY_CHAR_LIMIT,
   canonicalUrl,
-  collapseSpaces,
+  embeddedYoutubeId,
+  withImageWidth,
   decodeFeedBody,
   dtfKind,
   parseDtfTimeline,
-  cutText,
   decodeEntities,
   hashId,
   htmlToParagraphs,
-  htmlToText,
-  looksLikeFeed,
   parseFeed,
-  xmlText,
 };

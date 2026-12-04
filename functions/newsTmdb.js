@@ -345,15 +345,11 @@ function createNewsLinker({ request, cacheEntries = {}, maxRequests = 60, now = 
 
 module.exports = {
   CACHE_LIMIT,
-  MATCH_TTL_MS,
   MISS_RETRY_MS,
   createNewsLinker,
   createTmdbClient,
-  expandEntity,
   extractCandidates,
-  normalizeName,
   parseCache,
   originCountries,
   pickSearchResult,
-  pruneCache,
 };

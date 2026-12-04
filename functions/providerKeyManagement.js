@@ -239,7 +239,7 @@ function createProviderKeyManagementService({
       await vault.destroyVersion(key.data.secretVersionName);
       await audit({ actorUid, keyId, provider: key.data.provider, action: "revoke", result: "success" });
       return createSafeKeyDto(keyId, { ...key.data, status: "disabled", updatedAt: timestamp, revokedAt: timestamp, revokedBy: actorUid || null });
-    } catch (error) {
+    } catch {
       await audit({ actorUid, keyId, provider: key.data.provider, action: "revoke", result: "failed", errorCode: "SECRET_REVOKE_FAILED" });
       throw createManagementError("SECRET_REVOKE_FAILED", "Provider key was disabled but could not be fully revoked", 500);
     }
@@ -338,7 +338,6 @@ function createProviderKeyManagementHandler({ service, verifyAdminRequest, setCo
 }
 
 module.exports = {
-  AUDIT_COLLECTION,
   KEY_COLLECTION,
   SUPPORTED_PROVIDERS,
   createProviderKeyManagementHandler,

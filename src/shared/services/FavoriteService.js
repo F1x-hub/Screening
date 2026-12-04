@@ -652,29 +652,6 @@ class FavoriteService {
         }
     }
 
-    /**
-     * Search bookmarks
-     */
-    async searchFavorites(userId, searchTerm, status = 'all') {
-        try {
-            const allItems = await this.getFavorites(userId, status); // Reuse getFavorites which handles status filter
-            const lowerSearchTerm = searchTerm.toLowerCase().trim();
-
-            if (!lowerSearchTerm) {
-                return allItems;
-            }
-
-            return allItems.filter(item => {
-                const title = (item.movieTitle || item.name || '').toLowerCase();
-                const titleRu = (item.movieTitleRu || '').toLowerCase();
-                return title.includes(lowerSearchTerm) || titleRu.includes(lowerSearchTerm);
-            });
-        } catch (error) {
-            console.error('Error searching bookmarks:', error);
-            return [];
-        }
-    }
-
     async isFavoritesLimitReached(userId, limit = null) {
         try {
             const effectiveLimit = limit || this.favoritesLimit;

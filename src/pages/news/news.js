@@ -2,13 +2,16 @@ import { i18n } from '../../shared/i18n/I18n.js';
 import { NewsSettingsPane } from '../settings/NewsSettingsPane.js';
 
 /**
- * «Новости»: one column of film, TV and anime news, newest first, by days, loaded as the end
- * nears. Items expand in place (picture or trailer, full RSS text, every outlet, translation).
+ * «Новости»: film, TV and anime news, newest first, by days, loaded as the end nears. A left
+ * column holds the sections, «Только моё» and the sources; the feed column has search, «Вид»
+ * (text size, spacing, pictures, teaser) and the story types. Items expand in place (picture or
+ * trailer, full RSS text, every outlet, translation).
  * NewsFeedService owns reading, caching and filtering; this file only draws and keeps the
- * page's own state: the quick filters (they never change the saved settings), the read marks
- * and the time of the last visit, both in chrome.storage.local. The feed's settings open in a
- * side panel here (NewsSettingsPane in autosave mode, the same pane as Settings → «Новости»);
- * settings saved anywhere reach an open tab through chrome.storage.onChanged.
+ * page's own state: the quick filters and the search (they never change the saved settings),
+ * the read marks and the time of the last visit, both in chrome.storage.local. «Вид», the
+ * source switches and the item menu change the saved settings at once; the rest of them open
+ * in a side panel here (NewsSettingsPane in autosave mode, the same pane as Settings →
+ * «Новости»). Settings saved anywhere reach an open tab through chrome.storage.onChanged.
  */
 
 const LAST_VISIT_KEY = 'news_last_visit_v1';
@@ -20,11 +23,15 @@ const AUTH_TIMEOUT_MS = 15000;
 const TMDB_IMAGE = 'https://image.tmdb.org/t/p/';
 // Quick type choices; «Продление» also catches «Закрытие».
 const QUICK_TYPES = ['trailer', 'casting', 'release_date', 'renewal', 'box_office', 'review', 'festival', 'rumor'];
-const TYPE_ICON = {
-    trailer: 'PLAY_BOX', casting: 'USERS', release_date: 'CALENDAR', renewal: 'REFRESH', cancellation: 'CLOSE',
-    box_office: 'CHART_BARS', review: 'PEN', festival: 'LAUREL', rumor: 'QUESTION', other: 'DOCUMENT'
-};
 const LIST_ORDER = ['watching', 'plan_to_watch', 'favorite', 'watched'];
+// Sources listed in the left column before «Ещё N».
+const SOURCES_SHOWN = 8;
+// «Вид»: the choices, in the order the menu shows them.
+const VIEW_CHOICES = [
+    ['textSize', ['s', 'm', 'l']],
+    ['spacing', ['dense', 'normal', 'roomy']],
+    ['images', ['all', 'top', 'none']]
+];
 
 const Service = globalThis.NewsFeedService;
 const service = new Service();
@@ -38,9 +45,9 @@ const state = {
     dayCount: 0,
     loadingMore: false,
     settings: Service.normalizeNewsSettings(null),
-    view: 'images',
     topCollapsed: false,
-    quick: { category: 'all', types: new Set(), mineOnly: false },
+    quick: { category: 'all', types: new Set(), mineOnly: false, search: '' },
+    sourcesOpen: false,
     context: null,
     listContexts: [],
     uid: null,
@@ -48,7 +55,6 @@ const state = {
     previousVisit: 0,
     open: new Set(),
     menu: '',
-    typesOpen: false,
     current: '',
     spoilerShown: new Set(),
     bodies: new Map(),
@@ -171,6 +177,13 @@ function picture(item, size) {
     return { kind: 'none' };
 }
 
+/** «Картинки» in «Вид»: all, only stories several outlets told, or none. */
+function thumbOf(item) {
+    const images = state.settings.view.images;
+    if (images === 'none' || (images === 'top' && (item.visibleOutletCount || 1) < 2)) return { kind: 'none' };
+    return picture(item, 'small');
+}
+
 function filmUrl(title) {
     const base = '../movie-details/movie-details.html';
     if (Number(title.kpId) > 0) return `${base}?movieId=${encodeURIComponent(title.kpId)}`;
@@ -193,21 +206,37 @@ function listOf(item) {
     return null;
 }
 
-// ----- filtering -----
+// ----- filtering and search -----
 
 function quickFilter() {
     const types = [...state.quick.types];
     if (types.includes('renewal')) types.push('cancellation');
-    return { category: state.quick.category, types, mineOnly: state.quick.mineOnly };
+    return { category: state.quick.category, types, mineOnly: state.quick.mineOnly, search: state.quick.search };
 }
 
 const allItems = () => state.days.flatMap(day => day.items);
 
-function filtered(quick = quickFilter()) {
-    return Service.filterNewsItems(allItems(), state.settings, state.context, quick);
+const foldText = value => String(value || '').toLocaleLowerCase().replaceAll('ё', 'е');
+const searchWords = query => foldText(query).split(/\s+/).filter(Boolean);
+
+/** Search over what the item shows: headline, teaser (and their translation), outlets, titles. */
+function matchesSearch(item, words) {
+    const translated = state.translations.get(item.id);
+    const text = foldText([
+        itemTitle(item), item.title, itemSummary(item), translated?.title, translated?.summary,
+        sourceOf(item.displaySourceId).name, ...(item.visibleAlso || []).map(entry => sourceOf(entry.sourceId).name),
+        ...(item.titles || []).flatMap(title => [title.title, title.titleRu])
+    ].filter(Boolean).join('\n'));
+    return words.every(word => text.includes(word));
 }
 
-const quickActive = () => state.quick.category !== 'all' || state.quick.types.size > 0 || state.quick.mineOnly;
+function filtered(quick = quickFilter()) {
+    const result = Service.filterNewsItems(allItems(), state.settings, state.context, quick);
+    const words = searchWords(quick.search);
+    return words.length ? { ...result, items: result.items.filter(item => matchesSearch(item, words)) } : result;
+}
+
+const quickActive = () => state.quick.category !== 'all' || state.quick.types.size > 0 || state.quick.mineOnly || searchWords(state.quick.search).length > 0;
 
 // ----- read marks and visits -----
 
@@ -320,25 +349,22 @@ async function autoTranslateTitles(items) {
     }
 }
 
-// ----- drawing -----
+// ----- drawing an item -----
 
-function tags(item) {
-    const read = state.read.has(item.id);
+/**
+ * One line above the headline: the unread mark, the outlet, the time, then «Категория · Тип».
+ * Unread is a small square with its word for screen readers, not a label on every item.
+ */
+function meta(item, { unreadMark = true } = {}) {
     const types = (item.types || []).length ? item.types : ['other'];
-    return `<div class="news-tags">
-        ${read ? `<span class="news-tag news-tag--read">${icon('CHECK', 12)}${t('label_read')}</span>` : `<span class="news-tag news-tag--new">${t('label_new')}</span>`}
-        ${itemKind(item) === 'blog' || itemKind(item) === 'promo' ? `<span class="news-tag news-tag--kind">${icon(itemKind(item) === 'blog' ? 'PEN' : 'FLAG', 12)}${t(`kind_${itemKind(item)}`)}</span>` : ''}
-        <span class="news-tag">${t(`cat_${item.category || 'other'}`)}</span>
-        ${types.slice(0, 2).map(type => `<span class="news-tag">${icon(TYPE_ICON[type] || 'DOCUMENT', 12)}${t(`one_${type}`)}</span>`).join('')}
-    </div>`;
-}
-
-function meta(item, withAlso) {
-    const also = item.visibleAlso?.length || 0;
+    const kind = itemKind(item);
+    const unread = unreadMark && !state.read.has(item.id);
     return `<div class="news-meta">
+        ${unread ? `<span class="news-unread" role="img" aria-label="${esc(t('label_new'))}" title="${esc(t('label_new'))}"></span>` : ''}
         <span class="news-source">${sourceMark(item.displaySourceId)}${esc(sourceOf(item.displaySourceId).name)}${langLabel(itemLang(item))}</span>
         <span class="news-dot" aria-hidden="true"></span><time datetime="${esc(itemTime(item))}">${esc(timeAgo(itemTime(item)))}</time>
-        ${withAlso && also ? `<span class="news-dot" aria-hidden="true"></span><span class="news-also__count">${plural('also', also)}</span>` : ''}
+        <span class="news-dot" aria-hidden="true"></span><span class="news-labels">${esc(t(`cat_${item.category || 'other'}`))} · ${esc(t(`one_${types[0]}`))}</span>
+        ${kind === 'blog' || kind === 'promo' ? `<span class="news-tag--kind">${icon(kind === 'blog' ? 'PEN' : 'FLAG', 12)}${esc(t(`kind_${kind}`))}</span>` : ''}
     </div>`;
 }
 
@@ -381,43 +407,61 @@ function headline(item) {
         : `<span lang="${itemLang(item)}">${esc(itemTitle(item))}</span>`;
 }
 
+/** Collapsed: text on the left, the picture on the right; the whole card opens the item. */
 function collapsed(item) {
     const hide = spoilerHidden(item);
-    const pic = picture(item, 'small');
+    const pic = thumbOf(item);
     const translated = shownTranslation(item);
-    const summary = translated?.summary || itemSummary(item);
+    const summary = state.settings.view.summary ? translated?.summary || itemSummary(item) : '';
+    const also = item.visibleAlso?.length || 0;
+    const linked = firstTitle(item)?.tmdbId ? film(item) : '';
     return `<div class="news-item__row" data-action="expand" data-id="${esc(item.id)}">
-        ${pic.kind === 'none'
-            ? sourceMark(item.displaySourceId).replace('news-source__mark', 'news-item__mark')
-            : `<span class="news-thumb">
-                <img src="${esc(pic.src)}" alt="" loading="lazy" decoding="async">
-                ${pic.kind === 'tmdb' && !hide ? `<span class="news-thumb__label">${t('tmdb_still')}</span>` : ''}
-                ${item.video?.youtubeId && !hide ? `<span class="news-play">${icon('PLAY', 18)}</span>` : ''}
-                ${hide ? `<span class="news-spoiler">${icon('EYE_OFF', 18)}<span>${t('spoiler_short')}</span></span>` : ''}
-            </span>`}
         <div class="news-item__main">
-            <div class="news-item__top">${tags(item)}${menu(item)}</div>
+            <div class="news-item__top">${meta(item)}${menu(item)}</div>
             <h3 class="news-item__title">${hide
                 ? `<button type="button" class="news-item__toggle news-spoiler__title" data-action="expand" data-id="${esc(item.id)}" aria-expanded="false">${esc(t('spoiler_title', { title: titleName(firstTitle(item)) || sourceOf(item.displaySourceId).name }))}</button>`
                 : `<button type="button" class="news-item__toggle" data-action="expand" data-id="${esc(item.id)}" aria-expanded="false">${headline(item)}</button>`}</h3>
             ${hide || !summary ? '' : `<p class="news-item__summary" lang="${translated?.summary ? translated.to : itemLang(item)}">${esc(summary)}</p>`}
-            <div class="news-item__foot">${meta(item, true)}</div>
-            ${firstTitle(item)?.tmdbId ? `<div class="news-item__foot">${film(item)}</div>` : ''}
+            ${linked || also ? `<div class="news-item__foot">${linked}${also ? `<span class="news-also__count">${esc(plural('also', also))}</span>` : ''}</div>` : ''}
         </div>
+        ${pic.kind === 'none' ? '' : `<span class="news-thumb">
+            <img src="${esc(pic.src)}" alt="" loading="lazy" decoding="async">
+            ${pic.kind === 'tmdb' && !hide ? `<span class="news-thumb__label">${t('tmdb_still')}</span>` : ''}
+            ${videoOf(item) && !hide ? `<span class="news-play">${icon('PLAY', 18)}</span>` : ''}
+            ${hide ? `<span class="news-spoiler">${icon('EYE_OFF', 18)}<span>${t('spoiler_short')}</span></span>` : ''}
+        </span>`}
     </div>`;
 }
 
+/**
+ * The item's video: a YouTube id, or a video file of the outlet itself (Мир фантастики uploads
+ * its trailers as MP4). Only https files count.
+ */
+function videoOf(item) {
+    const video = item.video;
+    if (typeof video?.youtubeId === 'string' && /^[\w-]{11}$/.test(video.youtubeId)) return { youtubeId: video.youtubeId };
+    if (typeof video?.file === 'string' && /^https:\/\/[^\s"'<>]+\.(?:mp4|webm)(?:[?#][^\s"'<>]*)?$/i.test(video.file)) return { file: video.file };
+    return null;
+}
+
 function hero(item) {
-    if (state.settings.view.expandFirst === 'text' && !item.video?.youtubeId) return '';
+    const video = videoOf(item);
+    if (state.settings.view.expandFirst === 'text' && !video) return '';
     const pic = picture(item, 'large');
-    const videoId = item.video?.youtubeId;
-    if (videoId && state.playing.has(item.id) && typeof PlayerConfig !== 'undefined') {
-        return `<div class="news-hero news-hero--video"><iframe src="${esc(PlayerConfig.buildYouTubePlayerUrl(videoId))}" title="${esc(t('trailer'))}" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
+    const isTrailer = (item.types || []).includes('trailer') || Boolean(sourceOf(item.displaySourceId).channelId);
+    const label = t(isTrailer ? 'trailer' : 'video');
+    if (video && state.playing.has(item.id)) {
+        if (video.file) {
+            return `<div class="news-hero news-hero--video"><video src="${esc(video.file)}"${pic.kind === 'none' ? '' : ` poster="${esc(pic.src)}"`} controls autoplay playsinline preload="metadata" aria-label="${esc(label)}"></video></div>`;
+        }
+        if (typeof PlayerConfig !== 'undefined') {
+            return `<div class="news-hero news-hero--video"><iframe src="${esc(PlayerConfig.buildYouTubePlayerUrl(video.youtubeId))}" title="${esc(label)}" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
+        }
     }
-    if (pic.kind === 'none') return '';
-    return `<div class="news-hero${videoId ? ' news-hero--video' : ''}">
-        <img src="${esc(pic.src)}" alt="" decoding="async">
-        ${videoId ? `<button type="button" class="news-play" data-action="play" data-id="${esc(item.id)}" aria-label="${esc(t('play_trailer'))}">${icon('PLAY', 32)}</button><span class="news-hero__caption">${t('trailer')}</span>` : ''}
+    if (pic.kind === 'none' && !video?.file) return '';
+    return `<div class="news-hero${video ? ' news-hero--video' : ''}">
+        ${pic.kind === 'none' ? '' : `<img src="${esc(pic.src)}" alt="" decoding="async">`}
+        ${video ? `<button type="button" class="news-play" data-action="play" data-id="${esc(item.id)}" aria-label="${esc(t(isTrailer ? 'play_trailer' : 'play_video'))}">${icon('PLAY', 32)}</button><span class="news-hero__caption">${label}</span>` : ''}
         ${pic.kind === 'tmdb' ? `<span class="news-hero__caption">${esc(t('tmdb_caption', { title: titleName(firstTitle(item)) }))}</span>` : ''}
     </div>`;
 }
@@ -435,18 +479,17 @@ function expanded(item) {
     const isTranslated = Boolean(translated);
     return `<div class="news-open">
         <div class="news-open__top">
-            ${tags(item)}
+            ${meta(item, { unreadMark: false })}
             <span class="news-open__tools">${menu(item)}<button type="button" class="btn btn-ghost btn-sm" data-action="collapse" data-id="${esc(item.id)}" aria-expanded="true">${icon('CHEVRON_UP')}${t('collapse_item')}</button></span>
         </div>
         <h3 class="news-open__title">${headline(item)}</h3>
         ${isTranslated ? `<p class="news-translated">${t(`translated_note_${translated.from}`)}</p>` : ''}
-        ${meta(item, false)}
         ${hero(item)}
         <div class="news-open__text" lang="${translated?.body || (!paragraphs && translated?.summary) ? translated.to : itemLang(item)}">
             ${paragraphs ? paragraphs.map(paragraph => `<p>${esc(paragraph)}</p>`).join('') : fallback ? `<p>${esc(fallback)}</p>` : ''}
             ${loadingBody ? '<span class="app-loader app-loader--inline" role="status"><span class="app-loader__indicator" aria-hidden="true"></span></span>' : ''}
         </div>
-        <p class="news-open__src">${esc(paragraphs ? t('text_from_rss', { source: source.name }) : t('summary_only'))}</p>
+        ${loadingBody ? '' : `<p class="news-open__src">${esc(paragraphs ? t('text_from_rss', { source: source.name }) : fallback ? t('summary_only') : t('headline_only'))}</p>`}
         ${also.length ? `<div class="news-outlets">
             <div class="news-outlets__head">${plural('outlets_head', also.length)}</div>
             ${also.map(entry => `<a href="${esc(entry.url)}" target="_blank" rel="noopener noreferrer">${sourceMark(entry.sourceId)}<span>${esc(sourceOf(entry.sourceId).name)}${langLabel(entryLang(entry))}</span><small>${esc(timeAgo(entry.publishedAt))}</small>${icon('EXTERNAL')}</a>`).join('')}
@@ -454,15 +497,16 @@ function expanded(item) {
         ${film(item)}
         <div class="news-actions">
             ${canTranslate ? `<button type="button" class="btn btn-secondary btn-sm${busy ? ' btn--pending' : ''}" data-action="translate" data-id="${esc(item.id)}" aria-pressed="${isTranslated}"${busy ? ' disabled aria-busy="true"' : ''}>${icon('GLOBE')}${isTranslated ? t('original') : t('translate')}</button>` : ''}
-            <a href="${esc(item.displayUrl)}" class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer">${icon('EXTERNAL')}${item.video?.youtubeId ? t('open_youtube') : t('open_site')}</a>
+            <a href="${esc(item.displayUrl)}" class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer">${icon('EXTERNAL')}${/^https:\/\/(?:www\.)?youtube\.com\//.test(item.displayUrl || '') ? t('open_youtube') : t('open_site')}</a>
         </div>
     </div>`;
 }
 
 function itemHtml(item) {
     const open = state.open.has(item.id);
-    const noPicture = picture(item, 'small').kind === 'none';
-    return `<article class="news-item${noPicture ? ' news-item--noimg' : ''}" data-key="${esc(item.id)}" data-open="${open}" data-read="${state.read.has(item.id)}"${state.current === item.id ? ' data-current="true"' : ''}${spoilerHidden(item) && !open ? ' data-spoiler="hidden"' : ''}${state.menu === item.id ? ' data-menu-open="true"' : ''}>
+    const noPicture = thumbOf(item).kind === 'none';
+    // data-no-frost: the New Year frost stays off the cards, whose whole width is text.
+    return `<article class="news-item${noPicture ? ' news-item--noimg' : ''}" data-no-frost data-key="${esc(item.id)}" data-open="${open}" data-read="${state.read.has(item.id)}"${state.current === item.id ? ' data-current="true"' : ''}${spoilerHidden(item) && !open ? ' data-spoiler="hidden"' : ''}${state.menu === item.id ? ' data-menu-open="true"' : ''}>
         ${open ? expanded(item) : collapsed(item)}
     </article>`;
 }
@@ -479,6 +523,8 @@ function renderItem(id) {
     if (hadFocus) document.querySelector(`.news-item[data-key="${CSS.escape(id)}"] [data-action="${hadFocus}"]`)?.focus({ preventScroll: true });
     observeRead();
 }
+
+// ----- drawing the feed -----
 
 function resumeHtml(newer) {
     return `<div class="news-resume" role="separator" aria-label="${esc(t('resume'))}">
@@ -499,8 +545,8 @@ function topHtml(visible) {
                 : `<span class="news-top__note">${t('top_note')}</span>`}
             <button type="button" class="btn btn-ghost btn-sm news-top__fold" data-action="top-fold" aria-expanded="${!folded}" aria-controls="newsTopList">${icon(folded ? 'CHEVRON_DOWN' : 'CHEVRON_UP')}${folded ? t('expand') : t('collapse')}</button>
         </div>
-        <ul class="news-top__list" id="newsTopList"${folded ? ' hidden' : ''}>${items.map(item => `<li><button type="button" class="news-top__link" data-action="goto" data-id="${esc(item.id)}">${esc(name(item))}</button>
-            <span class="news-top__meta">${esc(plural('outlets', item.visibleOutletCount))} · ${esc(timeAgo(itemTime(item)))}</span></li>`).join('')}</ul>
+        <ol class="news-top__list" id="newsTopList"${folded ? ' hidden' : ''}>${items.map(item => `<li><button type="button" class="news-top__link" data-action="goto" data-id="${esc(item.id)}">${esc(name(item))}</button>
+            <span class="news-top__meta">${esc(plural('outlets', item.visibleOutletCount))} · ${esc(timeAgo(itemTime(item)))}</span></li>`).join('')}</ol>
     </section>`;
 }
 
@@ -521,39 +567,80 @@ function stateCard(kind, iconName, title, text, actions = '') {
     </div>`;
 }
 
-function renderHead(baseVisible) {
+/** Puts focus back on the control a repaint replaced (the same data-* key). */
+function keepFocus(container, paint) {
+    const active = container.contains(document.activeElement) ? document.activeElement : null;
+    const key = active && ['data-category', 'data-type', 'data-source', 'data-view-key', 'data-view-summary', 'data-action']
+        .map(name => (active.hasAttribute(name) ? `[${name}="${CSS.escape(active.getAttribute(name))}"]` : ''))
+        .join('');
+    const value = active?.dataset.value ? `[data-value="${CSS.escape(active.dataset.value)}"]` : '';
+    paint();
+    if (key) container.querySelector(`${key}${value}`)?.focus({ preventScroll: true });
+}
+
+function renderSubtitle(baseVisible) {
     const subtitle = document.getElementById('newsSubtitle');
     const fresh = Service.countNewItems(baseVisible, state.previousVisit);
     const updated = Number(state.head?.updatedAtMs) || 0;
-    subtitle.innerHTML = `${fresh ? `<strong>${esc(plural('new_count', fresh))}</strong>` : esc(t('no_new'))}${updated ? ` · ${esc(t('updated', { time: clockTime(updated) }))}` : ''}`;
+    subtitle.innerHTML = `${fresh ? `<strong>${esc(plural('new_count', fresh))}</strong> ${esc(t('new_since'))}` : esc(t('no_new'))}${updated ? ` · ${esc(t('updated', { time: clockTime(updated) }))}` : ''}`;
+}
 
-    // Category chips, «Типы ▾», «Только моё» with counts over the loaded days.
+/** Left column: sections with counts, «Только моё», the sources with their switches. */
+function renderSide(baseVisible) {
+    const side = document.getElementById('newsSide');
     const counts = { all: baseVisible.length, movie: 0, tv: 0, anime: 0 };
     for (const item of baseVisible) if (item.category in counts) counts[item.category] += 1;
     const mineCount = baseVisible.filter(item => item.isMine).length;
+
+    // Every outlet in a language that is on, by how much it wrote in the loaded days.
+    const written = new Map();
+    for (const item of allItems()) written.set(item.sourceId, (written.get(item.sourceId) || 0) + 1);
+    const sources = (state.head?.sources || [])
+        .filter(source => state.settings.languages[knownLang(source.lang) || 'en'] !== false)
+        .map(source => ({ ...source, count: written.get(source.id) || 0, on: state.settings.sources[source.id] !== false }))
+        .sort((a, b) => b.count - a.count || String(a.name).localeCompare(String(b.name)));
+    const shown = state.sourcesOpen ? sources : sources.slice(0, SOURCES_SHOWN);
+    const more = sources.length - SOURCES_SHOWN;
+
+    keepFocus(side, () => {
+        side.innerHTML = `<div class="news-side__group" id="newsCategories" role="group" aria-label="${esc(t('category'))}">
+            ${['all', 'movie', 'tv', 'anime'].map(category => `<button type="button" class="news-side__item" data-action="category" data-category="${category}" aria-pressed="${state.quick.category === category}">
+                <span>${esc(t(`cat_${category}`))}</span><span class="news-count">${counts[category]}</span></button>`).join('')}
+        </div>
+        <button type="button" class="news-side__item news-mine" data-action="mine" aria-pressed="${state.quick.mineOnly}" title="${esc(t('mine_hint'))}"${state.uid ? '' : ' disabled'}>
+            <span class="news-check" aria-hidden="true">${icon('CHECK', 12)}</span><span>${esc(t('mine_only'))}</span><span class="news-count">${mineCount}</span>
+        </button>
+        ${sources.length ? `<section class="news-side__sources" aria-labelledby="newsSourcesTitle">
+            <h2 class="news-side__title" id="newsSourcesTitle">${esc(t('sources_head'))}</h2>
+            <div class="news-side__list">
+                ${shown.map(source => `<label class="news-src" data-off="${!source.on}">
+                    <input type="checkbox" data-source="${esc(source.id)}"${source.on ? ' checked' : ''}>
+                    <span class="news-check" aria-hidden="true">${icon('CHECK', 12)}</span>
+                    ${sourceMark(source.id)}<span class="news-src__name">${esc(source.name)}</span><span class="news-count">${source.count}</span>
+                </label>`).join('')}
+            </div>
+            ${more > 0 ? `<button type="button" class="news-linkbtn news-side__more" data-action="sources-more" aria-expanded="${state.sourcesOpen}">${esc(state.sourcesOpen ? t('sources_less') : t('sources_more', { n: more }))}</button>` : ''}
+            <button type="button" class="news-linkbtn news-side__all" data-action="settings">${esc(t('sources_all'))}${icon('CHEVRON_RIGHT', 14)}</button>
+        </section>` : ''}`;
+    });
+}
+
+/** Story types: «Все типы» and one chip per type that has news (or is chosen). */
+function renderTypes(baseVisible) {
+    const row = document.getElementById('newsTypes');
     const typeCounts = Object.fromEntries(QUICK_TYPES.map(type => [type, baseVisible.filter(item => (item.types || []).some(entry => entry === type || (type === 'renewal' && entry === 'cancellation'))).length]));
-    const chosen = state.quick.types.size;
-    document.getElementById('newsCategories').innerHTML = ['all', 'movie', 'tv', 'anime'].map(category =>
-        `<button type="button" class="filter-choice" data-action="category" data-category="${category}" aria-pressed="${state.quick.category === category}">${t(`cat_${category}`)} <span class="news-count">${counts[category]}</span></button>`).join('')
-        + `<span class="news-types">
-            <button type="button" class="filter-choice news-types__btn" id="newsTypesBtn" data-action="types" aria-expanded="${state.typesOpen}" aria-controls="newsTypesMenu" aria-pressed="${chosen > 0}" aria-label="${esc(chosen ? t('types_chosen', { n: chosen }) : t('types'))}">${t('types')}${chosen ? `<span class="news-types__n">${chosen}</span>` : ''}${icon('CHEVRON_DOWN')}</button>
-            <span class="news-types__menu popover-surface" id="newsTypesMenu" role="group" aria-label="${esc(t('types_list'))}"${state.typesOpen ? '' : ' hidden'}>
-                ${QUICK_TYPES.map(type => `<button type="button" class="news-types__item" data-action="type" data-type="${type}" aria-pressed="${state.quick.types.has(type)}">
-                    <span class="news-mine__box">${icon('CHECK', 12)}</span>${icon(TYPE_ICON[type])}<span>${t(`type_${type}`)}</span><span class="news-count">${typeCounts[type]}</span></button>`).join('')}
-                <span class="news-types__foot"><button type="button" class="news-linkbtn" data-action="types-clear"${chosen ? '' : ' disabled'}>${t('types_reset')}</button><button type="button" class="btn btn-secondary btn-sm" data-action="types-done">${t('types_done')}</button></span>
-            </span>
-        </span>
-        <span class="news-filters__spacer"></span>
-        <button type="button" class="filter-choice news-mine" data-action="mine" aria-pressed="${state.quick.mineOnly}" title="${esc(t('mine_hint'))}"${state.uid ? '' : ' disabled'}>
-            <span class="news-mine__box">${icon('CHECK', 12)}</span>${t('mine_only')} <span class="news-count">${mineCount}</span>
-        </button>`;
+    const types = QUICK_TYPES.filter(type => typeCounts[type] > 0 || state.quick.types.has(type));
+    keepFocus(row, () => {
+        row.innerHTML = types.length ? `<button type="button" class="news-type" data-action="types-clear" aria-pressed="${state.quick.types.size === 0}">${esc(t('types_all'))}</button>
+            ${types.map(type => `<button type="button" class="news-type" data-action="type" data-type="${type}" aria-pressed="${state.quick.types.has(type)}">${esc(t(`type_${type}`))}<span class="news-count">${typeCounts[type]}</span></button>`).join('')}` : '';
+    });
 }
 
 function renderQuietLine(baseResult, shown) {
     const line = document.getElementById('newsActive');
     if (quickActive()) {
-        const chips = [...state.quick.types].map(type => `<button type="button" class="news-chip" data-action="untype" data-type="${type}" aria-label="${esc(t('remove_type', { type: t(`type_${type}`) }))}">${t(`type_${type}`)}${icon('CLOSE', 14)}</button>`).join('');
-        line.innerHTML = `${chips}<span>${esc(t('shown_of', { n: shown, total: baseResult.items.length }))}</span><button type="button" class="news-linkbtn" data-action="reset">${t('reset')}</button>`;
+        const query = state.quick.search.trim();
+        line.innerHTML = `<span>${esc(query ? t('found', { n: shown, query }) : t('shown_of', { n: shown, total: baseResult.items.length }))}</span><button type="button" class="news-linkbtn" data-action="reset">${t('reset')}</button>`;
         return;
     }
     const hidden = baseResult.hidden;
@@ -563,42 +650,67 @@ function renderQuietLine(baseResult, shown) {
         <span class="news-keys" aria-label="${esc(t('keys_label'))}"><kbd>J</kbd><kbd>K</kbd> ${t('keys_move')} · <kbd>O</kbd> ${t('keys_open')} · <kbd>M</kbd> ${t('keys_read')}</span>`;
 }
 
+/** «Вид»: text size, spacing, pictures and the teaser. Saved at once; the menu stays open. */
+function renderViewMenu() {
+    const menu = document.getElementById('newsViewMenu');
+    const view = state.settings.view;
+    keepFocus(menu, () => {
+        menu.innerHTML = `${VIEW_CHOICES.map(([key, values]) => `<div class="news-viewmenu__group">
+                <span class="news-viewmenu__label" id="newsView-${key}">${esc(t(`view_${key}`))}</span>
+                <div class="news-seg" role="group" aria-labelledby="newsView-${key}">${values.map(value => `<button type="button" data-action="view-set" data-view-key="${key}" data-value="${value}" aria-pressed="${view[key] === value}">${esc(t(`view_${key}_${value}`))}</button>`).join('')}</div>
+            </div>`).join('')}
+            <div class="news-viewmenu__row">
+                <span id="newsViewSummary">${esc(t('view_summary'))}</span>
+                <label class="toggle-switch"><input type="checkbox" role="switch" data-view-summary aria-labelledby="newsViewSummary"${view.summary ? ' checked' : ''}><span class="toggle-slider"></span></label>
+            </div>
+            ${view.images === 'top' ? `<p class="news-viewmenu__note">${esc(t('view_images_top_note'))}</p>` : ''}
+            <button type="button" class="news-linkbtn news-viewmenu__more" data-action="settings">${esc(t('view_more'))}${icon('CHEVRON_RIGHT', 14)}</button>`;
+    });
+}
+
+/** The page reads the view from the settings: text size and spacing are attributes for CSS. */
+function applyView() {
+    const page = document.getElementById('newsPage');
+    page.dataset.size = state.settings.view.textSize;
+    page.dataset.spacing = state.settings.view.spacing;
+    renderViewMenu();
+}
+
 function render() {
     const feed = document.getElementById('newsFeed');
     const scrollY = window.scrollY;
     feed.setAttribute('aria-busy', String(state.phase === 'loading'));
+    applyView();
     const stale = document.getElementById('newsStale');
     stale.hidden = !state.stale;
     if (state.stale) {
         stale.innerHTML = `${icon('WARNING')}<span>${esc(t('stale', { time: clockTime(service.headReadAt || Number(state.head?.updatedAtMs) || Date.now()) }))}</span><button type="button" class="btn btn-secondary btn-sm" data-action="retry">${t('retry')}</button>`;
     }
 
-    if (state.phase === 'loading') {
+    if (state.phase !== 'ready') {
+        renderSubtitle([]);
+        renderSide([]);
+        renderTypes([]);
         document.getElementById('newsActive').textContent = '';
+    }
+    if (state.phase === 'loading') {
         feed.innerHTML = `<div class="app-loader app-loader--skeleton" role="status">
             <p class="app-loader__label">${t('loading')}</p>
-            <div class="news-skeleton">${'<div class="news-skeleton__card"><span></span><div class="news-skeleton__lines"><span></span><span></span><span></span><span></span></div></div>'.repeat(4)}</div>
+            <div class="news-skeleton">${'<div class="news-skeleton__card"><div class="news-skeleton__lines"><span></span><span></span><span></span><span></span></div><span></span></div>'.repeat(4)}</div>
         </div>`;
-        renderHead([]);
         return;
     }
     if (state.phase === 'signed-out') {
-        renderHead([]);
-        document.getElementById('newsActive').textContent = '';
         feed.innerHTML = stateCard('empty', 'USER', t('signed_out_title'), t('signed_out_text'),
             `<button type="button" class="btn btn-primary" data-action="sign-in">${t('sign_in')}</button>`);
         return;
     }
     if (state.phase === 'collecting') {
-        renderHead([]);
-        document.getElementById('newsActive').textContent = '';
         feed.innerHTML = stateCard('empty', 'CLOCK', t('collecting_title'), t('collecting_text'),
             `<button type="button" class="btn btn-secondary" data-action="retry">${icon('REFRESH')}${t('retry')}</button>`);
         return;
     }
     if (state.phase === 'error') {
-        renderHead([]);
-        document.getElementById('newsActive').textContent = '';
         feed.innerHTML = stateCard('error', 'PLUG', t('error_title'), t('error_text'),
             `<button type="button" class="btn btn-primary" data-action="retry">${icon('REFRESH')}${t('retry')}</button>`);
         return;
@@ -607,15 +719,18 @@ function render() {
     const base = filtered({});
     const result = quickActive() ? filtered() : base;
     visibleById = new Map(result.items.map(item => [item.id, item]));
-    renderHead(base.items);
+    renderSubtitle(base.items);
+    renderSide(base.items);
+    renderTypes(base.items);
     renderQuietLine(base, result.items.length);
 
     if (!result.items.length) {
         const allHidden = !base.items.length && allItems().length > 0;
         const done = state.nextDay >= state.dayCount;
+        const searching = searchWords(state.quick.search).length > 0;
         feed.innerHTML = (allHidden
             ? stateCard('empty', 'FILTER', t('hidden_all_title'), t('hidden_all_text'), `<button type="button" class="btn btn-primary" data-action="settings">${t('change')}</button>`)
-            : stateCard('empty', 'FILTER', t('empty_title'), t('empty_text'),
+            : stateCard('empty', searching ? 'SEARCH' : 'FILTER', searching ? t('search_empty_title') : t('empty_title'), searching ? t('search_empty_text') : t('empty_text'),
                 `<button type="button" class="btn btn-primary" data-action="reset">${t('reset_filters')}</button>${state.quick.mineOnly ? `<button type="button" class="btn btn-secondary" data-action="mine">${t('not_only_mine')}</button>` : ''}`))
             + (done ? '' : loadMoreHtml());
         observeSentinel();
@@ -626,10 +741,9 @@ function render() {
     // «Вы остановились здесь»: before the first item the user could have seen on the last visit.
     const firstOld = state.previousVisit ? result.items.find(item => Date.parse(item.publishedAt) <= state.previousVisit) : null;
     const newer = firstOld ? result.items.filter(item => Date.parse(item.publishedAt) > state.previousVisit).length : 0;
-    const compact = state.view === 'compact';
     feed.innerHTML = topHtml(base.items) + groups.map(group => `<section class="news-day">
         <div class="news-day__head"><h2 class="news-day__title">${esc(dayTitle(group.day))}</h2><span class="news-day__count">${group.items.length}</span></div>
-        <div class="news-feed${compact ? ' news-feed--compact' : ''}">${group.items.map(item => (newer && firstOld?.id === item.id ? resumeHtml(newer) : '') + itemHtml(item)).join('')}</div>
+        <div class="news-feed">${group.items.map(item => (newer && firstOld?.id === item.id ? resumeHtml(newer) : '') + itemHtml(item)).join('')}</div>
     </section>`).join('') + loadMoreHtml();
     window.scrollTo(0, scrollY);
     observeSentinel();
@@ -661,6 +775,7 @@ function observeRead() {
             if (!entry.isIntersecting && entry.boundingClientRect.bottom < 0 && !state.read.has(id)) {
                 markRead(id);
                 entry.target.dataset.read = 'true';
+                entry.target.querySelector('.news-unread')?.remove();
             }
         }
     });
@@ -747,9 +862,9 @@ const SETTINGS_KEY = Service.STORAGE_KEYS.settings;
 const sameSettings = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 
 /**
- * Changes one thing in the saved settings (the item menu, the fold of «Главное»). Starts from
- * the newest stored copy, not this tab's, so a change made in Settings or the panel since this
- * tab read them is kept.
+ * Changes one thing in the saved settings («Вид», a source switch, the item menu, the fold of
+ * «Главное»). Starts from the newest stored copy, not this tab's, so a change made in Settings
+ * or the panel since this tab read them is kept.
  */
 async function updateSettings(mutate) {
     let latest = state.settings;
@@ -760,6 +875,7 @@ async function updateSettings(mutate) {
     const next = structuredClone(latest);
     mutate(next);
     applySettings(Service.normalizeNewsSettings(next));
+    panel.pane?.applyExternal(state.settings);
     try {
         await Service.saveSettings(state.settings, { uid: state.uid, db: firebaseManager?.db || null });
     } catch (error) {
@@ -767,12 +883,12 @@ async function updateSettings(mutate) {
     }
 }
 
-/** New settings for the feed: from the panel, another tab or Settings. The view switch keeps its place. */
+/** New settings for the feed: from «Вид», the panel, another tab or Settings. */
 function applySettings(next) {
     if (sameSettings(next, state.settings)) return;
     state.settings = next;
     state.topCollapsed = next.topCollapsed;
-    if (state.phase === 'ready' || state.phase === 'empty') render();
+    if (state.phase === 'ready' || state.phase === 'empty') render(); else applyView();
 }
 
 // ----- the settings panel -----
@@ -782,8 +898,9 @@ const panel = { dialog: null, pane: null, opener: null };
 function openPanel(opener) {
     const dialog = document.getElementById('newsSettingsPanel');
     if (!dialog || dialog.open) return;
+    document.getElementById('newsViewMenu')?.hidePopover?.();
     panel.dialog = dialog;
-    panel.opener = opener || document.getElementById('newsOpenSettings');
+    panel.opener = opener?.isConnected && !opener.closest('[popover]') ? opener : document.getElementById('newsOpenSettings');
     if (!panel.pane) {
         panel.pane = new NewsSettingsPane({
             root: document.getElementById('newsPanelPane'),
@@ -853,13 +970,15 @@ function toggleItem(id, { focus = true } = {}) {
     }
 }
 
-function closeMenus() {
+function closeMenu() {
     const hadMenu = state.menu;
-    const hadTypes = state.typesOpen;
     state.menu = '';
-    state.typesOpen = false;
     if (hadMenu) renderItem(hadMenu);
-    if (hadTypes) render();
+}
+
+function resetQuick() {
+    state.quick = { category: 'all', types: new Set(), mineOnly: false, search: '' };
+    document.getElementById('newsSearch').value = '';
 }
 
 async function handle(target, event) {
@@ -939,35 +1058,24 @@ async function handle(target, event) {
             await updateSettings(settings => { settings.topCollapsed = state.topCollapsed; });
             break;
         case 'category': state.quick.category = target.dataset.category; render(); break;
-        case 'types':
-            state.typesOpen = !state.typesOpen;
-            render();
-            document.getElementById('newsTypesBtn')?.focus();
-            break;
         case 'type': {
             const type = target.dataset.type;
             if (state.quick.types.has(type)) state.quick.types.delete(type); else state.quick.types.add(type);
             render();
-            document.querySelector(`.news-types__item[data-type="${type}"]`)?.focus();
             break;
         }
         case 'types-clear': state.quick.types.clear(); render(); break;
-        case 'types-done':
-            state.typesOpen = false;
-            render();
-            document.getElementById('newsTypesBtn')?.focus();
-            break;
-        case 'untype': state.quick.types.delete(target.dataset.type); render(); break;
         case 'mine': state.quick.mineOnly = !state.quick.mineOnly; render(); break;
+        case 'sources-more': state.sourcesOpen = !state.sourcesOpen; render(); break;
         case 'reset':
-            state.quick = { category: 'all', types: new Set(), mineOnly: false };
+            resetQuick();
             render();
             break;
-        case 'view':
-            state.view = target.dataset.view;
-            render();
-            renderViewSwitch();
+        case 'view-set': {
+            const { viewKey, value } = target.dataset;
+            await updateSettings(settings => { settings.view[viewKey] = value; });
             break;
+        }
         case 'mark-all':
             for (const item of visibleById.values()) markRead(item.id);
             render();
@@ -979,19 +1087,14 @@ async function handle(target, event) {
     }
 }
 
-function renderViewSwitch() {
-    document.querySelectorAll('#newsViewSwitch [data-view]').forEach(button => {
-        const view = button.dataset.view;
-        button.dataset.action = 'view';
-        button.setAttribute('aria-pressed', String(view === state.view));
-        const label = view === 'compact' ? t('view_compact') : t('view_images');
-        button.setAttribute('aria-label', label);
-        button.title = label;
-        button.innerHTML = icon(view === 'compact' ? 'LIST' : 'PICTURE');
-    });
-    const group = document.getElementById('newsViewSwitch');
-    group.removeAttribute('data-i18n');
-    group.setAttribute('aria-label', `${t('view_images')} / ${t('view_compact')}`);
+/** The head's buttons: their icons and words come from code (they follow the language). */
+function renderTools() {
+    const search = document.getElementById('newsSearch');
+    search.setAttribute('aria-label', t('search_placeholder'));
+    search.placeholder = t('search_placeholder');
+    document.getElementById('newsSearchIcon').innerHTML = icon('SEARCH');
+    const view = document.getElementById('newsViewBtn');
+    view.innerHTML = `${icon('GRID')}${esc(t('view_button'))}`;
     const markAll = document.getElementById('newsMarkAll');
     markAll.dataset.action = 'mark-all';
     markAll.innerHTML = `${icon('CHECK')}${esc(t('mark_all_read'))}`;
@@ -999,6 +1102,7 @@ function renderViewSwitch() {
     settings.dataset.action = 'settings';
     settings.innerHTML = icon('SLIDERS');
     settings.title = t('settings');
+    document.getElementById('newsViewMenu').setAttribute('aria-label', t('view_menu'));
     const close = document.getElementById('newsPanelClose');
     if (close) {
         close.innerHTML = icon('CLOSE');
@@ -1011,9 +1115,38 @@ function bindEvents() {
     const page = document.getElementById('newsPage');
     page.addEventListener('click', event => {
         const target = event.target.closest('[data-action]');
-        if (!event.target.closest('.news-menu, .news-types') && (state.menu || state.typesOpen) && target?.dataset.action !== 'menu' && target?.dataset.action !== 'types') closeMenus();
+        if (state.menu && !event.target.closest('.news-menu') && target?.dataset.action !== 'menu') closeMenu();
         if (!target || target.disabled) return;
         void handle(target, event);
+    });
+    // «Показывать анонс» in «Вид», and a source switch in the left column: saved at once.
+    page.addEventListener('change', event => {
+        if (event.target.matches('input[data-view-summary]')) {
+            const checked = event.target.checked;
+            void updateSettings(settings => { settings.view.summary = checked; });
+            return;
+        }
+        const input = event.target.closest('input[data-source]');
+        if (!input) return;
+        const id = input.dataset.source;
+        void updateSettings(settings => {
+            if (input.checked) delete settings.sources[id];
+            else settings.sources[id] = false;
+        });
+    });
+    // Search over the loaded days, as you type.
+    let typing = 0;
+    const search = document.getElementById('newsSearch');
+    search.addEventListener('input', () => {
+        clearTimeout(typing);
+        typing = setTimeout(() => {
+            state.quick.search = search.value;
+            if (state.phase === 'ready') render();
+        }, 150);
+    });
+    const viewButton = document.getElementById('newsViewBtn');
+    document.getElementById('newsViewMenu').addEventListener('toggle', event => {
+        viewButton.setAttribute('aria-expanded', String(event.newState === 'open'));
     });
     // A picture that fails to load falls back to the TMDB still, then to the no-picture row.
     page.addEventListener('error', event => {
@@ -1026,13 +1159,13 @@ function bindEvents() {
         if (id) renderItem(id);
     }, true);
     document.addEventListener('keydown', event => {
-        if (event.key === 'Escape' && (state.menu || state.typesOpen)) {
+        if (event.key === 'Escape' && state.menu) {
             const menuId = state.menu;
-            closeMenus();
-            (menuId ? document.querySelector(`.news-item[data-key="${CSS.escape(menuId)}"] [data-action="menu"]`) : document.getElementById('newsTypesBtn'))?.focus();
+            closeMenu();
+            document.querySelector(`.news-item[data-key="${CSS.escape(menuId)}"] [data-action="menu"]`)?.focus();
             return;
         }
-        if (document.getElementById('newsSettingsPanel')?.open) return;
+        if (document.getElementById('newsSettingsPanel')?.open || document.querySelector('#newsViewMenu:popover-open')) return;
         if (event.target.closest?.('input, textarea, select, [contenteditable="true"]') || event.ctrlKey || event.metaKey || event.altKey) return;
         const key = event.key.toLowerCase();
         if (!['j', 'k', 'o', 'm'].includes(key) || state.phase !== 'ready') return;
@@ -1077,7 +1210,7 @@ async function start() {
     i18n.translatePage();
     document.title = t('page_title');
     ensureNavigation();
-    renderViewSwitch();
+    renderTools();
     bindEvents();
     bindPanel();
     render();
@@ -1097,10 +1230,8 @@ async function start() {
         render();
     } else {
         state.settings = await Service.loadSettings({ uid: state.uid, db: firebaseManager?.db || null });
-        state.view = state.settings.view.density === 'compact' ? 'compact' : 'images';
         state.topCollapsed = state.settings.topCollapsed;
         state.quick.mineOnly = state.settings.mine.openWithMineOnly;
-        renderViewSwitch();
         void loadMine();
         await loadFeed();
     }
@@ -1111,7 +1242,7 @@ async function start() {
     });
     i18n.onLocaleChange?.(() => {
         document.title = t('page_title');
-        renderViewSwitch();
+        renderTools();
         render();
     });
 }

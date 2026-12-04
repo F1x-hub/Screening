@@ -435,8 +435,3 @@ export function createPieceGeometries() {
         return [type, geometry];
     }));
 }
-
-/** Height of each piece as drawn, for keeping tall pieces in frame. */
-export const PIECE_HEIGHTS = Object.freeze(Object.fromEntries(
-    Object.entries({ p: 0.57, n: 0.84, b: 0.91, r: 0.7, q: 1.07, k: 1.3 }).map(([type, height]) => [type, height * PIECE_SCALE])
-));

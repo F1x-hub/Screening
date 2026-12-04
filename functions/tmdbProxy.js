@@ -59,12 +59,20 @@ function createTmdbProxyHandler({
       return;
     }
 
-    const state = await keyPool.getActiveKeys();
-    const configuredKeys = Array.isArray(state?.keys) ? state.keys : [];
-    const legacyToken = state?.registeredCount === 0 ? String(getLegacySecretValue() || "").trim() : "";
-    const candidates = configuredKeys.length
-      ? configuredKeys
-      : legacyToken ? [{ keyId: null, value: legacyToken, legacy: true }] : [];
+    let candidates;
+    try {
+      const state = await keyPool.getActiveKeys();
+      const configuredKeys = Array.isArray(state?.keys) ? state.keys : [];
+      const legacyToken = state?.registeredCount === 0 ? String(getLegacySecretValue() || "").trim() : "";
+      candidates = configuredKeys.length
+        ? configuredKeys
+        : legacyToken ? [{ keyId: null, value: legacyToken, legacy: true }] : [];
+    } catch (error) {
+      // A failed registry or secret read must answer the client instead of rejecting the handler.
+      logger.error?.("[tmdbProxy] Credential load failed", { code: error?.code || null });
+      res.status(503).json({ error: "TMDB proxy is not configured" });
+      return;
+    }
 
     if (!candidates.length) {
       res.status(503).json({ error: "TMDB proxy is not configured" });
@@ -110,5 +118,4 @@ function createTmdbProxyHandler({
 
 module.exports = {
   createTmdbProxyHandler,
-  setTmdbCors,
 };

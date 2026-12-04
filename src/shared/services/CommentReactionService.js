@@ -271,10 +271,6 @@ class CommentReactionService {
         return normalizeReactionImageUrl(value);
     }
 
-    static getDefaultReactionConfig() {
-        return createDefaultReactionConfig();
-    }
-
     static createCustomReactionId() {
         const randomId = globalThis.crypto?.randomUUID?.()?.replace(/-/g, '').slice(0, 12)
             || Math.random().toString(36).slice(2, 14);
@@ -283,10 +279,6 @@ class CommentReactionService {
 
     getReactionTypes() {
         return this.reactionTypes;
-    }
-
-    getConfig() {
-        return this.config;
     }
 
     setConfig(config) {
