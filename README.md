@@ -518,6 +518,8 @@ keeps npm-compatible three-component semver metadata.
 
 ### Fixes
 
+- Home no longer crashes with «Ой, не удалось открыть страницу» (out of memory) when the New Year
+  tree is built on a page that has no width yet: its film garland used to loop forever.
 - An extension update that arrives while MediaPlayer or the update helper is being updated no
   longer fails with «Ошибка обновления» (`UPDATE_BLOCKED`). Settings and the popup say «Сейчас
   обновляется медиаплеер. Расширение обновится до версии N сразу после него», the extension checks

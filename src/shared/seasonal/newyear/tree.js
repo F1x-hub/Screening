@@ -142,6 +142,9 @@
     function filmSlices(L) {
         const out = [];
         const turns = 3.25, step = 3 * L.k;
+        /* A canvas with no width yet (a hidden or unlaid-out page) gives k = 0: no step, no garland.
+           Without this the loop below never advances and fills the tab's memory until it crashes. */
+        if (!(step > 0)) return out;
         let th = 0.35, u = 0;
         const total = turns * TAU;
         while (th < total) {
