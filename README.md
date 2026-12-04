@@ -534,6 +534,9 @@ keeps npm-compatible three-component semver metadata.
 
 ### Fixes
 
+- Home: a failed read no longer leaves «0 оценок» and an empty «Выбор сообщества» for
+  the whole cache lifetime; a failed or empty answer is not stored, and the last good
+  copy is shown instead.
 - Speed, New Year season: the aurora is now painted in a worker
   (`src/shared/seasonal/newyear/aurora.js`, on a canvas handed over with
   `transferControlToOffscreen`) instead of on the page's own thread, where it recomputed

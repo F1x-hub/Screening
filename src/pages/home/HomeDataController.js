@@ -416,7 +416,15 @@ class HomeDataController {
         }
 
         if (!this.profileService?.getRatingsStatistics) return cached?.stats || null;
-        const stats = await this.profileService.getRatingsStatistics(uid);
+        // A failed read must not be stored as zero ratings: it would show
+        // «0 оценок» until the copy expires. Fall back to the last good copy.
+        let stats;
+        try {
+            stats = await this.profileService.getRatingsStatistics(uid, { throwOnError: true });
+        } catch (error) {
+            if (cached?.stats) return cached.stats;
+            throw error;
+        }
         const compact = {
             totalRatings: Number(stats?.totalRatings) || 0,
             averageRating: Number(stats?.averageRating) || 0
@@ -473,6 +481,7 @@ class HomeDataController {
             if (result.status !== 'fulfilled') return [];
             return Array.isArray(result.value) ? result.value : (result.value?.movies || []);
         };
+        const anyFailed = topAverageRes.status === 'rejected' || mostRatedRes.status === 'rejected';
         if (topAverageRes.status === 'rejected' && mostRatedRes.status === 'rejected') {
             return cached?.movies || [];
         }
@@ -482,6 +491,11 @@ class HomeDataController {
             if (movie?.id && !communityById.has(movie.id)) communityById.set(movie.id, movie);
         });
         const top = this.rankCommunityTop([...communityById.values()]);
+        // A partial or empty answer is shown but not stored, so one bad read does
+        // not leave «Пока нет оцененных фильмов» on Home for the whole TTL.
+        if (anyFailed || top.length === 0) {
+            return top.length ? top : (cached?.movies || []);
+        }
         // Firestore Timestamps and other class instances become plain data.
         const storable = JSON.parse(JSON.stringify(top));
         await this.writeStorage(HOME_COMMUNITY_CACHE_KEY, { timestamp: Date.now(), movies: storable });

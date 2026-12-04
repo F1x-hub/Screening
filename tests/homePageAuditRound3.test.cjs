@@ -144,6 +144,38 @@ async function run() {
     await controller.getCommunityTop();
     assert.equal(poolReads, 4, 'expired community cache is refreshed');
 
+    // A failed or empty read is not stored over good data: one bad answer used
+    // to leave zero ratings and an empty community block for the whole TTL.
+    const failSandbox = { console, chrome: { storage: { local: createStorage() } }, window: {}, JSON };
+    failSandbox.window = failSandbox;
+    const FailController = loadClassicScript('src/pages/home/HomeDataController.js', 'HomeDataController', failSandbox);
+    let poolsFail = true;
+    let statsFail = false;
+    const failing = new FailController({
+        getMovieCacheService: () => ({
+            getMoviesByAvgRating: async () => { if (poolsFail) throw new Error('offline'); return { movies: [{ id: 'a', avgRating: 9, ratingsCount: 30 }] }; },
+            getMostRatedMovies: async () => []
+        }),
+        getHomeCacheService: () => ({}),
+        getKinopoiskService: () => ({})
+    });
+    assert.deepEqual(Array.from(await failing.getCommunityTop()), []);
+    assert.equal(failSandbox.chrome.storage.local.store.home_community_top_v1, undefined, 'a failed pool read is not cached');
+    poolsFail = false;
+    assert.deepEqual(Array.from(await failing.getCommunityTop(), movie => movie.id), ['a'], 'the next visit reads again');
+    failing.profileService = {
+        getRatingsStatistics: async (uid, options) => {
+            assert.equal(options?.throwOnError, true, 'Home asks for an error instead of zeros');
+            if (statsFail) throw new Error('offline');
+            return { totalRatings: 337, averageRating: 6.8 };
+        }
+    };
+    assert.equal((await failing.getRatingStatistics('u1')).totalRatings, 337);
+    failSandbox.chrome.storage.local.store.home_rating_stats_v1_u1.timestamp = 0;
+    statsFail = true;
+    assert.equal((await failing.getRatingStatistics('u1')).totalRatings, 337, 'a failed read keeps the last good copy');
+    assert.equal(failSandbox.chrome.storage.local.store.home_rating_stats_v1_u1.stats.totalRatings, 337);
+
     // MovieCard: English mode never shows CJK original titles.
     const movieCard = read('src/shared/components/MovieCard.js');
     assert.match(movieCard, /const englishTitle = isEnglish && !movie\.isTmdbOnly/);
