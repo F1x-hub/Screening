@@ -130,19 +130,13 @@ records what was finished.
 In the owner's order (2026-11-26). Each needs a mock-up and the owner's go-ahead before
 it is built.
 
-1. **Year in review.** A full-screen story the user pages through: hours watched,
-   favourite genre, actor and director, the film of the year, the most unexpected score,
-   the friend with the closest taste, marathon winners. It ends with a card the user can
-   save as a picture. Most numbers are already counted for the profile: `ProfileInsights`
-   (genres, decades, people, hours), the activity calendar and `marathonHistory`. When it
-   opens, and for which period, is still the owner's call.
-2. **Picking a film by swiping, for the company.** Everyone in a room sees the same posters
+1. **Picking a film by swiping, for the company.** Everyone in a room sees the same posters
    and swipes yes or no; a film everyone liked shows as a match. Candidates can come from
    the Random pool or the members' watchlists. Watch rooms already keep shared room state.
-3. **Reactions on the timeline.** In a watch room or on Live, reactions are tied to the
+2. **Reactions on the timeline.** In a watch room or on Live, reactions are tied to the
    moment of the film; a later viewing shows above the seek bar where the company laughed
    or jumped. Needs a decision on where reactions are stored and how long.
-4. **Box office page: what is left.** The page is built (2026-11-28): `src/pages/box-office/`,
+3. **Box office page: what is left.** The page is built (2026-11-28): `src/pages/box-office/`,
    a «Прокат» section in the top bar, data from `BoxOfficeService` (The Numbers chart pages).
    Not done from the approved mock-up (`docs/mockups/box-office.html`):
    - hiding the Home «Сейчас в кино» row: Home has no section settings yet;
@@ -153,7 +147,7 @@ it is built.
      («Godzilla Minus Zero», «Ramayana»): they show without poster or link rather than risk
      a wrong one.
    The navigation the owner chose (2026-11-28) is «Микс» in `docs/mockups/navbar.html`.
-5. **Achievements for the games.** Asked for on 2026-11-30. Games on the games page
+4. **Achievements for the games.** Asked for on 2026-11-30. Games on the games page
    (`src/pages/games/`: Tetris, Snake, 2048, Salvo, Battleship, chess, the movie quiz,
    word guess and the rest) earn achievements like the film ones: games won, a level or
    score reached, a series of wins, every game tried. Today the catalog

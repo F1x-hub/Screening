@@ -481,6 +481,17 @@ keeps npm-compatible three-component semver metadata.
 
 ### Features
 
+- Year in review («Сеанс года») on your own profile: a full-screen story of up to 15 pages
+  (hours with hours a week, the average film and a month-by-month chart, rhythm, genre, actor and director, a guess about the title
+  you and other viewers disagreed on most, your score against theirs, film of the year,
+  countries, marathon, viewer type with the posters that earned it, closing credits; no page
+  ends in a blank half) that ends in a card saved as a 1080×1920 PNG or copied as an image.
+  It opens from a banner on «Обзор» and an account-menu item from 24 December to 31 January,
+  and from «Статистика» all year for the last finished year. Scores are compared only with the
+  extension's own viewers. The hours percentile and «ваш человек в зале» come from
+  `yearReviews/{year}`, written by the new scheduled Cloud Function `buildYearReviewAudience`
+  (approved viewers only; a viewer reads only their own match), so the client never downloads
+  other users' data.
 - Bookmarks rebuilt. «Продолжить» opens the last four titles in «Смотрю» on the right
   episode (the next one after a finished episode, 1×01 when nothing was played), with «N новых
   серий» from the calendar. The sidebar became status tabs with counts plus a «Коллекции» tab with
@@ -530,6 +541,17 @@ keeps npm-compatible three-component semver metadata.
   minutes before the end. Frames are read at 128×72, the playing search lets one second without a
   line pass, and the background search checks a frame without text again 5 s later. Credits the
   older search had kept are dropped and found again.
+
+### Docs
+
+- Add a clickable mock-up of the year in review, «Сеанс года»,
+  `docs/mockups/year-in-review.html`: a profile banner that opens it and a fifteen-page story
+  on real TMDB posters whose pages alternate the two poles (time, rhythm, genre, people, a
+  guess, you against the room, your temper, film of the year, countries, the closest friend,
+  marathons, viewer type, credits) and ends with a card to save as a picture. «The room» is
+  the extension's own viewers: a title's average without you comes from its `ratingsSum` and
+  `ratingsCount`. Nothing is built yet; it waits for the owner's go-ahead. Served over HTTP
+  from the repository root.
 
 </details>
 

@@ -22,6 +22,7 @@
     <link rel="stylesheet" href="../../shared/styles/achievements.css">
     <link rel="stylesheet" href="../../shared/styles/cat-den.css">
     <link rel="stylesheet" href="../../shared/styles/report-widget.css">
+    <link rel="stylesheet" href="../../shared/styles/year-review.css">
     
     <!-- Firebase -->
     <script src="../../../libs/firebase-app-compat.js"></script>
@@ -141,6 +142,8 @@
             </div>
 
             <div class="profile-tab-panel" id="profileTabOverview" role="tabpanel" aria-labelledby="profileTabOverviewBtn">
+            <!-- Year in review: own profile, 24 December – 31 January (YearReviewView.js) -->
+            <section class="year-banner" id="yearReviewBanner" hidden></section>
             <!-- The owner has no ratings yet: one step instead of empty sections -->
             <section class="profile-start" id="profileStart" hidden>
                 <h2 class="section-title" data-i18n="profile.start.title">Rate your first movie</h2>
@@ -220,6 +223,8 @@
             </div>
 
             <div class="profile-tab-panel" id="profileTabStatistics" role="tabpanel" aria-labelledby="profileTabStatisticsBtn" hidden>
+                <!-- The last reviewable year, own profile only -->
+                <div class="year-link" id="yearReviewLink" hidden></div>
                 <div class="profile-insights" id="profileInsights"></div>
             </div>
 

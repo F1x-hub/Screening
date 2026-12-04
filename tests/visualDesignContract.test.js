@@ -18,6 +18,8 @@ const files = {
     news: 'src/pages/news/news.css',
     // Salvo's page chrome (zalp.js draws the game scene itself).
     zalp: 'src/pages/zalp/zalp.css',
+    // «Сеанс года»: the year in review; colour only from posters and photos, neutral share-card grounds.
+    yearReview: 'src/shared/styles/year-review.css',
 };
 
 const migrationGuardFiles = {
@@ -161,6 +163,7 @@ assertOnlyApprovedHexes(files.catalog, false);
 // The Downloads page takes every colour from the semantic tokens.
 assertOnlyApprovedHexes(files.downloads, false);
 assertOnlyApprovedHexes(files.news, false);
+assertOnlyApprovedHexes(files.yearReview, false);
 
 const theme = read(files.theme);
 assert.match(theme, /--theme-accent:\s*#f4f4f5;/);
@@ -332,7 +335,8 @@ const ROUND_AVATARS = {
     'src/shared/styles/popup.css': ['.popup-page .avatar-btn', '.popup-page .rating-author-avatar', '.popup-page .user-avatar, .popup-page .avatar-fallback'],
     // The avatar, its preview and its crop frame.
     'src/shared/styles/profile.css': ['.cropper-selection', '.photo-preview', '.photo-preview .preview-overlay', '.profile-photo'],
-    'src/shared/styles/ratings.css': ['.movies-grid .mc-rater-avatar']
+    'src/shared/styles/ratings.css': ['.movies-grid .mc-rater-avatar'],
+    'src/shared/styles/year-review.css': ['.yr-avatar']
 };
 const ROUND_OBJECTS = {
     'src/pages/battleship/battleship.css': ['.bs-cell.is-pending::after', '.bs-cell[data-mark="miss"]::after, .bs-cell[data-mark="clear"]::after', '.bs-radar', '.bs-radar span', '.bs-side--enemy .bs-board.is-interactive .bs-cell.is-target:hover::after'],

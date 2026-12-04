@@ -463,6 +463,11 @@ class Navigation {
                                     <span class="nav-dropdown-icon">${this.icon('USER')}</span>
                                     <span data-i18n="navbar.view_profile">View Profile</span>
                                 </a>
+                                <!-- «Итоги года»: from 24 December to 31 January (yearReviewWindow.js) -->
+                                <a href="${this.getPageUrl('profile')}?yearReview=open" class="nav-dropdown-item" id="navDropdownYearReview" style="display: none;">
+                                    <span class="nav-dropdown-icon">${this.icon('FILM')}</span>
+                                    <span id="navYearReviewLabel"></span>
+                                </a>
                                 <a href="${this.getPageUrl('settings')}" class="nav-dropdown-item" id="navDropdownSettingsPage">
                                     <span class="nav-dropdown-icon">${this.icon('SETTINGS')}</span>
                                     <span data-i18n="navbar.settings">Settings</span>
@@ -657,6 +662,22 @@ class Navigation {
         });
     }
 
+    /** «Итоги YYYY» in the account menu while the year in review is offered. */
+    async showYearReviewEntry() {
+        const item = document.getElementById('navDropdownYearReview');
+        if (!item) return;
+        try {
+            const { reviewNow, windowYear } = await import('../utils/yearReviewWindow.js');
+            const year = windowYear(reviewNow());
+            if (year === null) return;
+            const label = this.i18n?.get('navbar.year_review');
+            document.getElementById('navYearReviewLabel').textContent = (label && label !== 'navbar.year_review' ? label : 'Итоги {year}').replace('{year}', year);
+            item.style.display = 'flex';
+        } catch (error) {
+            console.warn('Navigation: year in review entry unavailable', error);
+        }
+    }
+
     setupUserDropdown() {
         const userTrigger = document.getElementById('navUserTrigger');
         const userDropdown = document.getElementById('navUserDropdown');
@@ -687,6 +708,8 @@ class Navigation {
                     userTrigger.setAttribute('aria-expanded', 'true');
                 }
             });
+
+            this.showYearReviewEntry();
 
             // Settings dropdown item (View Profile)
             if (dropdownSettings) {

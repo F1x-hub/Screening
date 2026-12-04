@@ -1,5 +1,6 @@
 import { i18n } from '../../shared/i18n/I18n.js';
 import { ProfileInsightsView } from './ProfileInsightsView.js';
+import { YearReviewView } from './YearReviewView.js';
 import { renderShowcase, SYNC_INTERVAL_MS } from '../../shared/achievements/AchievementShowcase.js';
 import { AchievementService } from '../../shared/achievements/AchievementService.js';
 import { AchievementsView } from '../../shared/achievements/AchievementsView.js';
@@ -143,6 +144,13 @@ class ProfilePageManager {
             movieUrl: movieId => chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?movieId=${encodeURIComponent(movieId)}`),
             onPinnedChange: pinned => this.savePinnedMovies(pinned),
             onWatchTime: watch => this.displayWatchTime(watch)
+        });
+        this.yearReview = new YearReviewView({
+            i18n,
+            escape: value => Utils.escapeHtml(value),
+            safeImageUrl,
+            movieUrl: movieId => chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?movieId=${encodeURIComponent(movieId)}`),
+            insights: this.insightsView
         });
 
         this.init();
@@ -646,6 +654,14 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
                 this.loadRecentRatings(targetUserId),
                 this.viewingOtherUser ? Promise.resolve() : this.loadPersonalDashboard(targetUserId),
                 this.insightsView?.load({ targetUid: targetUserId, viewerUid: this.currentUser.uid, isOther: this.viewingOtherUser, displayName: this.displayName }),
+                this.yearReview?.load({
+                    isOwn: !this.viewingOtherUser,
+                    uid: targetUserId,
+                    profile: this.userProfile,
+                    db: firebaseManager.db,
+                    profileService: this.profileService,
+                    userService: this.userService
+                }),
                 this.viewingOtherUser ? Promise.resolve() : this.syncAchievements(targetUserId, loadId)
             ]);
             if (loadId !== this.profileLoadId) return;

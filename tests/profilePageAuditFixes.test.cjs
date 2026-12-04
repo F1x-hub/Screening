@@ -107,6 +107,7 @@ const context = vm.createContext({
 const scriptSource = pageSource
     .replace(/^import \{ i18n \} from .*$/m, '')
     .replace(/^import \{ ProfileInsightsView \} from .*$/m, 'class ProfileInsightsView {}')
+    .replace(/^import \{ YearReviewView \} from .*$/m, 'class YearReviewView { load() {} }')
     .replace(/^import \{ renderShowcase, SYNC_INTERVAL_MS \} from .*$/m, 'const renderShowcase = () => {}; const SYNC_INTERVAL_MS = 0;')
     .replace(/^import \{ AchievementService \} from .*$/m, 'class AchievementService {}')
     .replace(/^import \{ AchievementsView \} from .*$/m, 'class AchievementsView {}')

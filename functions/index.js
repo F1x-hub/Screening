@@ -37,6 +37,7 @@ const { createReactionNotifier } = require("./reactionNotifications");
 const { achievementStatsDelta, statsUpdate } = require("./achievementStats");
 const { runNewsCollector } = require("./newsCollector");
 const { createTmdbClient } = require("./newsTmdb");
+const { runYearAudience } = require("./yearReviewAudience");
 
 const app = initializeApp();
 const db = getFirestore(app);
@@ -702,6 +703,28 @@ exports.collectNewsFeeds = onSchedule(
       toTimestamp: (ms) => Timestamp.fromMillis(ms),
     });
     console.log("[collectNewsFeeds]", JSON.stringify({ ...summary, days: head.days.length }));
+  }
+);
+
+/**
+ * «Сеанс года»: numbers across all viewers (hours histogram, closest taste) in
+ * yearReviews/{year}. Hourly, but each run reads one document and builds only when the
+ * newest reviewable year has none yet, or once a day inside 24 December – 31 January.
+ * Details: functions/yearReviewAudience.js.
+ */
+exports.buildYearReviewAudience = onSchedule(
+  {
+    schedule: "every 60 minutes",
+    timeZone: "Asia/Tbilisi",
+    region: "us-central1",
+    memory: "512MiB",
+    timeoutSeconds: 300,
+    maxInstances: 1,
+    retryCount: 0,
+  },
+  async () => {
+    const result = await runYearAudience({ db, toTimestamp: (ms) => Timestamp.fromMillis(ms) });
+    if (!result.skipped) console.log("[buildYearReviewAudience]", JSON.stringify(result));
   }
 );
 

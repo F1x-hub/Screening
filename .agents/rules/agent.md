@@ -1309,6 +1309,23 @@ checklist; `npm run test:visual-design` enforces much of it.
   a page that needs a dropped field must not use that option. Uploads use versioned names, and the old object is deleted only after the
   document points to the new one. A GIF becomes an animated WebP in the browser
   (`src/shared/utils/animatedWebp.js`, no encoder library) only when that is smaller.
+- Year in review («Сеанс года», own profile only): `YearReview.js` holds the pure counts,
+  `YearReviewStory.js` the full-screen `<dialog>`, `YearReviewView.js` the banner, the
+  «Статистика» link and `?yearReview=open|card` from the account menu. Dates live in
+  `src/shared/utils/yearReviewWindow.js`: the banner and menu item show from 24 December to
+  31 January, the link always offers the last finished year; `localStorage`
+  `movieExtensionYearReviewPreviewDate` (YYYY-MM-DD) pins the clock for testing. «Зал» is the
+  extension's own viewers, never Kinopoisk: room average `(ratingsSum − own)/(ratingsCount − 1)`,
+  only with at least 5 others. A page without data is left out, never shown empty. Audience
+  numbers come only from `yearReviews/{year}` and `yearReviews/{year}/viewers/{uid}`, written by
+  `buildYearReviewAudience` (`functions/yearReviewAudience.js`; hourly, but it builds only when the
+  newest reviewable year has no document, or once a day from 24 December to 31 January); never
+  count users in the client. Its hours must use the same `movieLength`/`duration` and series rule
+  as `computeWatchTime`, or the percentile drifts. No page ends in a blank half: echo lines, stamps, podium and poster hand take the free
+  height, but bar charts (months, hours) keep a fixed height (stretched bars read as columns),
+  so a page with a chart gets extra facts instead; the story
+  shows no arrow inside it, only the side buttons. Story paragraphs need `.yr-layer`-scoped colours: `.light-theme p` beats a single
+  class and vanishes on reversed pages.
 - Admin: hidden until the Firestore admin check passes; user-facing copy is Russian; «Проверка ID» is
   one queue (`IdentityAiJudgeService.buildQueueTasks`): Home's local unmapped TMDB titles and the
   Firestore `tmdbFallbackQueue` (Kinopoisk films without an IMDb ID); a manual link is inspect

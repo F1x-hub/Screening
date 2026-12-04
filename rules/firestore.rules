@@ -350,6 +350,17 @@ service cloud.firestore {
       return request.resource.data.diff(resource.data).affectedKeys().hasAny(movieAggregateFields());
     }
 
+    // «Сеанс года»: written only by the buildYearReviewAudience Cloud Function. The yearly
+    // hours histogram is for every approved viewer; a closest-taste document only for its owner.
+    match /yearReviews/{year} {
+      allow read: if isApprovedUser();
+      allow write: if false;
+      match /viewers/{userId} {
+        allow read: if isAuthenticated() && request.auth.uid == userId && isApprovedUser();
+        allow write: if false;
+      }
+    }
+
     // Movies collection - read for all, metadata writes for approved users,
     // server-owned aggregate writes through the Cloud Function/Admin SDK only.
     match /movies/{movieId} {

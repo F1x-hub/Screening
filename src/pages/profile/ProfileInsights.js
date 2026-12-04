@@ -120,7 +120,8 @@ export function activityLevel(count) {
 }
 
 /** A title's genres by lower-case name: a name repeated in another case counts once. */
-function genreNames(movie) {
+/** A title's genres by lower-case name. */
+export function genreNames(movie) {
     const names = new Map();
     for (const genre of Array.isArray(movie?.genres) ? movie.genres : []) {
         const name = String(typeof genre === 'object' ? genre?.name || genre?.genre || '' : genre ?? '').trim();
