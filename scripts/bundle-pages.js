@@ -1,7 +1,7 @@
 /**
  * Build step: concatenate a page's consecutive classic `defer` scripts into one
  * `<page>.bundle.js` in dist/, so the page starts with one script request
- * instead of dozens. Sources and other pages are untouched.
+ * instead of dozens. Sources and pages outside PAGES are untouched.
  *
  * Execution order is preserved: deferred and module scripts run in document
  * order, so only runs of adjacent classic `defer` tags are merged and any
@@ -10,13 +10,25 @@
  * 'use strict' directive or reads `document.currentScript` would behave
  * differently inside a bundle, so the build fails instead of guessing. A file
  * with a relative `import()` resolves modules against its own URL, so it stays
- * a separate tag (ending the run) rather than being bundled.
+ * a separate tag (ending the run) rather than being bundled. A run is also split
+ * wherever an earlier file mentions a name that a later file declares (see
+ * splitAtForwardReferences), which also keeps two files declaring the same name
+ * apart. Every bundle is compiled here, and one that does not parse fails the
+ * build.
  */
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
+// The parser terser and ESLint already bring in.
+const acorn = require('acorn');
 
 const distDir = path.join(__dirname, '..', 'dist');
-const PAGES = ['src/pages/home/home.html'];
+// Pages whose scripts are almost all classic `defer` tags.
+const PAGES = [
+    'home/home', 'movie-details/movie-details', 'search/search', 'catalog/catalog', 'ratings/ratings',
+    'person-details/person-details', 'studio/studio', 'news/news', 'calendar/calendar',
+    'box-office/box-office', 'games/games', 'downloads/downloads', 'live/live'
+].map(page => `src/pages/${page}.html`);
 const MIN_RUN = 5;
 
 const SCRIPT_TAG = /<script\b([^>]*)>\s*<\/script>/g;
@@ -79,6 +91,60 @@ function assertBundlable(file, code) {
     }
 }
 
+/** Names a classic script declares at its top level, whatever the keyword. */
+function topLevelNames(code) {
+    const names = [];
+    const collect = pattern => {
+        if (!pattern) return;
+        if (pattern.type === 'Identifier') names.push(pattern.name);
+        else if (pattern.type === 'ObjectPattern') pattern.properties.forEach(item => collect(item.value || item.argument));
+        else if (pattern.type === 'ArrayPattern') pattern.elements.forEach(collect);
+        else if (pattern.type === 'RestElement') collect(pattern.argument);
+        else if (pattern.type === 'AssignmentPattern') collect(pattern.left);
+    };
+    for (const node of acorn.parse(code, { ecmaVersion: 'latest', sourceType: 'script' }).body) {
+        if (node.type === 'VariableDeclaration') node.declarations.forEach(item => collect(item.id));
+        else if (node.type === 'ClassDeclaration' || node.type === 'FunctionDeclaration') names.push(node.id.name);
+    }
+    return names;
+}
+
+/** Every identifier a script mentions, in code only: comments and strings do not count. */
+function mentionedNames(code) {
+    const names = new Set();
+    for (const token of acorn.tokenizer(code, { ecmaVersion: 'latest', sourceType: 'script' })) {
+        if (token.type.label === 'name') names.add(token.value);
+    }
+    return names;
+}
+
+/**
+ * Splits a run where merging would change what a script sees. As separate scripts, a
+ * file that looks for a name declared by a later file finds nothing (`typeof X` is
+ * 'undefined'). In one bundle the later `const`, `let` or `class` already exists but
+ * cannot be touched, so the same `typeof X` throws, and a later `function` or `var`
+ * is already there. A file therefore never shares a bundle with an earlier file that
+ * mentions one of its top-level names; the check is by name, so it errs toward
+ * splitting.
+ * @param {{src: string}[]} run
+ * @param {(src: string) => string} read
+ */
+function splitAtForwardReferences(run, read) {
+    const groups = [[]];
+    let mentioned = [];
+    for (const item of run) {
+        const code = stripBom(read(item.src));
+        const declared = topLevelNames(code);
+        if (mentioned.some(names => declared.some(name => names.has(name)))) {
+            groups.push([]);
+            mentioned = [];
+        }
+        groups[groups.length - 1].push(item);
+        mentioned.push(mentionedNames(code));
+    }
+    return groups;
+}
+
 /**
  * @param {string} htmlPath - Absolute path of the page inside dist
  * @returns {{bundlePath: string, files: string[]}[]} written bundles
@@ -87,10 +153,12 @@ function bundlePage(htmlPath) {
     let html = fs.readFileSync(htmlPath, 'utf8');
     const pageDir = path.dirname(htmlPath);
     const pageName = path.basename(htmlPath, '.html');
+    const read = src => fs.readFileSync(path.resolve(pageDir, src), 'utf8');
     const runs = findDeferRuns(html, src => {
         const file = path.resolve(pageDir, src);
         return fs.existsSync(file) && !hasRelativeDynamicImport(fs.readFileSync(file, 'utf8'));
-    }).filter(run => run.length >= MIN_RUN);
+    }).flatMap(run => (run.length >= MIN_RUN ? splitAtForwardReferences(run, read) : []))
+        .filter(run => run.length >= MIN_RUN);
     const written = [];
 
     // Replace from the end so earlier offsets stay valid.
@@ -104,7 +172,10 @@ function bundlePage(htmlPath) {
             // `;` guards against a file whose last statement lacks a semicolon.
             return `\n;// ---- ${src}\n${stripBom(code)}\n`;
         });
-        fs.writeFileSync(path.join(pageDir, bundleName), parts.join(''), 'utf8');
+        const bundle = parts.join('');
+        // Compiles without running it: a bundle that does not parse stops the build.
+        new vm.Script(bundle, { filename: bundleName });
+        fs.writeFileSync(path.join(pageDir, bundleName), bundle, 'utf8');
         const first = run[0];
         const last = run[run.length - 1];
         html = `${html.slice(0, first.start)}<script defer src="${bundleName}"></script>${html.slice(last.end)}`;
@@ -135,4 +206,4 @@ if (require.main === module) {
     }
 }
 
-module.exports = { findDeferRuns, bundlePage, assertBundlable, hasRelativeDynamicImport };
+module.exports = { findDeferRuns, bundlePage, assertBundlable, hasRelativeDynamicImport, splitAtForwardReferences };

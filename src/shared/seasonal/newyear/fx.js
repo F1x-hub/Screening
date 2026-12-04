@@ -1,10 +1,10 @@
 /**
  * New Year season: the page-wide live layer.
  *
- * One animation loop drives the aurora, snow that lands on posters and gets
- * shaken off, the forest's parallax, Santa's flight, the logo's clap and, when the
- * Home sign asks for them, fireworks and the sparkler. The sign registers its own
- * drawing as a ticker, so there is never a second loop.
+ * One animation loop drives the aurora (painted in a worker, see aurora.js), snow that
+ * lands on posters and gets shaken off, the forest's parallax, Santa's flight, the
+ * logo's clap and, when the Home sign asks for them, fireworks and the sparkler. The
+ * sign registers its own drawing as a ticker, so there is never a second loop.
  *
  * The loop stops while the tab is hidden, while the player is open or a page is
  * fullscreen. Under reduced motion it draws one still frame and nothing moves.
@@ -54,72 +54,13 @@
         crystalPath(x, s);
     });
 
-    /* ---------- Aurora: low-resolution curtains, upscaled by the browser ---------- */
+    /* ---------- Aurora: low-resolution curtains, upscaled by the browser (painter: aurora.js) ---------- */
 
     function Aurora(canvas, o) {
-        const w = o.w, h = o.h;
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        const img = ctx.createImageData(w, h), d = img.data;
         const R = A.rng(o.seed || 5);
         const table = new Float32Array(2048);
         for (let i = 0; i < 2048; i++) table[i] = R();
-        const noise = x => {
-            const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f), a = table[i & 2047];
-            return a + (table[(i + 1) & 2047] - a) * u;
-        };
-        const fbm = x => noise(x) * 0.58 + noise(x * 2.13 + 11.3) * 0.29 + noise(x * 4.37 + 37.1) * 0.13;
-        const cur = o.curtains.map(c => {
-            const fall = new Float32Array(h * 2), tone = new Float32Array(h * 2);
-            const tail = h * c.tail, sharp = h * c.sharp;
-            for (let i = 0; i < h * 2; i++) {
-                const dd = i - h;
-                fall[i] = dd > 0 ? Math.exp(-(dd * dd) / (2 * sharp * sharp)) : Math.exp(dd / tail);
-                tone[i] = Math.min(1, Math.max(0, -dd / (tail * 1.15)));
-            }
-            return Object.assign({}, c, { fall, tone, base: new Float32Array(w), amp: new Float32Array(w) });
-        });
-        const RR = new Float32Array(w * h), GG = new Float32Array(w * h), BB = new Float32Array(w * h);
-        const alpha = o.alpha == null ? 1 : o.alpha;
-
-        return function frame(t) {
-            RR.fill(0); GG.fill(0); BB.fill(0);
-            for (let n = 0; n < cur.length; n++) {
-                const c = cur[n];
-                for (let x = 0; x < w; x++) {
-                    const u = x / w;
-                    c.base[x] = h * (c.y + c.wave * (fbm(u * c.f + t * c.s + c.o) - 0.5) * 2);
-                    const ray = 0.55 + fbm(u * c.rf + t * c.rs + c.o * 3) * 0.9;
-                    const sweep = fbm(u * 1.3 - t * c.ss + c.o * 2);
-                    c.amp[x] = ray * (0.1 + sweep * sweep * sweep * 3.2) * c.gain;
-                }
-                const lo = c.low, hi = c.high;
-                for (let y = 0; y < h; y++) {
-                    const row = y * w;
-                    for (let x = 0; x < w; x++) {
-                        const idx = (y - c.base[x] | 0) + h;
-                        if (idx < 0 || idx >= h * 2) continue;
-                        const v = c.fall[idx] * c.amp[x];
-                        if (v < 0.004) continue;
-                        const m = c.tone[idx], p = row + x;
-                        RR[p] += v * (lo[0] + (hi[0] - lo[0]) * m);
-                        GG[p] += v * (lo[1] + (hi[1] - lo[1]) * m);
-                        BB[p] += v * (lo[2] + (hi[2] - lo[2]) * m);
-                    }
-                }
-            }
-            for (let p = 0, q = 0; p < w * h; p++, q += 4) {
-                const r = RR[p], gr = GG[p], b = BB[p];
-                const m = r > gr ? (r > b ? r : b) : (gr > b ? gr : b);
-                if (m < 0.003) { d[q + 3] = 0; continue; }
-                d[q] = r / m * 255;
-                d[q + 1] = gr / m * 255;
-                d[q + 2] = b / m * 255;
-                d[q + 3] = (m > 1 ? 1 : m) * 255 * alpha;
-            }
-            ctx.putImageData(img, 0, 0);
-        };
+        return g.NyAurora.create(canvas, o, table);
     }
 
     const AURORA_DARK = [
@@ -963,7 +904,7 @@
                 });
                 extraAuroras.add(fn);
                 if (reduced) fn(8);
-                return () => extraAuroras.delete(fn);
+                return () => { extraAuroras.delete(fn); fn.release(); };
             },
             setSparklerZone(el) { sparkZone = el; },
             setFireworks(on) { fireworks = !!on; },
@@ -982,6 +923,9 @@
                 g.removeEventListener('scroll', onReducedScroll);
                 io?.disconnect();
                 bodyObserver?.disconnect();
+                skyAurora.release();
+                extraAuroras.forEach(fn => fn.release());
+                extraAuroras.clear();
                 sky.remove();
                 pileHost.remove();
                 layer.innerHTML = '';
