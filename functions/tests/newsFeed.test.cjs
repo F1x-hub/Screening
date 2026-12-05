@@ -12,7 +12,7 @@ const { buildIdf, findCluster, addToCluster, tokenize } = require("../newsCluste
 const { createNewsLinker, createTmdbClient, extractCandidates, MISS_RETRY_MS } = require("../newsTmdb");
 const { runNewsCollector, dayKey, fetchFeed, sourceStatuses } = require("../newsCollector");
 const { NEWS_SOURCES, getSourceById, listFeeds } = require("../newsSources");
-const { extractPageMedia, pageMediaAllowed } = require("../newsPageMedia");
+const { extractPageMedia, extractPageText, fetchPageMedia, pageMediaAllowed } = require("../newsPageMedia");
 const { createMemoryFirestore } = require("./helpers/memoryFirestore.cjs");
 
 const FIXTURES = path.join(__dirname, "fixtures", "news");
@@ -689,8 +689,47 @@ async function testPageMedia() {
   const mirfPage = '{"file":"https://www.mirf.ru/backend/wp-content/uploads/2026/12/TPUqHqpTxO6eTSP1.mp4","label":"x"}';
   assert.deepEqual(extractPageMedia(mirfPage, { videoFilePattern: mirf.pageVideoFile }).video, { file: "https://www.mirf.ru/backend/wp-content/uploads/2026/12/TPUqHqpTxO6eTSP1.mp4" });
   assert.equal(extractPageMedia(mirfPage).video, null, "video files count only where the source names them");
+  const kinoteatrPage = '<videotronic-player data-video-src = "/video/0/4/65840/video_65840_3a90.mp4"></videotronic-player>'
+    + '<div class="kt_player_vtr_playlist_file" data-src="/video/4/2/62524/video_62524_0569.mp4"></div>';
+  assert.deepEqual(
+    extractPageMedia(kinoteatrPage, { pageUrl: "https://www.kino-teatr.ru/kino/news/y2026/12-4/43606/", videoFilePattern: getSourceById("kinoteatr").pageVideoFile }).video,
+    { file: "https://www.kino-teatr.ru/video/0/4/65840/video_65840_3a90.mp4" },
+    "Кино-Театр.ру: the article's own player, a relative address made absolute, not the playlist after it",
+  );
   const shikimoriPage = '<div class="b-video youtube"><a class="video-link" data-href="https://youtube.com/embed/13wjnh_3gx8" href="https://youtu.be/13wjnh_3gx8"></a></div>';
   assert.deepEqual(extractPageMedia(shikimoriPage).video, { youtubeId: "13wjnh_3gx8" }, "Shikimori's click-to-play player");
+
+  // Text: only the article element; widgets, captions, embedded posts and affiliate lines dropped.
+  const articlePage = `<p>Outside the article.</p>
+    <div class="a-content"><div class="pmc-paywall">
+      <div class="social-share"><ul><li><a>Share on Facebook</a></li><li><a>Comments</a></li></ul></div>
+      <p>If you purchase a product through a link on our website, Variety may receive an affiliate commission.</p>
+      <p>The <a href="/x">first</a> paragraph , with a <em>link</em> .</p>
+      <figure><img src="a.jpg"><figcaption>A caption</figcaption></figure>
+      <div class="ad"><p>The second paragraph.</p></div>
+      <blockquote class="twitter-tweet"><p>A tweet</p></blockquote>
+      <blockquote><p>A quoted synopsis.</p></blockquote>
+      <h2>A heading</h2>
+      <ul><li>A list item long enough to be part of the article text itself.</li><li>Short</li></ul>
+      <script>document.write("<p>script</p>")</script>
+    </div></div><p>After the article.</p>`;
+  assert.deepEqual(extractPageText(articlePage, getSourceById("thr").pageText), [
+    "The first paragraph, with a link.",
+    "The second paragraph.",
+    "A quoted synopsis.",
+    "A heading",
+    "• A list item long enough to be part of the article text itself.",
+  ]);
+  assert.deepEqual(extractPageText('<div itemprop="articleBody">Первая строка «<a>Ван-Пис</a>».<br><br>Вторая строка.</div>', getSourceById("shikimori").pageText), ["Первая строка «Ван-Пис».", "Вторая строка."], "Shikimori writes with <br>");
+  assert.deepEqual(extractPageText('<div class="news-html__content">Раз</div><p>реклама</p><div class="news-html__content">Два</div>', mirf.pageText), ["Раз", "Два"], "Мир фантастики: every text block of the article, in order");
+  assert.deepEqual(extractPageText('<p>фильму " 13-й район ", встретился</p>', { container: /<p/, blocks: "all" }), ['фильму "13-й район", встретился']);
+  assert.deepEqual(extractPageText(articlePage, null), [], "no `pageText`, no text");
+  assert.deepEqual(extractPageText('<div class="textart"><p>Новость.</p><p>Читайте также: другая новость</p></div>', getSourceById("kinonews").pageText), ["Новость."], "Cyrillic «read also» lines are dropped too");
+  const cp1251 = Buffer.from([0x3c, 0x70, 0x20, 0x63, 0x6c, 0x61, 0x73, 0x73, 0x3d, 0x22, 0x74, 0x22, 0x3e, 0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2, 0x3c, 0x2f, 0x70, 0x3e]);
+  const decoded = await fetchPageMedia("https://example.com/1251", { pageText: { container: /class="t"/, blocks: "all" } }, {
+    fetchImpl: async () => ({ ok: true, status: 200, headers: { get: name => (name === "content-type" ? "text/html; charset=windows-1251" : null) }, arrayBuffer: async () => cp1251 }),
+  });
+  assert.deepEqual(decoded.text, ["Привет"], "a windows-1251 page is decoded by its charset");
 
   // Which sources' pages are opened.
   assert.equal(pageMediaAllowed(mirf), true);
@@ -700,7 +739,8 @@ async function testPageMedia() {
 
   // Collector: a new item gets the page's trailer and picture, and its page is never opened again.
   const db = createMemoryFirestore();
-  const thrPage = '<meta property="og:image" content="https://cdn.example.com/thr.jpg"><iframe src="https://www.youtube-nocookie.com/embed/ThrTrailer1"></iframe>';
+  const thrText = "The article's own text, long enough to say more than any teaser in the THR feed does. ".repeat(6).trim();
+  const thrPage = `<meta property="og:image" content="https://cdn.example.com/thr.jpg"><iframe src="https://www.youtube-nocookie.com/embed/ThrTrailer1"></iframe><div class="pmc-paywall"><p>${thrText}</p></div>`;
   const pages = new Map(parse("thr").filter(entry => !entry.image && !entry.video).map(entry => [entry.url, thrPage]));
   assert.ok(pages.size, "the THR fixture has items without a picture");
   const server = fixtureServer({ pages });
@@ -711,11 +751,35 @@ async function testPageMedia() {
   assert.deepEqual(item.video, { youtubeId: "ThrTrailer1" });
   assert.equal(item.image.url, "https://cdn.example.com/thr.jpg");
   assert.equal(item.pageChecked, true);
+  assert.equal(item.textChecked, true);
+  assert.equal(item.bodySource, "page", "THR sends no text in RSS: the article's text comes from its page");
+  assert.equal(db.read(`newsBodies/${item.bodyRef}`).bodies[item.id], thrText);
   assert.ok(stored.filter(entry => entry.sourceId === "crunchyroll").every(entry => !entry.pageChecked), "pages of an excluded source are not opened");
+  assert.ok(stored.filter(entry => entry.bodyRef && entry.bodySource !== "page").length, "items with RSS text keep it");
+  assert.ok(stored.every(entry => entry.bodySource !== "page" || entry.bodyRef), "a page text is always stored");
   const pageRequests = () => server.requests.filter(entry => !entry.feedId).length;
   const before = pageRequests();
   await runNewsCollector({ db, fetchImpl: server.fetchImpl, request: null, now: () => NOW + 10 * 60 * 1000, logger: quiet, maxPageRequests: 1000 });
   assert.equal(pageRequests(), before, "checked pages, «not found» ones included, are not opened again");
+
+  // A cluster stored before page texts (checked for media only, no text) is read again for text,
+  // and its text joins the day's body part without a read.
+  const partId = db.read("newsFeed/head").days.flatMap(day => day.parts).find(part => db.read(`newsDays/${part.id}`).items.some(entry => entry.id === item.id)).id;
+  const dayDoc = db.read(`newsDays/${partId}`);
+  const old = dayDoc.items.find(entry => entry.id === item.id);
+  const oldBodyRef = old.bodyRef;
+  delete old.textChecked; delete old.bodySource; old.bodyRef = null;
+  await db.collection("newsDays").doc(partId).set(dayDoc);
+  const bodiesBefore = db.read(`newsBodies/${oldBodyRef}`);
+  delete bodiesBefore.bodies[item.id];
+  await db.collection("newsBodies").doc(oldBodyRef).set(bodiesBefore);
+  const backfill = await runNewsCollector({ db, fetchImpl: server.fetchImpl, request: null, now: () => NOW + 20 * 60 * 1000, logger: quiet, maxPageRequests: 1000 });
+  assert.equal(backfill.pages, 1, "only the cluster without text is opened");
+  const refreshed = db.read(`newsDays/${partId}`).items.find(entry => entry.id === item.id);
+  assert.equal(refreshed.bodySource, "page");
+  assert.equal(refreshed.textChecked, true);
+  assert.equal(db.read(`newsBodies/${refreshed.bodyRef}`).bodies[item.id], thrText);
+  assert.ok(Object.keys(db.read(`newsBodies/${refreshed.bodyRef}`).bodies).length > 1, "appended with merge: the part's other texts stay");
 
   // The page budget: at most `maxPageRequests` pages a run, the rest on later runs.
   const limitedDb = createMemoryFirestore();

@@ -1,7 +1,9 @@
 /**
- * Settings → «Новости»: what the News feed shows, «Только моё», keywords, spoilers, sources,
- * translation and view. Values are NewsFeedService's settings object (DEFAULT_NEWS_SETTINGS),
- * stored locally and mirrored to the profile by the service. Two hosts:
+ * Settings → «Новости», in four plain blocks and one folded: what is in the feed (sections,
+ * whose film and TV, language), «Не показывать» (kinds of news, blogs, promo, words), the
+ * sources, reading (text size, pictures, translation, spoilers) and «Дополнительно» (the
+ * rest). Values are NewsFeedService's settings object (DEFAULT_NEWS_SETTINGS), stored locally
+ * and mirrored to the profile by the service. Two hosts:
  * - Settings: a draft under the page's Save/Reset (settings.js asks isDirty(), calls save()
  *   and reset()).
  * - The «Новости» page's side panel (`autosave: true`): every change reaches the feed at once
@@ -10,7 +12,9 @@
  */
 
 const CATEGORIES = ['movie', 'tv', 'anime', 'other'];
-const TYPES = ['trailer', 'casting', 'release_date', 'renewal', 'cancellation', 'box_office', 'review', 'festival', 'digest', 'rumor', 'other'];
+// «Не показывать»: the kinds of news, the ones people most often tire of first. «Продление и
+// закрытие» is one chip for two types.
+const HIDE_TYPES = ['rumor', 'box_office', 'review', 'digest', 'festival', 'casting', 'release_date', 'renewal', 'trailer', 'other'];
 const TYPE_ICON = {
     trailer: 'PLAY_BOX', casting: 'USERS', release_date: 'CALENDAR', renewal: 'REFRESH', cancellation: 'CLOSE',
     box_office: 'CHART_BARS', review: 'PEN', festival: 'LAUREL', digest: 'LIST', rumor: 'QUESTION', other: 'DOCUMENT'
@@ -18,8 +22,8 @@ const TYPE_ICON = {
 const LISTS = ['plan_to_watch', 'watching', 'favorite', 'watched'];
 const GROUPS = ['film_tv', 'anime', 'trailers'];
 const LANGS = ['en', 'ru'];
-const KINDS = ['editorial', 'blog', 'promo'];
-const ORIGINS = ['foreign', 'ru_cis'];
+const ORIGINS = ['all', 'foreign', 'ru_cis'];
+const LANG_CHOICES = ['all', 'ru', 'en'];
 const PREFER = ['ru', 'original', 'earliest'];
 
 export class NewsSettingsPane {
@@ -41,6 +45,8 @@ export class NewsSettingsPane {
         this.model = 'unknown';
         this.loaded = false;
         this.bound = false;
+        /** Folded blocks the user has opened. */
+        this.folds = new Set();
     }
 
     t(key, vars = {}) {
@@ -188,12 +194,18 @@ export class NewsSettingsPane {
 
     // ----- markup -----
 
+    /** A chip that is pressed while its thing is shown (sections). */
     choice(group, key, on, label, iconName) {
         return `<button type="button" class="filter-choice" data-news-toggle="${group}" data-key="${key}" aria-pressed="${on}">${this.icon(on ? 'CHECK' : iconName)}${this.esc(label)}</button>`;
     }
 
-    check(name, checked, label, count = '', { disabled = false, note = '' } = {}) {
-        return `<label class="ns-check${note ? ' ns-check--note' : ''}"><input type="checkbox" data-news-check="${name}"${checked ? ' checked' : ''}${disabled ? ' disabled' : ''}><span class="ns-check__box">${this.icon('CHECK', 12)}</span><span class="ns-check__text">${this.esc(label)}${note ? `<span class="ns-check__note">${this.esc(note)}</span>` : ''}</span>${count ? `<small>${this.esc(count)}</small>` : ''}</label>`;
+    /** A chip of «Не показывать»: pressed while its news is hidden. */
+    hideChip(key, hidden, label, iconName) {
+        return `<button type="button" class="filter-choice ns-hide" data-news-hide="${key}" aria-pressed="${hidden}">${this.icon(hidden ? 'EYE_OFF' : iconName)}${this.esc(label)}</button>`;
+    }
+
+    check(name, checked, label) {
+        return `<label class="ns-check"><input type="checkbox" data-news-check="${name}"${checked ? ' checked' : ''}><span class="ns-check__box">${this.icon('CHECK', 12)}</span><span class="ns-check__text">${this.esc(label)}</span></label>`;
     }
 
     toggleRow(name, checked, title, text) {
@@ -212,194 +224,203 @@ export class NewsSettingsPane {
     }
 
     keywords(kind, words) {
-        const label = kind === 'show' ? this.t('keywords_show') : this.t('keywords_hide');
-        return `<div class="ns-kw${kind === 'hide' ? ' ns-kw--hide' : ''}">
-            <h4>${this.icon(kind === 'show' ? 'PLUS' : 'EYE_OFF')}${this.esc(label)}</h4>
-            <p>${this.esc(kind === 'show' ? this.t('keywords_show_text') : this.t('keywords_hide_text'))}</p>
-            <div class="ns-tokens">
-                ${words.map(word => `<span class="ns-token">${this.esc(word)}<button type="button" data-news-word-remove="${kind}" data-word="${this.esc(word)}" aria-label="${this.esc(this.t('keywords_remove', { word }))}">${this.icon('CLOSE', 14)}</button></span>`).join('')}
-                <input type="text" data-news-word-input="${kind}" maxlength="60" placeholder="${this.esc(this.t('keywords_placeholder'))}" aria-label="${this.esc(kind === 'show' ? this.t('keywords_add_show') : this.t('keywords_add_hide'))}">
-            </div>
+        return `<div class="ns-tokens">
+            ${words.map(word => `<span class="ns-token">${this.esc(word)}<button type="button" data-news-word-remove="${kind}" data-word="${this.esc(word)}" aria-label="${this.esc(this.t('keywords_remove', { word }))}">${this.icon('CLOSE', 14)}</button></span>`).join('')}
+            <input type="text" data-news-word-input="${kind}" maxlength="60" placeholder="${this.esc(this.t('keywords_placeholder'))}" aria-label="${this.esc(kind === 'show' ? this.t('keywords_add_show') : this.t('keywords_add_hide'))}">
         </div>`;
+    }
+
+    /** A folded block that stays as the user left it across repaints. */
+    fold(name, title, note, body) {
+        return `<details class="ns-fold" data-news-fold="${name}"${this.folds.has(name) ? ' open' : ''}>
+            <summary><span class="ns-fold__title">${this.esc(title)}</span>${note ? `<span class="ns-fold__note">${this.esc(note)}</span>` : ''}${this.icon('CHEVRON_DOWN')}</summary>
+            <div class="ns-fold__body">${body}</div>
+        </details>`;
     }
 
     sourceRow(source) {
         const on = this.current.sources[source.id] !== false;
         const letter = String(source.name || source.id).replace(/^the\s+/i, '').replace(/[^\p{L}\p{N}]/gu, '').charAt(0).toUpperCase() || '·';
         const id = `newsSource-${source.id}`;
-        let status = source.perDay ? `<span class="ns-src__rate">${this.esc(this.t('per_day', { n: source.perDay }))}</span>` : '<span></span>';
+        let status = '';
         if (source.status === 'down') {
             const since = Number(source.lastSuccessAt) || 0;
             const text = since
                 ? this.t('source_down_since', { time: new Intl.DateTimeFormat(this.i18n.currentLocale === 'ru' ? 'ru-RU' : 'en-US', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(since)) })
                 : this.t('source_down');
             status = `<span class="ns-src__status ns-src__status--warn" title="${this.esc(source.lastError || '')}">${this.icon('WARNING', 14)}${this.esc(text)}</span>`;
-        } else if (source.status === 'unknown') {
-            status = `<span class="ns-src__status">${this.esc(this.t('source_unknown'))}</span>`;
         }
         const groupKey = `news.settings_pane.group_${source.group || 'other'}`;
         const group = this.i18n.get(groupKey);
-        const meta = [source.domain, group && group !== groupKey ? group : this.t('group_other')].filter(Boolean).join(' · ');
+        const meta = [group && group !== groupKey ? group : this.t('group_other'), source.perDay ? this.t('per_day', { n: source.perDay }) : ''].filter(Boolean).join(' · ');
         return `<div class="ns-src" data-off="${!on}">
             <span class="ns-src__mark" aria-hidden="true">${this.esc(letter)}</span>
             <span><span class="ns-src__name" id="${this.esc(id)}">${this.esc(source.name || source.id)}</span><span class="ns-src__meta">${this.esc(meta)}</span></span>
-            ${status}
+            ${status || '<span></span>'}
             <label class="toggle-switch"><input type="checkbox" role="switch" data-news-source="${this.esc(source.id)}" aria-labelledby="${this.esc(id)}"${on ? ' checked' : ''}><span class="toggle-slider"></span></label>
         </div>`;
+    }
+
+    sourcesByLang(lang) {
+        const order = source => {
+            const index = GROUPS.indexOf(source.group);
+            return index === -1 ? GROUPS.length : index;
+        };
+        return (this.sources || [])
+            .filter(source => (LANGS.includes(source.lang) ? source.lang : 'en') === lang)
+            .sort((a, b) => order(a) - order(b));
     }
 
     sourcesBlock() {
         if (this.sources === null) return '<div class="app-loader app-loader--inline" role="status"><span class="app-loader__indicator" aria-hidden="true"></span></div>';
         if (!this.sources.length) return `<p class="ns-hint">${this.esc(this.t('sources_empty'))}</p>`;
-        const order = source => {
-            const index = GROUPS.indexOf(source.group);
-            return index === -1 ? GROUPS.length : index;
-        };
-        return `<div class="ns-sources">${LANGS.map(lang => {
-            const list = this.sources
-                .filter(source => (LANGS.includes(source.lang) ? source.lang : 'en') === lang)
-                .sort((a, b) => order(a) - order(b));
+        return LANGS.map(lang => {
+            const list = this.sourcesByLang(lang);
             if (!list.length) return '';
             const on = list.filter(source => this.current.sources[source.id] !== false).length;
-            const id = `newsSourcesLang-${lang}`;
             const languageOff = !this.current.languages[lang];
-            return `<div class="ns-lang-head" data-off="${languageOff}">
-                    <span class="ns-lang-head__title" id="${id}">${this.esc(this.t(`sources_${lang}`))}</span>
-                    <span class="ns-lang-head__meta">${this.esc(languageOff ? this.t('sources_lang_off') : this.t('sources_on', { on, total: list.length }))}</span>
-                    <label class="toggle-switch" title="${this.esc(this.t('sources_group_toggle'))}"><input type="checkbox" role="switch" data-news-source-group="${lang}" aria-labelledby="${id}"${on === list.length ? ' checked' : ''}><span class="toggle-slider"></span></label>
-                </div>`
-                + list.map(source => this.sourceRow(source)).join('');
-        }).join('')}</div>`;
+            const id = `newsSourcesLang-${lang}`;
+            const body = `<div class="ns-lang-head">
+                    <span class="ns-lang-head__title" id="${id}">${this.esc(this.t('sources_all'))}</span>
+                    <label class="toggle-switch"><input type="checkbox" role="switch" data-news-source-group="${lang}" aria-labelledby="${id}"${on === list.length ? ' checked' : ''}><span class="toggle-slider"></span></label>
+                </div>${list.map(source => this.sourceRow(source)).join('')}`;
+            return this.fold(`sources-${lang}`, this.t(`sources_${lang}`), languageOff ? this.t('sources_lang_off') : this.t('sources_on', { on, total: list.length }), body);
+        }).join('');
+    }
+
+    originValue(origin) {
+        if (origin.foreign && origin.ru_cis) return 'all';
+        return origin.ru_cis ? 'ru_cis' : 'foreign';
+    }
+
+    languageValue(languages) {
+        if (languages.en && languages.ru) return 'all';
+        return languages.ru ? 'ru' : 'en';
     }
 
     render() {
         if (!this.root) return;
         const s = this.current;
         const focus = document.activeElement && this.root.contains(document.activeElement) ? this.focusKey(document.activeElement) : null;
+        const scrollers = [...this.root.querySelectorAll('.ns-fold__body')].map(node => node.scrollTop);
         const pair = this.translationPair();
         if (this.modelPair && this.modelPair !== `${pair.from}_${pair.to}`) { this.modelPair = `${pair.from}_${pair.to}`; void this.loadModelState(); }
         const modelText = { available: 'model_available', downloadable: 'model_downloadable', downloading: 'model_downloading', unavailable: 'model_unavailable' }[this.model];
+        const bothLanguages = LANGS.every(lang => s.languages[lang]);
         this.root.innerHTML = `
             ${this.showHeader ? `<div class="pane-header">
                 <h2>${this.esc(this.t('title'))}</h2>
                 <p>${this.esc(this.t('description'))}</p>
-            </div>` : `<p class="ns-hint ns-panel-note">${this.esc(this.t('panel_note'))}</p>`}
+            </div>` : ''}
 
             <div class="settings-section">
-                <h3 class="section-title">${this.icon('FILTER', 20)}${this.esc(this.t('what_title'))}</h3>
-                <p class="section-description">${this.esc(this.t('what_text'))}</p>
+                <h3 class="section-title">${this.icon('FILTER', 20)}${this.esc(this.t('feed_title'))}</h3>
                 <div class="ns-sub">${this.esc(this.t('categories'))}</div>
                 <div class="filter-choices" role="group" aria-label="${this.esc(this.t('categories'))}">
                     ${CATEGORIES.map(category => this.choice('categories', category, s.categories[category], this.news(`cat_${category}`), 'FILM')).join('')}
                 </div>
-                <div class="ns-sub">${this.esc(this.t('types'))}</div>
-                <div class="filter-choices" role="group" aria-label="${this.esc(this.t('types'))}">
-                    ${TYPES.map(type => this.choice('types', type, s.types[type], this.news(`type_${type}`), TYPE_ICON[type])).join('')}
-                </div>
-                <p class="ns-hint">${this.esc(this.t('types_hint'))}</p>
-                <div class="ns-sub">${this.esc(this.t('kinds_title'))}</div>
-                <div class="ns-checks" role="group" aria-label="${this.esc(this.t('kinds_title'))}">
-                    ${KINDS.map(kind => this.check(`kind:${kind}`, s.kinds[kind], this.t(`kind_${kind}`), '', { note: this.t(`kind_${kind}_text`) })).join('')}
-                </div>
-                <div class="ns-sub">${this.esc(this.t('origin_title'))}</div>
-                <div class="ns-checks" role="group" aria-label="${this.esc(this.t('origin_title'))}">
-                    ${ORIGINS.map(origin => this.check(`origin:${origin}`, s.origin[origin], this.t(`origin_${origin}`))).join('')}
-                </div>
-                <p class="ns-hint">${this.esc(this.t('origin_hint'))}</p>
-            </div>
-
-            <div class="settings-section">
-                <h3 class="section-title">${this.icon('WORDS', 20)}${this.esc(this.t('languages_title'))}</h3>
-                <p class="section-description">${this.esc(this.t('languages_text'))}</p>
-                <div class="ns-checks" role="group" aria-label="${this.esc(this.t('languages_title'))}">
-                    ${LANGS.map(lang => this.check(`lang:${lang}`, s.languages[lang], this.t(`lang_${lang}`), '', { disabled: s.languages[lang] && LANGS.filter(other => s.languages[other]).length === 1 })).join('')}
-                </div>
-                ${LANGS.every(lang => s.languages[lang]) ? `<div class="ns-stack" style="margin-top: 16px;">${this.segRow('preferLang', s.preferLang, this.t('prefer_title'), this.t('prefer_text'), PREFER.map(key => [key, this.t(`prefer_${key}`)]))}</div>` : ''}
-            </div>
-
-            <div class="settings-section">
-                <h3 class="section-title">${this.icon('BOOKMARK', 20)}${this.esc(this.t('mine_title'))}</h3>
-                <p class="section-description">${this.esc(this.t('mine_text'))}</p>
-                <div class="ns-stack">${this.toggleRow('openWithMineOnly', s.mine.openWithMineOnly, this.t('mine_default'), this.t('mine_default_text'))}</div>
-                <div class="ns-sub">${this.esc(this.t('mine_lists'))}</div>
-                <div class="ns-checks" role="group" aria-label="${this.esc(this.t('mine_lists'))}">
-                    ${LISTS.map(list => this.check(`list:${list}`, s.mine.lists[list], this.news(`list_${list}`))).join('')}
-                    ${this.check('followedPeople', s.mine.followedPeople, this.t('mine_people'))}
-                    ${this.check('highRated', s.mine.highRated, this.t('mine_high', { n: s.mine.highRatedMin }))}
+                <div class="ns-stack ns-stack--gap">
+                    ${this.segRow('origin', this.originValue(s.origin), this.t('origin_title'), this.t('origin_hint'), ORIGINS.map(key => [key, this.t(`origin_${key}`)]))}
+                    ${this.segRow('lang', this.languageValue(s.languages), this.t('lang_title'), this.t('lang_text'), LANG_CHOICES.map(key => [key, this.t(`lang_${key}`)]))}
+                    ${bothLanguages ? this.segRow('preferLang', s.preferLang, this.t('prefer_title'), '', PREFER.map(key => [key, this.t(`prefer_${key}`)])) : ''}
                 </div>
             </div>
 
             <div class="settings-section">
-                <h3 class="section-title">${this.icon('SEARCH', 20)}${this.esc(this.t('keywords_title'))}</h3>
-                <p class="section-description">${this.esc(this.t('keywords_text'))}</p>
-                <div class="ns-keywords">${this.keywords('show', s.keywords.show)}${this.keywords('hide', s.keywords.hide)}</div>
-                <p class="ns-hint">${this.esc(this.t('keywords_hint'))}</p>
-            </div>
-
-            <div class="settings-section">
-                <h3 class="section-title">${this.icon('EYE_OFF', 20)}${this.esc(this.t('spoilers_title'))}</h3>
-                <p class="section-description">${this.esc(this.t('spoilers_text'))}</p>
-                <div class="ns-stack">
-                    ${this.toggleRow('spoilersHide', s.spoilers.hide, this.t('spoilers_hide'), this.t('spoilers_hide_text'))}
-                    ${s.spoilers.hide ? this.segRow('spoilerScope', s.spoilers.scope, this.t('spoilers_scope'), '', [['watching', this.t('scope_watching')], ['mine', this.t('scope_mine')], ['all', this.t('scope_all')]]) : ''}
+                <h3 class="section-title">${this.icon('EYE_OFF', 20)}${this.esc(this.t('hide_title'))}</h3>
+                <p class="section-description">${this.esc(this.t('hide_text'))}</p>
+                <div class="filter-choices" role="group" aria-label="${this.esc(this.t('hide_title'))}">
+                    ${HIDE_TYPES.map(type => this.hideChip(`type:${type}`, s.types[type] === false, this.news(`type_${type}`), TYPE_ICON[type])).join('')}
+                    ${this.hideChip('kind:blog', !s.kinds.blog, this.t('hide_blog'), 'PEN')}
+                    ${this.hideChip('kind:promo', !s.kinds.promo, this.t('hide_promo'), 'FLAG')}
                 </div>
+                <div class="ns-sub">${this.esc(this.t('hide_words'))}</div>
+                ${this.keywords('hide', s.keywords.hide)}
+                <p class="ns-hint">${this.esc(this.t('hide_words_text'))}</p>
             </div>
 
             <div class="settings-section">
                 <h3 class="section-title">${this.icon('LINK', 20)}${this.esc(this.t('sources_title'))}</h3>
                 <p class="section-description">${this.esc(this.t('sources_text'))}</p>
-                ${this.sourcesBlock()}
-                <div class="ns-add" aria-disabled="true">
-                    <h4>${this.esc(this.t('custom_title'))}</h4>
-                    <p>${this.esc(this.t('custom_text'))}</p>
-                </div>
+                <div class="ns-folds">${this.sourcesBlock()}</div>
             </div>
 
             <div class="settings-section">
-                <h3 class="section-title">${this.icon('GLOBE', 20)}${this.esc(this.t('translation_title'))}</h3>
-                <p class="section-description">${this.esc(this.t('translation_text'))}</p>
-                <div class="mode-options ns-modes-3" role="radiogroup" aria-label="${this.esc(this.t('translation_title'))}">
-                    ${[['original', 'tr_original'], ['button', 'tr_button'], ['auto_titles', 'tr_auto']].map(([mode, key]) => `<label class="mode-card"><input type="radio" name="newsTranslation" value="${mode}" data-news-radio="translation"${s.translation.mode === mode ? ' checked' : ''}><div class="mode-content"><div class="mode-info"><h4>${this.esc(this.t(key))}</h4><p>${this.esc(this.t(`${key}_text`))}</p></div></div></label>`).join('')}
-                </div>
-                ${s.translation.mode !== 'original' ? `<div class="ns-checks">${this.check('summaries', s.translation.summaries, this.t('tr_summaries'))}</div>` : ''}
-                ${modelText ? `<div class="ns-model" role="status">${this.icon(this.model === 'available' ? 'CHECK' : this.model === 'unavailable' ? 'WARNING' : 'DOWNLOADS', 20)}<span>${this.esc(this.t(modelText, { pair: this.t(`pair_${pair.from}_${pair.to}`) }))}</span></div>` : ''}
-            </div>
-
-            <div class="settings-section">
-                <h3 class="section-title">${this.icon('GRID', 20)}${this.esc(this.t('view_title'))}</h3>
-                <p class="section-description">${this.esc(this.t('view_text'))}</p>
+                <h3 class="section-title">${this.icon('GRID', 20)}${this.esc(this.t('reading_title'))}</h3>
                 <div class="ns-stack">
                     ${this.segRow('textSize', s.view.textSize, this.t('text_size'), '', [['s', this.t('text_size_s')], ['m', this.t('text_size_m')], ['l', this.t('text_size_l')]])}
-                    ${this.segRow('spacing', s.view.spacing, this.t('spacing'), '', [['dense', this.t('spacing_dense')], ['normal', this.t('spacing_normal')], ['roomy', this.t('spacing_roomy')]])}
-                    ${this.segRow('images', s.view.images, this.t('images'), this.t('images_text'), [['all', this.t('images_all')], ['top', this.t('images_top')], ['none', this.t('images_none')]])}
-                    ${this.toggleRow('summary', s.view.summary, this.t('summary'), this.t('summary_text'))}
+                    ${this.segRow('images', s.view.images, this.t('images'), '', [['all', this.t('images_all')], ['top', this.t('images_top')], ['none', this.t('images_none')]])}
+                    ${this.segRow('translation', s.translation.mode, this.t('translation_title'), modelText ? this.t(modelText, { pair: this.t(`pair_${pair.from}_${pair.to}`) }) : this.t('translation_text'), [['original', this.t('tr_original')], ['button', this.t('tr_button')], ['auto_titles', this.t('tr_auto')]])}
+                    ${this.toggleRow('spoilersHide', s.spoilers.hide, this.t('spoilers_hide'), this.t('spoilers_hide_text'))}
+                    ${s.spoilers.hide ? this.segRow('spoilerScope', s.spoilers.scope, this.t('spoilers_scope'), '', [['watching', this.t('scope_watching')], ['mine', this.t('scope_mine')], ['all', this.t('scope_all')]]) : ''}
                 </div>
-                <div class="ns-stack" style="margin-top: 16px;">
+            </div>
+
+            <div class="ns-folds">${this.fold('more', this.t('more_title'), this.t('more_note'), `
+                <div class="ns-sub">${this.esc(this.t('mine_title'))}</div>
+                <p class="ns-hint ns-hint--top">${this.esc(this.t('mine_text'))}</p>
+                <div class="ns-checks" role="group" aria-label="${this.esc(this.t('mine_title'))}">
+                    ${LISTS.map(list => this.check(`list:${list}`, s.mine.lists[list], this.news(`list_${list}`))).join('')}
+                </div>
+                <div class="ns-stack ns-stack--gap">${this.toggleRow('openWithMineOnly', s.mine.openWithMineOnly, this.t('mine_default'), '')}</div>
+                <div class="ns-sub">${this.esc(this.t('keywords_show'))}</div>
+                ${this.keywords('show', s.keywords.show)}
+                <p class="ns-hint">${this.esc(this.t('keywords_show_text'))}</p>
+                <div class="ns-sub">${this.esc(this.t('view_title'))}</div>
+                <div class="ns-stack">
+                    ${this.segRow('spacing', s.view.spacing, this.t('spacing'), '', [['dense', this.t('spacing_dense')], ['normal', this.t('spacing_normal')], ['roomy', this.t('spacing_roomy')]])}
+                    ${this.toggleRow('summary', s.view.summary, this.t('summary'), '')}
                     ${this.segRow('expandFirst', s.view.expandFirst, this.t('expand_first'), '', [['media', this.t('expand_media')], ['text', this.t('expand_text')]])}
                     ${this.segRow('readOn', s.view.readOn, this.t('read_on'), '', [['open', this.t('read_open')], ['scroll', this.t('read_scroll')]])}
-                    ${this.toggleRow('showNavCount', s.view.showNavCount, this.t('nav_count'), this.t('nav_count_text'))}
+                    ${s.translation.mode !== 'original' ? this.toggleRow('summaries', s.translation.summaries, this.t('tr_summaries'), '') : ''}
+                    ${this.toggleRow('showNavCount', s.view.showNavCount, this.t('nav_count'), '')}
                     ${this.toggleRow('topCollapsed', s.topCollapsed, this.t('top_collapsed'), '')}
-                </div>
-            </div>`;
-        if (focus) this.root.querySelector(focus)?.focus();
+                </div>`)}</div>`;
+        this.root.querySelectorAll('.ns-fold__body').forEach((node, index) => { node.scrollTop = scrollers[index] || 0; });
+        if (focus) this.root.querySelector(focus)?.focus({ preventScroll: true });
         this.bind();
     }
 
     /** A selector that finds the same control after a repaint. */
     focusKey(element) {
-        for (const name of ['data-news-toggle', 'data-news-check', 'data-news-seg', 'data-news-source', 'data-news-source-group', 'data-news-word-input', 'data-news-radio']) {
+        for (const name of ['data-news-toggle', 'data-news-hide', 'data-news-check', 'data-news-seg', 'data-news-source', 'data-news-source-group', 'data-news-word-input']) {
             if (!element.hasAttribute(name)) continue;
             const value = CSS.escape(element.getAttribute(name));
             if (name === 'data-news-toggle') return `[data-news-toggle="${value}"][data-key="${CSS.escape(element.dataset.key)}"]`;
-            if (name === 'data-news-seg' || name === 'data-news-radio') return `[${name}="${value}"][${name === 'data-news-seg' ? 'data-value' : 'value'}="${CSS.escape(element.dataset.value || element.value)}"]`;
+            if (name === 'data-news-seg') return `[data-news-seg="${value}"][data-value="${CSS.escape(element.dataset.value)}"]`;
             return `[${name}="${value}"]`;
         }
         return null;
     }
 
+    /** One value of a segmented row into the settings. */
+    applySeg(settings, name, value) {
+        if (name === 'origin') settings.origin = { foreign: value !== 'ru_cis', ru_cis: value !== 'foreign' };
+        else if (name === 'lang') settings.languages = { en: value !== 'ru', ru: value !== 'en' };
+        else if (name === 'preferLang') settings.preferLang = value;
+        else if (name === 'spoilerScope') settings.spoilers.scope = value;
+        else if (name === 'translation') settings.translation.mode = value;
+        else settings.view[name] = value;
+    }
+
+    /** «Не показывать»: a type (renewals carry cancellations with them) or a kind of material. */
+    applyHide(settings, key) {
+        const [group, name] = key.split(':');
+        if (group === 'kind') { settings.kinds[name] = !settings.kinds[name]; return; }
+        const shown = settings.types[name] === false;
+        settings.types[name] = shown;
+        if (name === 'renewal') settings.types.cancellation = shown;
+    }
+
     bind() {
         if (this.bound) return;
         this.bound = true;
+        // <details> does not bubble `toggle`; it is caught on the way down.
+        this.root.addEventListener('toggle', event => {
+            const name = event.target.dataset?.newsFold;
+            if (!name) return;
+            if (event.target.open) this.folds.add(name); else this.folds.delete(name);
+        }, true);
         this.root.addEventListener('click', event => {
             const toggle = event.target.closest('[data-news-toggle]');
             if (toggle) {
@@ -407,14 +428,14 @@ export class NewsSettingsPane {
                 this.change(settings => { settings[group][key] = !settings[group][key]; });
                 return;
             }
+            const hide = event.target.closest('[data-news-hide]');
+            if (hide) {
+                this.change(settings => this.applyHide(settings, hide.dataset.newsHide));
+                return;
+            }
             const seg = event.target.closest('[data-news-seg]');
             if (seg) {
-                const value = seg.dataset.value;
-                this.change(settings => {
-                    if (seg.dataset.newsSeg === 'spoilerScope') settings.spoilers.scope = value;
-                    else if (seg.dataset.newsSeg === 'preferLang') settings.preferLang = value;
-                    else settings.view[seg.dataset.newsSeg] = value;
-                });
+                this.change(settings => this.applySeg(settings, seg.dataset.newsSeg, seg.dataset.value));
                 return;
             }
             const remove = event.target.closest('[data-news-word-remove]');
@@ -436,8 +457,7 @@ export class NewsSettingsPane {
                 return;
             }
             if (input.dataset.newsSourceGroup) {
-                const lang = input.dataset.newsSourceGroup;
-                const ids = (this.sources || []).filter(source => (LANGS.includes(source.lang) ? source.lang : 'en') === lang).map(source => source.id);
+                const ids = this.sourcesByLang(input.dataset.newsSourceGroup).map(source => source.id);
                 this.change(settings => {
                     for (const id of ids) {
                         if (input.checked) delete settings.sources[id];
@@ -446,15 +466,11 @@ export class NewsSettingsPane {
                 });
                 return;
             }
-            if (input.dataset.newsRadio === 'translation') { this.change(settings => { settings.translation.mode = input.value; }); return; }
             const name = input.dataset.newsCheck;
             if (!name) return;
             this.change(settings => {
                 if (name.startsWith('list:')) settings.mine.lists[name.slice(5)] = input.checked;
-                else if (name.startsWith('lang:')) settings.languages[name.slice(5)] = input.checked;
-                else if (name.startsWith('kind:')) settings.kinds[name.slice(5)] = input.checked;
-                else if (name.startsWith('origin:')) settings.origin[name.slice(7)] = input.checked;
-                else if (name === 'followedPeople' || name === 'highRated' || name === 'openWithMineOnly') settings.mine[name] = input.checked;
+                else if (name === 'openWithMineOnly') settings.mine.openWithMineOnly = input.checked;
                 else if (name === 'spoilersHide') settings.spoilers.hide = input.checked;
                 else if (name === 'summaries') settings.translation.summaries = input.checked;
                 else if (name === 'showNavCount') settings.view.showNavCount = input.checked;
@@ -462,22 +478,31 @@ export class NewsSettingsPane {
                 else if (name === 'topCollapsed') settings.topCollapsed = input.checked;
             });
         });
+        const addWord = input => {
+            const kind = input.dataset.newsWordInput;
+            const word = input.value.trim();
+            if (!word) return false;
+            this.change(settings => { settings.keywords[kind] = [...settings.keywords[kind], word]; });
+            return true;
+        };
         this.root.addEventListener('keydown', event => {
             const input = event.target.closest('[data-news-word-input]');
             if (!input) return;
             const kind = input.dataset.newsWordInput;
             if (event.key === 'Enter' || event.key === ',') {
                 event.preventDefault();
-                const word = input.value.trim();
-                if (!word) return;
-                this.change(settings => { settings.keywords[kind] = [...settings.keywords[kind], word]; });
-                this.root.querySelector(`[data-news-word-input="${kind}"]`)?.focus();
+                if (addWord(input)) this.root.querySelector(`[data-news-word-input="${kind}"]`)?.focus();
             } else if (event.key === 'Backspace' && !input.value) {
                 const words = this.current.keywords[kind];
                 if (!words.length) return;
                 this.change(settings => { settings.keywords[kind] = words.slice(0, -1); });
                 this.root.querySelector(`[data-news-word-input="${kind}"]`)?.focus();
             }
+        });
+        // A word typed and left without Enter is still wanted.
+        this.root.addEventListener('focusout', event => {
+            const input = event.target.closest?.('[data-news-word-input]');
+            if (input?.isConnected) addWord(input);
         });
     }
 }

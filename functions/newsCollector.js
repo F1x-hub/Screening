@@ -8,9 +8,10 @@
  *   and `updatedAtMs`. A browser re-reads a part only when its `rev` changed.
  * - `newsDays/{YYYY-MM-DD}_{n}`: the clusters of one day (Asia/Tbilisi), newest first. A day
  *   usually fits one part; parts are cut at `PART_BYTE_LIMIT`, well under the 1 MiB limit.
- * - `newsBodies/{YYYY-MM-DD}_{n}`: full RSS texts, `bodies.{clusterId}` = paragraphs joined
- *   by a blank line. Append-only, written with merge and no read. A cluster's `bodyRef`
- *   names its part, so opening an item costs at most one read.
+ * - `newsBodies/{YYYY-MM-DD}_{n}`: full texts (from the feed, or from the article's page where
+ *   the feed has none: the cluster's `bodySource` is then `"page"`), `bodies.{clusterId}` =
+ *   paragraphs joined by a blank line. Append-only, written with merge and no read. A
+ *   cluster's `bodyRef` names its part, so opening an item costs at most one read.
  * - `newsState/collector` and `newsState/tmdbCache`: server-only state (ETags, feed
  *   failures, TMDB lookups).
  * Days older than `RETENTION_DAYS` are deleted by the same run, by id from the head.
@@ -20,7 +21,7 @@ const { parseFeed, hashId, decodeFeedBody } = require("./newsParser");
 const { categorize, detectSpoiler, detectTypes, isRelevant } = require("./newsTagging");
 const { addToCluster, buildIdf, findCluster, tokenize } = require("./newsClustering");
 const { createNewsLinker, parseCache } = require("./newsTmdb");
-const { addPageMedia } = require("./newsPageMedia");
+const { PAGE_LIMIT, addPageMedia } = require("./newsPageMedia");
 
 const TIME_ZONE = "Asia/Tbilisi";
 const RETENTION_DAYS = 7;
@@ -187,8 +188,8 @@ function emptyHead() {
 
 /** Fields of a stored cluster (`tokens`, `memberTokens` and `_body` are run-only). */
 function storedCluster(cluster) {
-  const { tokens, memberTokens, memberLangs, _body, _part, ...stored } = cluster;
-  void tokens; void memberTokens; void memberLangs; void _body; void _part;
+  const { tokens, memberTokens, memberLangs, _body, _part, body, ...stored } = cluster;
+  void tokens; void memberTokens; void memberLangs; void _body; void _part; void body;
   return clean(stored);
 }
 
@@ -213,6 +214,8 @@ function newCluster(item) {
     people: item.people || [],
     video: item.video || null,
     pageChecked: item.pageChecked || undefined,
+    textChecked: item.textChecked || undefined,
+    bodySource: item.body?.length ? item.bodySource : undefined,
     spoiler: item.spoiler || { flagged: false },
     bodyRef: null,
     tokens: item.tokens,
@@ -240,7 +243,7 @@ async function runNewsCollector({
   logger = console,
   sources = NEWS_SOURCES,
   maxTmdbRequests = 60,
-  maxPageRequests = 30,
+  maxPageRequests = PAGE_LIMIT,
   toTimestamp = null,
   partByteLimit = PART_BYTE_LIMIT,
   bodyPartByteLimit = BODY_PART_BYTE_LIMIT,
@@ -329,15 +332,24 @@ async function runNewsCollector({
   summary.fresh = fresh.length;
   fresh.sort((left, right) => right.publishedAt - left.publishedAt);
 
-  // 2b. A trailer and a picture from article pages, never their text: new items first, then
-  // stored clusters of the last 48 hours not checked yet, within the run's page budget.
-  const unchecked = pool
-    .filter(cluster => !cluster.pageChecked && runAt - Date.parse(cluster.publishedAt) <= FRESH_WINDOW_MS)
+  // 2b. A trailer, a picture and missing text from article pages: new items first, then stored
+  // clusters of the last 48 hours, within the run's page budget (newsPageMedia picks which).
+  const recent = pool
+    .filter(cluster => runAt - Date.parse(cluster.publishedAt) <= FRESH_WINDOW_MS)
     .sort((left, right) => Date.parse(right.publishedAt) - Date.parse(left.publishedAt));
-  summary.pages = await addPageMedia([...fresh, ...unchecked], sources, {
+  const pageTexts = [];
+  summary.pages = await addPageMedia([...fresh, ...recent], sources, {
     fetchImpl,
     limit: maxPageRequests,
-    onChange: target => { if (target._part) target._part.dirty = true; },
+    onChange: target => {
+      if (!target._part) return;
+      target._part.dirty = true;
+      if (target.body?.length) {
+        target._body = target.body;
+        delete target.body;
+        pageTexts.push(target);
+      }
+    },
   });
   const pendingClusters = pool.filter(cluster => cluster.pendingLookups?.length);
 
@@ -396,30 +408,38 @@ async function runNewsCollector({
   }
   summary.created = created.length;
 
-  // 5. Place new clusters into day parts and their texts into body parts.
+  // 5. Place new clusters into day parts, and texts (of new clusters, and page texts of stored
+  // ones) into body parts.
   const bodyWrites = new Map();
-  for (const cluster of created) {
-    const day = dayKey(Date.parse(cluster.publishedAt));
+  function dayState(day) {
     let state = days.get(day);
     if (!state) {
       state = { day, parts: [], bodyParts: [], loaded: true };
       days.set(day, state);
     }
-    if (cluster._body?.length) {
-      const text = cluster._body.join("\n\n");
-      const size = Buffer.byteLength(text, "utf8") + cluster.id.length + 8;
-      let bodyPart = state.bodyParts[state.bodyParts.length - 1];
-      if (!bodyPart || bodyPart.bytes + size > bodyPartByteLimit) {
-        bodyPart = { id: partId(`${day}`, state.bodyParts.length), rev: 0, bytes: 0, count: 0 };
-        state.bodyParts.push(bodyPart);
-      }
-      bodyPart.bytes += size;
-      bodyPart.count += 1;
-      bodyPart.rev += 1;
-      cluster.bodyRef = bodyPart.id;
-      if (!bodyWrites.has(bodyPart.id)) bodyWrites.set(bodyPart.id, { day, bodies: {} });
-      bodyWrites.get(bodyPart.id).bodies[cluster.id] = text;
+    return state;
+  }
+  function placeBody(cluster, state) {
+    if (!cluster._body?.length || cluster.bodyRef) return;
+    const text = cluster._body.join("\n\n");
+    const size = Buffer.byteLength(text, "utf8") + cluster.id.length + 8;
+    let bodyPart = state.bodyParts[state.bodyParts.length - 1];
+    if (!bodyPart || bodyPart.bytes + size > bodyPartByteLimit) {
+      bodyPart = { id: partId(state.day, state.bodyParts.length), rev: 0, bytes: 0, count: 0 };
+      state.bodyParts.push(bodyPart);
     }
+    bodyPart.bytes += size;
+    bodyPart.count += 1;
+    bodyPart.rev += 1;
+    cluster.bodyRef = bodyPart.id;
+    if (!bodyWrites.has(bodyPart.id)) bodyWrites.set(bodyPart.id, { day: state.day, bodies: {} });
+    bodyWrites.get(bodyPart.id).bodies[cluster.id] = text;
+  }
+  for (const cluster of pageTexts) placeBody(cluster, dayState(dayKey(Date.parse(cluster.publishedAt))));
+  for (const cluster of created) {
+    const day = dayKey(Date.parse(cluster.publishedAt));
+    const state = dayState(day);
+    placeBody(cluster, state);
     const size = byteSize(storedCluster(cluster));
     let part = state.parts[state.parts.length - 1];
     if (part && part.items === null) {

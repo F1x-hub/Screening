@@ -279,17 +279,41 @@ checklist; `npm run test:visual-design` enforces much of it.
   until the next run is due. Keep parts under `PART_BYTE_LIMIT` (750 KB, well below 1 MiB), keep
   long fields as JSON strings or `bodies.{id}` strings (not maps of maps) so index entries stay
   few, and never query collections: retention deletes days older than 7 by id from the head.
-- Text comes only from RSS: an outlet whose feed carries none (mirf, ANN, IndieWire, Kinonews
-  and others) shows only the headline, and article text is never taken from pages (the owner's
-  decision, 2026-12-04: no republishing of whole articles). A YouTube `<iframe>`/`<embed>` in the
-  item's HTML becomes `video.youtubeId`; a plain YouTube link does not.
-- Article pages are opened only for media (`functions/newsPageMedia.js`): new items without a
-  video, then stored clusters of the last 48 hours without `pageChecked`, at most
-  `maxPageRequests` (30) pages a run. The first YouTube player (or Shikimori's `data-href`
-  placeholder) becomes the video, a source's `pageVideoFile` pattern gives `video.file` (mirf's
-  own MP4s), `og:image` fills a missing picture. `pageChecked` is set unless the page may answer
-  later (network error, 5xx); `pageMedia: false` excludes a source (Crunchyroll's pages are a JS
-  app). The page plays `video.file` in a `<video>` only for https `.mp4`/`.webm` URLs. Days are
+- Text comes from RSS, else from the article's page where the source names its `pageText`
+  element (owner's decision, 2026-12-05, reversing the RSS-only rule of 2026-12-04). Page text
+  is kept only when it says 40+ characters more than the teaser, is stored like RSS text in
+  `newsBodies` with `bodySource: "page"`, and the page then says «Текст статьи с сайта …».
+  `pageText.blocks: "p"` keeps `<p>`/headings/long `<li>` of the element, `"all"` all its text
+  (mirf's `news-html__content` divs, Shikimori's `<br>` text). A YouTube `<iframe>`/`<embed>` in
+  the item's HTML becomes `video.youtubeId`; a plain YouTube link does not.
+- The page also reads the article itself when an item opens (`src/pages/news/newsArticle.js`,
+  DOMParser, the outlets in `host_permissions`) and shows it when it is 40+ characters longer
+  than the stored text or teaser: the collector's server (us-central1) times out on Russian
+  outlets (Kinonews, Cinemaplex, Film.ru feeds fail with DOMException code 23, a timeout), and
+  Shikimori's RSS ends texts with «…». The browser reads more outlets than the collector:
+  `ARTICLE_LAYOUTS` (CSS selectors) must cover every collector `pageText` source, may add others
+  (TheWrap, Collider, Den of Geek, IGN, MyAnimeList, Film.ru), and an outlet without a layout
+  falls to `genericArticle` (the parent of the `<p>` elements with the most text, 400+
+  characters). `UNREADABLE` (Crunchyroll, Кино-Театр.ру, KG-Portal) and YouTube are never
+  fetched. `tests/newsArticle.test.cjs` checks that every readable source has a host permission.
+  Blocks are strings with marks (`## ` heading, `> ` quote, `• ` list item; `splitBlock` /
+  `joinBlock`): the page draws them and translates the text without the mark. Noise is removed
+  only inside the article element, never in the whole document (Variety's article sits inside
+  an element a document-wide selector would drop). A late longer text drops a translated body
+  and translates again.
+- «Чьё кино» (`settings.origin`): `itemOrigins` takes the linked titles' `originCountries`, and
+  when none is known `textOrigin` guesses from the Russian copies of the story (`RU_ORIGIN_MARKS`,
+  Russian names via `RU_GIVEN_NAMES`/`RU_SURNAME`) and the outlet (`RU_CINEMA_SOURCES`). A story
+  with no Russian copy is always `foreign`. Both flags off normalize back to foreign.
+- Article pages (`functions/newsPageMedia.js`): new items, then stored clusters of the last 48
+  hours, at most `maxPageRequests` (40) pages a run, opened for a missing video (until
+  `pageChecked`) or missing text (until `textChecked`). A stored cluster's page text joins the
+  day's last body part with a merge write and bumps its `rev`. The first YouTube player (or
+  Shikimori's `data-href` placeholder) becomes the video, a source's `pageVideoFile` pattern
+  gives `video.file` (mirf's and kino-teatr's own MP4s; film.ru's answer other sites with 406, so
+  it has none), `og:image` fills a missing picture. Pages are decoded by their charset
+  (kino-teatr is windows-1251). Both marks are set unless the page may answer later (network
+  error, 5xx); `pageMedia: false` excludes a source (Crunchyroll's pages are a JS app). The page plays `video.file` in a `<video>` only for https `.mp4`/`.webm` URLs. Days are
   Asia/Tbilisi dates; after a feed's first success only items of the last 48 hours are added.
   TMDB links use the shared key pool with a per-run request cap; an empty answer is cached for 3
   days only and a failed request not at all (the candidate stays in `pendingLookups`).
@@ -1183,16 +1207,19 @@ checklist; `npm run test:visual-design` enforces much of it.
 ### News page
 
 - `src/pages/news/` draws only; reading, caching and filtering stay in `NewsFeedService` (the
-  page never calls `collection()`). Quick filters (section, type chips, «Только моё») pass to
+  page never calls `collection()`). Quick filters (section tabs, «Моё», type chips) pass to
   `filterNewsItems` as `quick`, and the search filters its result on the page (`matchesSearch`,
-  loaded days only); none of them changes saved settings. «Вид», the source switches in the left
-  column, the item menu and the fold of «Главное» save through `updateSettings` at once.
-- «Вид» is `settings.view`: `textSize` (s/m/l) and `spacing` (dense/normal/roomy) become
-  `data-size`/`data-spacing` on `#newsPage` and CSS variables in `news.css`; `images` (all/top/
-  none, «top» = `visibleOutletCount >= 2`) and `summary` are applied when items are drawn.
-  `normalizeNewsSettings` maps the old `density: 'compact'` to dense spacing without pictures
-  and drops `density`. The menu is a native `popover` anchored to its button (CSS anchor
-  positioning); repaints keep focus with `keepFocus`, so a choice never closes it.
+  loaded days only); none of them changes saved settings. Saved settings have one place, the
+  side panel; the item menu and the fold of «Главное» also save at once, through `updateSettings`.
+- One column, no left column and no «Вид» popover (both removed 2026-12-05; do not bring a
+  second settings surface back). `settings.view.textSize`/`spacing` become `data-size`/
+  `data-spacing` on `#newsPage` and CSS variables in `news.css`; `images` (all/top/none, «top» =
+  `visibleOutletCount >= 2`) and `summary` are applied when items are drawn.
+- An open item is `.news-open[data-action="collapse-area"]`: a press anywhere but `KEEPS_OPEN`
+  (links, buttons, video, the menu, outlets, the title chip) closes it, unless text is selected;
+  Esc closes the current or last opened one. Its bar is `position: sticky; top: 60px` (the
+  navigation's height), which needs `body:has(> .news)` to stop being a scroll box
+  (`overflow-x: clip`): `common.css` gives `body` `overflow-x: hidden`. The theme greys every `<p>` (`.light-theme p`), so the article's blocks take `color: inherit` with a heavier selector.
 - Cards carry `data-no-frost`: the New Year frost stays off them (their whole width is text). Read marks (`news_read_v1`) and the last
   visit (`news_last_visit_v1`, for «Вы остановились здесь» and the «Афиша» count) are local only.
 - Offline with a cached head the page sets `service.headReadAt` itself (the service has no stale
@@ -1206,9 +1233,13 @@ checklist; `npm run test:visual-design` enforces much of it.
   (`<dialog id="newsSettingsPanel">`, `autosave: true`, `showHeader: false`: onChange reaches
   the feed at once, a debounced save follows, `flush()` on close). The page links
   `../settings/settings.css` for the pane's controls; every rule there is class-scoped, keep it so.
+  Four sections and one fold: «Что показывать», «Не показывать» (`data-news-hide`, pressed =
+  hidden; «Продление» carries «Закрытие»), «Издания» (a `<details>` per language), «Чтение»,
+  «Дополнительно». Every change repaints the pane, so open folds are remembered in `this.folds`
+  and focus is restored by `focusKey`.
 - Both hosts and the page follow `chrome.storage.onChanged` on `newsSettings`
-  (`applyExternal`; a dirty Settings draft stays). The page's own writes («Вид», source switches,
-  item menu, fold of «Главное») go through `updateSettings`, which starts from the stored copy: saving the tab's
+  (`applyExternal`; a dirty Settings draft stays). The page's own writes (item menu, fold of
+  «Главное») go through `updateSettings`, which starts from the stored copy: saving the tab's
   copy is what once brought English news back after «Русскоязычные» alone was saved elsewhere.
   Tests: `tests/newsPage.test.cjs` (keys, scripts, wiring, sync), rig
   `tests/e2e/specs/news.spec.cjs` (seeded feed, two tabs, the panel, both themes, phone width).

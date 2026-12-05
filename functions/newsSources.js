@@ -13,8 +13,9 @@
  * editorial, so turning promo off never hides them.
  * `mixed` sources also publish games and deals; their items are kept only when they look
  * like film, TV or anime news. `imageWidth` asks WordPress VIP image hosts for a smaller copy.
- * The collector opens article pages only for a trailer and a picture (functions/newsPageMedia.js):
- * `pageMedia: false` turns that off for a source, `pageVideoFile` names its own video files.
+ * The collector opens article pages for a trailer, a picture and, where the feed has no text, the
+ * article's text (functions/newsPageMedia.js): `pageMedia: false` turns that off for a source,
+ * `pageVideoFile` names its own video files, `pageText` the element that holds the article.
  */
 
 const YOUTUBE_FEED = channelId => `https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`;
@@ -25,21 +26,25 @@ const NEWS_SOURCES = [
     id: "variety", name: "Variety", domain: "variety.com", group: "film_tv", category: "other",
     perDay: 40, imageWidth: 1000,
     feeds: [{ id: "variety", url: "https://variety.com/feed/" }],
+    pageText: { container: /\bclass="[^"]*\bpmc-(?:not-a-)?paywall\b/, blocks: "p" },
   },
   {
     id: "deadline", name: "Deadline", domain: "deadline.com", group: "film_tv", category: "other",
     perDay: 30, imageWidth: 1000,
     feeds: [{ id: "deadline", url: "https://deadline.com/feed/" }],
+    pageText: { container: /\bclass="[^"]*\bpmc-(?:not-a-)?paywall\b/, blocks: "p" },
   },
   {
     id: "thr", name: "The Hollywood Reporter", domain: "hollywoodreporter.com", group: "film_tv",
     category: "other", perDay: 15,
     feeds: [{ id: "thr", url: "https://www.hollywoodreporter.com/feed/" }],
+    pageText: { container: /\bclass="[^"]*\bpmc-(?:not-a-)?paywall\b/, blocks: "p" },
   },
   {
     id: "indiewire", name: "IndieWire", domain: "indiewire.com", group: "film_tv", category: "other",
     perDay: 8,
     feeds: [{ id: "indiewire", url: "https://www.indiewire.com/feed/" }],
+    pageText: { container: /\bclass="[^"]*\b_gutenbergContent_/, blocks: "p" },
   },
   {
     // Replaces Empire: empireonline.com has no working feed (every RSS address answers 404).
@@ -55,6 +60,7 @@ const NEWS_SOURCES = [
       { id: "screenrant-movies", url: "https://screenrant.com/feed/movie-news/", category: "movie" },
       { id: "screenrant-tv", url: "https://screenrant.com/feed/tv-news/", category: "tv" },
     ],
+    pageText: { container: /<section\b[^>]*\bclass="[^"]*\barticle-body\b/, blocks: "p" },
   },
   {
     id: "collider", name: "Collider", domain: "collider.com", group: "film_tv", category: "other",
@@ -69,6 +75,7 @@ const NEWS_SOURCES = [
     id: "slashfilm", name: "/Film", domain: "slashfilm.com", group: "film_tv", category: "other",
     perDay: 25,
     feeds: [{ id: "slashfilm", url: "https://www.slashfilm.com/feed/" }],
+    pageText: { container: /\bclass="[^"]*\bcolumns-holder\b/, blocks: "p" },
   },
   {
     id: "denofgeek", name: "Den of Geek", domain: "denofgeek.com", group: "film_tv",
@@ -86,6 +93,7 @@ const NEWS_SOURCES = [
     id: "ann", name: "Anime News Network", domain: "animenewsnetwork.com", group: "anime",
     category: "anime", perDay: 15,
     feeds: [{ id: "ann", url: "https://www.animenewsnetwork.com/news/rss.xml?ann-edition=us" }],
+    pageText: { container: /\bclass="[^"]*\bmeat\b/, blocks: "p" },
   },
   {
     // crunchyroll.com/news/rss answers with the HTML site; this is the feed the site itself uses.
@@ -102,6 +110,7 @@ const NEWS_SOURCES = [
     id: "animecorner", name: "Anime Corner", domain: "animecorner.me", group: "anime",
     category: "anime", perDay: 3,
     feeds: [{ id: "animecorner", url: "https://animecorner.me/feed/" }],
+    pageText: { container: /\bclass="[^"]*\binner-post-entry\b/, blocks: "p" },
   },
 
   // Трейлеры: official channels, checked by the feed's own author name on 2026-11-30.
@@ -151,6 +160,7 @@ const NEWS_SOURCES = [
     id: "kinonews", name: "Kinonews.ru", domain: "kinonews.ru", group: "film_tv", category: "movie",
     lang: "ru", perDay: 25,
     feeds: [{ id: "kinonews", url: "https://www.kinonews.ru/rss/" }],
+    pageText: { container: /\bclass="[^"]*\btextart\b/, blocks: "p" },
   },
   {
     id: "mirf", name: "Мир фантастики", domain: "mirf.ru", group: "film_tv", category: "other",
@@ -158,23 +168,31 @@ const NEWS_SOURCES = [
     // Its trailers are its own MP4 uploads, named in the page's data, not YouTube players.
     pageVideoFile: /https:\/\/www\.mirf\.ru\/backend\/wp-content\/uploads\/[\w/-]+\.mp4/,
     feeds: [{ id: "mirf", url: "https://www.mirf.ru/feed/" }],
+    // Its text is server-rendered blocks of `<div class="news-html__content">`, not paragraphs.
+    pageText: { container: /\bclass="news-html__content"/, blocks: "all" },
   },
   {
     id: "cinemaplex", name: "Cinemaplex", domain: "cinemaplex.ru", group: "film_tv", category: "movie",
     lang: "ru", perDay: 4,
     feeds: [{ id: "cinemaplex", url: "https://www.cinemaplex.ru/feed/" }],
+    pageText: { container: /<div\b[^>]*\bclass="body entry"/, blocks: "p" },
   },
   {
     // windows-1251; the feed also carries theatre news, so only /kino/ addresses are kept.
     id: "kinoteatr", name: "Кино-Театр.ру", domain: "kino-teatr.ru", group: "film_tv",
     category: "other", lang: "ru", perDay: 15, urlIncludes: "/kino/",
     feeds: [{ id: "kinoteatr", url: "https://www.kino-teatr.ru/rss/news.xml" }],
+    // Its own player: `data-video-src="/video/0/4/65840/video_65840_3a90.mp4"`; the article's
+    // player comes before the playlist of the same film's other videos.
+    pageVideoFile: /\/video\/\d\/\d\/\d+\/video_\d+_[0-9a-f]+\.mp4/,
   },
   {
     // shikimori.one redirects here.
     id: "shikimori", name: "Shikimori", domain: "shikimori.io", group: "anime", category: "anime",
     lang: "ru", perDay: 8,
     feeds: [{ id: "shikimori", url: "https://shikimori.io/forum/news.rss" }],
+    // Written with `<br>`, not paragraphs.
+    pageText: { container: /\bitemprop="articleBody"/, blocks: "all" },
   },
 ].map(source => ({ lang: "en", kind: "editorial", ...source }));
 

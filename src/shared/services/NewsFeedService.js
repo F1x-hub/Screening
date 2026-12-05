@@ -46,6 +46,33 @@ const NEWS_SETTINGS_VERSION = 2;
 const RU_CIS_COUNTRIES = Object.freeze(['RU', 'SU', 'BY', 'KZ', 'UA', 'AM', 'AZ', 'GE', 'KG', 'MD', 'TJ', 'TM', 'UZ']);
 
 /**
+ * Origin of a story with no linked title (most news has none: the server links a title only
+ * when TMDB finds it). Outlets that write mostly about Russian film and TV count as
+ * «российское и СНГ»; elsewhere the Russian text is searched for the marks below. Everything
+ * else, and every English-language story, is foreign.
+ */
+const RU_CINEMA_SOURCES = Object.freeze(['kinoteatr', 'cinemaplex']);
+const RU_SUBJECT = '(?:фильм|сериал|кино(?!прокат|театр)|мульт|комеди|драм|мелодрам|блокбастер|хоррор|триллер|фэнтези|боевик|сказк|режисс|акт[её]р|актрис|продюс|сценарист|студи|проект|премьер|зрител|кинорын|кинематограф|аниматор|анимаци|онлайн-кинотеатр|стриминг)';
+const RU_ORIGIN_MARKS = [
+    new RegExp(`(?:российск|отечественн)[а-яё]*\\s+(?:[а-яё-]+\\s+)?${RU_SUBJECT}`, 'i'),
+    /российско-[а-яё]+/i,
+    /(?:^|[^а-яё])(?:минкультуры|минкульт[а-яё]*|фонд[а-яё]* кино|институт[а-яё]* развития интернета|ири|прокатн[а-яё]+ удостоверени[а-яё]+|кинотавр[а-яё]*|ммкф|золот[а-яё]+ ор[её]л[а-яё]*|мосфильм[а-яё]*|ленфильм[а-яё]*|союзмультфильм[а-яё]*|централ партнершип|первый канал|первого канала|россия[- ]1|тнт|стс|нтв|кион|окко|иви)(?![а-яё])/i,
+    /(?:^|[^a-z])(?:okko|wink|kion|ivi|premier)(?![a-z])/i
+];
+/** Given names common in Russia; with a surname of a Russian form they mark a Russian person. */
+const RU_GIVEN_NAMES = new Set(`александр александра алексей алена алёна алина алиса алла анастасия анатолий ангелина андрей антон арина
+    аркадий арсений артем артём артур борис вадим валентин валентина валерий валерия варвара василий вера вероника виктор виктория виталий
+    владимир владислав всеволод вячеслав галина геннадий георгий глеб григорий данила данил даниил дарья денис дмитрий евгений евгения егор
+    екатерина елена елизавета жанна зоя иван игорь илья инна ирина карина кирилл константин ксения лариса лев леонид лидия любовь людмила
+    максим маргарита марина матвей милана милена михаил надежда наталья наталия никита николай нина оксана олег олеся ольга павел петр пётр
+    полина равшана роман ростислав руслан светлана семен семён серафима сергей софья станислав степан таисия тамара татьяна тимофей тимур
+    федор фёдор филипп эдуард юлия юрий яна ярослав анна мария саша маша даша паша миша катя настя лиза ксюша женя`
+    .split(/\s+/).map(name => name.replace(/[аяйь]$/, '')));
+// With case endings: «с Денисом Никифоровым», «Марии Ароновой».
+const RU_SURNAME = /(?:(?:ов|ев|ёв|ин|ын)(?:а|у|ым|ой|е|ом|ы|ых)?|(?:ск|цк)(?:ий|ая|ого|ой|им|ую|ому)|енко|ых|их|ич(?:а|у|ем)?)$/;
+const RU_NAME_PAIR = /(?:^|[^А-Яа-яЁё])([А-ЯЁ][а-яё]+)\s+([А-ЯЁ][а-яё]+)(?![а-яё])/g;
+
+/**
  * Settings → «Новости». Every field has a default; `normalizeNewsSettings` fills gaps and
  * drops unknown values, so an old or hand-edited object is always safe to use.
  */
@@ -64,7 +91,7 @@ const DEFAULT_NEWS_SETTINGS = Object.freeze({
      * 'ru' (a Russian one if any), 'original' (an English one if any) or 'earliest'.
      */
     preferLang: 'ru',
-    /** Origin of the linked titles. News without a linked title always shows. */
+    /** Whose film and TV the news is about (`itemOrigins`): linked titles, else outlet and text. */
     origin: { foreign: true, ru_cis: false },
     /** Kinds of material: editorial news, blogs and columns, promo of services and studios. */
     kinds: { editorial: true, blog: false, promo: false },
@@ -134,6 +161,8 @@ function normalizeNewsSettings(raw) {
     settings.preferLang = oneOf(input.preferLang, ['ru', 'original', 'earliest'], 'ru');
     settings.origin.foreign = boolOr(input.origin?.foreign, true);
     settings.origin.ru_cis = boolOr(input.origin?.ru_cis, false);
+    // Both off would hide every story: the default stands instead.
+    if (!settings.origin.foreign && !settings.origin.ru_cis) settings.origin.foreign = true;
     settings.kinds.editorial = boolOr(input.kinds?.editorial, true);
     settings.kinds.blog = boolOr(input.kinds?.blog, false);
     settings.kinds.promo = boolOr(input.kinds?.promo, false);
@@ -385,12 +414,57 @@ function titleOrigin(title) {
     return countries.every(code => RU_CIS_COUNTRIES.includes(code)) ? 'ru_cis' : 'foreign';
 }
 
-/** News without a linked title, or with unknown countries, always passes. */
+function isRussianGivenName(word) {
+    const name = word.toLowerCase();
+    for (const stem of RU_GIVEN_NAMES) {
+        if (name.startsWith(stem) && name.length - stem.length <= 3) return true;
+    }
+    return false;
+}
+
+/**
+ * People named in a Russian text, as «Имя Фамилия» pairs: `russian` when a pair has a Russian
+ * given name and a surname of a Russian form, `givenOnly` when at least the given name is
+ * Russian, `other` when a pair has neither (a transliterated foreign name).
+ */
+function peopleIn(text) {
+    const found = { russian: false, givenOnly: false, other: false };
+    for (const [, given, surname] of text.matchAll(RU_NAME_PAIR)) {
+        if (!isRussianGivenName(given)) found.other = true;
+        else if (RU_SURNAME.test(surname.toLowerCase())) found.russian = true;
+        else found.givenOnly = true;
+    }
+    return found;
+}
+
+/** 'ru_cis' or 'foreign' for a story that has no title with known countries. */
+function textOrigin(item) {
+    const russian = [{ lang: item.lang, title: item.title, summary: item.summary }, ...(item.also || [])]
+        .filter(entry => entry.lang === 'ru')
+        .map(entry => `${entry.title || ''}\n${entry.summary || ''}`)
+        .join('\n');
+    if (!russian.trim()) return 'foreign';
+    const people = peopleIn(russian);
+    if (RU_ORIGIN_MARKS.some(pattern => pattern.test(russian)) || people.russian) return 'ru_cis';
+    const sources = [item.sourceId, ...(item.also || []).map(entry => entry.sourceId)];
+    if (!sources.every(id => RU_CINEMA_SOURCES.includes(id))) return 'foreign';
+    // An outlet about Russian film: foreign only when the people it names are all foreign.
+    return people.other && !people.givenOnly ? 'foreign' : 'ru_cis';
+}
+
+/**
+ * Origins of what a story is about: of its linked titles when TMDB knows their countries,
+ * else one guessed from the outlet and the text (`textOrigin`).
+ */
+function itemOrigins(item) {
+    const origins = (item.titles || []).map(titleOrigin).filter(Boolean);
+    return origins.length ? [...new Set(origins)] : [textOrigin(item)];
+}
+
+/** A story passes when one of its origins is on. */
 function originAllowed(item, settings) {
     const normalized = normalizeNewsSettings(settings);
-    const origins = (item.titles || []).map(titleOrigin).filter(Boolean);
-    if (!origins.length) return true;
-    return origins.some(origin => normalized.origin[origin]);
+    return itemOrigins(item).some(origin => normalized.origin[origin]);
 }
 
 /**
@@ -701,6 +775,8 @@ Object.assign(NewsFeedService, {
     clusterEntries,
     titleOrigin,
     originAllowed,
+    itemOrigins,
+    textOrigin,
     buildMineContext,
     isMine,
     keywordState,

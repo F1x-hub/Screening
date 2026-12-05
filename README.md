@@ -498,16 +498,32 @@ keeps npm-compatible three-component semver metadata.
   `yearReviews/{year}`, written by the new scheduled Cloud Function `buildYearReviewAudience`
   (approved viewers only; a viewer reads only their own match), so the client never downloads
   other users' data.
-- «Новости» redesigned for reading. Cards are opaque (the page's background no longer shows
-  under the text), headlines are 18px and teasers 15px with more line spacing, and «Новое» is a
-  small mark in the source line instead of a label on every item; category and type sit in that
-  line too, and the picture moves to the right of the text. A left column holds «Всё / Фильмы /
-  Сериалы / Аниме» with counts, «Только моё» and the sources with switches and counts (saved at
-  once, like «Скрыть источник»). New: search over the loaded days (headlines, teasers, outlets,
-  titles), story types as one row of chips, and «Вид» on the page — text size S/M/L, spacing
-  (tight, normal, roomy), pictures (all, only stories several outlets told, none) and the teaser
-  on or off, saved in the profile at once and also in Settings → «Новости». The old «Компактно»
-  setting becomes tight spacing without pictures. On a phone the picture goes above the text.
+- «Новости» rebuilt for reading and for exact filtering. The page is one column: search and
+  «Настроить» in the head, then the sections «Всё / Фильмы / Сериалы / Аниме» and «Моё» as tabs
+  with counts, the kinds of news as one row of chips, and the feed. Cards are opaque, headlines
+  18px and teasers 15px, «Новое» is a small mark in the source line, the language is named only
+  when it is not the interface's, and the picture stands to the right of the text (above it on a
+  phone). The left column of sources and the «Вид» popover are gone: everything saved lives in
+  one panel.
+- «Новости»: an opened item is a reading sheet. The article is one 680px column of 17px text in
+  the full text colour (it used to be the grey of secondary text), with the article's own
+  subheadings, quotes and lists; the first paragraph is set as a lead. Its bar (outlet,
+  «Перевести», the site, the menu, «Свернуть») stays under the navigation while a long article
+  scrolls. The item closes the way it opens: by a press anywhere on it except links and
+  controls, by «Свернуть» at the top or the bottom, or by Esc, and the page returns to the card
+  when it was closed from the middle of the text. Selecting text does not close it.
+- «Новости»: «Чьё кино» — «Любое», «Зарубежное» or «Россия и СНГ». It now works on news without
+  a linked title too, by the text and the outlet (the words «российский фильм/сериал»,
+  Минкультуры, Фонд кино, «прокатное удостоверение», Russian studios, channels and streaming
+  services, Russian names), so with «Зарубежное» a Russian-language outlet keeps only its news
+  about foreign films. English-language stories are never guessed as Russian, and a linked
+  title with known countries still decides first. The feed's quiet line counts what this hides.
+- «Новости» settings cut from eight blocks to four plus «Дополнительно»: «Что показывать»
+  (sections, «Чьё кино», the language of outlets as «Все / Русский / Английский»), «Не
+  показывать» (kinds of news, blogs, promo, and words or names to hide), «Издания» (folded by
+  language) and «Чтение» (text size, pictures, translation, spoilers). The item menu gained «Не
+  показывать про «…»», which adds the title's names to the words to hide; the notices after
+  hiding say where to undo it.
 - Bookmarks rebuilt. «Продолжить» opens the last four titles in «Смотрю» on the right
   episode (the next one after a finished episode, 1×01 when nothing was played), with «N новых
   серий» from the calendar. The sidebar became status tabs with counts plus a «Коллекции» tab with
@@ -561,14 +577,27 @@ keeps npm-compatible three-component semver metadata.
 - New Year frost keeps clear of a panel's text, pictures and controls: it reaches only into the
   empty margin by the edge, and a side whose content runs to the edge stays clear. «Новости»
   cards, whose whole width is text, get no frost at all.
-- «Новости»: the video and picture of an article now reach the feed even when its RSS has none.
-  The collector reads the article's page for its YouTube player (or the outlet's own video file,
-  as on «Мир фантастики») and its cover picture, never for its text, so the full article stays on
-  the outlet's site. The video plays in the opened item, captioned «Трейлер» or «Видео»; outlets
-  whose RSS sent no picture (THR, IndieWire, ANN, «Мир фантастики», Shikimori and others) now
-  show one. An item whose feed sends only a headline says so instead of promising a teaser, and
-  the button opens the outlet's site, not «YouTube», for articles with a video. News of the last
-  48 hours is filled in over the next runs.
+- «Новости»: the text, video and picture of an article now reach the feed even when its RSS has
+  none. The collector reads the article's page for its text (THR, Variety, Deadline, IndieWire,
+  Screen Rant, /Film, ANN, Anime Corner, Kinonews, «Мир фантастики», Cinemaplex, Shikimori),
+  without share buttons, galleries, captions or embedded posts; for its YouTube player (or the
+  outlet's own video file, as on «Мир фантастики» and Кино-Театр.ру); and for its cover picture.
+  Opening an item also reads the article from the outlet's page in the browser and shows it when
+  it is longer than the stored text: the browser now knows the article element of eighteen
+  outlets (TheWrap, Collider, Den of Geek, IGN, MyAnimeList and Film.ru joined) and reads any
+  other allowed outlet, such as DTF, by a general rule (the element that holds most of the
+  page's paragraphs), so far fewer items open as a headline alone. While the page loads the item
+  says so; an outlet that gives programs nothing (Кино-Театр.ру asks for a captcha, Crunchyroll
+  draws its pages by script, KG-Portal refuses) says that plainly and offers «Читать на сайте».
+  Russian outlets time out from the collector's server, and
+  Shikimori's RSS cuts texts short with «…». The opened item shows the whole article with the
+  note «Текст статьи с сайта …», the video plays in place, captioned «Трейлер» or «Видео», the
+  picture keeps its own proportions instead of being cropped to 16:9 (a poster stops at 70% of
+  the window), and outlets whose RSS sent no picture now show one. The manifest allows these
+  outlets' sites for that (nineteen hosts). An
+  item whose feed sends only a headline says so instead of promising a teaser, and the button
+  opens the outlet's site, not «YouTube», for articles with a video. News of the last 48 hours is
+  filled in over the next runs, 40 pages a run.
 - Home no longer crashes with «Ой, не удалось открыть страницу» (out of memory) when the New Year
   tree is built on a page that has no width yet: its film garland used to loop forever.
 - An extension update that arrives while MediaPlayer or the update helper is being updated no

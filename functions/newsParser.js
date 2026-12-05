@@ -1,9 +1,9 @@
 /**
  * RSS 2.0 and Atom (YouTube) parsing for «Новости», without dependencies.
  *
- * Only what the feed itself carries is used: article pages are never fetched (Variety,
- * Deadline, THR and IndieWire answer 402 to that). Output fields follow the page's news
- * item format; HTML, tracking pixels and «The post … appeared first on» lines are removed.
+ * Only what the feed carries; article pages are read by newsPageMedia.js. Output fields follow
+ * the page's news item format; HTML, tracking pixels and «The post … appeared first on» lines
+ * are removed.
  */
 const crypto = require("crypto");
 
@@ -494,5 +494,6 @@ module.exports = {
   decodeEntities,
   hashId,
   htmlToParagraphs,
+  limitBody,
   parseFeed,
 };

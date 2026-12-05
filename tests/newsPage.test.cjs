@@ -31,20 +31,18 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
     for (const type of types) { pageKeys.add(`type_${type}`); pageKeys.add(`one_${type}`); }
     for (const list of lists) pageKeys.add(`list_${list}`);
     for (const group of ['film_tv', 'anime', 'trailers', 'other']) paneKeys.add(`group_${group}`);
-    for (const key of ['tr_original', 'tr_button', 'tr_auto']) paneKeys.add(`${key}_text`);
     for (const key of ['model_available', 'model_downloadable', 'model_downloading', 'model_unavailable']) paneKeys.add(key);
     for (const lang of ['en', 'ru']) {
         for (const key of [`lang_${lang}`, `lang_title_${lang}`, `translated_note_${lang}`]) pageKeys.add(key);
         for (const key of [`lang_${lang}`, `sources_${lang}`]) paneKeys.add(key);
     }
     for (const kind of ['blog', 'promo']) pageKeys.add(`kind_${kind}`);
-    // «Вид»: one label per choice and one per value (`view_${key}`, `view_${key}_${value}`).
-    for (const [key, values] of [['textSize', ['s', 'm', 'l']], ['spacing', ['dense', 'normal', 'roomy']], ['images', ['all', 'top', 'none']]]) {
-        pageKeys.add(`view_${key}`);
-        for (const value of values) pageKeys.add(`view_${key}_${value}`);
-    }
-    for (const kind of ['editorial', 'blog', 'promo']) { paneKeys.add(`kind_${kind}`); paneKeys.add(`kind_${kind}_text`); }
-    for (const origin of ['foreign', 'ru_cis']) paneKeys.add(`origin_${origin}`);
+    // Keys chosen by a condition (`t(page ? 'text_from_page' : 'text_from_rss')`).
+    for (const key of ['text_from_page', 'text_from_rss', 'summary_only', 'headline_only', 'play_trailer', 'play_video', 'trailer', 'video',
+        'search_empty_title', 'search_empty_text', 'open_youtube', 'open_site', 'menu_mark_read', 'menu_mark_unread', 'translate_unavailable', 'translate_failed']) pageKeys.add(key);
+    // One choice of three: «Чьё кино» and the language of outlets.
+    for (const origin of ['all', 'foreign', 'ru_cis']) paneKeys.add(`origin_${origin}`);
+    paneKeys.add('lang_all');
     for (const prefer of ['ru', 'original', 'earliest']) paneKeys.add(`prefer_${prefer}`);
     for (const pair of ['en_ru', 'ru_en']) paneKeys.add(`pair_${pair}`);
 
@@ -174,6 +172,17 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
     assert.doesNotMatch(page, /sourceLanguage:\s*'en'|targetLanguage:\s*'ru'/, 'no fixed en → ru pair');
     assert.match(page, /const translationWanted = item => state\.settings\.translation\.mode !== 'original' && itemLang\(item\) !== uiLang\(\);/);
     assert.match(page, /lang="\$\{itemLang\(item\)\}"/, 'headline lang follows the item');
+
+    // An open item closes the way it opened: by a press on it, not only by «Свернуть».
+    assert.match(page, /class="news-open" data-action="collapse-area"/, 'the open item is one press area');
+    assert.match(page, /case 'collapse-area':[\s\S]*?getSelection\(\)[\s\S]*?toggleItem\(id/, 'a press closes it unless a piece of the text was selected');
+    assert.match(page, /event\.key === 'Escape' && !typingNow/, 'Esc closes the open item');
+    // One place for the saved settings: no «Вид» popover and no column of sources on the page.
+    const markup = read('src/pages/news/news.html');
+    for (const gone of ['newsViewBtn', 'newsViewMenu', 'newsSide', 'newsMarkAll']) {
+        assert.ok(!markup.includes(gone) && !page.includes(gone), `${gone} is gone from the page`);
+    }
+    assert.match(page, /case 'hide-title':[\s\S]*?settings\.keywords\.hide\.push/, '«Не показывать про…» adds the title to the words to hide');
 
     console.log('News page tests passed: locale keys in both languages, page scripts, «Афиша» entry, the Settings pane, settings v2 and the lead publication');
 })().catch(error => {

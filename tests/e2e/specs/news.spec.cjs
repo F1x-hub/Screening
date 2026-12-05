@@ -61,10 +61,16 @@ const ITEMS = [
     {
         ...base, id: 'n-blog', url: 'https://dtf.ru/u/1', sourceId: 'dtf', lang: 'ru', kind: 'blog', category: 'tv', types: ['review'],
         title: 'Почему третий сезон лучше первых двух', summary: 'Колонка зрителя.', publishedAt: at(800)
+    },
+    {
+        // Russian film, told by a Russian outlet with no linked title: «Чьё кино» reads the text.
+        ...base, id: 'n-rufilm', url: 'https://kinonews.ru/rufilm', sourceId: 'kinonews', lang: 'ru', kind: 'editorial', category: 'movie', types: ['other'],
+        title: 'В Карелии начались съёмки российского фильма «Северный ветер»', summary: 'Картину поддержал Фонд кино.', publishedAt: at(900)
     }
 ];
-// Blogs are off by default.
-const VISIBLE = ITEMS.filter(item => item.kind !== 'blog').length;
+// Off by default: blogs, and Russian film («Чьё кино» is «Зарубежное»).
+const HIDDEN = ['n-blog', 'n-rufilm'];
+const VISIBLE = ITEMS.filter(item => !HIDDEN.includes(item.id)).length;
 
 const SOURCES = [
     { id: 'variety', name: 'Variety', domain: 'variety.com', group: 'film_tv', perDay: 40, status: 'ok' },
@@ -126,12 +132,15 @@ for (const theme of ['dark', 'light']) {
         await test.step('languages: RU/EN beside the source, lang on the text, the Russian copy leads by default', async () => {
             await expect(page.locator('.news-item[data-key="n-cast"] .news-meta .news-lang')).toHaveText('EN');
             await expect(page.locator('.news-item[data-key="n-blog"]')).toHaveCount(0);
+            await expect(page.locator('.news-item[data-key="n-rufilm"]')).toHaveCount(0);
+            await expect(page.locator('#newsActive')).toContainText('Скрыто настройками: 2');
             const review = page.locator('.news-item[data-key="n-review"]');
             await expect(review.locator('.news-meta .news-source')).toContainText('Kinonews');
-            await expect(review.locator('.news-meta .news-lang')).toHaveText('RU');
+            // The interface's own language is not named: only the other one gets its mark.
+            await expect(review.locator('.news-meta .news-lang')).toHaveCount(0);
             await expect(review.locator('.news-item__toggle')).toHaveText('Рецензия: тихая драма, которой веришь');
             const ru = page.locator('.news-item[data-key="n-ru"]');
-            await expect(ru.locator('.news-meta .news-lang')).toHaveText('RU');
+            await expect(ru.locator('.news-meta .news-lang')).toHaveCount(0);
             await expect(ru.locator('.news-tag--kind')).toHaveCount(0);
             await expect(ru.locator('.news-item__toggle > span')).toHaveAttribute('lang', 'ru');
             await expect(ru.locator('.news-item__summary')).toHaveAttribute('lang', 'ru');
@@ -148,13 +157,39 @@ for (const theme of ['dark', 'light']) {
             await expect(open.locator('.news-open__text p')).toHaveCount(2);
             await expect(open.locator('.news-outlets a')).toHaveCount(2);
             await expect(open).toHaveAttribute('data-read', 'true');
-            await expect(open.locator('a.btn-primary')).toHaveAttribute('href', 'https://deadline.com/cast');
+            await expect(open.locator('.news-open__tools a')).toHaveAttribute('href', 'https://deadline.com/cast');
             await expect(open.locator('.news-outlets a .news-lang')).toHaveText(['EN', 'EN']);
             await expect(open.locator('[data-action="translate"]')).toBeVisible();
+            // The article text is read in the full text colour, not the grey of secondary text.
+            const colours = await open.evaluate(node => [getComputedStyle(node.querySelector('.news-open__text p')).color, getComputedStyle(node.querySelector('.news-open__title')).color]);
+            expect(colours[0]).toBe(colours[1]);
             await waitForStillness(page);
             await testInfo.attach(`news-open-${theme}`, { body: await open.screenshot(), contentType: 'image/png' });
-            await open.locator('[data-action="collapse"]').click();
+            await open.locator('[data-action="collapse"]').first().click();
+            await expect(open).toHaveAttribute('data-open', 'false');
             await expect(open).toHaveAttribute('data-read', 'true');
+        });
+
+        await test.step('an open item closes the way it opened: a press on it, or Esc; a link in it does not close it', async () => {
+            const item = page.locator('.news-item[data-key="n-cast"]');
+            await item.locator('.news-item__row').click({ position: { x: 30, y: 30 } });
+            await expect(item).toHaveAttribute('data-open', 'true');
+            await item.locator('.news-open__text p').first().click();
+            await expect(item).toHaveAttribute('data-open', 'false');
+            await item.locator('.news-item__toggle').click();
+            await expect(item).toHaveAttribute('data-open', 'true');
+            await item.locator('.news-open__title').click();
+            await expect(item).toHaveAttribute('data-open', 'false');
+            await item.locator('.news-item__toggle').click();
+            await expect(item).toHaveAttribute('data-open', 'true');
+            // The menu inside it opens and closes without closing the item.
+            await item.locator('[data-action="menu"]').click();
+            await expect(item.locator('.news-menu__list')).toBeVisible();
+            await page.keyboard.press('Escape');
+            await expect(item.locator('.news-menu__list')).toBeHidden();
+            await expect(item).toHaveAttribute('data-open', 'true');
+            await page.keyboard.press('Escape');
+            await expect(item).toHaveAttribute('data-open', 'false');
         });
 
         await test.step('a Russian item in the Russian interface has no «Перевести»; its outlets carry their language', async () => {
@@ -166,10 +201,10 @@ for (const theme of ['dark', 'light']) {
             await expect(ru.locator('.news-outlets a .news-lang')).toHaveText(['EN']);
             await waitForStillness(page);
             await testInfo.attach(`news-open-ru-${theme}`, { body: await ru.screenshot(), contentType: 'image/png' });
-            await ru.locator('[data-action="collapse"]').click();
+            await ru.locator('[data-action="collapse"]').first().click();
         });
 
-        await test.step('type chips: one type, then «Все типы» again', async () => {
+        await test.step('type chips: one type, then «Все темы» again', async () => {
             await page.locator('.news-type[data-type="trailer"]').click();
             await expect(page.locator('.news-type[data-type="trailer"]')).toHaveAttribute('aria-pressed', 'true');
             await expect(page.locator('.news-item')).toHaveCount(1);
@@ -191,51 +226,69 @@ for (const theme of ['dark', 'light']) {
             await expect(page.locator('.news-item')).toHaveCount(VISIBLE);
         });
 
-        await test.step('«Вид»: size, spacing, pictures and teaser apply at once and are saved', async () => {
-            await page.locator('#newsViewBtn').click();
-            const menu = page.locator('#newsViewMenu');
-            await expect(menu).toBeVisible();
-            await menu.locator('[data-view-key="textSize"][data-value="l"]').click();
+        await test.step('«Настроить»: size, pictures, spacing and teaser apply at once and are saved', async () => {
+            const panel = page.locator('#newsSettingsPanel');
+            const savedView = async () => (await page.evaluate(() => chrome.storage.local.get('newsSettings'))).newsSettings?.view;
+            await page.locator('#newsOpenSettings').click();
+            await expect(panel).toBeVisible();
+            await panel.locator('[data-news-seg="textSize"][data-value="l"]').click();
             await expect(page.locator('#newsPage')).toHaveAttribute('data-size', 'l');
-            await menu.locator('[data-view-key="spacing"][data-value="dense"]').click();
-            await expect(page.locator('#newsPage')).toHaveAttribute('data-spacing', 'dense');
-            await menu.locator('[data-view-key="images"][data-value="none"]').click();
+            await panel.locator('[data-news-seg="images"][data-value="none"]').click();
             await expect(page.locator('.news-thumb')).toHaveCount(0);
-            await menu.locator('.toggle-switch:has([data-view-summary])').click();
+            await panel.locator('[data-news-fold="more"] > summary').click();
+            await panel.locator('[data-news-seg="spacing"][data-value="dense"]').click();
+            await expect(page.locator('#newsPage')).toHaveAttribute('data-spacing', 'dense');
+            // The fold stays open across the repaint a change makes.
+            await expect(panel.locator('[data-news-fold="more"]')).toHaveAttribute('open', '');
+            await panel.locator('.toggle-switch:has([data-news-check="summary"])').click();
             await expect(page.locator('.news-item__summary')).toHaveCount(0);
-            await expect(menu).toBeVisible();
-            await waitForStillness(page);
-            await testInfo.attach(`news-view-${theme}`, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
-            const saved = await page.evaluate(() => chrome.storage.local.get('newsSettings'));
-            expect(saved.newsSettings.view).toMatchObject({ textSize: 'l', spacing: 'dense', images: 'none', summary: false });
+            await expect.poll(savedView).toMatchObject({ textSize: 'l', spacing: 'dense', images: 'none', summary: false });
             await page.keyboard.press('Escape');
-            await expect(menu).toBeHidden();
+            await expect(panel).toBeHidden();
             await page.reload();
             await expect(page.locator('.news-item')).toHaveCount(VISIBLE, { timeout: 20000 });
             await expect(page.locator('#newsPage')).toHaveAttribute('data-size', 'l');
             await expect(page.locator('.news-thumb')).toHaveCount(0);
-            await page.locator('#newsViewBtn').click();
-            await menu.locator('[data-view-key="images"][data-value="top"]').click();
+            await page.locator('#newsOpenSettings').click();
+            await panel.locator('[data-news-seg="images"][data-value="top"]').click();
             // «У главных»: only stories several outlets told keep a picture (n-anime has one outlet).
             await expect(page.locator('.news-item[data-key="n-anime"]')).toHaveClass(/news-item--noimg/);
             await expect(page.locator('.news-item[data-key="n-cast"] .news-thumb')).toHaveCount(1);
-            await menu.locator('[data-view-key="textSize"][data-value="m"]').click();
-            await menu.locator('[data-view-key="spacing"][data-value="normal"]').click();
-            await menu.locator('[data-view-key="images"][data-value="all"]').click();
-            await menu.locator('.toggle-switch:has([data-view-summary])').click();
-            await page.keyboard.press('Escape');
+            await panel.locator('[data-news-seg="textSize"][data-value="m"]').click();
+            await panel.locator('[data-news-seg="images"][data-value="all"]').click();
+            await panel.locator('[data-news-fold="more"] > summary').click();
+            await panel.locator('[data-news-seg="spacing"][data-value="normal"]').click();
+            await panel.locator('.toggle-switch:has([data-news-check="summary"])').click();
+            await expect.poll(savedView).toMatchObject({ textSize: 'm', spacing: 'normal', images: 'all', summary: true });
         });
 
-        await test.step('a source switch in the left column hides its news and is saved', async () => {
-            const source = page.locator('.news-src:has([data-source="ann"])');
-            await expect(source.locator('.news-count')).toHaveText('1');
-            await source.click();
-            await expect(page.locator('.news-item[data-key="n-anime"]')).toHaveCount(0);
-            await expect(source).toHaveAttribute('data-off', 'true');
-            const saved = await page.evaluate(() => chrome.storage.local.get('newsSettings'));
-            expect(saved.newsSettings.sources).toEqual({ ann: false });
-            await source.click();
+        await test.step('«Чьё кино»: Russian film comes with «Любое» and stays alone with «Россия и СНГ»', async () => {
+            const panel = page.locator('#newsSettingsPanel');
+            await expect(panel.locator('[data-news-seg="origin"][data-value="foreign"]')).toHaveAttribute('aria-pressed', 'true');
+            await panel.locator('[data-news-seg="origin"][data-value="all"]').click();
+            await expect(page.locator('.news-item')).toHaveCount(VISIBLE + 1);
+            await expect(page.locator('.news-item[data-key="n-rufilm"]')).toHaveCount(1);
+            await panel.locator('[data-news-seg="origin"][data-value="ru_cis"]').click();
+            await expect(page.locator('.news-item')).toHaveCount(1);
+            await expect(page.locator('.news-item')).toHaveAttribute('data-key', 'n-rufilm');
+            await panel.locator('[data-news-seg="origin"][data-value="foreign"]').click();
             await expect(page.locator('.news-item')).toHaveCount(VISIBLE);
+        });
+
+        await test.step('an outlet switched off in the panel leaves the feed and is saved', async () => {
+            const panel = page.locator('#newsSettingsPanel');
+            await panel.locator('[data-news-fold="sources-en"] > summary').click();
+            const source = panel.locator('[data-news-source="ann"]');
+            await source.evaluate(input => input.click());
+            await expect(page.locator('.news-item[data-key="n-anime"]')).toHaveCount(0);
+            await expect.poll(async () => (await page.evaluate(() => chrome.storage.local.get('newsSettings'))).newsSettings?.sources).toEqual({ ann: false });
+            await source.evaluate(input => input.click());
+            await expect(page.locator('.news-item')).toHaveCount(VISIBLE);
+            await waitForStillness(page);
+            await testInfo.attach(`news-view-${theme}`, { body: await page.screenshot(), contentType: 'image/png' });
+            await page.keyboard.press('Escape');
+            await expect(panel).toBeHidden();
+            await expect.poll(async () => (await page.evaluate(() => chrome.storage.local.get('newsSettings'))).newsSettings?.sources).toEqual({});
         });
 
         await test.step('J moves to an item, O opens it', async () => {
@@ -258,6 +311,15 @@ for (const theme of ['dark', 'light']) {
             await expect(video).toHaveAttribute('src', 'https://animenewsnetwork.com/e2e/starfall-teaser.mp4');
             await expect(video).toHaveAttribute('controls', '');
         });
+
+        await test.step('«Не показывать про…» in the item menu hides the title by its names', async () => {
+            const item = page.locator('.news-item[data-key="n-cast"]');
+            await item.locator('[data-action="menu"]').click();
+            await item.locator('[data-action="hide-title"]').click();
+            await expect(item).toHaveCount(0);
+            const saved = await page.evaluate(() => chrome.storage.local.get('newsSettings'));
+            expect(saved.newsSettings.keywords.hide).toEqual(expect.arrayContaining(['The Long Harbor 2', 'Долгая гавань 2']));
+        });
     });
 
     test(`news: Settings → «Новости» (${theme})`, async ({ page, extension }, testInfo) => {
@@ -267,35 +329,48 @@ for (const theme of ['dark', 'light']) {
         const pane = page.locator('#pane-news');
         await expect(pane.locator('.ns-src')).toHaveCount(SOURCES.length, { timeout: 20000 });
         await expect(pane.locator('.ns-src:has-text("Anime News Network") .ns-src__status--warn')).toContainText('Не отвечает');
-        await expect(pane.locator('.ns-lang-head__title')).toHaveText(['Англоязычные', 'Русскоязычные']);
-        await expect(pane.locator('.ns-lang-head').nth(1)).toContainText(`${RU_SOURCES.length} из ${RU_SOURCES.length}`);
-        await expect(pane.locator('[data-news-toggle="types"][data-key="digest"]')).toContainText('Дайджесты и подборки');
-        await expect(pane.locator('[data-news-check="kind:blog"]')).not.toBeChecked();
-        await expect(pane.locator('[data-news-check="origin:ru_cis"]')).not.toBeChecked();
-        await expect(pane.locator('[data-news-check="lang:en"]')).toBeChecked();
+        await expect(pane.locator('[data-news-fold^="sources-"] .ns-fold__title')).toHaveText(['Англоязычные', 'Русскоязычные']);
+        await expect(pane.locator('[data-news-fold="sources-ru"] .ns-fold__note')).toHaveText(`${RU_SOURCES.length} из ${RU_SOURCES.length}`);
+        await expect(pane.locator('[data-news-hide="type:digest"]')).toContainText('Дайджесты и подборки');
+        // «Не показывать»: pressed means hidden. Blogs and Russian film are hidden from the start.
+        await expect(pane.locator('[data-news-hide="kind:blog"]')).toHaveAttribute('aria-pressed', 'true');
+        await expect(pane.locator('[data-news-hide="type:digest"]')).toHaveAttribute('aria-pressed', 'false');
+        await expect(pane.locator('[data-news-seg="origin"][data-value="foreign"]')).toHaveAttribute('aria-pressed', 'true');
+        await expect(pane.locator('[data-news-seg="lang"][data-value="all"]')).toHaveAttribute('aria-pressed', 'true');
         await expect(pane.locator('[data-news-seg="preferLang"][data-value="ru"]')).toHaveAttribute('aria-pressed', 'true');
 
-        await test.step('one language off: the other cannot be switched off, «which first» goes away', async () => {
-            await pane.locator('.ns-check:has([data-news-check="lang:en"])').click();
-            await expect(pane.locator('[data-news-check="lang:ru"]')).toBeDisabled();
+        await test.step('one language only: «which first» goes away, the other language\'s outlets say so', async () => {
+            await pane.locator('[data-news-seg="lang"][data-value="ru"]').click();
             await expect(pane.locator('[data-news-seg="preferLang"]')).toHaveCount(0);
-            await expect(pane.locator('.ns-lang-head').nth(0)).toContainText('Язык выключен');
-            await pane.locator('.ns-check:has([data-news-check="lang:en"])').click();
+            await expect(pane.locator('[data-news-fold="sources-en"] .ns-fold__note')).toHaveText('Язык выключен');
+            await pane.locator('[data-news-seg="lang"][data-value="all"]').click();
             await expect(pane.locator('[data-news-seg="preferLang"]')).toHaveCount(3);
         });
 
-        await test.step('the group switch turns a whole language of sources off and on', async () => {
+        await test.step('the group switch turns a whole language of outlets off and on', async () => {
+            await pane.locator('[data-news-fold="sources-ru"] > summary').click();
             const group = pane.locator('[data-news-source-group="ru"]');
             await group.evaluate(input => input.click());
-            await expect(pane.locator('.ns-lang-head').nth(1)).toContainText(`0 из ${RU_SOURCES.length}`);
+            await expect(pane.locator('[data-news-fold="sources-ru"] .ns-fold__note')).toHaveText(`0 из ${RU_SOURCES.length}`);
             await expect(pane.locator('.ns-src[data-off="true"]')).toHaveCount(RU_SOURCES.length);
+            await expect(pane.locator('[data-news-fold="sources-ru"]')).toHaveAttribute('open', '');
             await group.evaluate(input => input.click());
-            await expect(pane.locator('.ns-lang-head').nth(1)).toContainText(`${RU_SOURCES.length} из ${RU_SOURCES.length}`);
+            await expect(pane.locator('[data-news-fold="sources-ru"] .ns-fold__note')).toHaveText(`${RU_SOURCES.length} из ${RU_SOURCES.length}`);
         });
 
-        await pane.locator('.ns-check:has([data-news-check="kind:blog"])').click();
+        await test.step('words to hide: typed with Enter, removed by its cross', async () => {
+            const input = pane.locator('[data-news-word-input="hide"]');
+            await input.fill('Marvel');
+            await input.press('Enter');
+            await expect(pane.locator('.ns-token')).toHaveText(['Marvel']);
+            await pane.locator('[data-news-word-remove="hide"]').click();
+            await expect(pane.locator('.ns-token')).toHaveCount(0);
+        });
+
+        await pane.locator('[data-news-hide="kind:blog"]').click();
         await pane.locator('[data-news-seg="preferLang"][data-value="earliest"]').click();
-        await pane.locator('[data-news-toggle="types"][data-key="rumor"]').click();
+        await pane.locator('[data-news-hide="type:rumor"]').click();
+        await expect(pane.locator('[data-news-hide="type:rumor"]')).toHaveAttribute('aria-pressed', 'true');
         await expect(page.locator('#saveBtn')).toHaveClass(/is-dirty/);
         await waitForStillness(page);
         await testInfo.attach(`news-settings-${theme}`, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
@@ -309,7 +384,7 @@ for (const theme of ['dark', 'light']) {
 
         await test.step('the feed follows: the blog shows up marked «Блог», the earlier English copy leads', async () => {
             await page.goto(extension.url('src/pages/news/news.html'));
-            await expect(page.locator('.news-item')).toHaveCount(ITEMS.length, { timeout: 20000 });
+            await expect(page.locator('.news-item')).toHaveCount(ITEMS.length - 1, { timeout: 20000 });
             await expect(page.locator('.news-item[data-key="n-blog"] .news-tag--kind')).toHaveText('Блог');
             const review = page.locator('.news-item[data-key="n-review"]');
             await expect(review.locator('.news-meta .news-source')).toContainText('IndieWire');
@@ -318,7 +393,7 @@ for (const theme of ['dark', 'light']) {
             await review.locator('.news-item__toggle').click();
             await expect(review.locator('.news-outlets a')).toHaveCount(1);
             await expect(review.locator('.news-outlets a .news-lang')).toHaveText('RU');
-            await expect(review.locator('a.btn-primary')).toHaveAttribute('href', 'https://indiewire.com/review');
+            await expect(review.locator('.news-open__tools a')).toHaveAttribute('href', 'https://indiewire.com/review');
         });
     });
 }
@@ -348,15 +423,15 @@ test('only Russian in Settings: an open «Новости» tab drops English new
     const settings = await extension.context.newPage();
     await settings.goto(extension.url('src/pages/settings/settings.html?pane=news'));
     const pane = settings.locator('#pane-news');
-    await expect(pane.locator('[data-news-check="lang:en"]')).toBeChecked({ timeout: 20000 });
-    await pane.locator('.ns-check:has([data-news-check="lang:en"])').click();
+    await expect(pane.locator('[data-news-seg="lang"][data-value="all"]')).toHaveAttribute('aria-pressed', 'true', { timeout: 20000 });
+    await pane.locator('[data-news-seg="lang"][data-value="ru"]').click();
     await settings.locator('#saveBtn').click();
     await expect(settings.locator('#saveBtn')).not.toHaveClass(/is-dirty/);
 
     // The open tab follows without a reload.
     await page.bringToFront();
     await expect(page.locator('.news-item')).toHaveCount(WITH_RUSSIAN.length);
-    await expect(page.locator('.news-item .news-meta .news-lang')).toHaveText(['RU', 'RU']);
+    await expect(page.locator('.news-item .news-meta .news-source')).toContainText(['Kinonews', 'DTF']);
 
     // A change from this tab's item menu starts from the saved settings, not from its old copy.
     await page.locator('.news-item[data-key="n-ru"] [data-action="menu"]').click();
@@ -367,7 +442,7 @@ test('only Russian in Settings: an open «Новости» tab drops English new
     expect(stored.newsSettings.types.digest).toBe(false);
 
     // And Settings, still open and unchanged, shows the change made on the page.
-    await expect(pane.locator('[data-news-toggle="types"][data-key="digest"]')).toHaveAttribute('aria-pressed', 'false');
+    await expect(pane.locator('[data-news-hide="type:digest"]')).toHaveAttribute('aria-pressed', 'true');
     await settings.close();
 });
 
@@ -398,7 +473,7 @@ for (const theme of ['dark', 'light']) {
         expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
 
         await test.step('a change reaches the feed at once and is saved without «Сохранить»', async () => {
-            await panel.locator('.ns-check:has([data-news-check="lang:en"])').click();
+            await panel.locator('[data-news-seg="lang"][data-value="ru"]').click();
             await expect(page.locator('.news-item')).toHaveCount(WITH_RUSSIAN.length);
             // The panel's frame does not scroll with its controls: the head stays in place.
             expect(await panel.evaluate(node => node.scrollTop)).toBe(0);
@@ -424,7 +499,7 @@ for (const theme of ['dark', 'light']) {
 
         await test.step('Settings shows what the panel saved', async () => {
             await page.goto(extension.url('src/pages/settings/settings.html?pane=news'));
-            await expect(page.locator('#pane-news [data-news-check="lang:en"]')).not.toBeChecked({ timeout: 20000 });
+            await expect(page.locator('#pane-news [data-news-seg="lang"][data-value="ru"]')).toHaveAttribute('aria-pressed', 'true', { timeout: 20000 });
         });
     });
 }

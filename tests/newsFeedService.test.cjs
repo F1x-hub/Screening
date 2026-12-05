@@ -320,6 +320,25 @@ function testLanguagesAndKinds() {
     assert.deepEqual(originResult.items.map(entry => entry.id), ['n']);
     assert.equal(originResult.hidden.origin, 1);
 
+    // Without a linked title the origin is read from the text and the outlet, so a Russian
+    // outlet keeps its news about foreign films and loses the ones about Russian film.
+    const { textOrigin, itemOrigins } = NewsFeedService;
+    const ruItem = (title, extra = {}) => item('t', { sourceId: 'kinonews', lang: 'ru', title, summary: '', titles: [], ...extra });
+    assert.equal(textOrigin(item('en', { lang: 'en', title: 'Russian film wins in Moscow' })), 'foreign', 'an English story is never guessed as Russian');
+    assert.equal(textOrigin(ruItem('Вышел трейлер российского фильма «Бремя»')), 'ru_cis');
+    assert.equal(textOrigin(ruItem('Минкультуры отказало фильму в прокатном удостоверении')), 'ru_cis');
+    assert.equal(textOrigin(ruItem('Сергей Безруков сыграет в новой драме')), 'ru_cis', 'a Russian name');
+    assert.equal(textOrigin(ruItem('Райан Гослинг снимется в продолжении «Драйва»')), 'foreign');
+    assert.equal(textOrigin(ruItem('Marvel показала трейлер «Мстителей»')), 'foreign');
+    assert.equal(textOrigin(ruItem('Кассовые сборы выходных: итоги проката', { sourceId: 'kinoteatr' })), 'ru_cis', 'an outlet about Russian film, nobody foreign named');
+    assert.equal(textOrigin(ruItem('Райан Гослинг снимется в продолжении «Драйва»', { sourceId: 'kinoteatr' })), 'foreign', 'the same outlet about a foreign actor');
+    assert.deepEqual(itemOrigins(ruItem('Вышел трейлер российского фильма', { titles: [american] })), ['foreign'], 'a linked title with known countries decides, not the text');
+    const guessed = [ruItem('Вышел трейлер российского фильма «Бремя»'), { ...ruItem('Райан Гослинг снимется в продолжении «Драйва»'), id: 'f' }];
+    assert.deepEqual(filterNewsItems(guessed, DEFAULTS).items.map(entry => entry.id), ['f'], '«Зарубежное»: the Russian outlet keeps its foreign news');
+    assert.deepEqual(filterNewsItems(guessed, { origin: { foreign: false, ru_cis: true } }).items.map(entry => entry.id), ['t'], '«Россия и СНГ» alone');
+    assert.deepEqual(filterNewsItems(guessed, { origin: { foreign: true, ru_cis: true } }).items.length, 2);
+    assert.deepEqual(normalizeNewsSettings({ origin: { foreign: false, ru_cis: false } }).origin, { foreign: true, ru_cis: false }, 'both off would empty the feed: foreign comes back');
+
     // Digests are a type like the others.
     assert.deepEqual(filterNewsItems([item('d', { types: ['digest'] })], { types: { digest: false } }).items, []);
     // Keywords also see the other publications of a cluster.

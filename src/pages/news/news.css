@@ -1,181 +1,43 @@
-/* «Новости»: the feed of film, TV and anime news (news.js). Neutral chrome only: colour comes
-   from the news pictures and posters. Cards are opaque, so nothing of the page's background
-   shows under the text. Every state has a word or a shape, not only a shade. */
+/* «Новости»: the feed of film, TV and anime news (news.js), one column made for reading.
+   Neutral chrome only: colour comes from the news pictures and posters. Cards are opaque, so
+   nothing of the page's background shows under the text. Every state has a word or a shape,
+   not only a shade. */
 
-/* ---------- «Вид»: text size and spacing, set as attributes on .news ---------- */
+/* ---------- Text size and spacing (settings → «Чтение»), set as attributes on .news ---------- */
 .news {
     --news-title: var(--font-size-lg);
     --news-text: 15px;
+    --news-read: 17px;
     --news-meta: var(--font-size-sm);
-    --news-thumb-w: 168px;
+    --news-thumb-w: 200px;
     --news-pad: 18px 20px;
     --news-gap: 12px;
     --news-inner: 8px;
     --news-lines: 3;
 }
 
-.news[data-size="s"] { --news-title: var(--font-size-base); --news-text: var(--font-size-md); --news-meta: var(--font-size-xs); --news-thumb-w: 144px; }
-.news[data-size="l"] { --news-title: 21px; --news-text: 17px; --news-meta: var(--font-size-md); --news-thumb-w: 200px; }
+.news[data-size="s"] { --news-title: var(--font-size-base); --news-text: var(--font-size-md); --news-read: 15px; --news-meta: var(--font-size-xs); --news-thumb-w: 168px; }
+.news[data-size="l"] { --news-title: 21px; --news-text: 17px; --news-read: 19px; --news-meta: var(--font-size-md); --news-thumb-w: 224px; }
 .news[data-spacing="dense"] { --news-pad: 12px 16px; --news-gap: 8px; --news-inner: 6px; --news-lines: 2; }
 .news[data-spacing="roomy"] { --news-pad: 26px 28px; --news-gap: 18px; --news-inner: 10px; }
 .news[data-spacing="dense"] .news-thumb { width: calc(var(--news-thumb-w) * 0.8); }
 
-/* ---------- Page: the left column and the feed ---------- */
+/* ---------- Page: one column ---------- */
+/* The window scrolls, not the body (common.css makes it a scroll box with overflow-x: hidden),
+   so the bar of an open item can stick under the navigation; the same as the Live page. */
+body:has(> .news) { overflow-x: clip; overflow-y: visible; }
+
 .news {
-    display: grid;
-    grid-template-columns: 220px minmax(0, 1fr);
-    align-items: start;
-    gap: 40px;
-    max-width: 1180px;
+    max-width: 928px;
     margin: 0 auto;
     padding: 32px 24px 96px;
     color: var(--ui-color-content);
 }
 
-.news[data-size="l"] { max-width: 1240px; }
+.news[data-size="l"] { max-width: 992px; }
 .news [hidden] { display: none !important; }
-.news-main { min-width: 0; max-width: 860px; }
-.news[data-size="l"] .news-main { max-width: 920px; }
 
-/* ---------- Left column ---------- */
-.news-side {
-    position: sticky;
-    top: 84px;
-    display: grid;
-    gap: 16px;
-    max-height: calc(100dvh - 100px);
-    overflow-y: auto;
-    padding: 2px;
-}
-
-/* Tracks never grow past the column: long outlet names cut with an ellipsis instead. */
-.news-side,
-.news-side__group,
-.news-side__sources,
-.news-side__list { grid-template-columns: minmax(0, 1fr); }
-
-.news-side__group { display: grid; gap: 2px; }
-
-.news-side__item {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 40px;
-    padding: 0 12px;
-    border: 0;
-    border-radius: var(--radius-md);
-    background: transparent;
-    color: var(--ui-color-content-muted);
-    font: inherit;
-    font-size: 15px;
-    font-weight: 500;
-    text-align: start;
-    cursor: var(--cursor-pointer, pointer);
-}
-
-.news-side__item > span:first-child:not(.news-check) { flex: 1; min-width: 0; }
-.news-side__item:hover { background: var(--theme-hover-bg); color: var(--ui-color-content); }
-
-.news-side__item[aria-pressed="true"] {
-    background: var(--ui-color-surface-muted);
-    color: var(--ui-color-content);
-    font-weight: 600;
-}
-
-.news-side__item:disabled { opacity: 0.5; cursor: var(--cursor-default, default); }
-
-.news-count {
-    color: var(--ui-color-content-subtle);
-    font-family: var(--font-data);
-    font-size: var(--font-size-xs);
-    font-weight: 500;
-}
-
-/* «Только моё»: a choice with a check, so its state reads without colour. */
-.news-mine { border: 1px solid var(--ui-color-border); }
-.news-mine > span:nth-child(2) { flex: 1; }
-.news-mine[aria-pressed="true"] { border-color: var(--ui-color-border-hover); }
-
-.news-check {
-    display: inline-grid;
-    flex: none;
-    place-items: center;
-    width: 16px;
-    height: 16px;
-    border: 1.5px solid var(--ui-color-border-hover);
-    border-radius: var(--radius-sm);
-    color: var(--theme-bg-primary);
-}
-
-.news-check svg { width: 12px; height: 12px; opacity: 0; }
-
-.news-mine[aria-pressed="true"] .news-check,
-.news-src input:checked + .news-check {
-    border-color: var(--ui-color-content);
-    background: var(--ui-color-content);
-}
-
-.news-mine[aria-pressed="true"] .news-check svg,
-.news-src input:checked + .news-check svg { opacity: 1; }
-
-.news-side__sources { display: grid; gap: 2px; }
-
-.news-side__title {
-    margin: 8px 0 6px;
-    padding: 0 12px;
-    color: var(--ui-color-content-muted);
-    font-size: var(--font-size-sm);
-    font-weight: 600;
-}
-
-.news-side__list { display: grid; gap: 2px; }
-
-.news-src {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 36px;
-    padding: 0 12px;
-    border-radius: var(--radius-md);
-    color: var(--ui-color-content);
-    font-size: var(--font-size-md);
-    cursor: var(--cursor-pointer, pointer);
-}
-
-.news-src:hover { background: var(--theme-hover-bg); }
-.news-src input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
-.news-src:has(input:focus-visible) { outline: 2px solid var(--ui-color-content); outline-offset: -2px; }
-.news-src__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.news-src[data-off="true"] { color: var(--ui-color-content-subtle); }
-.news-src[data-off="true"] .news-source__mark { background: transparent; border: 1px solid var(--ui-color-border-hover); color: var(--ui-color-content-subtle); }
-
-.news-side__more,
-.news-side__all {
-    justify-self: start;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    margin: 6px 12px 0;
-    font-size: var(--font-size-sm);
-}
-
-/* Ways out to the full settings: quiet words with an arrow, underlined on hover. */
-.news-linkbtn:is(.news-side__all, .news-viewmenu__more) {
-    color: var(--ui-color-content-muted);
-    text-align: start;
-    text-decoration: none;
-}
-
-.news-viewmenu__more { white-space: nowrap; }
-/* In the narrow left column the words may wrap; the arrow stays after the last one. */
-.news-side__all { display: block; }
-.news-side__all svg { display: inline; margin-left: 2px; vertical-align: -2px; }
-
-.news-linkbtn:is(.news-side__all, .news-viewmenu__more):hover { color: var(--ui-color-content); text-decoration: underline; }
-.news-linkbtn:is(.news-side__all, .news-viewmenu__more) svg { flex: none; width: 14px; height: 14px; }
-
-/* ---------- Head ---------- */
+/* ---------- Head: the title, the search and «Настроить» ---------- */
 .news-head {
     display: flex;
     flex-wrap: wrap;
@@ -207,7 +69,7 @@
     gap: 8px;
 }
 
-.news-tools .btn { gap: 8px; }
+.news-tools .btn { gap: 8px; height: 40px; }
 .news-tools .btn svg { width: 16px; height: 16px; }
 
 .news-search {
@@ -243,92 +105,62 @@
 
 .news-search input::placeholder { color: var(--ui-color-content-subtle); }
 
-.news-viewbtn { anchor-name: --news-view; }
-.news-viewbtn[aria-expanded="true"] { border-color: var(--ui-color-content); }
+/* ---------- Quick filters: the sections with «Моё», then the kinds of news ---------- */
+.news-bar { display: grid; gap: 12px; margin-bottom: 10px; }
 
-/* «Вид»: a popover under its button (light dismiss and Esc from the Popover API). */
-.news-viewmenu {
-    position-anchor: --news-view;
-    position-area: bottom span-left;
-    position-try-fallbacks: flip-block;
-    inset: auto;
-    width: 320px;
-    margin: 8px 0;
-    padding: 18px;
-    color: var(--ui-color-content);
-    --popover-surface-bg: var(--ui-color-surface);
-    --popover-surface-border: var(--ui-color-border-hover);
-    --popover-surface-radius: var(--radius-lg);
-    --popover-surface-shadow: var(--elevation-3);
-    --popover-surface-backdrop: none;
-}
-
-.news-viewmenu:popover-open { display: grid; gap: 16px; }
-.news-viewmenu__group { display: grid; gap: 8px; }
-.news-viewmenu__label { color: var(--ui-color-content-muted); font-size: var(--font-size-sm); }
-.news-viewmenu .news-seg { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; }
-.news-viewmenu .news-seg button { justify-content: center; }
-
-.news-viewmenu__row {
+/* Sections are tabs on one line; the chosen one has a bar under it and bolder words. */
+.news-tabs {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    font-size: var(--font-size-md);
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 0 4px;
+    border-bottom: 1px solid var(--ui-color-border);
 }
 
-.news-viewmenu__note { margin: -6px 0 0; color: var(--ui-color-content-subtle); font-size: var(--font-size-xs); }
-
-.news-viewmenu__more {
-    justify-self: start;
+.news-tab {
+    position: relative;
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding-top: 12px;
-    border-top: 1px solid var(--ui-color-border);
-    font-size: var(--font-size-sm);
-}
-
-/* Segmented choice, the same shape as «Прокат»'s .bo-seg */
-.news-seg {
-    display: inline-flex;
-    gap: 2px;
-    padding: 3px;
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-md);
-    background: var(--theme-bg-primary);
-}
-
-.news-seg button {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 32px;
-    padding: 4px 10px;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 14px;
     border: 0;
-    border-radius: calc(var(--radius-md) - 3px);
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
     background: transparent;
     color: var(--ui-color-content-muted);
     font: inherit;
-    font-size: var(--font-size-sm);
+    font-size: var(--font-size-base);
     font-weight: 500;
-    line-height: 1;
     cursor: var(--cursor-pointer, pointer);
 }
 
-.news-seg button:hover { color: var(--ui-color-content); }
+.news-tab svg { width: 16px; height: 16px; flex: none; }
+.news-tab:hover:not(:disabled) { background: var(--theme-hover-bg); color: var(--ui-color-content); }
+.news-tab:disabled { opacity: 0.5; cursor: var(--cursor-default, default); }
+.news-tab[aria-pressed="true"] { color: var(--ui-color-content); font-weight: 700; }
 
-.news-seg button[aria-pressed="true"] {
+.news-tab[aria-pressed="true"]::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 -1px;
+    height: 2px;
     background: var(--ui-color-content);
-    color: var(--theme-bg-primary);
 }
 
-/* ---------- Story types ---------- */
+/* «Моё» stands apart at the end of the line: it narrows any section to the user's titles. */
+.news-tab--mine { margin-inline-start: auto; }
+
+.news-count {
+    color: var(--ui-color-content-subtle);
+    font-size: var(--font-size-xs);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+}
+
 .news-types {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-    margin-bottom: 6px;
 }
 
 .news-types:empty { display: none; }
@@ -359,16 +191,20 @@
 
 .news-type[aria-pressed="true"] .news-count { color: inherit; opacity: 0.7; }
 
+/* One quiet line: what the quick filters show or the settings hide; «Прочитать все» at its end. */
 .news-active {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 12px;
-    min-height: 28px;
-    margin: 0 0 8px;
+    min-height: 24px;
+    margin: 0;
     color: var(--ui-color-content-muted);
     font-size: var(--font-size-sm);
 }
+
+.news-active:empty { display: none; }
+.news-active__end { margin-inline-start: auto; }
 
 .news-linkbtn {
     padding: 0;
@@ -645,33 +481,55 @@
 /* Keyboard position (j / k) */
 .news-item[data-current="true"] { outline: 2px solid var(--ui-color-content); outline-offset: 2px; }
 
-/* ---------- Expanded in place: large picture or the trailer, full text, every outlet ---------- */
-.news-open { display: grid; gap: 16px; padding: 18px 22px 22px; }
+/* ---------- Open in place: a reading sheet ----------
+   Its bar (outlet, translation, the site, «Свернуть») stays under the navigation while a long
+   article scrolls. A press anywhere on the sheet but a link or a control closes it, which the
+   pointer cursor says; the text is one narrow column in full contrast. */
+.news-item { scroll-margin-top: 72px; }
+.news-open { cursor: var(--cursor-pointer, pointer); }
 
-.news-open__top {
+.news-open__bar {
+    position: sticky;
+    z-index: 2;
+    top: 60px;
     display: flex;
-    align-items: flex-start;
+    flex-wrap: wrap;
+    align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 8px 12px;
+    padding: 10px 12px 10px 20px;
+    border-bottom: 1px solid var(--ui-color-border);
+    border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
+    background: var(--ui-color-surface);
 }
 
-.news-open__top .news-meta { padding-top: 6px; }
-.news-open__tools { display: flex; flex: none; align-items: flex-start; gap: 8px; }
+.news-open__tools { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 4px; margin-inline-start: auto; }
+.news-open__tools .btn { gap: 6px; }
+.news-open__tools .btn svg { width: 16px; height: 16px; }
+.news-open__tools .btn-secondary { margin-inline-start: 4px; }
+
+.news-open__sheet {
+    display: grid;
+    gap: 18px;
+    max-width: 728px;
+    margin: 0 auto;
+    padding: 28px 24px 24px;
+}
 
 .news-open__title {
     margin: 0;
-    font-size: calc(var(--news-title) + 6px);
+    font-size: calc(var(--news-title) + 8px);
     font-weight: 700;
-    line-height: 1.25;
-    letter-spacing: -0.01em;
+    line-height: 1.22;
+    letter-spacing: -0.012em;
     overflow-wrap: anywhere;
-    text-wrap: pretty;
+    text-wrap: balance;
 }
 
 .news-translated {
-    margin: -8px 0 0;
-    color: var(--ui-color-content-subtle);
-    font-size: var(--font-size-xs);
+    margin: -10px 0 0;
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-sm);
 }
 
 .news-hero {
@@ -681,6 +539,11 @@
     border-radius: var(--radius-lg);
     background: var(--ui-color-surface-muted);
 }
+
+/* A picture keeps its own proportions, so nothing of it is cut off; a tall one (a poster) stops
+   at 70% of the window and stands centred on the panel. */
+.news-hero--picture { display: flex; justify-content: center; aspect-ratio: auto; }
+.news-hero--picture img { width: auto; max-width: 100%; height: auto; max-height: 70vh; object-fit: contain; }
 
 .news-hero :is(iframe, video) { display: block; width: 100%; height: 100%; border: 0; }
 .news-hero video { object-fit: contain; }
@@ -700,22 +563,94 @@
     font-size: var(--font-size-xs);
 }
 
+/* The article: paragraphs, and the headings, quotes and lists the outlet's page had. */
 .news-open__text {
-    display: grid;
-    gap: 12px;
-    max-width: 68ch;
     color: var(--ui-color-content);
-    font-size: calc(var(--news-text) + 1px);
-    line-height: 1.65;
+    font-size: var(--news-read);
+    line-height: 1.7;
+    overflow-wrap: break-word;
+    text-wrap: pretty;
 }
 
-.news-open__text p { margin: 0; }
+.news-open__text:empty { display: none; }
+/* The theme greys every <p> (`.light-theme p`): the article is read, so it takes the full text
+   colour, with a selector that outweighs the theme's. */
+.news-open__text > * { margin: 0; }
+.news .news-open__text > :is(p, ul, h4) { color: inherit; }
+.news-open__text > * + * { margin-top: 0.95em; }
+.news-open__text > p:first-child { font-size: 1.06em; font-weight: 500; line-height: 1.6; }
 
+.news-open__text h4 {
+    margin-top: 1.6em;
+    font-size: 1.12em;
+    font-weight: 700;
+    line-height: 1.35;
+}
+
+.news-open__text blockquote {
+    padding: 2px 0 2px 18px;
+    border-inline-start: 3px solid var(--ui-color-border-hover);
+    color: var(--ui-color-content-muted);
+}
+
+.news-open__text ul { display: grid; gap: 0.45em; padding-inline-start: 1.3em; }
+.news-open__text li::marker { color: var(--ui-color-content-subtle); }
+
+/* Where the text came from: one quiet line under it. */
 .news-open__src {
     margin: 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--ui-color-border);
     color: var(--ui-color-content-muted);
-    font-size: var(--font-size-xs);
+    font-size: var(--font-size-sm);
 }
+
+/* The article is still being read from the outlet's page. */
+.news-open__loading { display: grid; gap: 10px; }
+.news-open__loading p { margin: 4px 0 0; color: var(--ui-color-content-muted); font-size: var(--font-size-sm); }
+
+.news-open__loading span {
+    display: block;
+    height: 12px;
+    border-radius: var(--radius-sm);
+    background: linear-gradient(90deg,
+        rgba(var(--theme-ink-rgb), 0.04) 25%,
+        rgba(var(--theme-ink-rgb), 0.09) 50%,
+        rgba(var(--theme-ink-rgb), 0.04) 75%);
+    background-size: 200% 100%;
+    animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+
+.news-open__loading span:nth-child(2) { width: 92%; }
+.news-open__loading span:nth-child(3) { width: 64%; }
+
+/* The outlet gives no more than a teaser: said plainly, with the way to the article. */
+.news-open__short {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    border: 1px dashed var(--ui-color-border-hover);
+    border-radius: var(--radius-lg);
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-sm);
+    cursor: var(--cursor-default, default);
+}
+
+.news-open__short p { margin: 0; }
+.news-open__short > svg { width: 20px; height: 20px; color: var(--ui-color-content); }
+.news-open__short .btn { gap: 6px; }
+.news-open__short .btn svg { width: 16px; height: 16px; }
+
+.news-open__end {
+    display: flex;
+    justify-content: center;
+    padding-top: 6px;
+}
+
+.news-open__end .btn { gap: 6px; }
+.news-open__end .btn svg { width: 16px; height: 16px; }
 
 .news-outlets {
     display: grid;
@@ -754,16 +689,6 @@
 .news-open .news-film { grid-template-columns: 32px minmax(0, 1fr) auto; max-width: 420px; padding: 6px 10px 6px 6px; }
 .news-open .news-film img,
 .news-open .news-film__noposter { width: 32px; height: 48px; }
-
-.news-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-}
-
-.news-actions .btn { gap: 6px; }
-.news-actions .btn svg { width: 16px; height: 16px; }
 
 .btn-icon-only.btn-sm { width: 32px; height: 32px; padding: 0; justify-content: center; }
 
@@ -924,30 +849,8 @@ button.news-play:focus-visible { outline: 2px solid var(--ui-color-content); out
 .news-top__link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .news-top__meta { flex: none; color: var(--ui-color-content-muted); font-size: var(--font-size-sm); white-space: nowrap; }
 
-/* ---------- Keyboard hint ---------- */
-.news-keys {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    margin-left: auto;
-    color: var(--ui-color-content-subtle);
-    font-size: var(--font-size-xs);
-}
-
-.news-keys kbd {
-    display: inline-grid;
-    place-items: center;
-    min-width: 18px;
-    height: 18px;
-    padding: 0 4px;
-    border: 1px solid var(--ui-color-border-hover);
-    border-bottom-width: 2px;
-    border-radius: var(--radius-sm);
-    color: var(--ui-color-content-muted);
-    font: inherit;
-    font-size: var(--font-size-3xs);
-    font-weight: 700;
-}
+/* ---------- Keyboard hint, under the end of the feed ---------- */
+.news-keys { color: var(--ui-color-content-subtle); font-size: var(--font-size-xs); }
 
 /* ---------- Load more / states ---------- */
 /* Infinite scroll: the sentinel sits at the end, the next day loads as it nears. */
@@ -963,13 +866,13 @@ button.news-play:focus-visible { outline: 2px solid var(--ui-color-content); out
 }
 
 .news-loadmore .app-loader { --app-loader-size: 20px; --app-loader-stroke: 2px; }
-.news-loadmore--end { border-top: 1px dashed var(--ui-color-border); }
+.news-loadmore--end { flex-direction: column; gap: 6px; padding-top: 16px; border-top: 1px dashed var(--ui-color-border); }
 
 .news-skeleton { display: grid; gap: 12px; margin-top: 16px; }
 
 .news-skeleton__card {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 168px;
+    grid-template-columns: minmax(0, 1fr) 200px;
     gap: 20px;
     padding: 18px 20px;
     border: 1px solid var(--ui-color-border);
@@ -1015,44 +918,29 @@ button.news-play:focus-visible { outline: 2px solid var(--ui-color-content); out
 
 .news-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: var(--space-mlg); }
 
-:is(.news-seg button, .news-type, .news-side__item, .news-film, .news-linkbtn, .news-item__toggle, .news-outlets a, .news-top__link):focus-visible {
+:is(.news-tab, .news-type, .news-film, .news-linkbtn, .news-item__toggle, .news-outlets a, .news-top__link):focus-visible {
     outline: 2px solid var(--ui-color-content);
     outline-offset: 2px;
 }
 
-/* ---------- Narrower screens: the left column goes above the feed ---------- */
-@media (max-width: 1023px) {
-    /* One column: the head, then the sections, then the rest of the feed column. */
-    .news { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-    .news-main { display: contents; }
-    .news-head { order: -2; margin-bottom: 0; }
-    .news-side { order: -1; position: static; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-height: none; overflow: visible; }
-    .news-side__group { display: flex; flex-wrap: wrap; gap: 4px; }
-    .news-side__item { min-height: 36px; font-size: var(--font-size-md); white-space: nowrap; }
-    .news-side__sources { display: contents; }
-    .news-side__title,
-    .news-side__list,
-    .news-side__more { display: none; }
-    .news-side__all { margin: 0 0 0 auto; }
-    .news-types,
-    .news-active { margin: 0; }
-    .news-active:empty { display: none; }
-    /* No physical keyboard on most narrow screens: drop the hint. */
-    .news-keys { display: none; }
-}
-
+/* ---------- Narrower screens ---------- */
 @media (max-width: 768px) {
     .news { padding: 20px 16px 80px; }
     .news-title { font-size: var(--font-size-2xl); }
-    .news-search { flex: 1 1 100%; width: auto; order: -1; }
+    .news-tools { flex: 1 1 100%; flex-wrap: nowrap; }
+    .news-search { flex: 1 1 auto; width: auto; }
+    .news-tab { min-height: 40px; padding: 0 10px; font-size: var(--font-size-md); }
     .news-item__row { gap: 14px; }
     .news-thumb,
     .news[data-spacing="dense"] .news-thumb { width: 112px; }
     .news-item__title { font-size: min(var(--news-title), 17px); }
-    .news-open { padding: 14px; }
+    .news-open__bar { padding: 8px 8px 8px 14px; }
+    .news-open__sheet { padding: 20px 14px 18px; }
     .news-open__title { font-size: var(--font-size-xl); }
     .news-skeleton__card { grid-template-columns: minmax(0, 1fr) 104px; gap: 12px; padding: 12px; }
     .news-top { padding: 10px 10px 6px 14px; }
+    /* No physical keyboard on most narrow screens: drop the hint. */
+    .news-keys { display: none; }
 }
 
 @media (max-width: 640px) {
@@ -1060,7 +948,10 @@ button.news-play:focus-visible { outline: 2px solid var(--ui-color-content); out
     .news-item__row { grid-template-columns: minmax(0, 1fr); }
     .news-thumb,
     .news[data-spacing="dense"] .news-thumb { order: -1; width: 100%; }
-    .news-tools .btn-ghost { display: none; }
+    /* The bar keeps its icons; «Свернуть» keeps its word. */
+    .news-open__tools .btn-ghost span { display: none; }
+    .news-open__short { grid-template-columns: 20px minmax(0, 1fr); }
+    .news-open__short .btn { grid-column: 1 / -1; justify-content: center; }
     .news-top__meta,
     .news-top__note { display: none; }
     .news-top__head { justify-content: space-between; }
@@ -1150,7 +1041,6 @@ button.news-play:focus-visible { outline: 2px solid var(--ui-color-content); out
 }
 
 .news-panel .news-settings .settings-section { margin-bottom: 28px; }
-.news-panel .ns-panel-note { margin: 0 0 20px; }
 
 @media (max-width: 640px) {
     .news-panel { width: 100%; border-left: 0; box-shadow: none; }

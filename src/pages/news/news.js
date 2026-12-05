@@ -1,17 +1,19 @@
 import { i18n } from '../../shared/i18n/I18n.js';
 import { NewsSettingsPane } from '../settings/NewsSettingsPane.js';
+import { articleSupported, fetchArticle, joinBlock, splitBlock } from './newsArticle.js';
 
 /**
- * «Новости»: film, TV and anime news, newest first, by days, loaded as the end nears. A left
- * column holds the sections, «Только моё» and the sources; the feed column has search, «Вид»
- * (text size, spacing, pictures, teaser) and the story types. Items expand in place (picture or
- * trailer, full RSS text, every outlet, translation).
+ * «Новости»: film, TV and anime news in one column, newest first, by days, loaded as the end
+ * nears. Above the feed: search, «Настроить», the sections with «Моё» and the kinds of news.
+ * A card opens in place into a reading sheet (picture or trailer, the whole article, every
+ * outlet, translation) and closes the way it opened: by a press on the card (anywhere but the
+ * text and its controls), by «Свернуть» or by Esc.
  * NewsFeedService owns reading, caching and filtering; this file only draws and keeps the
  * page's own state: the quick filters and the search (they never change the saved settings),
- * the read marks and the time of the last visit, both in chrome.storage.local. «Вид», the
- * source switches and the item menu change the saved settings at once; the rest of them open
- * in a side panel here (NewsSettingsPane in autosave mode, the same pane as Settings →
- * «Новости»). Settings saved anywhere reach an open tab through chrome.storage.onChanged.
+ * the read marks and the time of the last visit, both in chrome.storage.local. Everything
+ * saved is in one place, the side panel (NewsSettingsPane in autosave mode, the same pane as
+ * Settings → «Новости»); the item menu and the fold of «Главное» save at once too. Settings
+ * saved anywhere reach an open tab through chrome.storage.onChanged.
  */
 
 const LAST_VISIT_KEY = 'news_last_visit_v1';
@@ -24,14 +26,8 @@ const TMDB_IMAGE = 'https://image.tmdb.org/t/p/';
 // Quick type choices; «Продление» also catches «Закрытие».
 const QUICK_TYPES = ['trailer', 'casting', 'release_date', 'renewal', 'box_office', 'review', 'festival', 'rumor'];
 const LIST_ORDER = ['watching', 'plan_to_watch', 'favorite', 'watched'];
-// Sources listed in the left column before «Ещё N».
-const SOURCES_SHOWN = 8;
-// «Вид»: the choices, in the order the menu shows them.
-const VIEW_CHOICES = [
-    ['textSize', ['s', 'm', 'l']],
-    ['spacing', ['dense', 'normal', 'roomy']],
-    ['images', ['all', 'top', 'none']]
-];
+// The fixed navigation bar: an open item's own bar sticks right under it.
+const NAV_HEIGHT = 60;
 
 const Service = globalThis.NewsFeedService;
 const service = new Service();
@@ -47,17 +43,18 @@ const state = {
     settings: Service.normalizeNewsSettings(null),
     topCollapsed: false,
     quick: { category: 'all', types: new Set(), mineOnly: false, search: '' },
-    sourcesOpen: false,
     context: null,
     listContexts: [],
     uid: null,
     read: new Set(),
     previousVisit: 0,
     open: new Set(),
+    lastOpened: '',
     menu: '',
     current: '',
     spoilerShown: new Set(),
     bodies: new Map(),
+    articles: new Map(), // id -> { url, loading, paragraphs }: the article read from the outlet's page
     playing: new Set(),
     brokenImages: new Set(),
     translations: new Map(), // id -> { title, summary, body }
@@ -316,8 +313,12 @@ async function translateItem(item, { withBody = false, quiet = false } = {}) {
         const summary = itemSummary(item);
         entry.title ||= await translator.text(itemTitle(item), from, to);
         if (summary && (withBody || state.settings.translation.summaries || state.open.has(item.id))) entry.summary ||= await translator.text(summary, from, to);
-        const body = hasStoredBody(item) ? state.bodies.get(item.id) : null;
-        if (withBody && Array.isArray(body) && !entry.body) entry.body = await Promise.all(body.map(paragraph => translator.text(paragraph, from, to)));
+        const body = articleText(item)?.paragraphs;
+        if (withBody && body && !entry.body) entry.body = await Promise.all(body.map(async block => {
+            // The marks of a heading, a quote and a list item stay outside the translated text.
+            const { kind, text } = splitBlock(block);
+            return joinBlock(kind, await translator.text(text, from, to));
+        }));
         state.translations.set(item.id, entry);
         state.showOriginal.delete(item.id);
     } catch (error) {
@@ -351,19 +352,22 @@ async function autoTranslateTitles(items) {
 
 // ----- drawing an item -----
 
+const itemType = item => ((item.types || []).length ? item.types : ['other'])[0];
+
 /**
- * One line above the headline: the unread mark, the outlet, the time, then «Категория · Тип».
+ * One line above the headline: the unread mark, the outlet, the time, then the kind of news
+ * (a plain news item has none). The language is named only when it is not the interface's.
  * Unread is a small square with its word for screen readers, not a label on every item.
  */
 function meta(item, { unreadMark = true } = {}) {
-    const types = (item.types || []).length ? item.types : ['other'];
+    const type = itemType(item);
     const kind = itemKind(item);
     const unread = unreadMark && !state.read.has(item.id);
     return `<div class="news-meta">
         ${unread ? `<span class="news-unread" role="img" aria-label="${esc(t('label_new'))}" title="${esc(t('label_new'))}"></span>` : ''}
-        <span class="news-source">${sourceMark(item.displaySourceId)}${esc(sourceOf(item.displaySourceId).name)}${langLabel(itemLang(item))}</span>
+        <span class="news-source">${sourceMark(item.displaySourceId)}${esc(sourceOf(item.displaySourceId).name)}${itemLang(item) === uiLang() ? '' : langLabel(itemLang(item))}</span>
         <span class="news-dot" aria-hidden="true"></span><time datetime="${esc(itemTime(item))}">${esc(timeAgo(itemTime(item)))}</time>
-        <span class="news-dot" aria-hidden="true"></span><span class="news-labels">${esc(t(`cat_${item.category || 'other'}`))} · ${esc(t(`one_${types[0]}`))}</span>
+        ${type === 'other' ? '' : `<span class="news-dot" aria-hidden="true"></span><span class="news-labels">${esc(t(`one_${type}`))}</span>`}
         ${kind === 'blog' || kind === 'promo' ? `<span class="news-tag--kind">${icon(kind === 'blog' ? 'PEN' : 'FLAG', 12)}${esc(t(`kind_${kind}`))}</span>` : ''}
     </div>`;
 }
@@ -383,17 +387,20 @@ function film(item) {
     </a>`;
 }
 
+/** The item's menu: the title's card, three ways to see less of such news, the read mark. */
 function menu(item) {
     const open = state.menu === item.id;
     const title = firstTitle(item);
-    const type = ((item.types || []).length ? item.types : ['other'])[0];
+    const type = itemType(item);
+    const entry = (action, iconName, label, note) => `<button type="button" role="menuitem" data-action="${action}" data-id="${esc(item.id)}">${icon(iconName)}<span>${esc(label)}${note ? `<small>${esc(note)}</small>` : ''}</span></button>`;
     return `<span class="news-menu">
-        <button type="button" class="btn btn-ghost btn-sm btn-icon-only" data-action="menu" data-id="${esc(item.id)}" aria-expanded="${open}" aria-haspopup="menu" aria-label="${esc(t('menu'))}">${icon('MORE_VERTICAL')}</button>
+        <button type="button" class="btn btn-ghost btn-sm btn-icon-only" data-action="menu" data-id="${esc(item.id)}" aria-expanded="${open}" aria-haspopup="menu" aria-label="${esc(t('menu'))}" title="${esc(t('menu'))}">${icon('MORE_VERTICAL')}</button>
         <span class="news-menu__list popover-surface" role="menu"${open ? '' : ' hidden'}>
-            ${title?.tmdbId ? `<button type="button" role="menuitem" data-action="open-title" data-id="${esc(item.id)}">${icon('FILM')}<span>${esc(t('menu_title', { title: titleName(title) }))}<small>${esc(t('menu_title_note'))}</small></span></button>` : ''}
-            <button type="button" role="menuitem" data-action="hide-type" data-id="${esc(item.id)}">${icon('EYE_OFF')}<span>${esc(t('menu_hide_type'))}<small>${esc(t(`one_${type}`))}</small></span></button>
-            <button type="button" role="menuitem" data-action="hide-source" data-id="${esc(item.id)}">${icon('CLOSE')}<span>${esc(t('menu_hide_source'))}<small>${esc(t('menu_hide_source_note', { source: sourceOf(item.displaySourceId).name }))}</small></span></button>
-            <button type="button" role="menuitem" data-action="toggle-read" data-id="${esc(item.id)}">${icon('CHECK')}<span>${esc(state.read.has(item.id) ? t('menu_mark_unread') : t('menu_mark_read'))}<small>${esc(t('menu_key_m'))}</small></span></button>
+            ${title?.tmdbId ? entry('open-title', 'FILM', t('menu_title', { title: titleName(title) }), t('menu_title_note')) : ''}
+            ${title?.tmdbId ? entry('hide-title', 'EYE_OFF', t('menu_hide_title', { title: titleName(title) }), t('menu_hide_title_note')) : ''}
+            ${entry('hide-type', 'EYE_OFF', t('menu_hide_type'), t(`type_${type === 'cancellation' ? 'renewal' : type}`))}
+            ${entry('hide-source', 'CLOSE', t('menu_hide_source'), sourceOf(item.displaySourceId).name)}
+            ${entry('toggle-read', 'CHECK', state.read.has(item.id) ? t('menu_mark_unread') : t('menu_mark_read'), '')}
         </span>
     </span>`;
 }
@@ -459,45 +466,99 @@ function hero(item) {
         }
     }
     if (pic.kind === 'none' && !video?.file) return '';
-    return `<div class="news-hero${video ? ' news-hero--video' : ''}">
+    return `<div class="news-hero${video ? ' news-hero--video' : ' news-hero--picture'}">
         ${pic.kind === 'none' ? '' : `<img src="${esc(pic.src)}" alt="" decoding="async">`}
         ${video ? `<button type="button" class="news-play" data-action="play" data-id="${esc(item.id)}" aria-label="${esc(t(isTrailer ? 'play_trailer' : 'play_video'))}">${icon('PLAY', 32)}</button><span class="news-hero__caption">${label}</span>` : ''}
         ${pic.kind === 'tmdb' ? `<span class="news-hero__caption">${esc(t('tmdb_caption', { title: titleName(firstTitle(item)) }))}</span>` : ''}
     </div>`;
 }
 
+/**
+ * The article text to show: the one read from the outlet's page (when it said more than the
+ * stored one), else the stored text of the main publication, else null (the teaser is shown).
+ */
+function articleText(item) {
+    const page = state.articles.get(item.id);
+    if (page?.url === item.displayUrl && page.paragraphs?.length) return { paragraphs: page.paragraphs, from: 'page' };
+    const body = hasStoredBody(item) ? state.bodies.get(item.id) : null;
+    if (Array.isArray(body) && body.length) return { paragraphs: body, from: item.bodySource === 'page' ? 'page' : 'rss' };
+    return null;
+}
+
+/** Blocks of an article as paragraphs, headings, quotes and lists (newsArticle.js marks them). */
+function blocksHtml(blocks) {
+    let html = '';
+    let list = [];
+    const flush = () => {
+        if (list.length) html += `<ul>${list.map(text => `<li>${esc(text)}</li>`).join('')}</ul>`;
+        list = [];
+    };
+    for (const block of blocks) {
+        const { kind, text } = splitBlock(block);
+        if (kind === 'item') { list.push(text); continue; }
+        flush();
+        if (kind === 'heading') html += `<h4>${esc(text)}</h4>`;
+        else if (kind === 'quote') html += `<blockquote>${esc(text)}</blockquote>`;
+        else html += `<p>${esc(text)}</p>`;
+    }
+    flush();
+    return html;
+}
+
+const siteLabel = item => (/^https:\/\/(?:www\.)?youtube\.com\//.test(item.displayUrl || '') ? t('open_youtube') : t('open_site'));
+
+/**
+ * Open: a reading sheet in place. Its own bar (outlet, translation, the site, the menu and
+ * «Свернуть») stays under the navigation while a long article scrolls; a press anywhere on the
+ * sheet but its text and controls closes it (`collapse-area`).
+ */
 function expanded(item) {
     const translated = shownTranslation(item);
-    const body = hasStoredBody(item) ? state.bodies.get(item.id) : null;
-    const loadingBody = body === 'loading';
-    const paragraphs = translated?.body || (Array.isArray(body) && body.length ? body : null);
+    const text = articleText(item);
+    const loadingBody = (hasStoredBody(item) && state.bodies.get(item.id) === 'loading') || Boolean(state.articles.get(item.id)?.loading);
+    const paragraphs = translated?.body || text?.paragraphs || null;
     const fallback = translated?.summary || itemSummary(item);
     const source = sourceOf(item.displaySourceId);
     const also = item.visibleAlso || [];
     const busy = state.translating.has(item.id);
     const canTranslate = translationWanted(item);
     const isTranslated = Boolean(translated);
-    return `<div class="news-open">
-        <div class="news-open__top">
+    const id = esc(item.id);
+    let note;
+    if (loadingBody) {
+        note = `<div class="news-open__loading" role="status"><span></span><span></span><span></span><p>${esc(t('text_loading', { source: source.name }))}</p></div>`;
+    } else if (paragraphs) {
+        note = `<p class="news-open__src">${esc(t(text?.from === 'page' ? 'text_from_page' : 'text_from_rss', { source: source.name }))}</p>`;
+    } else {
+        note = `<div class="news-open__short">${icon('DOCUMENT', 20)}<p>${esc(t(fallback ? 'summary_only' : 'headline_only', { source: source.name }))}</p>
+            <a href="${esc(item.displayUrl)}" class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer">${icon('EXTERNAL')}${esc(t('read_on_site'))}</a></div>`;
+    }
+    return `<div class="news-open" data-action="collapse-area" data-id="${id}">
+        <div class="news-open__bar">
             ${meta(item, { unreadMark: false })}
-            <span class="news-open__tools">${menu(item)}<button type="button" class="btn btn-ghost btn-sm" data-action="collapse" data-id="${esc(item.id)}" aria-expanded="true">${icon('CHEVRON_UP')}${t('collapse_item')}</button></span>
+            <span class="news-open__tools">
+                ${canTranslate ? `<button type="button" class="btn btn-ghost btn-sm${busy ? ' btn--pending' : ''}" data-action="translate" data-id="${id}" aria-pressed="${isTranslated}"${busy ? ' disabled aria-busy="true"' : ''}>${icon('GLOBE')}<span>${isTranslated ? t('original') : t('translate')}</span></button>` : ''}
+                <a href="${esc(item.displayUrl)}" class="btn btn-ghost btn-sm" target="_blank" rel="noopener noreferrer">${icon('EXTERNAL')}<span>${esc(siteLabel(item))}</span></a>
+                ${menu(item)}
+                <button type="button" class="btn btn-secondary btn-sm" data-action="collapse" data-id="${id}" aria-expanded="true">${icon('CHEVRON_UP')}<span>${t('collapse_item')}</span></button>
+            </span>
         </div>
-        <h3 class="news-open__title">${headline(item)}</h3>
-        ${isTranslated ? `<p class="news-translated">${t(`translated_note_${translated.from}`)}</p>` : ''}
-        ${hero(item)}
-        <div class="news-open__text" lang="${translated?.body || (!paragraphs && translated?.summary) ? translated.to : itemLang(item)}">
-            ${paragraphs ? paragraphs.map(paragraph => `<p>${esc(paragraph)}</p>`).join('') : fallback ? `<p>${esc(fallback)}</p>` : ''}
-            ${loadingBody ? '<span class="app-loader app-loader--inline" role="status"><span class="app-loader__indicator" aria-hidden="true"></span></span>' : ''}
-        </div>
-        ${loadingBody ? '' : `<p class="news-open__src">${esc(paragraphs ? t('text_from_rss', { source: source.name }) : fallback ? t('summary_only') : t('headline_only'))}</p>`}
-        ${also.length ? `<div class="news-outlets">
-            <div class="news-outlets__head">${plural('outlets_head', also.length)}</div>
-            ${also.map(entry => `<a href="${esc(entry.url)}" target="_blank" rel="noopener noreferrer">${sourceMark(entry.sourceId)}<span>${esc(sourceOf(entry.sourceId).name)}${langLabel(entryLang(entry))}</span><small>${esc(timeAgo(entry.publishedAt))}</small>${icon('EXTERNAL')}</a>`).join('')}
-        </div>` : ''}
-        ${film(item)}
-        <div class="news-actions">
-            ${canTranslate ? `<button type="button" class="btn btn-secondary btn-sm${busy ? ' btn--pending' : ''}" data-action="translate" data-id="${esc(item.id)}" aria-pressed="${isTranslated}"${busy ? ' disabled aria-busy="true"' : ''}>${icon('GLOBE')}${isTranslated ? t('original') : t('translate')}</button>` : ''}
-            <a href="${esc(item.displayUrl)}" class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer">${icon('EXTERNAL')}${/^https:\/\/(?:www\.)?youtube\.com\//.test(item.displayUrl || '') ? t('open_youtube') : t('open_site')}</a>
+        <div class="news-open__sheet">
+            <h3 class="news-open__title">${headline(item)}</h3>
+            ${isTranslated ? `<p class="news-translated">${t(`translated_note_${translated.from}`)}</p>` : ''}
+            ${hero(item)}
+            <div class="news-open__text" lang="${translated?.body || (!paragraphs && translated?.summary) ? translated.to : itemLang(item)}">
+                ${paragraphs ? blocksHtml(paragraphs) : fallback ? `<p>${esc(fallback)}</p>` : ''}
+            </div>
+            ${note}
+            ${film(item)}
+            ${also.length ? `<div class="news-outlets">
+                <div class="news-outlets__head">${plural('outlets_head', also.length)}</div>
+                ${also.map(entry => `<a href="${esc(entry.url)}" target="_blank" rel="noopener noreferrer">${sourceMark(entry.sourceId)}<span>${esc(sourceOf(entry.sourceId).name)}${langLabel(entryLang(entry))}</span><small>${esc(timeAgo(entry.publishedAt))}</small>${icon('EXTERNAL')}</a>`).join('')}
+            </div>` : ''}
+            <div class="news-open__end">
+                <button type="button" class="btn btn-secondary btn-sm" data-action="collapse" data-id="${id}">${icon('CHEVRON_UP')}${t('collapse_item')}</button>
+            </div>
         </div>
     </div>`;
 }
@@ -513,14 +574,16 @@ function itemHtml(item) {
 
 let visibleById = new Map();
 
+const itemNode = id => document.querySelector(`.news-item[data-key="${CSS.escape(id)}"]`);
+
 /** Repaints one item in place (a playing trailer elsewhere keeps playing). */
 function renderItem(id) {
-    const node = document.querySelector(`.news-item[data-key="${CSS.escape(id)}"]`);
+    const node = itemNode(id);
     const item = visibleById.get(id);
     if (!node || !item) return;
     const hadFocus = node.contains(document.activeElement) ? document.activeElement.dataset.action : null;
     node.outerHTML = itemHtml(item);
-    if (hadFocus) document.querySelector(`.news-item[data-key="${CSS.escape(id)}"] [data-action="${hadFocus}"]`)?.focus({ preventScroll: true });
+    if (hadFocus) itemNode(id)?.querySelector(`[data-action="${hadFocus}"]`)?.focus({ preventScroll: true });
     observeRead();
 }
 
@@ -551,7 +614,7 @@ function topHtml(visible) {
 }
 
 function loadMoreHtml() {
-    if (state.nextDay >= state.dayCount) return `<div class="news-loadmore news-loadmore--end" role="status">${t('end')}</div>`;
+    if (state.nextDay >= state.dayCount) return `<div class="news-loadmore news-loadmore--end" role="status"><span>${t('end')}</span><span class="news-keys">${esc(t('keys_hint'))}</span></div>`;
     const next = state.head?.days?.[state.nextDay]?.day;
     return `<div class="news-loadmore" id="newsSentinel" role="status" aria-live="polite">
         <span class="app-loader app-loader--inline"><span class="app-loader__indicator" aria-hidden="true"></span></span>
@@ -570,12 +633,11 @@ function stateCard(kind, iconName, title, text, actions = '') {
 /** Puts focus back on the control a repaint replaced (the same data-* key). */
 function keepFocus(container, paint) {
     const active = container.contains(document.activeElement) ? document.activeElement : null;
-    const key = active && ['data-category', 'data-type', 'data-source', 'data-view-key', 'data-view-summary', 'data-action']
+    const key = active && ['data-category', 'data-type', 'data-action']
         .map(name => (active.hasAttribute(name) ? `[${name}="${CSS.escape(active.getAttribute(name))}"]` : ''))
         .join('');
-    const value = active?.dataset.value ? `[data-value="${CSS.escape(active.dataset.value)}"]` : '';
     paint();
-    if (key) container.querySelector(`${key}${value}`)?.focus({ preventScroll: true });
+    if (key) container.querySelector(key)?.focus({ preventScroll: true });
 }
 
 function renderSubtitle(baseVisible) {
@@ -585,47 +647,22 @@ function renderSubtitle(baseVisible) {
     subtitle.innerHTML = `${fresh ? `<strong>${esc(plural('new_count', fresh))}</strong> ${esc(t('new_since'))}` : esc(t('no_new'))}${updated ? ` · ${esc(t('updated', { time: clockTime(updated) }))}` : ''}`;
 }
 
-/** Left column: sections with counts, «Только моё», the sources with their switches. */
-function renderSide(baseVisible) {
-    const side = document.getElementById('newsSide');
+/** Sections with counts, then «Моё»: one row of tabs above the feed. */
+function renderTabs(baseVisible) {
+    const row = document.getElementById('newsCategories');
     const counts = { all: baseVisible.length, movie: 0, tv: 0, anime: 0 };
     for (const item of baseVisible) if (item.category in counts) counts[item.category] += 1;
     const mineCount = baseVisible.filter(item => item.isMine).length;
-
-    // Every outlet in a language that is on, by how much it wrote in the loaded days.
-    const written = new Map();
-    for (const item of allItems()) written.set(item.sourceId, (written.get(item.sourceId) || 0) + 1);
-    const sources = (state.head?.sources || [])
-        .filter(source => state.settings.languages[knownLang(source.lang) || 'en'] !== false)
-        .map(source => ({ ...source, count: written.get(source.id) || 0, on: state.settings.sources[source.id] !== false }))
-        .sort((a, b) => b.count - a.count || String(a.name).localeCompare(String(b.name)));
-    const shown = state.sourcesOpen ? sources : sources.slice(0, SOURCES_SHOWN);
-    const more = sources.length - SOURCES_SHOWN;
-
-    keepFocus(side, () => {
-        side.innerHTML = `<div class="news-side__group" id="newsCategories" role="group" aria-label="${esc(t('category'))}">
-            ${['all', 'movie', 'tv', 'anime'].map(category => `<button type="button" class="news-side__item" data-action="category" data-category="${category}" aria-pressed="${state.quick.category === category}">
+    keepFocus(row, () => {
+        row.innerHTML = `${['all', 'movie', 'tv', 'anime'].map(category => `<button type="button" class="news-tab" data-action="category" data-category="${category}" aria-pressed="${state.quick.category === category}">
                 <span>${esc(t(`cat_${category}`))}</span><span class="news-count">${counts[category]}</span></button>`).join('')}
-        </div>
-        <button type="button" class="news-side__item news-mine" data-action="mine" aria-pressed="${state.quick.mineOnly}" title="${esc(t('mine_hint'))}"${state.uid ? '' : ' disabled'}>
-            <span class="news-check" aria-hidden="true">${icon('CHECK', 12)}</span><span>${esc(t('mine_only'))}</span><span class="news-count">${mineCount}</span>
-        </button>
-        ${sources.length ? `<section class="news-side__sources" aria-labelledby="newsSourcesTitle">
-            <h2 class="news-side__title" id="newsSourcesTitle">${esc(t('sources_head'))}</h2>
-            <div class="news-side__list">
-                ${shown.map(source => `<label class="news-src" data-off="${!source.on}">
-                    <input type="checkbox" data-source="${esc(source.id)}"${source.on ? ' checked' : ''}>
-                    <span class="news-check" aria-hidden="true">${icon('CHECK', 12)}</span>
-                    ${sourceMark(source.id)}<span class="news-src__name">${esc(source.name)}</span><span class="news-count">${source.count}</span>
-                </label>`).join('')}
-            </div>
-            ${more > 0 ? `<button type="button" class="news-linkbtn news-side__more" data-action="sources-more" aria-expanded="${state.sourcesOpen}">${esc(state.sourcesOpen ? t('sources_less') : t('sources_more', { n: more }))}</button>` : ''}
-            <button type="button" class="news-linkbtn news-side__all" data-action="settings">${esc(t('sources_all'))}${icon('CHEVRON_RIGHT', 14)}</button>
-        </section>` : ''}`;
+            <button type="button" class="news-tab news-tab--mine" data-action="mine" aria-pressed="${state.quick.mineOnly}" title="${esc(t('mine_hint'))}"${state.uid ? '' : ' disabled'}>
+                ${icon(state.quick.mineOnly ? 'BOOKMARK_FILLED' : 'BOOKMARK', 16)}<span>${esc(t('mine_only'))}</span><span class="news-count">${mineCount}</span>
+            </button>`;
     });
 }
 
-/** Story types: «Все типы» and one chip per type that has news (or is chosen). */
+/** Story types: «Все темы» and one chip per type that has news (or is chosen). */
 function renderTypes(baseVisible) {
     const row = document.getElementById('newsTypes');
     const typeCounts = Object.fromEntries(QUICK_TYPES.map(type => [type, baseVisible.filter(item => (item.types || []).some(entry => entry === type || (type === 'renewal' && entry === 'cancellation'))).length]));
@@ -636,36 +673,20 @@ function renderTypes(baseVisible) {
     });
 }
 
-function renderQuietLine(baseResult, shown) {
+/** What the quick filters show or what the settings hide, and «Прочитать все». */
+function renderQuietLine(baseResult, shownItems) {
     const line = document.getElementById('newsActive');
+    const unread = shownItems.some(item => !state.read.has(item.id));
+    const markAll = unread ? `<button type="button" class="news-linkbtn news-active__end" data-action="mark-all">${esc(t('mark_all_read'))}</button>` : '';
     if (quickActive()) {
         const query = state.quick.search.trim();
-        line.innerHTML = `<span>${esc(query ? t('found', { n: shown, query }) : t('shown_of', { n: shown, total: baseResult.items.length }))}</span><button type="button" class="news-linkbtn" data-action="reset">${t('reset')}</button>`;
+        line.innerHTML = `<span>${esc(query ? t('found', { n: shownItems.length, query }) : t('shown_of', { n: shownItems.length, total: baseResult.items.length }))}</span><button type="button" class="news-linkbtn" data-action="reset">${t('reset')}</button>${markAll}`;
         return;
     }
     const hidden = baseResult.hidden;
-    const hiddenTotal = hidden.source + hidden.category + hidden.type + hidden.keyword;
-    const detail = t('hidden_detail', { source: hidden.source, type: hidden.category + hidden.type, keyword: hidden.keyword });
-    line.innerHTML = `${hiddenTotal ? `<span title="${esc(detail)}">${esc(t('hidden_by_settings', { n: hiddenTotal }))}</span><button type="button" class="news-linkbtn" data-action="settings">${t('change')}</button>` : ''}
-        <span class="news-keys" aria-label="${esc(t('keys_label'))}"><kbd>J</kbd><kbd>K</kbd> ${t('keys_move')} · <kbd>O</kbd> ${t('keys_open')} · <kbd>M</kbd> ${t('keys_read')}</span>`;
-}
-
-/** «Вид»: text size, spacing, pictures and the teaser. Saved at once; the menu stays open. */
-function renderViewMenu() {
-    const menu = document.getElementById('newsViewMenu');
-    const view = state.settings.view;
-    keepFocus(menu, () => {
-        menu.innerHTML = `${VIEW_CHOICES.map(([key, values]) => `<div class="news-viewmenu__group">
-                <span class="news-viewmenu__label" id="newsView-${key}">${esc(t(`view_${key}`))}</span>
-                <div class="news-seg" role="group" aria-labelledby="newsView-${key}">${values.map(value => `<button type="button" data-action="view-set" data-view-key="${key}" data-value="${value}" aria-pressed="${view[key] === value}">${esc(t(`view_${key}_${value}`))}</button>`).join('')}</div>
-            </div>`).join('')}
-            <div class="news-viewmenu__row">
-                <span id="newsViewSummary">${esc(t('view_summary'))}</span>
-                <label class="toggle-switch"><input type="checkbox" role="switch" data-view-summary aria-labelledby="newsViewSummary"${view.summary ? ' checked' : ''}><span class="toggle-slider"></span></label>
-            </div>
-            ${view.images === 'top' ? `<p class="news-viewmenu__note">${esc(t('view_images_top_note'))}</p>` : ''}
-            <button type="button" class="news-linkbtn news-viewmenu__more" data-action="settings">${esc(t('view_more'))}${icon('CHEVRON_RIGHT', 14)}</button>`;
-    });
+    const hiddenTotal = hidden.source + hidden.category + hidden.type + hidden.kind + hidden.keyword + hidden.origin;
+    const detail = t('hidden_detail', { source: hidden.source, type: hidden.category + hidden.type + hidden.kind, keyword: hidden.keyword, origin: hidden.origin });
+    line.innerHTML = `${hiddenTotal ? `<span title="${esc(detail)}">${esc(t('hidden_by_settings', { n: hiddenTotal }))}</span><button type="button" class="news-linkbtn" data-action="settings">${t('change')}</button>` : ''}${markAll}`;
 }
 
 /** The page reads the view from the settings: text size and spacing are attributes for CSS. */
@@ -673,7 +694,6 @@ function applyView() {
     const page = document.getElementById('newsPage');
     page.dataset.size = state.settings.view.textSize;
     page.dataset.spacing = state.settings.view.spacing;
-    renderViewMenu();
 }
 
 function render() {
@@ -689,7 +709,7 @@ function render() {
 
     if (state.phase !== 'ready') {
         renderSubtitle([]);
-        renderSide([]);
+        renderTabs([]);
         renderTypes([]);
         document.getElementById('newsActive').textContent = '';
     }
@@ -720,9 +740,9 @@ function render() {
     const result = quickActive() ? filtered() : base;
     visibleById = new Map(result.items.map(item => [item.id, item]));
     renderSubtitle(base.items);
-    renderSide(base.items);
+    renderTabs(base.items);
     renderTypes(base.items);
-    renderQuietLine(base, result.items.length);
+    renderQuietLine(base, result.items);
 
     if (!result.items.length) {
         const allHidden = !base.items.length && allItems().length > 0;
@@ -862,8 +882,7 @@ const SETTINGS_KEY = Service.STORAGE_KEYS.settings;
 const sameSettings = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 
 /**
- * Changes one thing in the saved settings («Вид», a source switch, the item menu, the fold of
- * «Главное»). Starts from the newest stored copy, not this tab's, so a change made in Settings
+ * Changes one thing in the saved settings (the item menu, the fold of «Главное»). Starts from the newest stored copy, not this tab's, so a change made in Settings
  * or the panel since this tab read them is kept.
  */
 async function updateSettings(mutate) {
@@ -883,7 +902,7 @@ async function updateSettings(mutate) {
     }
 }
 
-/** New settings for the feed: from «Вид», the panel, another tab or Settings. */
+/** New settings for the feed: from the panel, the item menu, another tab or Settings. */
 function applySettings(next) {
     if (sameSettings(next, state.settings)) return;
     state.settings = next;
@@ -898,9 +917,8 @@ const panel = { dialog: null, pane: null, opener: null };
 function openPanel(opener) {
     const dialog = document.getElementById('newsSettingsPanel');
     if (!dialog || dialog.open) return;
-    document.getElementById('newsViewMenu')?.hidePopover?.();
     panel.dialog = dialog;
-    panel.opener = opener?.isConnected && !opener.closest('[popover]') ? opener : document.getElementById('newsOpenSettings');
+    panel.opener = opener?.isConnected ? opener : document.getElementById('newsOpenSettings');
     if (!panel.pane) {
         panel.pane = new NewsSettingsPane({
             root: document.getElementById('newsPanelPane'),
@@ -947,12 +965,38 @@ async function openItem(id) {
     const item = itemById(id);
     if (!item) return;
     state.open.add(id);
+    state.lastOpened = id;
     state.spoilerShown.add(id);
     if (state.settings.view.readOn === 'open') markRead(id);
     if (item.bodyRef && hasStoredBody(item) && !state.bodies.has(id)) {
         state.bodies.set(id, 'loading');
         renderItem(id);
         try { state.bodies.set(id, await service.getBody(item)); } catch { state.bodies.set(id, null); }
+    }
+    renderItem(id);
+    void loadArticle(item);
+}
+
+/**
+ * Reads the article from the outlet's page (newsArticle.js) once per item and address, and
+ * shows it when it says more than the stored text or the teaser: feeds cut texts short, and
+ * the collector's server cannot reach every outlet.
+ */
+async function loadArticle(item) {
+    const id = item.id;
+    const url = item.displayUrl;
+    if (!articleSupported(item.displaySourceId, url) || state.articles.get(id)?.url === url) return;
+    state.articles.set(id, { url, loading: true, paragraphs: null });
+    renderItem(id);
+    const paragraphs = await fetchArticle(url, item.displaySourceId);
+    const stored = articleText(item)?.paragraphs || [itemSummary(item) || ''];
+    const longer = paragraphs.join(' ').length > stored.join(' ').length + 40;
+    state.articles.set(id, { url, loading: false, paragraphs: longer ? paragraphs : null });
+    const translation = state.translations.get(id);
+    if (longer && translation?.body) {
+        // The translated text was of the shorter copy: translate the article again.
+        delete translation.body;
+        if (!state.showOriginal.has(id)) void translateItem(item, { withBody: true, quiet: true });
     }
     renderItem(id);
 }
@@ -962,10 +1006,13 @@ function toggleItem(id, { focus = true } = {}) {
         state.open.delete(id);
         state.playing.delete(id);
         renderItem(id);
-        if (focus) document.querySelector(`.news-item[data-key="${CSS.escape(id)}"] .news-item__toggle`)?.focus({ preventScroll: true });
+        const node = itemNode(id);
+        // Closed from the middle of a long article: the card comes back under the navigation.
+        if (node && node.getBoundingClientRect().top < NAV_HEIGHT) node.scrollIntoView({ block: 'start' });
+        if (focus) node?.querySelector('.news-item__toggle')?.focus({ preventScroll: true });
     } else {
         void openItem(id).then(() => {
-            if (focus) document.querySelector(`.news-item[data-key="${CSS.escape(id)}"] [data-action="collapse"]`)?.focus({ preventScroll: true });
+            if (focus) itemNode(id)?.querySelector('[data-action="collapse"]')?.focus({ preventScroll: true });
         });
     }
 }
@@ -981,6 +1028,9 @@ function resetQuick() {
     document.getElementById('newsSearch').value = '';
 }
 
+// Inside an open item these keep their own press; anywhere else a press closes the item.
+const KEEPS_OPEN = 'a, button, input, video, iframe, .news-menu, .news-outlets, .news-film';
+
 async function handle(target, event) {
     const action = target.dataset.action;
     const id = target.dataset.id;
@@ -990,12 +1040,17 @@ async function handle(target, event) {
             toggleItem(id);
             break;
         case 'collapse': toggleItem(id); break;
+        case 'collapse-area':
+            // Selecting a piece of the text ends in a click too: that one closes nothing.
+            if (event.target.closest(KEEPS_OPEN) || String(getSelection() || '').trim()) return;
+            toggleItem(id, { focus: false });
+            break;
         case 'menu': {
             const previous = state.menu;
             state.menu = previous === id ? '' : id;
             if (previous && previous !== id) renderItem(previous);
             renderItem(id);
-            if (state.menu) document.querySelector(`.news-item[data-key="${CSS.escape(id)}"] [role="menuitem"]`)?.focus();
+            if (state.menu) itemNode(id)?.querySelector('[role="menuitem"]')?.focus();
             break;
         }
         case 'open-title': {
@@ -1003,12 +1058,31 @@ async function handle(target, event) {
             if (title) location.href = filmUrl(title);
             break;
         }
+        case 'hide-title': {
+            const title = firstTitle(itemById(id) || {});
+            const name = titleName(title);
+            if (!name) break;
+            // Both names of the title: outlets in the other language use the other one.
+            const words = [...new Set([title.title, title.titleRu, name].filter(Boolean).map(word => String(word).trim()))];
+            state.menu = '';
+            await updateSettings(settings => {
+                const known = new Set(settings.keywords.hide.map(word => word.toLocaleLowerCase()));
+                for (const word of words) if (!known.has(word.toLocaleLowerCase())) settings.keywords.hide.push(word);
+            });
+            Utils.showToast(t('hidden_title_toast', { title: name }), 'info');
+            render();
+            break;
+        }
         case 'hide-type': {
             const item = itemById(id);
-            const type = ((item?.types || []).length ? item.types : ['other'])[0];
+            const type = item ? itemType(item) : 'other';
             state.menu = '';
-            await updateSettings(settings => { settings.types[type] = false; });
-            Utils.showToast(t('hidden_type_toast', { type: t(`type_${type}`) }), 'info');
+            await updateSettings(settings => {
+                settings.types[type] = false;
+                // «Продление и закрытие» is one choice in the settings.
+                if (type === 'renewal' || type === 'cancellation') { settings.types.renewal = false; settings.types.cancellation = false; }
+            });
+            Utils.showToast(t('hidden_type_toast', { type: t(`type_${type === 'cancellation' ? 'renewal' : type}`) }), 'info');
             render();
             break;
         }
@@ -1039,7 +1113,7 @@ async function handle(target, event) {
             if (shownTranslation(item)) {
                 state.showOriginal.add(id);
                 renderItem(id);
-            } else if (fits && (known.body || (!Array.isArray(state.bodies.get(id)) && known.summary))) {
+            } else if (fits && (known.body || (!articleText(item) && known.summary))) {
                 state.showOriginal.delete(id);
                 renderItem(id);
             } else {
@@ -1049,7 +1123,7 @@ async function handle(target, event) {
         }
         case 'goto':
             if (!state.open.has(id)) await openItem(id);
-            document.querySelector(`.news-item[data-key="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'start' });
+            itemNode(id)?.scrollIntoView({ block: 'start' });
             break;
         case 'top-fold':
             state.topCollapsed = !state.topCollapsed;
@@ -1066,16 +1140,10 @@ async function handle(target, event) {
         }
         case 'types-clear': state.quick.types.clear(); render(); break;
         case 'mine': state.quick.mineOnly = !state.quick.mineOnly; render(); break;
-        case 'sources-more': state.sourcesOpen = !state.sourcesOpen; render(); break;
         case 'reset':
             resetQuick();
             render();
             break;
-        case 'view-set': {
-            const { viewKey, value } = target.dataset;
-            await updateSettings(settings => { settings.view[viewKey] = value; });
-            break;
-        }
         case 'mark-all':
             for (const item of visibleById.values()) markRead(item.id);
             render();
@@ -1087,22 +1155,16 @@ async function handle(target, event) {
     }
 }
 
-/** The head's buttons: their icons and words come from code (they follow the language). */
+/** The head's controls: their icons and words come from code (they follow the language). */
 function renderTools() {
     const search = document.getElementById('newsSearch');
     search.setAttribute('aria-label', t('search_placeholder'));
     search.placeholder = t('search_placeholder');
     document.getElementById('newsSearchIcon').innerHTML = icon('SEARCH');
-    const view = document.getElementById('newsViewBtn');
-    view.innerHTML = `${icon('GRID')}${esc(t('view_button'))}`;
-    const markAll = document.getElementById('newsMarkAll');
-    markAll.dataset.action = 'mark-all';
-    markAll.innerHTML = `${icon('CHECK')}${esc(t('mark_all_read'))}`;
     const settings = document.getElementById('newsOpenSettings');
     settings.dataset.action = 'settings';
-    settings.innerHTML = icon('SLIDERS');
+    settings.innerHTML = `${icon('SLIDERS')}<span>${esc(t('settings_button'))}</span>`;
     settings.title = t('settings');
-    document.getElementById('newsViewMenu').setAttribute('aria-label', t('view_menu'));
     const close = document.getElementById('newsPanelClose');
     if (close) {
         close.innerHTML = icon('CLOSE');
@@ -1115,24 +1177,13 @@ function bindEvents() {
     const page = document.getElementById('newsPage');
     page.addEventListener('click', event => {
         const target = event.target.closest('[data-action]');
-        if (state.menu && !event.target.closest('.news-menu') && target?.dataset.action !== 'menu') closeMenu();
+        if (state.menu && !event.target.closest('.news-menu') && target?.dataset.action !== 'menu') {
+            // A press outside an open menu only closes the menu.
+            closeMenu();
+            if (target?.dataset.action === 'collapse-area' || target?.dataset.action === 'expand') return;
+        }
         if (!target || target.disabled) return;
         void handle(target, event);
-    });
-    // «Показывать анонс» in «Вид», and a source switch in the left column: saved at once.
-    page.addEventListener('change', event => {
-        if (event.target.matches('input[data-view-summary]')) {
-            const checked = event.target.checked;
-            void updateSettings(settings => { settings.view.summary = checked; });
-            return;
-        }
-        const input = event.target.closest('input[data-source]');
-        if (!input) return;
-        const id = input.dataset.source;
-        void updateSettings(settings => {
-            if (input.checked) delete settings.sources[id];
-            else settings.sources[id] = false;
-        });
     });
     // Search over the loaded days, as you type.
     let typing = 0;
@@ -1143,10 +1194,6 @@ function bindEvents() {
             state.quick.search = search.value;
             if (state.phase === 'ready') render();
         }, 150);
-    });
-    const viewButton = document.getElementById('newsViewBtn');
-    document.getElementById('newsViewMenu').addEventListener('toggle', event => {
-        viewButton.setAttribute('aria-expanded', String(event.newState === 'open'));
     });
     // A picture that fails to load falls back to the TMDB still, then to the no-picture row.
     page.addEventListener('error', event => {
@@ -1162,11 +1209,18 @@ function bindEvents() {
         if (event.key === 'Escape' && state.menu) {
             const menuId = state.menu;
             closeMenu();
-            document.querySelector(`.news-item[data-key="${CSS.escape(menuId)}"] [data-action="menu"]`)?.focus();
+            itemNode(menuId)?.querySelector('[data-action="menu"]')?.focus();
             return;
         }
-        if (document.getElementById('newsSettingsPanel')?.open || document.querySelector('#newsViewMenu:popover-open')) return;
-        if (event.target.closest?.('input, textarea, select, [contenteditable="true"]') || event.ctrlKey || event.metaKey || event.altKey) return;
+        if (document.getElementById('newsSettingsPanel')?.open) return;
+        const typingNow = Boolean(event.target.closest?.('input, textarea, select, [contenteditable="true"]'));
+        if (event.key === 'Escape' && !typingNow) {
+            // Esc closes the item under the keyboard, else the one opened last.
+            const openId = [state.current, state.lastOpened, ...state.open].find(id => id && state.open.has(id));
+            if (openId) toggleItem(openId, { focus: itemNode(openId)?.contains(document.activeElement) === true });
+            return;
+        }
+        if (typingNow || event.ctrlKey || event.metaKey || event.altKey) return;
         const key = event.key.toLowerCase();
         if (!['j', 'k', 'o', 'm'].includes(key) || state.phase !== 'ready') return;
         const keys = [...document.querySelectorAll('.news-item')].map(node => node.dataset.key);
@@ -1177,8 +1231,8 @@ function bindEvents() {
             const next = keys[Math.max(0, Math.min(keys.length - 1, index < 0 ? 0 : index + (key === 'j' ? 1 : -1)))];
             const previous = state.current;
             state.current = next;
-            if (previous) document.querySelector(`.news-item[data-key="${CSS.escape(previous)}"]`)?.removeAttribute('data-current');
-            const node = document.querySelector(`.news-item[data-key="${CSS.escape(next)}"]`);
+            if (previous) itemNode(previous)?.removeAttribute('data-current');
+            const node = itemNode(next);
             node?.setAttribute('data-current', 'true');
             node?.scrollIntoView({ block: 'nearest' });
         } else if (key === 'o' && state.current) {

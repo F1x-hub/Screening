@@ -27,37 +27,31 @@
     <!-- Navigation will be inserted here by Navigation.js -->
 
     <main class="news" id="newsPage" data-size="m" data-spacing="normal">
-        <!-- Left column: sections with counts, «Только моё», sources with on/off switches -->
-        <aside class="news-side" id="newsSide" data-i18n="[aria-label]news.side_label" aria-label="Разделы и источники"></aside>
+        <header class="news-head">
+            <div class="news-head__text">
+                <h1 class="news-title" data-i18n="news.title">Новости</h1>
+                <p class="news-subtitle" id="newsSubtitle"></p>
+            </div>
+            <div class="news-tools">
+                <label class="news-search">
+                    <span class="news-search__icon" id="newsSearchIcon" aria-hidden="true"></span>
+                    <input type="search" id="newsSearch" autocomplete="off" spellcheck="false" data-i18n="[placeholder]news.search_placeholder" placeholder="Поиск по новостям" aria-label="Поиск по новостям">
+                </label>
+                <button type="button" class="btn btn-secondary btn-sm" id="newsOpenSettings" aria-haspopup="dialog" aria-controls="newsSettingsPanel"></button>
+            </div>
+        </header>
 
-        <div class="news-main">
-            <header class="news-head">
-                <div class="news-head__text">
-                    <h1 class="news-title" data-i18n="news.title">Новости</h1>
-                    <p class="news-subtitle" id="newsSubtitle"></p>
-                </div>
-                <div class="news-tools">
-                    <label class="news-search">
-                        <span class="news-search__icon" id="newsSearchIcon" aria-hidden="true"></span>
-                        <input type="search" id="newsSearch" autocomplete="off" spellcheck="false" data-i18n="[placeholder]news.search_placeholder" placeholder="Поиск по новостям" aria-label="Поиск по новостям">
-                    </label>
-                    <button type="button" class="btn btn-secondary btn-sm news-viewbtn" id="newsViewBtn" popovertarget="newsViewMenu" aria-haspopup="dialog"></button>
-                    <button type="button" class="btn btn-ghost btn-sm" id="newsMarkAll"></button>
-                    <button type="button" class="btn btn-secondary btn-sm btn-icon-only" id="newsOpenSettings" aria-haspopup="dialog" aria-controls="newsSettingsPanel" data-i18n="[aria-label]news.settings" aria-label="Настроить ленту"></button>
-                </div>
-                <!-- «Вид»: text size, spacing, pictures, teaser; saved at once, like the settings panel -->
-                <div class="news-viewmenu popover-surface" id="newsViewMenu" popover role="dialog" data-i18n="[aria-label]news.view_menu" aria-label="Вид ленты"></div>
-            </header>
-
-            <!-- Story types: one row, several at once. They change only this view. -->
+        <!-- Quick filters: sections and «Моё», then the kinds of news. They change only this view. -->
+        <div class="news-bar">
+            <div class="news-tabs" id="newsCategories" role="group" data-i18n="[aria-label]news.category" aria-label="Раздел"></div>
             <div class="news-types" id="newsTypes" role="group" data-i18n="[aria-label]news.types_list" aria-label="Типы новостей"></div>
-            <!-- One quiet line: what the quick filters show, or what the settings hide, and the keys -->
-            <p class="news-active" id="newsActive" role="status"></p>
-
-            <div class="news-stale" id="newsStale" hidden></div>
-
-            <div id="newsFeed" aria-busy="true"></div>
         </div>
+        <!-- One quiet line: what the quick filters show, or what the settings hide -->
+        <p class="news-active" id="newsActive" role="status"></p>
+
+        <div class="news-stale" id="newsStale" hidden></div>
+
+        <div id="newsFeed" aria-busy="true"></div>
     </main>
 
     <!-- The feed's settings, on this page: the same pane as Settings → «Новости», saved at once. -->
