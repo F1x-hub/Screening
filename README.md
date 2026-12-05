@@ -481,6 +481,7 @@ keeps npm-compatible three-component semver metadata.
 
 ### Fixes
 
+- Night audio («Ночной звук») audio loss on autoplay: never attach `AudioContext.createMediaElementSource` while `AudioContext` is `suspended` (cross-origin iframe autoplay without a user gesture previously detached `<video>` audio into a suspended context, causing permanent silence regardless of volume changes); defer attachment until `AudioContext` is `running` or a user gesture occurs, and require a known CORS-safe `blob:` / same-origin / `crossOrigin` stream.
 - Live broadcast («Эфир») player stability: fixed viewer controls staying hidden in fullscreen when Chrome fires `mouseleave`/skips `mouseenter` on fullscreen entry (`resetInactivityTimer` now sets `isHovering = true` on `mousemove`/`pointermove`/`pointerdown`/`fullscreenchange`, plus relay `live-stage` fullscreen pointer wake), enabled admin click-on-picture play/pause with proper broadcast intent while keeping viewers locked, preserved `centerPlayBtn` flex centering after role switches in `applyBroadcastChrome`, excluded Alloha's `.rmp-ad-vast-video-player` ad element from `watchBroadcastVideo` sync loops, hid Night audio on YouTube stand-in streams (`blob:youtube/`), detected VidLink's `"We Couldn't Find This Content"` page for immediate failover, and guarded `movie-details.js` `BROADCAST_STATE` forwarding against top-level self-echo.
 
 ### Features
