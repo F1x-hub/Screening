@@ -1101,7 +1101,7 @@ class MovieDetailsManager {
 
         window.addEventListener('message', (event) => {
             const type = event.data?.type;
-            if (event.source === window.parent && event.origin === window.location.origin && type === 'BROADCAST_STATE') {
+            if (window.parent !== window && event.source === window.parent && event.origin === window.location.origin && type === 'BROADCAST_STATE') {
                 lastState = { type, startMs: event.data.startMs, pausedAtSec: event.data.pausedAtSec ?? null, admin: event.data.admin === true,
                     selection: this.broadcastEpisode || null, selectionReady: this.broadcastNativeSelectionReady !== false };
                 forward();

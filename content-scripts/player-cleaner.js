@@ -348,7 +348,9 @@
         const normalized = bodyText.toLowerCase();
         const notFound = normalized.includes('запрашиваемый контент не найден')
             || normalized.includes('requested content was not found')
-            || normalized.includes('content not found');
+            || normalized.includes('content not found')
+            || normalized.includes("couldn't find this content")
+            || normalized.includes('could not find this content');
         if (!notFound) return false;
 
         providerContentErrorReported = true;
@@ -1084,8 +1086,18 @@
         });
         // Play/pause belongs to the admin: viewers get neither the dock nor the centre button.
         document.querySelectorAll('.player-control-button--primary, .player-center-action').forEach(button => {
-            if (viewer) button.style.setProperty('display', 'none', 'important');
-            else if (button.style.getPropertyValue('display') === 'none') button.style.removeProperty('display');
+            if (viewer) {
+                if (!button.dataset.mrePrevDisplay && button.style.display && button.style.display !== 'none') {
+                    button.dataset.mrePrevDisplay = button.style.display;
+                }
+                button.style.setProperty('display', 'none', 'important');
+            } else if (button.style.getPropertyValue('display') === 'none') {
+                if (button.dataset.mrePrevDisplay) {
+                    button.style.display = button.dataset.mrePrevDisplay;
+                } else {
+                    button.style.removeProperty('display');
+                }
+            }
         });
         // Hardware media keys and the browser's media controls pause without a key event.
         // For the admin they (and the picture-in-picture buttons) are real commands.
@@ -1159,12 +1171,12 @@
                 if (document.visibilityState === 'visible') enforceBroadcast(undefined, { force: !broadcastState?.admin });
             });
             setInterval(() => {
-                document.querySelectorAll('video:not(.ghost-video)').forEach(watchBroadcastVideo);
+                document.querySelectorAll('video:not(.ghost-video):not(.rmp-ad-vast-video-player)').forEach(watchBroadcastVideo);
                 applyBroadcastChrome();
                 if (!broadcastState.admin || broadcastState.selectionReady === false || !broadcastAlignedVideos.has(getRoomSyncVideo())) enforceBroadcast();
             }, 1000);
         }
-        document.querySelectorAll('video:not(.ghost-video)').forEach(watchBroadcastVideo);
+        document.querySelectorAll('video:not(.ghost-video):not(.rmp-ad-vast-video-player)').forEach(watchBroadcastVideo);
         applyBroadcastChrome();
         // A new timeline (admin action, clock fix) is applied to everyone, admin included.
         if (changed) enforceBroadcast(undefined, { force: true });
@@ -1858,8 +1870,11 @@
             pausedAtPress = null;
             if (event.detail !== 1 || pressed === null || !onPicture(event)) return;
             event.stopPropagation();
-            // In a broadcast the channel owns play/pause; the admin uses the buttons.
-            if (broadcastState) return;
+            // In a broadcast, viewers cannot toggle play/pause; the admin can.
+            if (broadcastState) {
+                if (!broadcastState.admin) return;
+                markAdminIntent('toggle');
+            }
             const media = getVideo();
             if (!media || !container.isConnected || media.paused !== pressed) return;
             if (media.paused) tryPlay(media).catch(() => {});
@@ -4730,6 +4745,9 @@
             // Activity / Inactivity Logic
             const resetInactivityTimer = () => {
                 clearTimeout(inactivityTimeout);
+                // In fullscreen Chrome can emit mouseleave (or skip mouseenter) on entry;
+                // any pointer movement/press inside the wrapper means the pointer is over it.
+                isHovering = true;
                 isUserInactive = false;
                 updateVisibility(); // Show immediately on movement
                 
@@ -4744,8 +4762,16 @@
             };
             
             newContainer.addEventListener('mousemove', resetInactivityTimer);
+            newContainer.addEventListener('pointermove', resetInactivityTimer);
             newContainer.addEventListener('pointerdown', resetInactivityTimer);
             newContainer.addEventListener('click', resetInactivityTimer);
+            listenerScope.listen(document, 'fullscreenchange', () => {
+                if (document.fullscreenElement) {
+                    resetInactivityTimer();
+                } else {
+                    updateVisibility();
+                }
+            });
             // Call updateVisibility immediately so controls are visible on initial load when paused
             updateVisibility();
 
@@ -6455,9 +6481,11 @@
             const NIGHT_AUDIO_KEY = 'movieExtension_nightAudio';
             const canUseNightAudio = () => {
                 if (typeof (window.AudioContext || window.webkitAudioContext) !== 'function') return false;
-                if (isExtensionPageContext()) return true;
                 const vid = permanentVideo || video;
                 const src = String(vid?.currentSrc || vid?.src || '');
+                // YouTubeMediaElement is a source-less stand-in whose audio plays inside a cross-origin iframe.
+                if (src.startsWith('blob:youtube/')) return false;
+                if (isExtensionPageContext()) return true;
                 // Safe on hls.js blob: MediaSource (Alloha, Ex-FS, KinoGo, Collaps), same-origin, or CORS-enabled videos.
                 return !src || src.startsWith('blob:') || src.startsWith(location.origin) || Boolean(vid?.crossOrigin);
             };

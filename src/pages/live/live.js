@@ -890,6 +890,21 @@
             postBroadcastState();
             renderClock();
         });
+        // Keep relay overlay controls responsive on mouse movement in fullscreen.
+        let stageActivityTimer = null;
+        const wakeStageControls = () => {
+            if (!els.stage) return;
+            els.stage.classList.add('is-controls-active');
+            clearTimeout(stageActivityTimer);
+            stageActivityTimer = setTimeout(() => els.stage.classList.remove('is-controls-active'), 3000);
+        };
+        els.stage?.addEventListener('mousemove', wakeStageControls);
+        els.stage?.addEventListener('pointermove', wakeStageControls);
+        els.stage?.addEventListener('pointerdown', wakeStageControls);
+        document.addEventListener('fullscreenchange', () => {
+            if (document.fullscreenElement === els.stage) wakeStageControls();
+            else els.stage?.classList.remove('is-controls-active');
+        });
 
         const { CinemaChannel } = window;
         // Server-time correction; when it lands, re-send the clock to the players.

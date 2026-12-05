@@ -479,6 +479,10 @@ keeps npm-compatible three-component semver metadata.
 <details open>
 <summary><strong>Unreleased</strong></summary>
 
+### Fixes
+
+- Live broadcast («Эфир») player stability: fixed viewer controls staying hidden in fullscreen when Chrome fires `mouseleave`/skips `mouseenter` on fullscreen entry (`resetInactivityTimer` now sets `isHovering = true` on `mousemove`/`pointermove`/`pointerdown`/`fullscreenchange`, plus relay `live-stage` fullscreen pointer wake), enabled admin click-on-picture play/pause with proper broadcast intent while keeping viewers locked, preserved `centerPlayBtn` flex centering after role switches in `applyBroadcastChrome`, excluded Alloha's `.rmp-ad-vast-video-player` ad element from `watchBroadcastVideo` sync loops, hid Night audio on YouTube stand-in streams (`blob:youtube/`), detected VidLink's `"We Couldn't Find This Content"` page for immediate failover, and guarded `movie-details.js` `BROADCAST_STATE` forwarding against top-level self-echo.
+
 ### Features
 
 - Player «Тишина» playback experience: added background next-episode pre-warming in the final 2.5 minutes (for both native HLS providers Kodik/AnimeGo and iframe providers via `handleProgressUpdate`) and a Web Audio API **Night audio** («Ночной звук») compressor toggle in the settings menu to level loud peaks and lift dialogue on extension-hosted `<video>` streams and HLS (`blob:`) provider frames (Alloha, Ex-FS, KinoGo, Collaps, VidLink, VidFast).

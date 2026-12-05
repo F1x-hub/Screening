@@ -149,6 +149,7 @@ body.live-page { overflow-x: clip; overflow-y: visible; }
 }
 
 .live-stage:hover .live-controls,
+.live-stage.is-controls-active .live-controls,
 .live-controls:focus-within,
 .live-controls.is-attention {
     opacity: 1;
