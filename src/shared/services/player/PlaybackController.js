@@ -120,9 +120,11 @@ class PlaybackController {
             typeof SeasonvarAdapter !== 'undefined' ? SeasonvarAdapter : (typeof require !== 'undefined' ? require('./adapters/SeasonvarAdapter').SeasonvarAdapter : null),
             typeof KinogoAdapter !== 'undefined' ? KinogoAdapter : (typeof require !== 'undefined' ? require('./adapters/KinogoAdapter').KinogoAdapter : null),
             typeof ExFsAdapter !== 'undefined' ? ExFsAdapter : (typeof require !== 'undefined' ? require('./adapters/ExFsAdapter').ExFsAdapter : null),
-            typeof RutubeAdapter !== 'undefined' ? RutubeAdapter : (typeof require !== 'undefined' ? require('./adapters/RutubeAdapter').RutubeAdapter : null),
             typeof AnimeGoAdapter !== 'undefined' ? AnimeGoAdapter : (typeof require !== 'undefined' ? require('./adapters/AnimeGoAdapter').AnimeGoAdapter : null),
-            typeof HdrezkaAdapter !== 'undefined' ? HdrezkaAdapter : (typeof require !== 'undefined' ? require('./adapters/HdrezkaAdapter').HdrezkaAdapter : null)
+            typeof AniLibertyAdapter !== 'undefined' ? AniLibertyAdapter : (typeof require !== 'undefined' ? require('./adapters/AniLibertyAdapter').AniLibertyAdapter : null),
+            typeof DreamCastAdapter !== 'undefined' ? DreamCastAdapter : (typeof require !== 'undefined' ? require('./adapters/DreamCastAdapter').DreamCastAdapter : null),
+            typeof AnimeVostAdapter !== 'undefined' ? AnimeVostAdapter : (typeof require !== 'undefined' ? require('./adapters/AnimeVostAdapter').AnimeVostAdapter : null),
+            typeof KodikAdapter !== 'undefined' ? KodikAdapter : (typeof require !== 'undefined' ? require('./adapters/KodikAdapter').KodikAdapter : null)
         ];
 
         for (const Cls of adapterClasses) {
@@ -138,9 +140,19 @@ class PlaybackController {
 
         // One class serves every balancer that is asked by Kinopoisk ID.
         const KpAdapter = typeof KpBalancerAdapter !== 'undefined' ? KpBalancerAdapter : (typeof require !== 'undefined' ? require('./adapters/KpBalancerAdapter').KpBalancerAdapter : null);
-        for (const id of KpAdapter?.IDS || []) {
+        for (const id of (KpAdapter?.IDS || []).filter(item => item !== 'veoveo')) {
             try {
                 this.registerAdapter(new KpAdapter(id));
+            } catch (e) {
+                console.warn('[PlaybackController] Failed to initialize adapter class:', e);
+            }
+        }
+
+        // Original-audio + Russian subtitles TMDB embeds (VidLink, VidFast).
+        const TmdbAdapter = typeof TmdbEmbedAdapter !== 'undefined' ? TmdbEmbedAdapter : (typeof require !== 'undefined' ? require('./adapters/TmdbEmbedAdapter').TmdbEmbedAdapter : null);
+        for (const id of TmdbAdapter?.IDS || []) {
+            try {
+                this.registerAdapter(new TmdbAdapter(id));
             } catch (e) {
                 console.warn('[PlaybackController] Failed to initialize adapter class:', e);
             }
@@ -691,6 +703,7 @@ class PlaybackController {
             }, token, mediaIdentity);
 
             this._checkAndTriggerCompletion(this.getRuntimeState(), token, mediaIdentity);
+            this._maybePrewarmNextEpisode(curTime, curDur, token, mediaIdentity);
 
             // 15-second write throttle (Part 11)
             const now = Date.now();
@@ -764,6 +777,40 @@ class PlaybackController {
                 this._checkAndTriggerCompletion(this.getRuntimeState(), token, mediaIdentity);
             }
         });
+    }
+
+    /**
+     * Pre-warms the next episode's stream URL in the background once the viewer
+     * enters the final 2.5 minutes (or 85%) of the current episode.
+     * Fire-and-forget: never interrupts or mutates active playback.
+     * @private
+     */
+    _maybePrewarmNextEpisode(curTime, curDur, token, mediaIdentity) {
+        if (this.broadcastMode || this.mountRequestId !== token) return;
+        if (!Number.isFinite(curDur) || curDur < 180 || !Number.isFinite(curTime)) return;
+        const remaining = curDur - curTime;
+        if (remaining > 150 && (curTime / curDur) < 0.85) return;
+
+        const selection = this.currentSelection;
+        if (!selection || selection.seasonNumber == null || selection.episodeNumber == null) return;
+
+        const key = `${token}:${mediaIdentity?.kinopoiskId || selection.kinopoiskId}:s${selection.seasonNumber}e${selection.episodeNumber}`;
+        if (this._prewarmedEpisodeKey === key) return;
+
+        const adapter = this.activeProviderId ? this.getAdapter(this.activeProviderId) : null;
+        if (typeof adapter?.prewarmNextEpisode !== 'function') return;
+
+        this._prewarmedEpisodeKey = key;
+        const nextSelection = {
+            ...selection,
+            episodeNumber: Number(selection.episodeNumber) + 1,
+            initialTimestamp: 0
+        };
+        try {
+            Promise.resolve(adapter.prewarmNextEpisode(nextSelection, {
+                container: this.activeContainer || adapter.activeContainer || null
+            })).catch(() => {});
+        } catch { /* Pre-warm is strictly best-effort. */ }
     }
 
     /**
@@ -1563,6 +1610,10 @@ class PlaybackController {
             runtimePatch.endedSignal = null;
         }
         this.updateRuntimeState(runtimePatch, null, null);
+        const reportedDuration = Number(data.duration) || this.runtimeState.duration || 0;
+        if (reportedDuration > 0) {
+            this._maybePrewarmNextEpisode(timestamp, reportedDuration, this.mountRequestId, incomingIdentity);
+        }
 
         if (this.currentSelection && this.currentSelection.mediaType !== 'movie') {
             const patch = { initialTimestamp: timestamp };

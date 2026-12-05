@@ -481,6 +481,8 @@ keeps npm-compatible three-component semver metadata.
 
 ### Features
 
+- Player «Тишина» playback experience: added background next-episode pre-warming in the final 2.5 minutes (for both native HLS providers Kodik/AnimeGo and iframe providers via `handleProgressUpdate`) and a Web Audio API **Night audio** («Ночной звук») compressor toggle in the settings menu to level loud peaks and lift dialogue on extension-hosted `<video>` streams and HLS (`blob:`) provider frames (Alloha, Ex-FS, KinoGo, Collaps, VidLink, VidFast).
+- New playback sources: **AniLiberty** (official AniLiberty API v1 for anime with franchise season resolution and 1080p/720p/480p HLS), **Dream Cast** (`dreamerscast.com` adaptive 1080p/720p HLS anime), **AnimeVost** (`api.animevost.org` direct 720p/480p HTTPS MP4 anime), direct **Kodik** by Kinopoisk ID (`v1.kod-api.com/get-player` with per-season queries, automatic public-token refresh, in-place dub/quality/episode switching, and iframe fallback), and original-audio + Russian-subtitles 1080p/4K TMDB embeds **VidLink** and **VidFast** (`vidfast.vc` + mirror domains) wrapped in the extension's own «Тишина» player (`player-cleaner.js`) with progress tracking, isolated `border-box` menu layout, capture-phase screen click-to-play, native `VTTCue` subtitle hydration, and Night audio; retired **Veoveo**, **Rutube**, and **HDRezka** from active playback sources.
 - New Year decoration: hoarfrost grows in from the left and right edges of the page's panels,
   found automatically on every page. Each panel gets its own frost, fitted to its size: which
   sides, how many patches, their shape, size and place along the edge, picked from nine

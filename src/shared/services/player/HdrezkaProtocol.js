@@ -14,7 +14,7 @@
     function pageUrl(value) {
         const url = parse(value);
         if (!url || url.hostname !== 'hdrezka.co' || url.search || url.hash
-            || !/^\/films\/[a-z-]+\/[1-9]\d*-[a-z0-9-]+\.html$/.test(url.pathname)) return null;
+            || !/^\/(?:films|series|cartoons|animation)\/[a-z-]+\/[1-9]\d*-[a-z0-9-]+\.html$/.test(url.pathname)) return null;
         return url.href;
     }
     function streamUrl(value, { routing = false } = {}) {

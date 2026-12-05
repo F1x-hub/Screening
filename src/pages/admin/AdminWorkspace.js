@@ -149,7 +149,9 @@
     };
 
     const SOURCE_NAMES = {
-        animego: 'AnimeGo', seasonvar: 'Seasonvar', exfs: 'Ex-FS', kinogo: 'KinoGo', rutube: 'Rutube',
+        animego: 'AnimeGo', aniliberty: 'AniLiberty', dreamcast: 'Dream Cast', animevost: 'AnimeVost',
+        vidlink: 'VidLink', vidfast: 'VidFast',
+        seasonvar: 'Seasonvar', exfs: 'Ex-FS', kinogo: 'KinoGo', rutube: 'Rutube',
         officialyt: 'YouTube', hdrezka: 'HDRezka', collaps: 'Collaps', alloha: 'Alloha', veoveo: 'Veoveo',
         kodik: 'Kodik', torrent: 'Торрент'
     };

@@ -310,7 +310,7 @@ test('Alloha opens on the episode by its address, and is opened again for anothe
 
 test('the three sources are registered, and their adapters say what the frames can do', () => {
     const init = read('src/shared/services/parsers/parser-init.js');
-    assert.match(init, /new ParserRegistry\(\['kinogo', 'exfs', 'seasonvar', 'collaps', 'alloha', 'rutube', 'animego', 'officialyt', 'hdrezka', 'veoveo'\]\)/);
+    assert.match(init, /new ParserRegistry\(\['kinogo', 'exfs', 'seasonvar', 'collaps', 'alloha', 'kodik', 'aniliberty', 'dreamcast', 'animevost', 'animego', 'officialyt', 'vidlink', 'vidfast'\]\)/);
     const page = read('src/pages/movie-details/movie-details.html');
     assert.ok(page.indexOf('parsers/KpBalancerParser.js') < page.indexOf('parsers/parser-init.js'));
     assert.ok(page.indexOf('adapters/KpBalancerAdapter.js') < page.indexOf('player/PlaybackController.js'));

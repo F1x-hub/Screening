@@ -3,7 +3,7 @@
 
     // Grounded in existing Kodik fixtures and Rutube's declared CDN consumers.
     // New provider/CDN hosts need a reviewed update; this is not live availability proof.
-    const MANIFEST_HOSTS = Object.freeze(['solodcdn.com', 'rtbcdn.ru', 'rutube.ru']);
+    const MANIFEST_HOSTS = Object.freeze(['solodcdn.com', 'rtbcdn.ru', 'rutube.ru', 'libria.fun', 'animetop.info', 'dreamerscast.com']);
     // Final HDRezka CDN servers: one label under the CDN's own name, since new ones keep
     // appearing. Routing is handled in a bundled resolver frame with a closed CSP, never
     // by this HLS transport.

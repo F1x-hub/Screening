@@ -1850,17 +1850,21 @@
         scope.listen(container, 'pointerdown', event => {
             pausedAtPress = onPicture(event) ? (getVideo()?.paused ?? null) : null;
         }, true);
+        // Capture single-clicks on the picture before they reach the provider's own
+        // <video> or document listeners (VidLink/Vidstack has a delayed click-to-pause
+        // handler that otherwise undoes our play() a moment later).
         scope.listen(container, 'click', event => {
             const pressed = pausedAtPress;
             pausedAtPress = null;
-            if (!event.detail || pressed === null || !onPicture(event)) return;
+            if (event.detail !== 1 || pressed === null || !onPicture(event)) return;
+            event.stopPropagation();
             // In a broadcast the channel owns play/pause; the admin uses the buttons.
             if (broadcastState) return;
             const media = getVideo();
             if (!media || !container.isConnected || media.paused !== pressed) return;
             if (media.paused) tryPlay(media).catch(() => {});
             else media.pause();
-        });
+        }, true);
     }
 
     function bindPlayerAccessibility({ container, getVideo, scope, slider, toggleFullscreen, toggleSubtitles, onSeek, onVolume, setVolume, getVolume, toggleMute, nextEpisode, skipNow, toggleEpisodes }) {
@@ -2172,6 +2176,203 @@
         skipControls?.update(currentTime);
     };
 
+    // Populate native VTTCues when a JS-rendered embed (VidFast, VidLink) fetches
+    // VTT/SRT subtitles via fetch() into its own hidden UI while leaving <video>.textTracks empty.
+    const parseSubtitleTimestamp = raw => {
+        const parts = String(raw || '').trim().replace(',', '.').split(':');
+        if (parts.length === 2) return Number(parts[0]) * 60 + Number(parts[1]);
+        if (parts.length === 3) return Number(parts[0]) * 3600 + Number(parts[1]) * 60 + Number(parts[2]);
+        return NaN;
+    };
+    const parseSubtitleCues = rawText => {
+        if (typeof rawText !== 'string' || !rawText.trim()) return [];
+        const blocks = rawText.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split(/\n{2,}/);
+        const cues = [];
+        for (const block of blocks) {
+            const lines = block.split('\n').map(l => l.trim()).filter(Boolean);
+            if (!lines.length || /^(?:WEBVTT|NOTE|STYLE|REGION)\b/i.test(lines[0])) continue;
+            const timeIdx = lines.findIndex(l => l.includes('-->'));
+            if (timeIdx < 0) continue;
+            const match = lines[timeIdx].match(/(\d{1,2}:\d{2}(?::\d{2})?[.,]\d{3})\s*-->\s*(\d{1,2}:\d{2}(?::\d{2})?[.,]\d{3})/);
+            if (!match) continue;
+            const start = parseSubtitleTimestamp(match[1]);
+            const end = parseSubtitleTimestamp(match[2]);
+            if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
+            const text = lines.slice(timeIdx + 1).join('\n')
+                .replace(/<[^>]+>/g, '')
+                .replace(/\{\\[^}]+\}/g, '')
+                .trim();
+            if (text) cues.push({ start, end, text });
+        }
+        return cues;
+    };
+    let pendingSubtitleTrack = null;
+    let providerSubtitleCatalog = [];
+    let wyzieCatalogPromise = null;
+    const isOverlaySubTrack = track => Boolean(track?._movieExtOverlayTrack);
+    const getOrCreateOverlaySubTrack = video => {
+        if (!video || typeof video.addTextTrack !== 'function') return null;
+        if (video._movieExtCustomSubTrack) return video._movieExtCustomSubTrack;
+        try {
+            const track = video.addTextTrack('subtitles', '', '');
+            track._movieExtOverlayTrack = true;
+            track.mode = 'disabled';
+            video._movieExtCustomSubTrack = track;
+            return track;
+        } catch {
+            return null;
+        }
+    };
+    const disableOverlaySubTrack = video => {
+        if (!video) return;
+        video._movieExtActiveSubLabel = null;
+        pendingSubtitleTrack = null;
+        const overlay = video._movieExtCustomSubTrack;
+        if (overlay) {
+            try { overlay.mode = 'disabled'; } catch { /* ignore */ }
+        }
+    };
+    const populateTrackFromText = (track, rawText) => {
+        if (!track || typeof VTTCue === 'undefined') return false;
+        const cues = parseSubtitleCues(rawText);
+        if (!cues.length) return false;
+        const video = permanentVideo || document.querySelector('.native-player-wrapper video');
+        const overlay = getOrCreateOverlaySubTrack(video);
+        const dest = overlay || track;
+        try {
+            dest.mode = 'showing';
+            if (dest === overlay && dest.cues) {
+                for (let i = dest.cues.length - 1; i >= 0; i--) {
+                    dest.removeCue(dest.cues[i]);
+                }
+            }
+            for (const cue of cues) {
+                dest.addCue(new VTTCue(cue.start, cue.end, cue.text));
+            }
+            if (video) video._movieExtActiveSubLabel = track.label || track.language || '';
+            return true;
+        } catch {
+            return false;
+        }
+    };
+    const matchCaptionEntry = (list, track) => {
+        const wantLabel = String(track?.label || '').trim().toLowerCase();
+        const wantLang = String(track?.language || '').trim().toLowerCase();
+        const isRu = /рус|russian|^ru$/i.test(wantLabel) || /рус|russian|^ru$/i.test(wantLang);
+        return list.find(s => String(s?.language || s?.display || '').trim().toLowerCase() === wantLabel)
+            || list.find(s => wantLang && String(s?.language || '').trim().toLowerCase() === wantLang)
+            || (isRu ? list.find(s => /рус|russian|^ru$/i.test(String(s?.language || s?.display || ''))) : null)
+            || list.find(s => wantLabel && String(s?.language || s?.display || '').toLowerCase().includes(wantLabel))
+            || null;
+    };
+    const tryHydrateFromCatalog = async (track, list) => {
+        if (!Array.isArray(list) || !list.length) return false;
+        const item = matchCaptionEntry(list, track);
+        if (!item?.url) return false;
+        try {
+            const res = await fetch(item.url);
+            if (!res.ok) return false;
+            const text = await res.text();
+            return populateTrackFromText(track, text);
+        } catch {
+            return false;
+        }
+    };
+    const loadWyzieCatalog = () => {
+        if (wyzieCatalogPromise) return wyzieCatalogPromise;
+        const entry = (performance.getEntriesByType?.('resource') || [])
+            .find(r => /\/wyzie\?/i.test(r.name || ''));
+        if (!entry?.name) return Promise.resolve(null);
+        wyzieCatalogPromise = fetch(entry.name)
+            .then(res => (res.ok ? res.json() : null))
+            .then(list => (Array.isArray(list) ? list : null))
+            .catch(() => { wyzieCatalogPromise = null; return null; });
+        return wyzieCatalogPromise;
+    };
+    const tryHydrateFromWyzie = async (track) => {
+        const list = await loadWyzieCatalog();
+        return tryHydrateFromCatalog(track, list);
+    };
+    window.addEventListener('movie-ext-provider-subtitle-catalog', event => {
+        const captions = event?.detail?.captions;
+        if (!Array.isArray(captions) || !captions.length) return;
+        providerSubtitleCatalog = captions;
+        if (pendingSubtitleTrack && (!pendingSubtitleTrack.cues || pendingSubtitleTrack.cues.length === 0)) {
+            const track = pendingSubtitleTrack;
+            void tryHydrateFromCatalog(track, providerSubtitleCatalog).then(ok => {
+                if (ok && pendingSubtitleTrack === track) pendingSubtitleTrack = null;
+            });
+        }
+    });
+    window.addEventListener('movie-ext-provider-subtitles', event => {
+        const text = event?.detail?.text;
+        if (typeof text !== 'string' || !text.trim()) return;
+        const video = permanentVideo || document.querySelector('.native-player-wrapper video');
+        const target = pendingSubtitleTrack
+            || Array.from(video?.textTracks || []).find(t => t.mode === 'showing' && (!t.cues || t.cues.length === 0));
+        if (target) {
+            if (populateTrackFromText(target, text) && pendingSubtitleTrack === target) {
+                pendingSubtitleTrack = null;
+            }
+        }
+    });
+    const clickHiddenProviderSubtitle = label => {
+        const targetLabel = String(label || '').trim().toLowerCase();
+        if (!targetLabel) return false;
+        const leaf = Array.from(document.querySelectorAll('div, span, li, p'))
+            .find(el => !el.closest('.native-player-wrapper')
+                && el.children.length === 0
+                && (el.textContent || '').trim().toLowerCase() === targetLabel);
+        if (!leaf) return false;
+        const clickEl = leaf.closest('[role="menuitemradio"], [role="menuitem"], [role="option"]')
+            || leaf.parentElement
+            || leaf;
+        try {
+            clickEl.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+            clickEl.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+            clickEl.click();
+            return true;
+        } catch {
+            return false;
+        }
+    };
+    const hydrateEmptySubtitleTrack = track => {
+        if (!track || (track.cues && track.cues.length > 0)) return;
+        pendingSubtitleTrack = track;
+        if (providerSubtitleCatalog.length === 0) {
+            const rawCatalog = document.documentElement?.dataset?.movieExtSubtitleCatalog;
+            if (rawCatalog) {
+                try {
+                    const parsed = JSON.parse(rawCatalog);
+                    if (Array.isArray(parsed) && parsed.length) providerSubtitleCatalog = parsed;
+                } catch { /* ignore */ }
+            }
+        }
+        // 1. Captured provider caption catalog (VidLink API captions array).
+        if (providerSubtitleCatalog.length > 0) {
+            void tryHydrateFromCatalog(track, providerSubtitleCatalog).then(ok => {
+                if (ok && pendingSubtitleTrack === track) pendingSubtitleTrack = null;
+            });
+            return;
+        }
+        // 2. VidFast: fetch VTT/SRT directly from its same-origin Wyzie subtitle catalog.
+        if (/vidfast\./i.test(window.location.hostname)) {
+            void tryHydrateFromWyzie(track).then(ok => {
+                if (ok && pendingSubtitleTrack === track) pendingSubtitleTrack = null;
+            });
+            return;
+        }
+        // 3. Fallback: click hidden provider option so it fetches the subtitle file.
+        const triggered = clickHiddenProviderSubtitle(track.label || track.language);
+        if (triggered) {
+            setTimeout(() => {
+                if (pendingSubtitleTrack === track && track.mode !== 'showing') {
+                    track.mode = 'showing';
+                }
+            }, 150);
+        }
+    };
+
     // Shared Subtitle Restoration Logic
     const restoreSubtitlesLogic = (videoEl, wrapperEl) => {
         const isEnabled = localStorage.getItem(SUB_ENABLED_KEY) === 'true';
@@ -2188,7 +2389,7 @@
         let attempts = 0;
         const checkTracks = setInterval(() => {
             attempts++;
-            const tracks = Array.from(videoEl.textTracks || []);
+            const tracks = Array.from(videoEl.textTracks || []).filter(t => !isOverlaySubTrack(t));
             
             if (tracks.length > 0) {
                 clearInterval(checkTracks);
@@ -2213,6 +2414,7 @@
                 if (targetTrack) {
                     tracks.forEach(t => t.mode = 'disabled');
                     targetTrack.mode = 'showing';
+                    hydrateEmptySubtitleTrack(targetTrack);
                     updateBtn(true);
                 }
             }
@@ -3220,7 +3422,14 @@
                     color: #f4f4f5;
                     font-weight: 500;
                 }
-                /* Providers style bare spans and buttons (Alloha: Verdana); our text keeps one face. */
+                /* Providers style bare spans and buttons (Alloha: Verdana; VidFast: button { all: unset });
+                   keep one font face and border-box sizing across our controls and menus. */
+                .native-player-wrapper,
+                .native-player-wrapper *,
+                .native-player-wrapper *::before,
+                .native-player-wrapper *::after {
+                    box-sizing: border-box !important;
+                }
                 .native-player-wrapper .player-timecode *,
                 .native-player-wrapper .player-settings-menu *,
                 .native-player-wrapper .player-volume-value {
@@ -3273,8 +3482,10 @@
                     display: grid;
                     align-content: start;
                     gap: 2px;
+                    min-width: 0;
                     min-height: 0;
                     padding: 6px;
+                    overflow-x: hidden;
                     overflow-y: auto;
                     overscroll-behavior: contain;
                     border-right: 1px solid rgba(255, 255, 255, .1);
@@ -3285,6 +3496,7 @@
                     min-width: 0;
                     min-height: 0;
                     padding: 6px;
+                    overflow-x: hidden;
                     overflow-y: auto;
                     overscroll-behavior: contain;
                 }
@@ -4532,6 +4744,7 @@
             };
             
             newContainer.addEventListener('mousemove', resetInactivityTimer);
+            newContainer.addEventListener('pointerdown', resetInactivityTimer);
             newContainer.addEventListener('click', resetInactivityTimer);
             // Call updateVisibility immediately so controls are visible on initial load when paused
             updateVisibility();
@@ -5997,18 +6210,20 @@
             const toggleSubtitles = () => {
                 // Use current video
                 const currentVid = permanentVideo || video;
-                const tracks = Array.from(currentVid.textTracks || []);
+                const tracks = Array.from(currentVid.textTracks || []).filter(t => !isOverlaySubTrack(t));
                 console.log('[MovieExtension] Toggling subtitles. Found tracks:', tracks.length);
                 
                 if (tracks.length === 0) return;
 
-                // Check if currently enabled (any track showing)
-                const activeTrack = tracks.find(t => t.mode === 'showing');
+                // Check if currently enabled (any track showing or custom overlay active)
+                const activeTrack = tracks.find(t => t.mode === 'showing')
+                    || (currentVid._movieExtActiveSubLabel ? tracks.find(t => (t.label || t.language) === currentVid._movieExtActiveSubLabel) : null);
                 console.log('[MovieExtension] Current active track:', activeTrack);
                 
                 if (activeTrack) {
                     // Turn OFF
                     tracks.forEach(t => t.mode = 'disabled');
+                    disableOverlaySubTrack(currentVid);
                     localStorage.setItem(SUB_ENABLED_KEY, 'false');
                     updateSubBtnState(false);
                     console.log('[MovieExtension] Subtitles disabled');
@@ -6037,6 +6252,7 @@
                     if (targetTrack) {
                         tracks.forEach(t => t.mode = 'disabled');
                         targetTrack.mode = 'showing';
+                        hydrateEmptySubtitleTrack(targetTrack);
                         localStorage.setItem(SUB_ENABLED_KEY, 'true');
                         // Also save this as the current preference if none existed
                         if (!savedLabel) {
@@ -6233,6 +6449,86 @@
                 renderSubMenuView(pt('ambient_light', 'Подсветка'), [
                     { label: pt('ambient_on', 'Вкл'), isActive: status !== 'off', action: () => setAmbientLight(true), refreshFn },
                     { label: pt('off', 'Выкл'), isActive: status === 'off', action: () => setAmbientLight(false), refreshFn }
+                ]);
+            };
+
+            const NIGHT_AUDIO_KEY = 'movieExtension_nightAudio';
+            const canUseNightAudio = () => {
+                if (typeof (window.AudioContext || window.webkitAudioContext) !== 'function') return false;
+                if (isExtensionPageContext()) return true;
+                const vid = permanentVideo || video;
+                const src = String(vid?.currentSrc || vid?.src || '');
+                // Safe on hls.js blob: MediaSource (Alloha, Ex-FS, KinoGo, Collaps), same-origin, or CORS-enabled videos.
+                return !src || src.startsWith('blob:') || src.startsWith(location.origin) || Boolean(vid?.crossOrigin);
+            };
+            const isNightAudioEnabled = () => {
+                try { return localStorage.getItem(NIGHT_AUDIO_KEY) === '1'; } catch { return false; }
+            };
+            const applyNightAudioToVideo = (vid, enabled) => {
+                if (!vid || !canUseNightAudio()) return false;
+                try {
+                    let graph = vid._mreNightAudio;
+                    if (!graph) {
+                        if (!enabled) return true;
+                        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                        const ctx = new AudioCtx();
+                        const source = ctx.createMediaElementSource(vid);
+                        const compressor = ctx.createDynamicsCompressor();
+                        compressor.threshold.value = -26;
+                        compressor.knee.value = 18;
+                        compressor.ratio.value = 6;
+                        compressor.attack.value = 0.005;
+                        compressor.release.value = 0.25;
+                        const gain = ctx.createGain();
+                        gain.gain.value = 1.55;
+                        graph = { ctx, source, compressor, gain, mode: null };
+                        vid._mreNightAudio = graph;
+                    }
+                    const nextMode = enabled ? 'compressor' : 'bypass';
+                    if (graph.mode !== nextMode) {
+                        try { graph.source.disconnect(); } catch { /* ignore */ }
+                        try { graph.compressor.disconnect(); } catch { /* ignore */ }
+                        try { graph.gain.disconnect(); } catch { /* ignore */ }
+                        if (enabled) {
+                            graph.source.connect(graph.compressor);
+                            graph.compressor.connect(graph.gain);
+                            graph.gain.connect(graph.ctx.destination);
+                        } else {
+                            graph.source.connect(graph.ctx.destination);
+                        }
+                        graph.mode = nextMode;
+                    }
+                    if (graph.ctx.state === 'suspended') {
+                        Promise.resolve(graph.ctx.resume()).catch(() => {});
+                    }
+                    return true;
+                } catch (err) {
+                    console.warn('[PlayerCleaner] Night audio setup failed:', err);
+                    return false;
+                }
+            };
+            const setNightAudio = (enabled) => {
+                const next = Boolean(enabled);
+                try { localStorage.setItem(NIGHT_AUDIO_KEY, next ? '1' : '0'); } catch { /* ignore */ }
+                applyNightAudioToVideo(permanentVideo || video, next);
+            };
+            if (canUseNightAudio() && isNightAudioEnabled()) {
+                const initVid = permanentVideo || video;
+                if (initVid) {
+                    const armNightAudio = () => {
+                        if (isNightAudioEnabled()) applyNightAudioToVideo(permanentVideo || video, true);
+                    };
+                    if (!initVid.paused) armNightAudio();
+                    else addCleanupListener(initVid, 'play', armNightAudio, { once: true });
+                }
+            }
+
+            const renderNightAudioView = () => {
+                const enabled = isNightAudioEnabled();
+                const refreshFn = () => refreshCurrentSettingsView(renderNightAudioView);
+                renderSubMenuView(pt('night_audio', 'Ночной звук'), [
+                    { label: pt('on', 'Вкл'), isActive: enabled, action: () => setNightAudio(true), refreshFn },
+                    { label: pt('off', 'Выкл'), isActive: !enabled, action: () => setNightAudio(false), refreshFn }
                 ]);
             };
 
@@ -6438,13 +6734,16 @@
                     appendSubtitleAppearanceItem();
                     return;
                 }
-                const tracks = Array.from(currentVid.textTracks || []);
+                const tracks = Array.from(currentVid.textTracks || []).filter(t => !isOverlaySubTrack(t));
+                const overlayActiveLabel = currentVid._movieExtCustomSubTrack?.mode === 'showing'
+                    ? (currentVid._movieExtActiveSubLabel || '') : '';
                 // Add "Off" option
                 const items = [{
                     label: pt('off', 'Выкл'),
-                    isActive: tracks.every(t => t.mode === 'disabled' || t.mode === 'hidden'), 
+                    isActive: !overlayActiveLabel && tracks.every(t => t.mode === 'disabled' || t.mode === 'hidden'),
                     action: () => {
                          tracks.forEach(t => t.mode = 'disabled'); // Or hidden
+                         disableOverlaySubTrack(currentVid);
                          localStorage.setItem(SUB_ENABLED_KEY, 'false');
                          updateSubBtnState(false);
                          updateSubBtnState(false);
@@ -6459,13 +6758,16 @@
                         // Skip if no label (often metadata tracks)
                         if (!track.label && !track.language) return; 
                         
+                        const trackKey = track.label || track.language || '';
                         items.push({
                             label: track.label || track.language || `Track ${index + 1}`,
-                            isActive: track.mode === 'showing',
+                            isActive: overlayActiveLabel ? overlayActiveLabel === trackKey : track.mode === 'showing',
                             action: () => {
                                 // Disable others
                                 tracks.forEach(t => t.mode = 'disabled');
+                                disableOverlaySubTrack(currentVid);
                                 track.mode = 'showing';
+                                hydrateEmptySubtitleTrack(track);
                                 
                                 // Save Preference
                                 localStorage.setItem(SUB_ENABLED_KEY, 'true');
@@ -6893,8 +7195,10 @@
                 }
 
                 // Subtitles
-                const tracks = Array.from(currentVid.textTracks || []);
-                const activeTrack = tracks.find(t => t.mode === 'showing');
+                const tracks = Array.from(currentVid.textTracks || []).filter(t => !isOverlaySubTrack(t));
+                const activeTrack = tracks.find(t => t.mode === 'showing')
+                    || (currentVid._movieExtCustomSubTrack?.mode === 'showing' && currentVid._movieExtActiveSubLabel
+                        ? { label: currentVid._movieExtActiveSubLabel } : null);
                 const hlsSubtitleTracks = currentVid._movieExtensionHls?.subtitleTracks || [];
                 const hlsSubtitleState = currentVid._movieExtensionHls;
                 const activeHlsSubtitle = hlsSubtitleState?.subtitleDisplay
@@ -6922,6 +7226,9 @@
                 const ambient = readAmbientStatus();
                 if (ambient) {
                     addSection('ambient', pt('ambient_light', 'Подсветка'), ambientStatusLabel(ambient), PLAYER_ICONS.sectionAmbient, renderAmbientView);
+                }
+                if (canUseNightAudio()) {
+                    addSection('nightAudio', pt('night_audio', 'Ночной звук'), isNightAudioEnabled() ? pt('on', 'Вкл') : pt('off', 'Выкл'), PLAYER_ICONS.volumeHigh, renderNightAudioView);
                 }
                 refreshRememberSwitch();
                 // «Источник»: the film page's sources; choosing one asks the page to switch.

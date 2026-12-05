@@ -111,6 +111,18 @@ class AnimeGoAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? BaseP
         }
     }
 
+    async prewarmNextEpisode(selection, context = {}) {
+        const container = context.container || this.activeContainer;
+        if (!container || !selection || selection.episodeNumber == null) return false;
+        const parser = this.getParser(context);
+        if (typeof parser?.prewarmEpisode !== 'function') return false;
+        try {
+            return await parser.prewarmEpisode(container, selection);
+        } catch {
+            return false;
+        }
+    }
+
     async mount(container, selection, context = {}) {
         if (!container) throw new Error('AnimeGoAdapter.mount: container is required');
         const parser = this.getParser(context);

@@ -604,6 +604,33 @@ class AnimeGoParser extends BaseParserService {
         return true;
     }
 
+    /**
+     * Background pre-warm of the next episode's players and resolved Kodik HLS
+     * manifest into cache so «Следующая» / auto-next starts without a wait.
+     * @param {HTMLElement} container
+     * @param {{seasonNumber?: number, episodeNumber: number}} selection
+     * @returns {Promise<boolean>}
+     */
+    async prewarmEpisode(container, selection) {
+        const state = container?.__animegoNativeState;
+        const episodeNumber = Number(selection?.episodeNumber);
+        if (!state || state.episodeNumber == null || !Number.isFinite(episodeNumber)) return false;
+
+        const season = selection.seasonNumber ?? state.options.season ?? state.options.resolvedSeasonNumber ?? null;
+        const resolved = await this.resolveSeasonEpisodes(state.sources, season, {
+            canonicalSeasons: state.options.canonicalSeasons,
+            episodeNumber
+        });
+        const episode = resolved?.episodes?.find(candidate => candidate.seasonEpisodeNumber === episodeNumber);
+        if (!episode || episode.episodeId === state.episodeId) return false;
+
+        const players = await this.getEpisodePlayers(episode);
+        if (!players.length) return false;
+        const ordered = this.orderByPreferredTranslation(players, episode.animeId);
+        const streams = await this.resolveNativeStreams(ordered);
+        return streams.length > 0;
+    }
+
     /** @private */
     buildMountSources(state) {
         const active = state.ordered[0];

@@ -14,23 +14,38 @@ class HdrezkaParser extends BaseParserService {
         });
     }
     getPlayerType() { return 'custom'; }
-    supportsMedia(movie, mediaType) {
-        return !movie?.isSeries && !this.isSeriesMediaType(mediaType || movie?.type) && !movie?.seasons?.length
-            && !movie?.seasonsInfo?.length && !(Number(movie?.totalSeasons) > 0) && movie?.first_air_date === undefined;
+    supportsMedia() { return true; }
+    supportsType() { return true; }
+    isSearchResultCompatible(result, mediaType) {
+        if (!result) return false;
+        const wantsSeries = this.isSeriesMediaType(mediaType);
+        if (mediaType && wantsSeries !== Boolean(result.isSeries)) return false;
+        return true;
     }
-    supportsType(type) { return !this.isSeriesMediaType(type); }
-    isSearchResultCompatible(result, mediaType) { return !result?.isSeries && this.supportsType(mediaType); }
     supportsSourceType(source) { return Boolean(source?.parserId === this.id && HdrezkaProtocol.pageUrl(source.url)); }
+    getSearchCacheKey(title, year, options = {}) {
+        const mediaType = options?.mediaType || 'any';
+        return `hdrezka_${BaseParserService.compactTitle(title)}_${year || ''}_${mediaType}`;
+    }
     async search(title, year, options = {}) {
-        if (!this.supportsType(options.mediaType)) return null;
+        const wantsSeries = this.isSeriesMediaType(options.mediaType);
+        const queries = [title, options.altName].filter(q => typeof q === 'string' && q.trim().length >= 2);
+        const wanted = Number(year);
+        const hasYear = Number.isFinite(wanted) && wanted >= 1800;
         try {
-            const data = await this.service.request('search', { query: title });
-            this.accessRequired = false;
-            const wanted = Number(year);
-            const match = data.results?.find(item => !item.isSeries && HdrezkaProtocol.pageUrl(item.url)
-                && BaseParserService.compactTitle(item.title) === BaseParserService.compactTitle(title)
-                && (!Number.isFinite(wanted) || wanted < 1800 || Number(item.year) === wanted));
-            return match ? { ...match, parserId: this.id, titleVerified: true } : null;
+            for (const query of queries) {
+                const data = await this.service.request('search', { query: query.trim() });
+                this.accessRequired = false;
+                const targetTitle = BaseParserService.compactTitle(query);
+                const compatible = (data.results || []).filter(item => Boolean(item.isSeries) === wantsSeries
+                    && HdrezkaProtocol.pageUrl(item.url)
+                    && BaseParserService.compactTitle(item.title) === targetTitle);
+                const exactYear = hasYear ? compatible.find(item => Number(item.year) === wanted) : compatible[0];
+                const nearYear = !exactYear && hasYear ? compatible.find(item => Math.abs(Number(item.year) - wanted) <= 1) : null;
+                const match = exactYear || nearYear || (!hasYear ? compatible[0] : null);
+                if (match) return { ...match, parserId: this.id, titleVerified: true };
+            }
+            return null;
         } catch (failure) {
             this.accessRequired = failure?.code === 'HDREZKA_ACCESS_REQUIRED';
             throw failure;
@@ -55,6 +70,9 @@ class HdrezkaParser extends BaseParserService {
     }
     async changeTranslation(container, translationId) {
         return await container._hdrezkaChangeTranslation?.(String(translationId)) || false;
+    }
+    async applyEpisodeSelection(container, selection) {
+        return await container._hdrezkaApplyEpisode?.(selection) || false;
     }
     async renderPlayer(container, sources, options = {}) {
         container._hdrezkaDispose?.();
@@ -97,6 +115,7 @@ class HdrezkaParser extends BaseParserService {
             if (container._hdrezkaDispose === dispose) {
                 delete container._hdrezkaDispose;
                 delete container._hdrezkaChangeTranslation;
+                delete container._hdrezkaApplyEpisode;
                 delete container.__providerDubState;
             }
         };
@@ -150,8 +169,15 @@ class HdrezkaParser extends BaseParserService {
             const prefs = options.movieId ? await window.WatchPreferences?.get(options.movieId) : null;
             if (!active()) { dispose(); return false; }
             const translationId = this.preferredTranslations.get(String(metadata?.movieId)) || prefs?.providers?.hdrezka?.translationId || metadata?.activeTranslationId;
+            let activeSeason = Number(options.season ?? options.resolvedSeasonNumber);
+            let activeEpisode = Number(options.episode ?? options.resolvedEpisodeNumber);
+            const isSeriesMode = Number.isInteger(activeSeason) && activeSeason > 0 && Number.isInteger(activeEpisode) && activeEpisode > 0;
+            if (isSeriesMode) video.dataset.canonicalEpisodeNav = 'true';
+            const streamRequest = trId => (isSeriesMode
+                ? { url: source.url, translationId: trId, season: activeSeason, episode: activeEpisode }
+                : { url: source.url, translationId: trId });
             phase = 'streams';
-            details = await this.service.request('streams', { url: source.url, translationId });
+            details = await this.service.request('streams', streamRequest(translationId));
             if (!active()) { dispose(); return false; }
             this.accessRequired = false;
             const verifyDetails = value => {
@@ -205,7 +231,7 @@ class HdrezkaParser extends BaseParserService {
                     if (failure?.code !== 'HDREZKA_STREAM_EXPIRED' || refreshed) throw failure;
                     refreshed = true;
                     phase = 'streams';
-                    const next = await this.service.request('streams', { url: source.url, translationId: details.activeTranslationId });
+                    const next = await this.service.request('streams', streamRequest(details.activeTranslationId));
                     verifyDetails(next);
                     if (!active() || request !== version) return false;
                     details = next;
@@ -241,7 +267,7 @@ class HdrezkaParser extends BaseParserService {
                         refreshed = true;
                         phase = 'streams';
                         try {
-                            const next = await this.service.request('streams', { url: source.url, translationId: details.activeTranslationId });
+                            const next = await this.service.request('streams', streamRequest(details.activeTranslationId));
                             if (!active() || request !== version) return false;
                             verifyDetails(next);
                             details = next;
@@ -312,13 +338,39 @@ class HdrezkaParser extends BaseParserService {
                 const height = Number(bridge.querySelector('.active')?.dataset.qualityOption);
                 try {
                     phase = 'streams';
-                    const next = await this.service.request('streams', { url: source.url, translationId });
+                    const next = await this.service.request('streams', streamRequest(translationId));
                     if (!active() || request !== version) return false;
                     verifyDetails(next);
                     details = next;
                     refreshed = false;
                     request = version + 1;
                     if (!await load(height, position, paused)) return false;
+                    publishDubState();
+                    return true;
+                } catch (failure) {
+                    if (request === version) fail(failure);
+                    return false;
+                }
+            };
+            container._hdrezkaApplyEpisode = async selection => {
+                if (!active() || !isSeriesMode) return false;
+                const nextSeason = Number(selection?.seasonNumber ?? activeSeason);
+                const nextEpisode = Number(selection?.episodeNumber);
+                if (!Number.isInteger(nextSeason) || nextSeason <= 0 || !Number.isInteger(nextEpisode) || nextEpisode <= 0) return false;
+                if (nextSeason === activeSeason && nextEpisode === activeEpisode && container.contains(video)) return true;
+                let request = ++version;
+                const height = Number(bridge.querySelector('.active')?.dataset.qualityOption);
+                try {
+                    activeSeason = nextSeason;
+                    activeEpisode = nextEpisode;
+                    phase = 'streams';
+                    const next = await this.service.request('streams', streamRequest(details.activeTranslationId));
+                    if (!active() || request !== version) return false;
+                    verifyDetails(next);
+                    details = next;
+                    refreshed = false;
+                    request = version + 1;
+                    if (!await load(height, Number(selection?.initialTimestamp) || 0, false)) return false;
                     publishDubState();
                     return true;
                 } catch (failure) {

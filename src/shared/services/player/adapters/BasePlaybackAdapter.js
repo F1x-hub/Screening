@@ -174,6 +174,40 @@ class BasePlaybackAdapter {
     }
 
     /**
+     * Best-effort background pre-warm of the next episode's iframe URL (DNS/TLS/HTTP cache)
+     * for iframe-based providers (Alloha, Ex-FS, KinoGo, VidLink, VidFast).
+     * Native-stream adapters (Kodik, AnimeGo) override this to pre-resolve HLS manifests.
+     * @param {{seasonNumber?: number, episodeNumber?: number}} selection
+     * @param {{container?: HTMLElement, parser?: Object}} [context]
+     * @returns {Promise<boolean>}
+     */
+    async prewarmNextEpisode(selection, context = {}) {
+        const container = context?.container || this.activeContainer;
+        const iframe = container?.querySelector?.('iframe[data-player-source-active="true"]')
+            || container?.querySelector?.('iframe');
+        const currentSrc = iframe?.src || iframe?.getAttribute?.('src');
+        if (!currentSrc || selection?.episodeNumber == null) return false;
+        const parser = context?.parser || this.parserService || (typeof window !== 'undefined' ? window.parserRegistry?.get?.(this.id) : null);
+        if (typeof parser?.getFrameUrl !== 'function') return false;
+        const nextUrl = parser.getFrameUrl({ url: currentSrc, type: 'iframe' }, {
+            season: selection.seasonNumber ?? 1,
+            episode: selection.episodeNumber
+        });
+        if (!nextUrl || nextUrl === currentSrc || typeof fetch !== 'function') return false;
+        try {
+            const response = await fetch(nextUrl, {
+                credentials: 'omit',
+                cache: 'force-cache',
+                signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(5000) : undefined
+            });
+            try { await response.body?.cancel?.(); } catch { /* ignore */ }
+            return response.ok;
+        } catch {
+            return false;
+        }
+    }
+
+    /**
      * Applies a new canonical selection to the active player without full unmount when supported.
      * @param {Object} selection Canonical PlaybackSelection
      * @param {Object} context

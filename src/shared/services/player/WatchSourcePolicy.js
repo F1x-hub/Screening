@@ -78,9 +78,9 @@
      * Providers not named here keep their registry order after the named ones.
      */
     const ORDER = Object.freeze({
-        film: Object.freeze(['alloha', 'collaps', 'kinogo', 'exfs', 'hdrezka', 'officialyt', 'seasonvar', 'animego', 'rutube', 'veoveo']),
-        series: Object.freeze(['alloha', 'collaps', 'kinogo', 'exfs', 'hdrezka', 'seasonvar', 'animego', 'officialyt', 'rutube', 'veoveo']),
-        anime: Object.freeze(['animego', 'alloha', 'kinogo', 'collaps', 'exfs', 'seasonvar', 'hdrezka', 'officialyt', 'rutube', 'veoveo'])
+        film: Object.freeze(['alloha', 'collaps', 'kinogo', 'exfs', 'hdrezka', 'kodik', 'vidlink', 'vidfast', 'officialyt', 'seasonvar', 'animego', 'aniliberty', 'dreamcast', 'animevost', 'rutube', 'veoveo']),
+        series: Object.freeze(['alloha', 'collaps', 'kodik', 'kinogo', 'exfs', 'hdrezka', 'vidlink', 'vidfast', 'seasonvar', 'animego', 'aniliberty', 'dreamcast', 'animevost', 'officialyt', 'rutube', 'veoveo']),
+        anime: Object.freeze(['aniliberty', 'dreamcast', 'kodik', 'animevost', 'animego', 'alloha', 'kinogo', 'collaps', 'exfs', 'vidlink', 'vidfast', 'seasonvar', 'hdrezka', 'officialyt', 'rutube', 'veoveo'])
     });
 
     function kindOf({ anime = false, film = false } = {}) {

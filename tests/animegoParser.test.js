@@ -749,7 +749,7 @@ const searchHtml = `<!doctype html><html><body><div class="ani-grid">
     // 6. Wiring: registry order, page scripts, manifest, and Referer rule.
     {
         const init = fs.readFileSync('src/shared/services/parsers/parser-init.js', 'utf8');
-        assert.match(init, /new ParserRegistry\(\['kinogo', 'exfs', 'seasonvar', 'collaps', 'alloha', 'rutube', 'animego', 'officialyt', 'hdrezka', 'veoveo'\]\)/,
+        assert.match(init, /new ParserRegistry\(\['kinogo', 'exfs', 'seasonvar', 'collaps', 'alloha', 'kodik', 'aniliberty', 'dreamcast', 'animevost', 'animego', 'officialyt', 'vidlink', 'vidfast'\]\)/,
             'Kinogo stays first: the Search page treats the first registered parser as its primary source');
         assert.match(init, /registry\.register\(new AnimeGoParser\(\)\)/);
 

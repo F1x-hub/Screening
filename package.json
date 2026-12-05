@@ -33,7 +33,7 @@
     "test:shared-mappings": "node tests/sharedIdMappingFirestore.test.js && node tests/sharedIdMappingFirestoreRules.test.js",
     "test:catalog-navigation": "node tests/catalogNavigationDependencies.test.js",
     "test:box-office": "node tests/boxOfficeService.test.cjs && node tests/boxOfficePage.test.cjs",
-    "test:news": "node tests/newsFeedService.test.cjs && node tests/newsPage.test.cjs",
+    "test:news": "node tests/newsFeedService.test.cjs && node tests/newsPage.test.cjs && node tests/newsArticle.test.cjs",
     "test:kinopoisk-similar": "node tests/kinopoiskSimilarParser.test.js",
     "test:security": "node tests/securityHardening.test.js && node tests/spotifyToken.test.cjs",
     "test:e2e": "node tests/e2e/run.cjs",

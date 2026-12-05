@@ -129,4 +129,71 @@
             container.querySelectorAll('video:not(.ghost-video)').forEach(video => publish(video, owner));
         }
     };
+
+    // VidLink and VidFast fetch VTT/SRT subtitles via JS fetch() and render them in
+    // their own hidden React overlays while leaving <video>.textTracks empty.
+    // Mirror fetched subtitle text to the isolated-world player-cleaner so it can
+    // populate native VTTCues on the active TextTrack.
+    if (/(?:^|\.)(?:vidlink\.pro|vidfast\.(?:vc|pro|in|io|me|net|pm|xyz))$/i.test(window.location.hostname)
+        && typeof window.fetch === 'function'
+        && !window.fetch._movieSubBridge) {
+        const origFetch = window.fetch;
+        const looksLikeSubUrl = url => /wyzie|subtitle|caption|\.(?:vtt|srt)(?:\?|$)/i.test(String(url || ''));
+        const looksLikeApiUrl = url => /vidlink\.pro\/api\//i.test(String(url || ''));
+        const looksLikeSubText = text => typeof text === 'string'
+            && text.length > 20
+            && text.length < 2_000_000
+            && (/\bWEBVTT\b/.test(text.slice(0, 120))
+                || /\d{1,2}:\d{2}(?::\d{2})?[.,]\d{3}\s*-->\s*\d{1,2}:\d{2}(?::\d{2})?[.,]\d{3}/.test(text.slice(0, 1200)));
+        const extractCaptionList = data => {
+            const list = Array.isArray(data?.stream?.captions) ? data.stream.captions
+                : (Array.isArray(data?.captions) ? data.captions
+                    : (Array.isArray(data?.subtitles) ? data.subtitles : null));
+            if (!list) return null;
+            const normalized = list
+                .filter(item => item && typeof item.url === 'string' && /^https?:\/\//i.test(item.url))
+                .map(item => ({
+                    url: item.url,
+                    language: String(item.language || item.lang || item.label || item.display || '').trim()
+                }))
+                .filter(item => item.language);
+            return normalized.length ? normalized : null;
+        };
+        const wrappedFetch = function(input, init) {
+            const rawUrl = typeof input === 'string' ? input : (input?.url || '');
+            let url = rawUrl;
+            try { url = new URL(rawUrl, window.location.href).href; } catch { /* keep raw */ }
+            const promise = origFetch.apply(this, arguments);
+            if (looksLikeSubUrl(url)) {
+                promise.then(response => {
+                    if (!response || !response.ok) return;
+                    response.clone().text().then(text => {
+                        if (!looksLikeSubText(text)) return;
+                        window.dispatchEvent(new CustomEvent('movie-ext-provider-subtitles', {
+                            detail: { url: String(url), text }
+                        }));
+                    }).catch(() => {});
+                }).catch(() => {});
+            } else if (looksLikeApiUrl(url)) {
+                promise.then(response => {
+                    if (!response || !response.ok) return;
+                    response.clone().json().then(data => {
+                        const captions = extractCaptionList(data);
+                        if (!captions) return;
+                        try {
+                            document.documentElement.dataset.movieExtSubtitleCatalog = JSON.stringify(captions);
+                        } catch { /* ignore */ }
+                        window.dispatchEvent(new CustomEvent('movie-ext-provider-subtitle-catalog', {
+                            detail: { captions }
+                        }));
+                    }).catch(() => {});
+                }).catch(() => {});
+            }
+            return promise;
+        };
+        try {
+            Object.defineProperty(wrappedFetch, '_movieSubBridge', { value: true });
+            window.fetch = wrappedFetch;
+        } catch { /* keep native fetch if non-writable */ }
+    }
 })();

@@ -12,7 +12,7 @@
             let url;
             try { url = new URL(value); } catch { fail('HDREZKA_INVALID_REQUEST'); }
             if (url.origin !== origin || url.username || url.password || url.search || url.hash
-                || !/^\/films\/[a-z-]+\/[1-9]\d*-[a-z0-9-]+\.html$/.test(url.pathname)) fail('HDREZKA_INVALID_REQUEST');
+                || !/^\/(?:films|series|cartoons|animation)\/[a-z-]+\/[1-9]\d*-[a-z0-9-]+\.html$/.test(url.pathname)) fail('HDREZKA_INVALID_REQUEST');
             return url.href;
         };
         async function read(url, options = {}) {
@@ -54,7 +54,12 @@
                     try { target = pageUrl(new URL(link.getAttribute('href'), origin).href); } catch { return []; }
                     const metadata = card.querySelector('.b-content__inline_item-link div')?.textContent || card.textContent;
                     const year = metadata.match(/(?:19|20)\d{2}/)?.[0];
-                    return [{ url: target, title: link.textContent.trim().slice(0, 200), year: year || null, isSeries: false }];
+                    const entity = (card.querySelector('.entity')?.textContent || '').toLowerCase();
+                    const pathname = new URL(target).pathname;
+                    const isSeries = pathname.startsWith('/series/')
+                        || /сериал|мультсериал/i.test(entity)
+                        || (pathname.startsWith('/animation/') && !/фильм/i.test(entity));
+                    return [{ url: target, title: link.textContent.trim().slice(0, 200), year: year || null, isSeries }];
                 });
                 return { results };
             }
@@ -66,8 +71,27 @@
             if (!info.translations.length) fail('HDREZKA_NO_TRANSLATIONS');
             if (action === 'details') return info;
             const translationId = info.translations.some(item => item.id === input.translationId) ? input.translationId : info.activeTranslationId;
-            const body = new URLSearchParams({ id: info.movieId, translator_id: translationId,
-                is_camrip: '0', is_ads: '0', is_director: '0', action: 'get_movie', favs: doc.getElementById('ctrl_favs')?.value || '' });
+            const season = Number(input.season);
+            const episode = Number(input.episode);
+            const isSeriesStream = Number.isInteger(season) && season > 0 && Number.isInteger(episode) && episode > 0;
+            const body = isSeriesStream
+                ? new URLSearchParams({
+                    id: info.movieId,
+                    translator_id: translationId,
+                    season: String(season),
+                    episode: String(episode),
+                    action: 'get_stream',
+                    favs: doc.getElementById('ctrl_favs')?.value || ''
+                })
+                : new URLSearchParams({
+                    id: info.movieId,
+                    translator_id: translationId,
+                    is_camrip: '0',
+                    is_ads: '0',
+                    is_director: '0',
+                    action: 'get_movie',
+                    favs: doc.getElementById('ctrl_favs')?.value || ''
+                });
             const text = await read(new URL('/ajax/get_cdn_series/', origin).href, {
                 method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest' }, body
             });
@@ -262,6 +286,7 @@
             this.pending = new Map();
             this.cleanups = new Set();
             this.requiresSiteContext = false;
+            this.requiresSiteContextAt = 0;
             this.openingSite = null;
         }
 
@@ -295,14 +320,21 @@
                 const tabs = await this.api.tabs.query({ url: 'https://hdrezka.co/*' });
                 const tab = tabs.find(item => item.status === 'complete') || tabs[0];
                 let result;
-                if (!tab && !this.requiresSiteContext) {
+                const siteContextFresh = this.requiresSiteContext && (Date.now() - this.requiresSiteContextAt < 5 * 60 * 1000);
+                if (!tab && !siteContextFresh) {
                     result = await inProviderPage(action, input, true);
-                    if (['HDREZKA_ACCESS_REQUIRED', 'HDREZKA_UNAVAILABLE'].includes(result?.error)) this.requiresSiteContext = true;
+                    if (['HDREZKA_ACCESS_REQUIRED', 'HDREZKA_UNAVAILABLE'].includes(result?.error)) {
+                        this.requiresSiteContext = true;
+                        this.requiresSiteContextAt = Date.now();
+                    }
                 }
-                if (tab || this.requiresSiteContext) {
+                if (tab || (this.requiresSiteContext && (Date.now() - this.requiresSiteContextAt < 5 * 60 * 1000))) {
                     result = await this.api.runtime.sendMessage({ type: 'HDREZKA_SITE_REQUEST', action, input });
                 }
-                if (result?.error === 'HDREZKA_ACCESS_REQUIRED') this.requiresSiteContext = true;
+                if (result?.error === 'HDREZKA_ACCESS_REQUIRED') {
+                    this.requiresSiteContext = true;
+                    this.requiresSiteContextAt = Date.now();
+                }
                 if (!result || result.error) throw error(result?.error || 'HDREZKA_UNAVAILABLE');
                 return result;
             } catch (failure) {

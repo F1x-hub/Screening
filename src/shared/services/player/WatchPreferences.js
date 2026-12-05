@@ -1,6 +1,6 @@
 (function (global) {
     'use strict';
-    const PROVIDERS = new Set(['animego', 'seasonvar', 'exfs', 'kinogo', 'rutube', 'officialyt', 'hdrezka', 'collaps', 'alloha', 'veoveo', 'kodik']);
+    const PROVIDERS = new Set(['animego', 'aniliberty', 'dreamcast', 'animevost', 'vidlink', 'vidfast', 'seasonvar', 'exfs', 'kinogo', 'rutube', 'officialyt', 'hdrezka', 'collaps', 'alloha', 'veoveo', 'kodik']);
     const queues = new Map();
 
     function storageKey(movieId) {

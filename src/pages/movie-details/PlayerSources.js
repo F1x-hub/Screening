@@ -92,6 +92,7 @@ class MovieDetailsPlayerSourcesMethods {
             await this.parserRegistry.searchAll(movie.name || movie.alternativeName, movie.year, {
                 mediaType: movieType,
                 kinopoiskId: movie.kinopoiskId,
+                tmdbId: movie.tmdbId || null,
                 fallbackTitle: movie.alternativeName,
                 altName: movie.alternativeName || null,
                 onResult: (result, parser) => {
@@ -203,6 +204,7 @@ class MovieDetailsPlayerSourcesMethods {
         const searchPromise = this.parserRegistry.searchAll(movie.name || movie.alternativeName, movie.year, {
             mediaType: movieType,
             kinopoiskId: movie.kinopoiskId,
+            tmdbId: movie.tmdbId || null,
             fallbackTitle: movie.alternativeName,
             altName: movie.alternativeName || null,
             onResult: (result, parser) => {
@@ -379,6 +381,7 @@ class MovieDetailsPlayerSourcesMethods {
                 const searches = titles.map(title => Promise.resolve(parser.cachedSearch(title, movie.year, {
                     mediaType: requestedMediaType,
                     kinopoiskId: movie.kinopoiskId,
+                    tmdbId: movie.tmdbId || null,
                     seasonNumber: selection?.seasonNumber ?? null,
                     altName
                 })));
@@ -989,7 +992,7 @@ class MovieDetailsPlayerSourcesMethods {
                 // same search and details the player makes when it starts, then its streams.
                 let source = first?.type === 'custom' ? first : null;
                 if (!source) {
-                    const found = await parser.search(movie.name || movie.alternativeName, movie.year, { mediaType: movie.type || 'movie', kinopoiskId: movie.kinopoiskId });
+                    const found = await parser.search(movie.name || movie.alternativeName, movie.year, { mediaType: movie.type || 'movie', kinopoiskId: movie.kinopoiskId, tmdbId: movie.tmdbId || null });
                     source = found ? (await parser.getVideoSources(found))?.[0] : null;
                 }
                 const translationId = source?.metadata?.activeTranslationId;
@@ -1541,6 +1544,7 @@ class MovieDetailsPlayerSourcesMethods {
                         searchResult = await parser.cachedSearch(searchTitle, targetMovie.year, {
                             mediaType: requestedMediaType,
                             kinopoiskId: targetMovie.kinopoiskId,
+                            tmdbId: targetMovie.tmdbId || null,
                             seasonNumber: selection?.seasonNumber ?? null,
                             altName: targetMovie.alternativeName || null
                         });
