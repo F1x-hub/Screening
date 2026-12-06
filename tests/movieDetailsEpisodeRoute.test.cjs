@@ -60,9 +60,10 @@ const series = {
     assert.deepEqual(await play(new Error('offline')), ['play', 2, 5, null, 0], 'unread progress: from the start');
     console.warn = warn;
 
-    // The page uses the route only with autoplay, falling back to «Смотреть».
+    // The page uses the route only with autoplay, falling back to «Смотреть»: at once in a
+    // broadcast («Эфир»), after a short delay otherwise.
     const page = fs.readFileSync(path.join(root, 'src/pages/movie-details/movie-details.js'), 'utf8');
-    assert.match(page, /const episodeRoute = this\.episodeRouteFrom\(urlParams, this\.selectedMovie\);\s*setTimeout\(\(\) => \(episodeRoute \? this\.playEpisodeRoute\(episodeRoute\) : this\.handleWatchClick\(\)\), 500\);/);
+    assert.match(page, /const episodeRoute = this\.episodeRouteFrom\(urlParams, this\.selectedMovie\);\s*if \(this\.broadcastLock\) \{\s*void \(episodeRoute \? this\.playEpisodeRoute\(episodeRoute\) : this\.handleWatchClick\(\)\);\s*\} else \{\s*setTimeout\(\(\) => \(episodeRoute \? this\.playEpisodeRoute\(episodeRoute\) : this\.handleWatchClick\(\)\), 500\);\s*\}/);
 
     console.log('movieDetailsEpisodeRoute: season/episode parsing, catalogue check, resume only on the same unfinished episode — ok');
 })().catch(error => {

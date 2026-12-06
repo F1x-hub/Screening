@@ -11,7 +11,7 @@ the extension follow the language chosen in its settings.
 
 <p>
   <img src="https://img.shields.io/badge/MANIFEST-V3-1687c9?style=flat-square&logo=googlechrome&logoColor=white" alt="Manifest V3">
-  <img src="https://img.shields.io/badge/VERSION-1.5.15-69b500?style=flat-square" alt="Version 1.5.15">
+  <img src="https://img.shields.io/badge/VERSION-1.6.0-69b500?style=flat-square" alt="Version 1.6.0">
   <img src="https://img.shields.io/badge/JAVASCRIPT-ES6%2B-f0d000?style=flat-square&logo=javascript&logoColor=111827" alt="JavaScript ES6+">
   <img src="https://img.shields.io/badge/VANILLA-ES6%2B-e2c400?style=flat-square" alt="Vanilla ES6+">
   <img src="https://img.shields.io/badge/AUTHOR-FIX-f47721?style=flat-square" alt="Author Fix">
@@ -476,38 +476,8 @@ Release entries are intentionally collapsed to keep this page readable.
 The extension manifest is the source of truth for the Chrome build version; `package.json`
 keeps npm-compatible three-component semver metadata.
 
-<details open>
-<summary><strong>Unreleased</strong></summary>
-
-### Fixes
-
-- Movie page console and the extension's error list no longer fill with hundreds of
-  "Executing inline event handler violates the following Content Security Policy" lines: the
-  KinoGo, Ex-FS and Seasonvar parsers drop `onclick=`-style attributes from provider pages
-  before `DOMParser` reads them (`BaseParserService.parseHtmlDocument`). Those handlers never
-  ran; Chrome only reported them, burying real errors.
-- Rating a title on a page without `RatingsCacheService.js` (the movie page, search, catalog,
-  «Кинозал» and others) now clears the popup's ratings cache instead of failing with
-  "RatingsCacheService class not found", so the popup no longer shows the old score for up to
-  24 hours; review edits there clear it too.
-- KinoGo: the dead `kinogo.gg` mirror, which redirects to `kinogo.fm` (blocked by CORS) or
-  answers 403, is replaced with `kinogo.fm` in the mirror list, host permissions and the embed
-  referer rule.
-- The update-signing private key and the Firebase service-account key moved out of the
-  repository root to `../MovieListExstension-secrets/`: Chrome loads the unpacked extension from
-  the root, so both files were shipped inside it. The key generator and the admin scripts now use
-  that folder.
-- «Кинозал» episode list: seasons sit on their own row under the series' name, in one line that
-  scrolls sideways (arrow buttons at an end with more seasons, the mouse wheel too) with fading
-  edges and the chosen season centred, instead of wrapping into ragged rows beside a truncated
-  title. Long seasons keep their ranges and the search by number in one dark row that stays above
-  the list; both appear only from 125 episodes (a short last range joins the one before, so 101
-  episodes are one list, not «1–100» and «101–101»), and a 35-episode season no longer shows «№».
-- Episode frames, lengths and dates in that list now appear for every season of titles that TMDB
-  numbers on from earlier seasons (One Piece), not only for the first; a failed season load is
-  asked again on the next opening instead of never.
-- Night audio («Ночной звук») audio loss on autoplay: never attach `AudioContext.createMediaElementSource` while `AudioContext` is `suspended` (cross-origin iframe autoplay without a user gesture previously detached `<video>` audio into a suspended context, causing permanent silence regardless of volume changes); defer attachment until `AudioContext` is `running` or a user gesture occurs, and require a known CORS-safe `blob:` / same-origin / `crossOrigin` stream.
-- Live broadcast («Эфир») player stability: fixed viewer controls staying hidden in fullscreen when Chrome fires `mouseleave`/skips `mouseenter` on fullscreen entry (`resetInactivityTimer` now sets `isHovering = true` on `mousemove`/`pointermove`/`pointerdown`/`fullscreenchange`, plus relay `live-stage` fullscreen pointer wake), enabled admin click-on-picture play/pause with proper broadcast intent while keeping viewers locked, preserved `centerPlayBtn` flex centering after role switches in `applyBroadcastChrome`, excluded Alloha's `.rmp-ad-vast-video-player` ad element from `watchBroadcastVideo` sync loops, hid Night audio on YouTube stand-in streams (`blob:youtube/`), detected VidLink's `"We Couldn't Find This Content"` page for immediate failover, and guarded `movie-details.js` `BROADCAST_STATE` forwarding against top-level self-echo.
+<details>
+<summary><strong>1.6.0</strong> — «Сеанс года», rebuilt Bookmarks, Calendar and «Новости», six new sources, Night audio and a week of «Эфир»</summary>
 
 ### Features
 
@@ -585,6 +555,34 @@ keeps npm-compatible three-component semver metadata.
   unfinished position on the same episode.
 
 ### Fixes
+
+- Movie page console and the extension's error list no longer fill with hundreds of
+  "Executing inline event handler violates the following Content Security Policy" lines: the
+  KinoGo, Ex-FS and Seasonvar parsers drop `onclick=`-style attributes from provider pages
+  before `DOMParser` reads them (`BaseParserService.parseHtmlDocument`). Those handlers never
+  ran; Chrome only reported them, burying real errors.
+- Rating a title on a page without `RatingsCacheService.js` (the movie page, search, catalog,
+  «Кинозал» and others) now clears the popup's ratings cache instead of failing with
+  "RatingsCacheService class not found", so the popup no longer shows the old score for up to
+  24 hours; review edits there clear it too.
+- KinoGo: the dead `kinogo.gg` mirror, which redirects to `kinogo.fm` (blocked by CORS) or
+  answers 403, is replaced with `kinogo.fm` in the mirror list, host permissions and the embed
+  referer rule.
+- The update-signing private key and the Firebase service-account key moved out of the
+  repository root to `../MovieListExstension-secrets/`: Chrome loads the unpacked extension from
+  the root, so both files were shipped inside it. The key generator and the admin scripts now use
+  that folder.
+- «Кинозал» episode list: seasons sit on their own row under the series' name, in one line that
+  scrolls sideways (arrow buttons at an end with more seasons, the mouse wheel too) with fading
+  edges and the chosen season centred, instead of wrapping into ragged rows beside a truncated
+  title. Long seasons keep their ranges and the search by number in one dark row that stays above
+  the list; both appear only from 125 episodes (a short last range joins the one before, so 101
+  episodes are one list, not «1–100» and «101–101»), and a 35-episode season no longer shows «№».
+- Episode frames, lengths and dates in that list now appear for every season of titles that TMDB
+  numbers on from earlier seasons (One Piece), not only for the first; a failed season load is
+  asked again on the next opening instead of never.
+- Night audio («Ночной звук») audio loss on autoplay: never attach `AudioContext.createMediaElementSource` while `AudioContext` is `suspended` (cross-origin iframe autoplay without a user gesture previously detached `<video>` audio into a suspended context, causing permanent silence regardless of volume changes); defer attachment until `AudioContext` is `running` or a user gesture occurs, and require a known CORS-safe `blob:` / same-origin / `crossOrigin` stream.
+- Live broadcast («Эфир») player stability: fixed viewer controls staying hidden in fullscreen when Chrome fires `mouseleave`/skips `mouseenter` on fullscreen entry (`resetInactivityTimer` now sets `isHovering = true` on `mousemove`/`pointermove`/`pointerdown`/`fullscreenchange`, plus relay `live-stage` fullscreen pointer wake), enabled admin click-on-picture play/pause with proper broadcast intent while keeping viewers locked, preserved `centerPlayBtn` flex centering after role switches in `applyBroadcastChrome`, excluded Alloha's `.rmp-ad-vast-video-player` ad element from `watchBroadcastVideo` sync loops, hid Night audio on YouTube stand-in streams (`blob:youtube/`), detected VidLink's `"We Couldn't Find This Content"` page for immediate failover, and guarded `movie-details.js` `BROADCAST_STATE` forwarding against top-level self-echo.
 
 - Home: a failed read no longer leaves «0 оценок» and an empty «Выбор сообщества» for
   the whole cache lifetime; a failed or empty answer is not stored, and the last good
@@ -706,7 +704,7 @@ keeps npm-compatible three-component semver metadata.
   guess, you against the room, your temper, film of the year, countries, the closest friend,
   marathons, viewer type, credits) and ends with a card to save as a picture. «The room» is
   the extension's own viewers: a title's average without you comes from its `ratingsSum` and
-  `ratingsCount`. Nothing is built yet; it waits for the owner's go-ahead. Served over HTTP
+  `ratingsCount`. The feature in this release was built from it. Served over HTTP
   from the repository root.
 
 </details>

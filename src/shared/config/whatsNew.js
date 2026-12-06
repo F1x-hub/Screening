@@ -1,5 +1,16 @@
 export const whatsNew = [
     {
+        id: '1.6.0', version: '1.6.0', date: '2026-12-07',
+        highlights: [
+            { id: 'year-in-review', title: { ru: '«Сеанс года»', en: 'Your year in film' }, text: { ru: 'В профиле появилась история вашего года в кино: часы, жанры, любимые актёры, фильм года и ваши оценки рядом с оценками других зрителей. В конце карточка, которую можно сохранить картинкой. Баннер на «Обзоре» появится 24 декабря.', en: 'Your profile now tells the story of your year in film: hours, genres, favourite actors, the film of the year and your scores next to other viewers’. It ends with a card you can save as a picture. The banner on Overview appears on 24 December.' } },
+            { id: 'bookmarks-rebuilt', title: { ru: 'Новые закладки', en: 'New bookmarks' }, text: { ru: '«Продолжить» открывает сериал сразу на следующей серии. «Избранное» стало сердечком поверх статуса, а оценка сама отмечает фильм просмотренным.', en: '«Continue» opens a series on the next episode. Favourites became a heart on top of a status, and a rating marks the film watched by itself.' } },
+            { id: 'calendar-rebuilt', title: { ru: 'Календарь и напоминания', en: 'Calendar and reminders' }, text: { ru: 'Лента и месяц, серии, вышедшие, пока вас не было, и колокольчик: в день выхода придёт уведомление Chrome.', en: 'A feed and a month view, episodes released while you were away, and a bell that brings a Chrome notification on release day.' } },
+            { id: 'news-reading', title: { ru: '«Новости» для чтения', en: 'News you can read' }, text: { ru: 'Статья открывается целиком прямо в ленте, с видео и картинками. Фильтр «Чьё кино» оставляет только зарубежное или только российское.', en: 'An article opens in full right in the feed, with its video and pictures. The «Whose film» filter keeps only foreign or only Russian news.' } },
+            { id: 'new-sources', title: { ru: 'Шесть новых источников', en: 'Six new sources' }, text: { ru: 'AniLiberty, Dream Cast и AnimeVost для аниме, Kodik по ID Кинопоиска, VidLink и VidFast с оригинальной дорожкой и русскими субтитрами.', en: 'AniLiberty, Dream Cast and AnimeVost for anime, Kodik by Kinopoisk ID, and VidLink and VidFast with the original audio and Russian subtitles.' } },
+            { id: 'night-audio', title: { ru: 'Ночной звук', en: 'Night audio' }, text: { ru: 'Переключатель в настройках плеера приглушает громкие взрывы и делает речь разборчивее.', en: 'A switch in the player settings tames loud bangs and makes speech clearer.' } }
+        ]
+    },
+    {
         id: '1.5.15', version: '1.5.15', date: '2026-12-02', skipAnnouncement: true,
         highlights: [
             { id: 'mediaplayer-downloads', title: { ru: 'Медиаплеер обновлён', en: 'The media player is updated' }, text: { ru: 'Фильм можно скачать на потом без запуска плеера, а в «Загрузках» видно свободное место на диске и сколько дней фильм ещё хранится.', en: 'A film can be downloaded for later without starting the player, and Downloads shows the free disk space and how many days a film stays.' } }
