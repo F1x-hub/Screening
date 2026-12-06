@@ -616,6 +616,7 @@ const searchHtml = `<!doctype html><html><body><div class="ani-grid">
             'bindProviderDubStateListener', 'bindProviderVideoTracking',
             'onProviderDubChange', 'getCanonicalSeasonLayout', 'loadProviderSeasonEpisodes', 'getProviderFillerEpisodes',
             'renderPickerEpisodeButtons', 'buildPickerEpisodeRanges', 'renderPickerEpisodeRanges',
+            'bindPickerStripWheel', 'revealPickerStripItem', 'updatePickerStripArrows', 'buildPickerDetailLookup',
             'updatePickerEpisodeHeader', 'onPickerEpisodeSearch'
         );
         const html = fs.readFileSync('src/pages/movie-details/movie-details.html', 'utf8');
@@ -631,7 +632,7 @@ const searchHtml = `<!doctype html><html><body><div class="ani-grid">
             <div id="pickerEpisodesList"></div><div id="player"></div></body>`, { runScripts: 'dangerously' });
         dom.window.eval(baseSource);
         dom.window.eval(parserSource);
-        dom.window.eval(`const PICKER_EPISODE_RANGE_SIZE = 100; const PICKER_EPISODE_SEARCH_MIN_COUNT = 24; class Host { ${methods} } window.Host = Host;`);
+        dom.window.eval(`const PICKER_EPISODE_RANGE_SIZE = 100; const PICKER_EPISODE_RANGE_MIN_TAIL = 25; const PICKER_EPISODE_SEARCH_MIN_COUNT = 124; class Host { ${methods} } window.Host = Host;`);
         const host = new dom.window.Host();
         const doc = dom.window.document;
         const videoContainer = doc.getElementById('player');
@@ -744,6 +745,27 @@ const searchHtml = `<!doctype html><html><body><div class="ani-grid">
         search.value = '';
         search.dispatchEvent(new dom.window.Event('input'));
         assert.equal(doc.getElementById('pickerEpisodeSearchHint').hidden, true);
+
+        // A short tail joins the last range; a season that fits one list has no ranges and no search.
+        const numbered = length => Array.from({ length }, (_, index) => ({ episodeNumber: index + 1 }));
+        const rangesOf = length => JSON.stringify(Array.from(host.buildPickerEpisodeRanges(numbered(length)), range => [range.label, range.episodes.length]));
+        assert.equal(rangesOf(101), JSON.stringify([['', 101]]));
+        assert.equal(rangesOf(224), JSON.stringify([['1–100', 100], ['101–224', 124]]));
+        host.pickerEpisodeRange = null;
+        host.renderPickerEpisodeButtons(numbered(101), 1, 1, 1);
+        assert.equal(doc.getElementById('pickerEpisodeRanges').hidden, true);
+        assert.equal(doc.querySelector('.player-episode-picker__search').hidden, true, '101 episodes need no search');
+        host.renderPickerEpisodeButtons(numbered(35), 1, 1, 1);
+        assert.equal(doc.querySelector('.player-episode-picker__search').hidden, true, '35 episodes need no search');
+
+        // Catalogue details numbered on from earlier seasons (TMDB One Piece) still match by position.
+        const shifted = host.buildPickerDetailLookup([{ episodeNumber: 196, stillUrl: 'a' }, { episodeNumber: 197, stillUrl: 'b' }], numbered(2));
+        assert.equal(shifted(1)?.stillUrl, 'a');
+        assert.equal(shifted(2)?.stillUrl, 'b');
+        const direct = host.buildPickerDetailLookup([{ episodeNumber: 1, stillUrl: 'x' }], numbered(2));
+        assert.equal(direct(1)?.stillUrl, 'x');
+        assert.equal(direct(2), null);
+        assert.equal(host.buildPickerDetailLookup(null, numbered(2))(1), null);
     }
 
     // 6. Wiring: registry order, page scripts, manifest, and Referer rule.

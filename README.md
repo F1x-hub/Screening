@@ -481,6 +481,15 @@ keeps npm-compatible three-component semver metadata.
 
 ### Fixes
 
+- «Кинозал» episode list: seasons sit on their own row under the series' name, in one line that
+  scrolls sideways (arrow buttons at an end with more seasons, the mouse wheel too) with fading
+  edges and the chosen season centred, instead of wrapping into ragged rows beside a truncated
+  title. Long seasons keep their ranges and the search by number in one dark row that stays above
+  the list; both appear only from 125 episodes (a short last range joins the one before, so 101
+  episodes are one list, not «1–100» and «101–101»), and a 35-episode season no longer shows «№».
+- Episode frames, lengths and dates in that list now appear for every season of titles that TMDB
+  numbers on from earlier seasons (One Piece), not only for the first; a failed season load is
+  asked again on the next opening instead of never.
 - Night audio («Ночной звук») audio loss on autoplay: never attach `AudioContext.createMediaElementSource` while `AudioContext` is `suspended` (cross-origin iframe autoplay without a user gesture previously detached `<video>` audio into a suspended context, causing permanent silence regardless of volume changes); defer attachment until `AudioContext` is `running` or a user gesture occurs, and require a known CORS-safe `blob:` / same-origin / `crossOrigin` stream.
 - Live broadcast («Эфир») player stability: fixed viewer controls staying hidden in fullscreen when Chrome fires `mouseleave`/skips `mouseenter` on fullscreen entry (`resetInactivityTimer` now sets `isHovering = true` on `mousemove`/`pointermove`/`pointerdown`/`fullscreenchange`, plus relay `live-stage` fullscreen pointer wake), enabled admin click-on-picture play/pause with proper broadcast intent while keeping viewers locked, preserved `centerPlayBtn` flex centering after role switches in `applyBroadcastChrome`, excluded Alloha's `.rmp-ad-vast-video-player` ad element from `watchBroadcastVideo` sync loops, hid Night audio on YouTube stand-in streams (`blob:youtube/`), detected VidLink's `"We Couldn't Find This Content"` page for immediate failover, and guarded `movie-details.js` `BROADCAST_STATE` forwarding against top-level self-echo.
 

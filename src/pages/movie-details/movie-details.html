@@ -340,7 +340,7 @@
                             </div>
                             <div class="player-episode-picker__section" id="pickerSeasonsSection">
                                 <div class="player-episode-picker__label">Сезон</div>
-                                <div class="player-episode-picker__seasons" id="pickerSeasonsList" role="tablist" aria-label="Сезоны"></div>
+                                <div class="picker-strip"><button class="picker-strip__arrow picker-strip__arrow--prev" type="button" tabindex="-1" aria-hidden="true" data-strip-step="-1" hidden><svg data-icon="CHEVRON_LEFT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12.5 5L7.5 10L12.5 15"/></svg></button><div class="player-episode-picker__seasons" id="pickerSeasonsList" role="tablist" aria-label="Сезоны"></div><button class="picker-strip__arrow picker-strip__arrow--next" type="button" tabindex="-1" aria-hidden="true" data-strip-step="1" hidden><svg data-icon="CHEVRON_RIGHT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 5L12.5 10L7.5 15"/></svg></button></div>
                             </div>
                             <button class="player-episode-picker__close" id="playerEpisodePickerCloseBtn" type="button" aria-label="Закрыть выбор серии" title="Закрыть">
                                 <svg data-icon="CLOSE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg>
@@ -352,9 +352,9 @@
                                     <div class="player-episode-picker__search" hidden>
                                         <input class="player-episode-picker__search-input" id="pickerEpisodeSearch" type="number" inputmode="numeric" min="1" placeholder="№" aria-label="Серия по номеру: Enter — открыть" aria-describedby="pickerEpisodeSearchHint">
                                     </div>
+                                    <div class="picker-strip"><button class="picker-strip__arrow picker-strip__arrow--prev" type="button" tabindex="-1" aria-hidden="true" data-strip-step="-1" hidden><svg data-icon="CHEVRON_LEFT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12.5 5L7.5 10L12.5 15"/></svg></button><div class="player-episode-picker__ranges" id="pickerEpisodeRanges" role="group" aria-label="Диапазоны серий" hidden></div><button class="picker-strip__arrow picker-strip__arrow--next" type="button" tabindex="-1" aria-hidden="true" data-strip-step="1" hidden><svg data-icon="CHEVRON_RIGHT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 5L12.5 10L7.5 15"/></svg></button></div>
                                 </div>
                                 <div class="player-episode-picker__hint" id="pickerEpisodeSearchHint" role="status" aria-live="polite" hidden></div>
-                                <div class="player-episode-picker__ranges" id="pickerEpisodeRanges" role="group" aria-label="Диапазоны серий" hidden></div>
                                 <div class="player-episode-picker__episodes" id="pickerEpisodesList" role="group" aria-label="Серии"></div>
                             </div>
                         </div>

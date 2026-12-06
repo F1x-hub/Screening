@@ -3358,12 +3358,14 @@ body.player-modal-open {
     animation: none;
 }
 
-/* The head: the series and where this episode is on the left, the seasons on the right. */
+/* The head: the series and where this episode is, the close button beside them, and the
+   seasons on a row of their own under them: one line however many seasons there are. */
 .video-modal.cinema .player-episode-picker__header,
 .light-theme .video-modal.cinema .player-episode-picker__header {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 12px;
+    gap: 8px 12px;
     padding: 10px 10px 10px 16px;
     border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
@@ -3393,29 +3395,117 @@ body.player-modal-open {
 }
 
 .video-modal.cinema .player-episode-picker__header .player-episode-picker__section {
-    flex: 0 1 auto;
+    order: 3;
+    flex: 1 0 100%;
     min-width: 0;
-    max-width: 65%;
+    margin-left: -6px;
 }
 
 .video-modal.cinema .player-episode-picker__header .player-episode-picker__section > .player-episode-picker__label {
     display: none;
 }
 
-.video-modal.cinema .player-episode-picker__seasons {
-    flex-wrap: wrap;
-    justify-content: flex-end;
+@property --picker-fade-start {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+
+@property --picker-fade-end {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+
+@keyframes pickerStripFadeStart {
+    to { --picker-fade-start: var(--picker-fade-size); }
+}
+
+@keyframes pickerStripFadeEnd {
+    from { --picker-fade-end: var(--picker-fade-size); }
+}
+
+/* Seasons and episode ranges: one line that scrolls sideways (the wheel too, EpisodeNavigation),
+   with no bar; an edge fades only while more items lie beyond it. */
+.video-modal.cinema .player-episode-picker__seasons,
+.video-modal.cinema .player-episode-picker__ranges {
+    --picker-fade-size: 32px;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
     max-width: 100%;
-    overflow: visible;
+    overflow-x: auto;
+    overflow-y: hidden;
     gap: 2px;
-    padding: 3px;
-    background: rgba(255, 255, 255, 0.06);
-    border-radius: var(--radius-md, 8px);
+    padding: 0;
+    background: transparent;
+    scrollbar-width: none;
+    scroll-padding-inline: var(--picker-fade-size);
+    overscroll-behavior-x: contain;
+    mask:
+        linear-gradient(black, black) no-clip subtract,
+        linear-gradient(to right, black, transparent) 0 0 / var(--picker-fade-start) 100% no-repeat no-clip,
+        linear-gradient(to right, transparent, black) 100% 0 / var(--picker-fade-end) 100% no-repeat no-clip;
+    animation: pickerStripFadeStart linear both, pickerStripFadeEnd linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: 0 var(--picker-fade-size), calc(100% - var(--picker-fade-size)) 100%;
+}
+
+/* A row with its two arrows: an arrow stands over an end that has more beyond it. */
+.picker-strip {
+    position: relative;
+    display: flex;
+    min-width: 0;
+}
+
+.picker-strip:has(> .player-episode-picker__ranges[hidden]),
+.picker-strip__arrow[hidden] {
+    display: none;
+}
+
+.video-modal.cinema .picker-strip {
+    flex: 1 1 auto;
+}
+
+.picker-strip > .player-episode-picker__seasons,
+.picker-strip > .player-episode-picker__ranges {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.picker-strip__arrow {
+    position: absolute;
+    top: 50%;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 30px;
+    padding: 0;
+    color: #f4f4f5;
+    background: rgba(39, 39, 42, 0.95);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 6px;
+    transform: translateY(-50%);
+    cursor: var(--cursor-pointer, pointer);
+    transition: background-color 140ms ease;
+}
+
+.picker-strip__arrow:hover {
+    background: rgba(63, 63, 70, 0.98);
+}
+
+.picker-strip__arrow--prev {
+    left: 0;
+}
+
+.picker-strip__arrow--next {
+    right: 0;
 }
 
 .video-modal.cinema .picker-season-btn,
 .light-theme .video-modal.cinema .picker-season-btn {
-    min-width: 30px;
+    flex: none;
+    min-width: 34px;
     padding: 6px 9px;
     color: #a1a1aa;
     background: transparent;
@@ -3460,8 +3550,75 @@ body.player-modal-open {
     overscroll-behavior: contain;
 }
 
-.video-modal.cinema .player-episode-picker__episodes-head:not(:has(.player-episode-picker__search:not([hidden]))) {
+/* Long seasons (more than 100 episodes): the ranges and the search by number stay above the
+   list while it scrolls. */
+.video-modal.cinema .player-episode-picker__episodes-head:not(:has(.player-episode-picker__search:not([hidden]), .player-episode-picker__ranges:not([hidden]))) {
     display: none;
+}
+
+.video-modal.cinema .player-episode-picker__episodes-head {
+    position: sticky;
+    top: -6px;
+    z-index: 1;
+    gap: 8px;
+    margin: -6px -6px 0;
+    padding: 6px 6px 6px 8px;
+    background: rgb(22, 22, 25);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.video-modal.cinema .player-episode-picker__ranges {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.video-modal.cinema .player-episode-picker__search {
+    flex: none;
+    order: 2;
+    margin-left: auto;
+}
+
+.video-modal.cinema .picker-range-btn {
+    flex: none;
+    height: 30px;
+    padding: 0 10px;
+    color: #a1a1aa;
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+}
+
+.video-modal.cinema .picker-range-btn:hover {
+    color: #f4f4f5;
+}
+
+.video-modal.cinema .picker-range-btn--active,
+.video-modal.cinema .picker-range-btn--active:hover {
+    color: #0b0b0d;
+    background: #f4f4f5;
+}
+
+.video-modal.cinema .player-episode-picker__search-input {
+    height: 30px;
+    color: #f4f4f5;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.video-modal.cinema .player-episode-picker__search-input::placeholder {
+    color: #71717a;
+}
+
+.video-modal.cinema .player-episode-picker__hint {
+    padding: 2px 8px;
+    color: #a1a1aa;
+}
+
+.video-modal.cinema .picker-episode-btn--match {
+    outline-color: #f4f4f5;
 }
 
 .player-episode-picker__episodes.player-episode-picker__episodes--rows {

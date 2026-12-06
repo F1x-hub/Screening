@@ -659,7 +659,12 @@ checklist; `npm run test:visual-design` enforces much of it.
   `minimized-overlay` (so the dialog stack treats it as closed), keeps playing and unlocks the
   page; movie-details.css fades minimised dialogs, player.css keeps the mini one opaque.
   Episode rows read `seasonsBrowserCache` and load a missing season once
-  (`getPickerSeasonDetails`). The source pill's quality comes from `SourceQualityMemory` (what
+  (`getPickerSeasonDetails`). Seasons and episode ranges are single-line strips (never wrap):
+  `bindPickerStripWheel` maps the wheel to sideways scroll and binds the `.picker-strip__arrow`
+  buttons (shown by `updatePickerStripArrows` only at an end with more beyond), and
+  `revealPickerStripItem` centres the chosen one. Frames match through `buildPickerDetailLookup`,
+  which shifts TMDB's numbers when a season continues the previous one's (One Piece). Ranges and
+  the «№» search start together at 125 episodes (`PICKER_EPISODE_RANGE_MIN_TAIL`). The source pill's quality comes from `SourceQualityMemory` (what
   the source showed for this title) and updates when the frame reports another. The skip button
   of «Тишина» stands in the control row and moves over the bar only below 600px.
 - Player fonts: Inter (400/500/600, OFL) and Onest (600, OFL) live in `src/shared/assets/fonts/`

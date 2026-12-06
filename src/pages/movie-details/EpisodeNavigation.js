@@ -11,7 +11,10 @@
 
 // Episode picker: long seasons are browsed in ranges and searchable by number.
 const PICKER_EPISODE_RANGE_SIZE = 100;
-const PICKER_EPISODE_SEARCH_MIN_COUNT = 24;
+// A last range shorter than this joins the one before it.
+const PICKER_EPISODE_RANGE_MIN_TAIL = 25;
+// The search by number comes with the ranges: a season that fits one list needs none.
+const PICKER_EPISODE_SEARCH_MIN_COUNT = PICKER_EPISODE_RANGE_SIZE + PICKER_EPISODE_RANGE_MIN_TAIL - 1;
 
 class MovieDetailsEpisodeNavigationMethods {
     /**
@@ -484,16 +487,9 @@ class MovieDetailsEpisodeNavigationMethods {
                     return `<button type="button" class="picker-season-btn ${isSelected ? 'active' : ''}" data-season-number="${this.escapeHtml(s.seasonNumber)}" data-season-url="${this.escapeHtml(s.url || '')}" aria-pressed="${isSelected}"${named}>${this.escapeHtml(label)}</button>`;
                 }).join('');
 
-                const activeSeasonButton = seasonsList.querySelector('.picker-season-btn.active');
-                if (activeSeasonButton) {
-                    const listBounds = seasonsList.getBoundingClientRect();
-                    const buttonBounds = activeSeasonButton.getBoundingClientRect();
-                    if (buttonBounds.left < listBounds.left) {
-                        seasonsList.scrollLeft -= listBounds.left - buttonBounds.left;
-                    } else if (buttonBounds.right > listBounds.right) {
-                        seasonsList.scrollLeft += buttonBounds.right - listBounds.right;
-                    }
-                }
+                // Many seasons are one scrolled row: the chosen one is brought to its middle.
+                this.bindPickerStripWheel(seasonsList);
+                this.revealPickerStripItem(seasonsList.querySelector('.picker-season-btn.active'), seasonsList);
 
                 seasonsList.querySelectorAll('.picker-season-btn').forEach(btn => {
                     btn.addEventListener('click', async (e) => {
@@ -672,7 +668,7 @@ class MovieDetailsEpisodeNavigationMethods {
         const rows = Boolean(episodesList.closest?.('.cinema'));
         episodesList.classList?.toggle?.('player-episode-picker__episodes--rows', rows);
         const details = rows ? this.getPickerSeasonDetails?.(browsingSeason) : null;
-        const detailOf = number => details?.episodes?.find(item => Number(item.episodeNumber) === Number(number)) || null;
+        const detailOf = this.buildPickerDetailLookup(details?.episodes, list);
         const progress = this.currentProgressRecord;
         const formatDate = value => (value && typeof this.formatDate === 'function' ? this.formatDate(value) : '');
         if (rows) {
@@ -753,8 +749,13 @@ class MovieDetailsEpisodeNavigationMethods {
         const tmdb = typeof firebaseManager !== 'undefined' && firebaseManager.getTMDBService
             ? firebaseManager.getTMDBService() : (this.tmdbService || (typeof TMDBService !== 'undefined' ? new TMDBService() : null));
         if (!tmdb?.getSeasonDetails) return null;
+        const key = `${tmdbId}:${number}`;
         const load = Promise.resolve(tmdb.getSeasonDetails(tmdbId, number)).then(raw => {
-            if (!raw?.episodes?.length) return;
+            // An empty answer is not kept: the next opening of the list asks again.
+            if (!raw?.episodes?.length) {
+                this.pickerSeasonLoads?.delete(key);
+                return;
+            }
             this.seasonsBrowserCache ||= new Map();
             const episodes = typeof this.normalizeBrowserEpisodes === 'function'
                 ? this.normalizeBrowserEpisodes(raw.episodes, number) : raw.episodes;
@@ -763,9 +764,35 @@ class MovieDetailsEpisodeNavigationMethods {
             if (this.isEpisodePickerOpen && context && Number(context.browsingSeason) === number) {
                 this.renderPickerEpisodeButtons(context.episodes, context.activePlayingSeason, context.activePlayingEpisode, context.browsingSeason, { focus: false });
             }
-        }).catch(() => { /* The rows stay without frames. */ });
-        this.pickerSeasonLoads.set(`${tmdbId}:${number}`, load);
+        }).catch(() => {
+            // The rows stay without frames until the list is opened again.
+            this.pickerSeasonLoads?.delete(key);
+        });
+        this.pickerSeasonLoads.set(key, load);
         return null;
+    }
+
+    /**
+     * Finds an episode's catalogue details (frame, length, date) by its number in the season.
+     * Some TMDB titles number a season's episodes on from the previous ones (One Piece: season 8
+     * starts at 196), while the list counts from 1: when no number matches, the catalogue's
+     * numbers are read shifted by the difference of the first ones.
+     * @returns {(number: number) => object|null}
+     */
+    buildPickerDetailLookup(detailEpisodes, listEpisodes) {
+        const byNumber = new Map();
+        (Array.isArray(detailEpisodes) ? detailEpisodes : []).forEach(item => {
+            const number = Number(item?.episodeNumber);
+            if (Number.isFinite(number) && !byNumber.has(number)) byNumber.set(number, item);
+        });
+        if (!byNumber.size) return () => null;
+        const listNumbers = (Array.isArray(listEpisodes) ? listEpisodes : [])
+            .map(ep => Number(ep?.episodeNumber)).filter(Number.isFinite);
+        let offset = 0;
+        if (listNumbers.length && !listNumbers.some(number => byNumber.has(number))) {
+            offset = Math.min(...byNumber.keys()) - Math.min(...listNumbers);
+        }
+        return number => byNumber.get(Number(number) + offset) || null;
     }
 
     /**
@@ -775,10 +802,15 @@ class MovieDetailsEpisodeNavigationMethods {
      */
     buildPickerEpisodeRanges(episodes) {
         const list = Array.isArray(episodes) ? episodes : [];
-        if (list.length <= PICKER_EPISODE_RANGE_SIZE) return [{ label: '', episodes: list }];
+        // A short tail joins the range before it: 101 episodes are one list, not «1–100» and «101–101».
+        const tail = list.length % PICKER_EPISODE_RANGE_SIZE;
+        const count = Math.max(1, Math.floor(list.length / PICKER_EPISODE_RANGE_SIZE)
+            + (tail >= PICKER_EPISODE_RANGE_MIN_TAIL ? 1 : 0));
+        if (count <= 1) return [{ label: '', episodes: list }];
         const ranges = [];
-        for (let start = 0; start < list.length; start += PICKER_EPISODE_RANGE_SIZE) {
-            const chunk = list.slice(start, start + PICKER_EPISODE_RANGE_SIZE);
+        for (let index = 0; index < count; index += 1) {
+            const start = index * PICKER_EPISODE_RANGE_SIZE;
+            const chunk = index === count - 1 ? list.slice(start) : list.slice(start, start + PICKER_EPISODE_RANGE_SIZE);
             ranges.push({ label: `${chunk[0].episodeNumber}–${chunk[chunk.length - 1].episodeNumber}`, episodes: chunk });
         }
         return ranges;
@@ -796,6 +828,8 @@ class MovieDetailsEpisodeNavigationMethods {
             const isActive = index === activeIndex;
             return `<button type="button" class="picker-range-btn${isActive ? ' picker-range-btn--active' : ''}" data-range-index="${index}" aria-pressed="${isActive}">${range.label}</button>`;
         }).join('');
+        this.bindPickerStripWheel(container);
+        this.revealPickerStripItem(container.querySelector('.picker-range-btn--active'), container);
         container.querySelectorAll('.picker-range-btn').forEach(button => {
             button.addEventListener('click', event => {
                 event.stopPropagation();
@@ -812,6 +846,53 @@ class MovieDetailsEpisodeNavigationMethods {
                 container.querySelector(`[data-range-index="${button.dataset.rangeIndex}"]`)?.focus?.();
             });
         });
+    }
+
+    /**
+     * A row of seasons or episode ranges that does not fit scrolls sideways: the mouse wheel
+     * moves it too, since most mice have no sideways wheel. A row that fits keeps the wheel
+     * for the list.
+     */
+    bindPickerStripWheel(strip) {
+        if (!strip?.addEventListener || strip.dataset?.pickerWheelBound) return;
+        strip.dataset.pickerWheelBound = 'true';
+        strip.addEventListener('wheel', event => {
+            if (strip.scrollWidth <= strip.clientWidth || event.ctrlKey) return;
+            const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+            if (!delta) return;
+            event.preventDefault();
+            strip.scrollBy({ left: delta, behavior: 'instant' });
+        }, { passive: false });
+        // The arrows at the row's ends show that it goes on, and move it a page at a time.
+        strip.addEventListener('scroll', () => this.updatePickerStripArrows(strip), { passive: true });
+        strip.parentElement?.querySelectorAll?.(':scope > .picker-strip__arrow').forEach(arrow => {
+            arrow.addEventListener('click', event => {
+                event.stopPropagation();
+                const step = Number(arrow.dataset.stripStep) || 1;
+                strip.scrollBy({ left: step * Math.max(80, strip.clientWidth * 0.7), behavior: 'smooth' });
+            });
+        });
+    }
+
+    /** An arrow shows only at an end of the row with more seasons or ranges beyond it. */
+    updatePickerStripArrows(strip) {
+        const wrapper = strip?.parentElement;
+        if (!wrapper?.querySelector) return;
+        const max = strip.scrollWidth - strip.clientWidth;
+        const prev = wrapper.querySelector(':scope > .picker-strip__arrow--prev');
+        const next = wrapper.querySelector(':scope > .picker-strip__arrow--next');
+        if (prev) prev.hidden = !(max > 1 && strip.scrollLeft > 1);
+        if (next) next.hidden = !(max > 1 && strip.scrollLeft < max - 1);
+    }
+
+    /** Bring the chosen season or range to the middle of its row, without moving the page. */
+    revealPickerStripItem(item, strip = item?.parentElement) {
+        if (item?.scrollIntoView) {
+            try {
+                item.scrollIntoView({ block: 'nearest', inline: 'center', container: 'nearest', behavior: 'instant' });
+            } catch { /* ignore */ }
+        }
+        this.updatePickerStripArrows(strip);
     }
 
     /**
