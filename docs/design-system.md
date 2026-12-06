@@ -333,7 +333,9 @@ and roundness; `src/shared/services/CursorService.js` draws the images from thos
 and overrides the variables in one `<style>`, live on every open page. The default set in
 `cursors.css` must equal the service's defaults (`tests/cursorService.test.cjs`); a new
 variant is one more entry in the service's `VARIANTS` and one more card in Settings.
-The default images live only in
+A variant with its own `ink` (the pixel-art «Китти»: a 64px PNG per picture, inlined as
+base64 inside the SVG) looks the same in both themes and on the player; size still
+applies, roundness only to its text bar. The default images live only in
 `src/shared/styles/cursors.css`, as `--cursor-default`, `--cursor-pointer` and
 `--cursor-text`; pages get them through `common.css`, and a page without `common.css`
 links the file. Elsewhere write `cursor: var(--cursor-pointer, pointer)` (or the

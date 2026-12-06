@@ -80,6 +80,22 @@ storage.set(KEY, JSON.stringify({ size: 24 }));
 listeners.storage({ key: KEY });
 assert.strictEqual(seen.size, 24);
 
+// The pixel-art variant: its own pictures and colours in both themes, size still applies.
+assert.ok(cursors.VARIANTS.includes('kitty'));
+cursors.update({ variant: 'kitty', size: 32 });
+assert.strictEqual(JSON.parse(storage.get(KEY)).variant, 'kitty');
+const kittyDark = cursors.variables(cursors.getSettings(), 'dark');
+assert.deepStrictEqual(cursors.variables(cursors.getSettings(), 'light'), kittyDark);
+assert.match(kittyDark.default, /width='32' height='32'.*<image href='data:image\/png;base64,iVBOR[A-Za-z0-9+/=]+' width='24' height='24'\/>/);
+assert.match(kittyDark.default, /\) 1 1, default$/);
+assert.match(kittyDark.pointer, /\) 3 1, pointer$/);
+assert.notStrictEqual(kittyDark.default, kittyDark.pointer);
+assert.match(kittyDark.text, /%234678d5/);
+const kittyStyle = styleNode().textContent;
+assert.strictEqual((kittyStyle.match(/--cursor-default: url/g) || []).length, 1, 'one shared block for a variant with its own colours');
+assert.match(kittyStyle, /^:root, \.dark-theme, \.light-theme, \.player-surface__content/);
+assert.ok(cursors.images(cursors.getSettings(), 'light').default.startsWith('data:image/svg+xml,%3Csvg'));
+
 // Back to the defaults: nothing stored, no extra stylesheet.
 cursors.reset();
 assert.strictEqual(storage.has(KEY), false);
