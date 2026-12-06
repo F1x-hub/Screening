@@ -121,12 +121,17 @@ assert.deepEqual([...Z.CRATE_POOL], [...Rules.CRATE_POOL], 'the page and the ser
 
 // ---------------------------------------------------------------- a blocked teleport is refused, not a crash
 {
-    const g = new Z.Game({ mode: 'solo', diff: 1, count: 1, teams: 2, theme: 'meadow', headless: true });
+    // A fixed seed and a target whose circle surely touches rock: 30 px under the surface
+    // could be a cave or open air under a thin ledge on a random map, and then the teleport works.
+    const g = new Z.Game({ mode: 'solo', diff: 1, count: 1, teams: 2, theme: 'meadow', seed: 424242, headless: true });
     for (let i = 0; i < 200 && g.state !== 'aim'; i++) g.tick();
     const u = g.active;
     g.weapon = Z.WEAPON_BY_ID.tele;
     let ground = null;
-    for (let y = 0; y < g.world.H && !ground; y += 2) if (g.world.solid(u.x, y)) ground = { x: u.x, y: y + 30 };
+    for (let y = 0; y < g.world.waterY - 24 && !ground; y += 2) {
+        if (g.world.solid(u.x, y) && g.world.circleHit(u.x, y + 4, Z.K.UNIT_R + 1)) ground = { x: u.x, y: y + 4 };
+    }
+    assert.ok(ground, 'there is rock under the fighter to aim at');
     assert.doesNotThrow(() => g.fireAt(ground), 'teleporting into rock shows a message instead of throwing');
     assert.equal(g.state, 'aim', 'and the turn goes on');
 }
