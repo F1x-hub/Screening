@@ -305,12 +305,16 @@ class MovieDetailsPlayerHostMethods {
             } else if (event.data.type === 'PLAYER_REMEMBER_SET') {
                 // «Запомнить выбор для этого сериала»: keep or stop keeping the title's dub and quality.
                 const id = this.selectedMovie?.kinopoiskId;
-                if (this.broadcastEpisode || !id || typeof event.data.enabled !== 'boolean' || !globalThis.WatchPreferences) return;
+                if (!id || typeof event.data.enabled !== 'boolean' || !globalThis.WatchPreferences) return;
                 await globalThis.WatchPreferences.patch(id, { remember: event.data.enabled });
                 await this.publishPlayerRememberState();
             } else if (event.data.type === 'PLAYER_SOURCE_SELECT') {
                 // A choice in that section is a press on the pill's button: the same switch path.
-                if (this.broadcastEpisode || typeof event.data.value !== 'string') return;
+                if (typeof event.data.value !== 'string') return;
+                if (this.broadcastEpisode && event.data.value.startsWith('parser:')) {
+                    const providerId = event.data.value.slice('parser:'.length);
+                    if (!this.canUseBroadcastSource?.(providerId, { report: false })) return;
+                }
                 const button = [...(this.elements.sourceButtonsContainer?.querySelectorAll('.source-btn') || [])]
                     .find(node => node.dataset.value === event.data.value && !node.hidden && !node.disabled);
                 button?.click();
@@ -614,8 +618,13 @@ class MovieDetailsPlayerHostMethods {
      */
     publishPlayerSourceList() {
         const buttons = [...(this.elements?.sourceButtonsContainer?.querySelectorAll?.('.source-btn') || [])]
-            .filter(node => !node.hidden && !node.disabled && node.dataset.value);
-        const sources = this.broadcastEpisode ? [] : buttons.map(node => ({
+            .filter(node => !node.hidden && !node.disabled && node.dataset.value)
+            .filter(node => {
+                if (!this.broadcastEpisode) return true;
+                if (!node.dataset.value.startsWith('parser:')) return false;
+                return this.canUseBroadcastSource?.(node.dataset.value.slice('parser:'.length), { report: false }) === true;
+            });
+        const sources = buttons.map(node => ({
             value: node.dataset.value,
             active: node.classList.contains('active'),
             label: [...node.childNodes].filter(child => !child.classList?.contains('source-btn__state'))
@@ -640,7 +649,7 @@ class MovieDetailsPlayerHostMethods {
         const id = movie?.kinopoiskId;
         const prefs = globalThis.WatchPreferences;
         const series = Boolean(movie?.isSeries || ['tv-series', 'mini-series', 'animated-series', 'tv'].includes(movie?.type));
-        const message = this.broadcastEpisode || !id || !prefs
+        const message = !id || !prefs
             ? { type: 'PLAYER_REMEMBER_STATE', enabled: null }
             : { type: 'PLAYER_REMEMBER_STATE', enabled: await prefs.remembers(id), series };
         const frames = this.elements?.videoContainer?.querySelectorAll?.('iframe') || [];

@@ -39,6 +39,12 @@ test('standby shows next snapshot metadata and a ceil-rounded countdown, updatin
         assert.equal(app.byId('liveStandbyNextName').textContent, next.title);
         assert.equal(app.byId('liveStandbyPoster').src, next.movie.posterUrl);
         assert.equal(app.byId('liveEmptyTitle').textContent, 't:standby_gap_title');
+        app.render({ next: scheduled('medium', NOW + 45 * 60_000) });
+        assert.equal(app.byId('liveEmptyTitle').textContent, 't:standby_gap_medium_title');
+        app.render({ next: scheduled('long', NOW + 3 * 3600_000) });
+        assert.equal(app.byId('liveEmptyTitle').textContent, 't:standby_gap_long_title');
+        app.render({ next: scheduled('far', NOW + 10 * 3600_000) });
+        assert.equal(app.byId('liveEmptyTitle').textContent, 't:standby_gap_far_title');
         app.render({ next, nowMs: NOW + 10_100 });
         assert.equal(app.byId('liveStandbyCountdown').textContent, '0:20');
         assert.equal(app.window.firebase, undefined, 'component requires no Firebase access');

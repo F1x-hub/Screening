@@ -1298,7 +1298,7 @@ class MovieDetailsManager {
             window.history.replaceState({}, document.title, cleanUrl.toString());
         }
 
-        this.loadCardRatingsSnapshot();
+        if (!this.broadcastLock) this.loadCardRatingsSnapshot();
         const authPromise = firebaseManager.waitForAuthReady(15000);
         const canSpeculate = !firebaseManager.isAuthReady || firebaseManager.isAuthenticated();
         const cachePromise = movieId && canSpeculate
@@ -1341,7 +1341,25 @@ class MovieDetailsManager {
         if (movieId) {
             const speculativeMovie = await cachePromise;
             const cachedLoaded = Boolean(speculativeMovie);
-            if (await this.openSupersedingFilm(movieId, speculativeMovie)) return;
+            if (!this.broadcastLock && await this.openSupersedingFilm(movieId, speculativeMovie)) return;
+            // In «Эфир» broadcast mode the page behind the player is hidden: if we already
+            // have cached movie metadata, start resolving and mounting the player immediately
+            // instead of waiting for full page details, reviews and cast fetches.
+            if (this.broadcastLock && cachedLoaded && speculativeMovie) {
+                this.selectedMovie = speculativeMovie;
+                if (this.broadcastEpisode) this.hydrateBroadcastSelection(speculativeMovie);
+                this.initPlayerRegistry();
+                this.preloadAllPlayers(movieId);
+                void this.probeSourceAvailability(movieId);
+                void this.loadMovieById(movieId, false, true, {
+                    prefetchedCachedMovie: speculativeMovie,
+                    prefetchedCacheResolved: true,
+                    forceRefresh: clearMovieCache
+                }).catch(() => {});
+                if (autoplay) void this.handleWatchClick();
+                this.perf?.complete();
+                return;
+            }
             await this.loadMovieById(movieId, !cachedLoaded, cachedLoaded, {
                 prefetchedCachedMovie: speculativeMovie,
                 prefetchedCacheResolved: this.speculativeCacheResolved && Boolean(speculativeMovie),
@@ -1358,7 +1376,11 @@ class MovieDetailsManager {
             } else if (autoplay && this.selectedMovie) {
                 // `&season=S&episode=E` opens that episode; without them (or with a wrong one) «Смотреть» resumes.
                 const episodeRoute = this.episodeRouteFrom(urlParams, this.selectedMovie);
-                setTimeout(() => (episodeRoute ? this.playEpisodeRoute(episodeRoute) : this.handleWatchClick()), 500);
+                if (this.broadcastLock) {
+                    void (episodeRoute ? this.playEpisodeRoute(episodeRoute) : this.handleWatchClick());
+                } else {
+                    setTimeout(() => (episodeRoute ? this.playEpisodeRoute(episodeRoute) : this.handleWatchClick()), 500);
+                }
             }
         } else {
             this.page.showError(createAppError('MOVIE_NOT_FOUND', {

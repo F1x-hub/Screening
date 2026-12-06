@@ -383,13 +383,13 @@ test('resuming an already truncated reservation restores enough time for the com
     assert.equal(store.item('two').startedAtMs, store.item('one').endsAtMs);
 });
 
-test('housekeeping retains a paused show and the queued programme even across more than a day', async () => {
-    const store = database({ 'cinemaSchedule/one': movie(-40, -39, { movie: { kinopoiskId: 301, durationSec: 3600, pausedAtSec: 100 } }),
-        'cinemaSchedule/two': movie(-39, -38), 'cinemaSchedule/old': movie(-42, -41) });
+test('housekeeping retains a paused show and the queued programme even across more than a week', async () => {
+    const store = database({ 'cinemaSchedule/one': movie(-180, -179, { movie: { kinopoiskId: 301, durationSec: 3600, pausedAtSec: 100 } }),
+        'cinemaSchedule/two': movie(-179, -178), 'cinemaSchedule/old': movie(-182, -181) });
     assert.equal(await store.service.sweepFinished(['old', 'one', 'two'].map(id => store.item(id)), START), 1);
     assert.ok(store.read('cinemaSchedule/one'));
     assert.ok(store.read('cinemaSchedule/two'));
-    const manualStop = normalizeChannel({ mode: 'off', startedAt: at(-30) });
+    const manualStop = normalizeChannel({ mode: 'off', startedAt: at(-170) });
     assert.equal(await store.service.sweepFinished(['one', 'two'].map(id => store.item(id)), START, manualStop), 2,
         'a deliberately superseded pause no longer retains the old queue');
 });
@@ -548,14 +548,14 @@ test('bounded queries reject >500 entries without partial writes and still allow
     await assert.rejects(store.service.schedule(input, at(2000), at(2001)), { code: 'cinema/limit' });
 });
 
-test('housekeeping waits a full day after explicit slot end and serializes its own guard writes', async () => {
+test('housekeeping waits a full week after explicit slot end and serializes its own guard writes', async () => {
     const store = database({
         'cinemaSchedule/old': movie(0, 1),
         'cinemaSchedule/recent': movie(1, 3),
         'cinemaSchedule/older': movie(-2, -1)
     });
     const items = ['old', 'recent', 'older'].map(store.item);
-    assert.equal(await store.service.sweepFinished(items, START + 26 * HOUR), 2);
+    assert.equal(await store.service.sweepFinished(items, START + 170 * HOUR), 2);
     assert.equal(store.read('cinemaSchedule/old'), undefined);
     assert.ok(store.read('cinemaSchedule/recent'));
     assert.equal(store.read(STATE).revision, 2);

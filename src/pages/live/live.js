@@ -35,9 +35,11 @@
 
     // Fallback relay (WebRTC from the admin's tab) for viewers whose sources fail.
     const AUTO_RELAY_AFTER_MS = 45000;
+    const PREWARM_BEFORE_MS = 45000;
     const relay = { status: { active: false, sessionId: '' }, service: null, host: null, viewer: null, watching: false, video: null, sourceFailed: false };
     let mediaMountedAt = 0;
     let playbackConfirmed = false;
+    let prewarm = null;
 
     function ensureNavigation() {
         if (window.navigation && typeof window.navigation.updateActivePage === 'function') {
@@ -97,12 +99,61 @@
             channel?.[channel?.mode]?.pausedAtSec].join('|');
     }
 
+    function buildMovieFrameSrc(target, startMs) {
+        const params = new URLSearchParams({
+            movieId: String(target.movie.kinopoiskId),
+            embedded: 'true',
+            autoplay: 'true',
+            broadcastStart: String(startMs)
+        });
+        if (target.movie.mediaType === 'tv-series') {
+            params.set('mediaType', 'tv-series');
+            params.set('seasonNumber', String(target.movie.seasonNumber));
+            params.set('episodeNumber', String(target.movie.episodeNumber));
+            if (target.movie.episodeTitle) params.set('episodeTitle', target.movie.episodeTitle);
+            if (target.movie.tmdbId) params.set('tmdbId', String(target.movie.tmdbId));
+        }
+        return `../movie-details/movie-details.html?${params}`;
+    }
+
+    function clearPrewarm() {
+        if (!prewarm) return;
+        try { prewarm.host?.remove(); } catch { /* already gone */ }
+        prewarm = null;
+    }
+
+    function maybePrewarmNext(next, nowMs) {
+        if (!next || next.mode !== 'movie' || relay.watching) {
+            if (prewarm) clearPrewarm();
+            return;
+        }
+        const remainingMs = next.startedAtMs - nowMs;
+        if (!(remainingMs > 0 && remainingMs <= PREWARM_BEFORE_MS)) {
+            if (prewarm && remainingMs > PREWARM_BEFORE_MS + 5000) clearPrewarm();
+            return;
+        }
+        const key = channelKey(next);
+        if (prewarm?.key === key) return;
+        clearPrewarm();
+        const startMs = window.CinemaChannel.toLocalMs(next.startedAtMs);
+        const host = document.createElement('div');
+        host.className = 'live-prewarm';
+        host.setAttribute('aria-hidden', 'true');
+        host.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;opacity:0;visibility:hidden;pointer-events:none;z-index:-1;';
+        const frame = createFrame(buildMovieFrameSrc(next, startMs), next.title);
+        frame.className = 'live-prewarm-frame';
+        host.appendChild(frame);
+        document.body.appendChild(host);
+        prewarm = { key, frame, host, startMs };
+    }
+
     function renderStandby() {
         if (!standby || els.empty.hidden) return;
         const at = window.CinemaChannel.now();
         const next = window.CinemaChannel.nextScheduled(scheduleItems, at);
         standby.render({ channel, position: channel ? currentPosition() : null, next, nowMs: at,
             errorKeys: emptyKeys?.[0]?.startsWith('unavailable') ? emptyKeys : null });
+        maybePrewarmNext(next, at);
     }
 
     function renderProgramme() {
@@ -304,32 +355,27 @@
         setTitle(channel.title || (channel.mode === 'youtube' ? t('title') : t('movie_on_air')), movieId,
             channel.mode === 'youtube' ? channel.youtube.videoId : '');
 
-        let src;
+        let frame;
         if (channel.mode === 'youtube') {
+            clearPrewarm();
             const params = new URLSearchParams({
                 v: channel.youtube.videoId,
                 start: String(position.offsetSec),
                 live: channel.youtube.live ? '1' : '0'
             });
-            src = `youtube-player.html?${params}`;
+            frame = createFrame(`youtube-player.html?${params}`, channel.title);
+        } else if (prewarm && prewarm.key === key && prewarm.frame) {
+            frame = prewarm.frame;
+            frame.className = 'live-frame is-ready';
+            const oldHost = prewarm.host;
+            prewarm = null;
+            try { oldHost?.remove(); } catch { /* ignore */ }
         } else {
-            const params = new URLSearchParams({
-                movieId: String(channel.movie.kinopoiskId),
-                embedded: 'true',
-                autoplay: 'true',
-                broadcastStart: String(localStartMs())
-            });
-            if (channel.movie.mediaType === 'tv-series') {
-                params.set('mediaType', 'tv-series');
-                params.set('seasonNumber', String(channel.movie.seasonNumber));
-                params.set('episodeNumber', String(channel.movie.episodeNumber));
-                if (channel.movie.episodeTitle) params.set('episodeTitle', channel.movie.episodeTitle);
-                if (channel.movie.tmdbId) params.set('tmdbId', String(channel.movie.tmdbId));
-            }
-            src = `../movie-details/movie-details.html?${params}`;
+            clearPrewarm();
+            frame = createFrame(buildMovieFrameSrc(channel, localStartMs()), channel.title);
         }
 
-        els.screen.replaceChildren(createFrame(src, channel.title));
+        els.screen.replaceChildren(frame);
         els.screen.classList.toggle('live-screen--movie', channel.mode === 'movie');
         mountedKey = key;
         renderClock();
@@ -602,6 +648,17 @@
     }
 
     function renderClock() {
+        if (channel && channel.mode !== 'off') {
+            const prePos = currentPosition();
+            // Transition out of standby BEFORE rendering standby, so hitting 00:00 never
+            // flashes or gets stuck on the next intermission instead of starting the show.
+            if ((['live', 'paused'].includes(prePos.state)
+                && (!els.empty.hidden || mountedKey.startsWith('upcoming:') || mountedKey.startsWith('ended:') || !mountedKey))
+                || (prePos.state === 'ended' && els.empty.hidden)) {
+                mountMedia(true);
+                postBroadcastState();
+            }
+        }
         renderStandby();
         renderProgramme();
         if (!channel || channel.mode === 'off') return;
@@ -635,12 +692,6 @@
 
         renderRelayButtons();
         if (position.state === 'live' || position.state === 'paused') maybeAutoRelay();
-
-        // Switch screens when the broadcast starts or runs past its duration.
-        if ((position.state === 'live' && (mountedKey.startsWith('upcoming:') || mountedKey.startsWith('ended:')))
-            || (position.state === 'ended' && els.empty.hidden)) {
-            mountMedia(true);
-        }
         setText(els.subtitle, isLiveStream
             ? t('subtitle_stream')
             : isAdmin
@@ -865,6 +916,19 @@
         els.relayHost.addEventListener('click', toggleHosting);
         els.relayWatch.addEventListener('click', () => (relay.watching ? leaveRelay() : enterRelay()));
         window.addEventListener('message', event => {
+            if (event.origin === window.location.origin && prewarm?.frame && event.source === prewarm.frame.contentWindow) {
+                if (event.data?.type === 'BROADCAST_READY') {
+                    try {
+                        prewarm.frame.contentWindow.postMessage({
+                            type: 'BROADCAST_STATE',
+                            startMs: prewarm.startMs,
+                            pausedAtSec: 0,
+                            admin: isAdmin
+                        }, window.location.origin);
+                    } catch { /* prewarm frame navigating */ }
+                }
+                return;
+            }
             if (event.origin === window.location.origin && event.source === frameEl()?.contentWindow) {
                 if (event.data?.type === 'BROADCAST_READY') postBroadcastState();
                 if (event.data?.type === 'BROADCAST_PLAYING') playbackConfirmed = true;

@@ -8130,12 +8130,12 @@
     function rememberVoiceover(name) {
         const key = voiceoverMemoryKey();
         const clean = cleanVoiceoverName(name);
-        if (!key || !clean || broadcastState || hostRememberChoice?.enabled === false) return;
+        if (!key || !clean || hostRememberChoice?.enabled === false) return;
         try { localStorage.setItem(key, clean); } catch { /* The choice is not kept. */ }
     }
 
     function restoreRememberedVoiceover(exclusionContainer) {
-        if (broadcastState || currentVoiceoverOptions.length < 2) return;
+        if (currentVoiceoverOptions.length < 2) return;
         const saved = readRememberedVoiceover();
         if (!saved) return;
         const wanted = voiceoverIdentity(saved);
@@ -8150,9 +8150,9 @@
         const apply = () => {
             clearTimeout(voiceoverRestoreTimer);
             voiceoverRestoreTimer = null;
-            if (broadcastState || voiceoverRestoreAttempts.has(attempt)) return;
+            if (voiceoverRestoreAttempts.has(attempt)) return;
             // The host is still moving the frame to its episode: press the dub after that.
-            if (nativeSelectionOperation) {
+            if (nativeSelectionOperation || broadcastState?.selectionReady === false) {
                 voiceoverRestoreTimer = setTimeout(apply, 2000);
                 return;
             }

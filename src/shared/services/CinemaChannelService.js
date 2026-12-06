@@ -628,18 +628,19 @@
                 ? { type: 'delete', result: true } : null, { scan: false });
         }
 
-        /** Admin housekeeping: drops shows that finished more than a day ago. */
+        /** Admin housekeeping: drops shows that finished more than a week ago (so viewers can browse 7 days back). */
         async sweepFinished(items, nowMs = now(), manual = null) {
+            const RETENTION_MS = 7 * 24 * 3600 * 1000;
             const manualStart = Number.isFinite(manual?.startedAtMs) && manual.startedAtMs <= nowMs ? manual.startedAtMs : -Infinity;
             const heldStart = Math.min(...items.filter(item => item.startedAtMs <= nowMs && item.startedAtMs > manualStart
                 && Number.isFinite(item[item.mode]?.pausedAtSec)).map(item => item.startedAtMs));
             const stale = items.filter(item => {
                 if (item.startedAtMs >= heldStart) return false;
-                if (item.explicitEnd) return nowMs - item.endsAtMs > 24 * 3600 * 1000;
+                if (item.explicitEnd) return nowMs - item.endsAtMs > RETENTION_MS;
                 const position = computePosition(item, nowMs);
                 const ageMs = nowMs - item.startedAtMs;
-                return Number.isFinite(item.startedAtMs) && ageMs > 24 * 3600 * 1000
-                    && (position.state === 'ended' || ageMs > (SCHEDULE_FALLBACK_SEC * 1000 + 24 * 3600 * 1000));
+                return Number.isFinite(item.startedAtMs) && ageMs > RETENTION_MS
+                    && (position.state === 'ended' || ageMs > (SCHEDULE_FALLBACK_SEC * 1000 + RETENTION_MS));
             });
             // All deletions advance the same guard; serial housekeeping avoids
             // exhausting transaction retries by contending with itself.

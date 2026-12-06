@@ -20,14 +20,21 @@
             this.els.StandbyPoster.addEventListener('error', () => { this.els.StandbyPoster.hidden = true; });
         }
         text(el, value) { if (el && el.textContent !== value) el.textContent = value; }
+        gapTitleKey(seconds) {
+            if (seconds < 30 * 60) return 'standby_gap_title';
+            if (seconds < 2 * 3600) return 'standby_gap_medium_title';
+            if (seconds < 6 * 3600) return 'standby_gap_long_title';
+            return 'standby_gap_far_title';
+        }
         render({ channel, position, next, nowMs, errorKeys = null }) {
             const t = this.t, e = this.els;
             const error = Boolean(errorKeys), upcoming = !error && next;
             const ended = !error && channel?.mode !== 'off' && position?.state === 'ended';
+            const seconds = upcoming ? Math.max(0, Math.ceil((next.startedAtMs - nowMs) / 1000)) : 0;
             const time = new Date(nowMs);
             this.text(e.StandbyClock, time.toLocaleTimeString(document.documentElement.lang || 'ru', { hour12: false }));
             this.text(e.StandbyZone, Intl.DateTimeFormat().resolvedOptions().timeZone);
-            this.text(e.EmptyTitle, error ? t(errorKeys[0]) : upcoming ? t(ended ? 'standby_ended_title' : 'standby_gap_title') : t(ended ? 'ended_title' : 'standby_empty_title'));
+            this.text(e.EmptyTitle, error ? t(errorKeys[0]) : upcoming ? t(ended ? 'standby_ended_title' : this.gapTitleKey(seconds)) : t(ended ? 'ended_title' : 'standby_empty_title'));
             this.text(e.EmptyText, error ? t(errorKeys[1]) : upcoming ? t(ended ? 'standby_ended_text' : 'standby_gap_text') : t('standby_empty_text'));
             this.text(e.StandbyLabel, t(error ? 'standby_unavailable_label' : upcoming ? ended ? 'standby_ended_label' : 'standby_gap_label' : 'standby_empty_label'));
             e.StandbyCountdownWrap.hidden = !upcoming; e.StandbyNoTime.hidden = Boolean(upcoming);
@@ -36,7 +43,6 @@
             e.StandbyFullscreen.setAttribute('aria-label', t('fullscreen'));
             this.root.querySelectorAll('[data-standby-i18n]').forEach(el => this.text(el, t(el.dataset.standbyI18n)));
             if (!upcoming) return;
-            const seconds = Math.max(0, Math.ceil((next.startedAtMs - nowMs) / 1000));
             this.text(e.StandbyCountdown, window.CinemaChannel.formatClock(seconds));
             const when = new Date(next.startedAtMs);
             const clock = when.toLocaleTimeString(document.documentElement.lang || 'ru', { hour: '2-digit', minute: '2-digit', hour12: false });
