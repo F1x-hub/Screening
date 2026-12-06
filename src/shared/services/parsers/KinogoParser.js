@@ -10,7 +10,7 @@ class KinogoParser extends BaseParserService {
         'https://kinogo.film',
         'https://kinogo.is',
         'https://kinogo.my',
-        'https://kinogo.gg'
+        'https://kinogo.fm'
     ];
 
     static STORAGE_KEY = 'kinogo_active_mirror';
@@ -644,8 +644,7 @@ class KinogoParser extends BaseParserService {
         // 1. Browser DOMParser path if available
         if (typeof DOMParser !== 'undefined') {
             try {
-                const parser = new DOMParser();
-                const doc = parser.parseFromString(html, 'text/html');
+                const doc = this.parseHtmlDocument(html);
                 const cards = doc.querySelectorAll('.shortstory, .shortstory-title, .zagolovki, article, div[class*="shortstory"], div[class*="story"], .custom-poster, .kino-item');
                 parserPath = cards && cards.length > 0 ? 'dom-cards' : 'dom-links';
                 this._logSearchTrace('DOM search structure detected', { mirror, cards: cards?.length || 0 });
@@ -906,8 +905,7 @@ class KinogoParser extends BaseParserService {
         // 1. DOM scanning if DOMParser is available
         if (typeof DOMParser !== 'undefined') {
             try {
-                const parser = new DOMParser();
-                const doc = parser.parseFromString(html, 'text/html');
+                const doc = this.parseHtmlDocument(html);
 
                 // Scan all elements with data-* attributes
                 const allElements = doc.querySelectorAll('*');

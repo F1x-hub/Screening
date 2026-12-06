@@ -20,7 +20,7 @@ const path = require('path');
 // Option A: set GOOGLE_APPLICATION_CREDENTIALS env var to path of service account JSON
 // Option B: provide the path directly below
 const SERVICE_ACCOUNT_PATH = process.env.GOOGLE_APPLICATION_CREDENTIALS ||
-    path.join(__dirname, '..', 'serviceAccountKey.json');
+    path.join(__dirname, '..', '..', 'MovieListExstension-secrets', 'serviceAccountKey.json');
 
 try {
     const serviceAccount = require(SERVICE_ACCOUNT_PATH);
@@ -29,7 +29,7 @@ try {
     });
 } catch (e) {
     console.error('❌ Could not load service account credentials.');
-    console.error('   Set GOOGLE_APPLICATION_CREDENTIALS env var or put serviceAccountKey.json in project root.');
+    console.error('   Set GOOGLE_APPLICATION_CREDENTIALS env var or put serviceAccountKey.json in ../MovieListExstension-secrets/ (outside the extension folder).');
     process.exit(1);
 }
 

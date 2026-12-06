@@ -160,12 +160,12 @@
         {
           "header": "referer",
           "operation": "set",
-          "value": "https://kinogo.gg/"
+          "value": "https://kinogo.fm/"
         }
       ]
     },
     "condition": {
-      "regexFilter": "[?&]movieExtensionSite=kinogo\\.gg(&|$)",
+      "regexFilter": "[?&]movieExtensionSite=kinogo\\.fm(&|$)",
       "initiatorDomains": [
         "dgdejomdgiabgcfijcdhjefijdfiemhd"
       ],

@@ -1105,6 +1105,37 @@ class BaseParserService {
         this._embedChecks.clear();
     }
 
+    // ─── Provider Pages ────────────────────────────────────────────────
+
+    /**
+     * Removes inline event handler attributes (`onclick=`, `onerror=`, ...) from provider HTML.
+     * Chrome reports each one as a CSP violation, twice, while DOMParser reads the page, even
+     * though a parsed document never runs them; a movie page used to log hundreds of these and
+     * bury real errors. Only attributes inside tags are touched: text, other attributes and
+     * whole <script>/<style> blocks (parsers read player tokens from scripts) stay as they are.
+     * @param {string} html
+     * @returns {string}
+     */
+    static stripInlineHandlers(html) {
+        if (typeof html !== 'string' || !/\son[a-z]/i.test(html)) return html;
+        return html.replace(
+            /<(script|style)\b[\s\S]*?<\/\1\s*>|<[a-z](?:[^>"']|"[^"]*"|'[^']*')*>/gi,
+            (tag, rawBlock) => (rawBlock ? tag : tag.replace(
+                /(\s+)([^\s=>/"']+)(\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?/g,
+                (attribute, space, name) => (/^on/i.test(name) ? '' : attribute)
+            ))
+        );
+    }
+
+    /**
+     * Parses a provider page into an inert Document without its inline handlers.
+     * @param {string} html
+     * @returns {Document}
+     */
+    parseHtmlDocument(html) {
+        return new DOMParser().parseFromString(BaseParserService.stripInlineHandlers(html), 'text/html');
+    }
+
     // ─── Markup Helpers (for custom renderers) ────────────────────────
 
     /**

@@ -51,7 +51,9 @@ node scripts/generate-update-signing-key.js
 ```
 
 The script updates the public verification key embedded in the Native Host and
-creates `update-signing-private.pem`. Copy the private key into the GitHub Actions
+writes `update-signing-private.pem` to `../MovieListExstension-secrets/`, outside the
+repository: Chrome loads the unpacked extension from the repository root, so a key there
+would ship inside the extension. Copy the private key into the GitHub Actions
 secret `UPDATE_SIGNING_PRIVATE_KEY`; never commit the private file.
 
 To publish a version:

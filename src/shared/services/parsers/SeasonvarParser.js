@@ -78,7 +78,7 @@ class SeasonvarParser extends (typeof BaseParserService !== 'undefined' ? BasePa
      * @private
      */
     _toParsedPage(entry) {
-        return { url: entry.url, html: entry.html, doc: new DOMParser().parseFromString(entry.html, 'text/html') };
+        return { url: entry.url, html: entry.html, doc: this.parseHtmlDocument(entry.html) };
     }
 
     getCachedDiscoveryValue(cache, key) {
@@ -962,8 +962,7 @@ class SeasonvarParser extends (typeof BaseParserService !== 'undefined' ? BasePa
      * Parse search results HTML
      */
     parseSearchResults(html) {
-        const parser = new DOMParser();
-        const doc = parser.parseFromString(html, 'text/html');
+        const doc = this.parseHtmlDocument(html);
         const results = [];
 
         const items = doc.querySelectorAll('.pgs-search-wrap');

@@ -593,7 +593,7 @@ except a whitelist; `android-tv/AGENTS.md` and this file stay untracked until
 `!android-tv/**/*.md` is added or they are added with `git add -f`. Owner: coordinator.
 
 **X4. Secrets copied into the app** (L/H). `serviceAccountKey.json` and
-`update-signing-private.pem` sit in the repository root; a session looking for "the
+`update-signing-private.pem` sit in `../MovieListExstension-secrets/`; a session looking for "the
 Firebase config" may copy one into `android-tv/`. A release keystore must not be
 committed either. Mitigation: `android-tv/.gitignore` adds `*.jks`, `*.keystore`,
 `*.pem`, `serviceAccountKey*.json`, `google-services.json`; acceptance runs

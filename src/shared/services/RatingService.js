@@ -128,6 +128,28 @@ class RatingService {
      * so deleting it only replaced the instant first screen with a full loader.
      * Removing one known key also avoids reading all of chrome.storage.local.
      */
+    /**
+     * The popup's ratings cache service, or null on a page that does not load
+     * RatingsCacheService.js (most pages, the movie page among them, rate titles without it).
+     */
+    getLoadedRatingsCacheService() {
+        if (typeof RatingsCacheService !== 'function' || typeof window === 'undefined') return null;
+        return window.firebaseManager?.getRatingsCacheService?.() || null;
+    }
+
+    /**
+     * Removes the popup's ratings cache keys when its service is not loaded. Same keys as
+     * RatingsCacheService.clearCache and clearRatingTextCache: every `recent_ratings_*`
+     * snapshot, plus the average-ratings cache unless `keepAverages`.
+     */
+    async clearRatingsCacheStorage({ keepAverages = false } = {}) {
+        if (typeof chrome === 'undefined' || !chrome.storage?.local) return;
+        const allStorage = await chrome.storage.local.get(null);
+        const keys = Object.keys(allStorage).filter(key => key.startsWith('recent_ratings_'));
+        if (!keepAverages) keys.push('average_ratings_cache', 'average_ratings_timestamp');
+        if (keys.length > 0) await chrome.storage.local.remove(keys);
+    }
+
     async invalidateRatingsCache(userId = null) {
         try {
             if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
@@ -317,11 +339,9 @@ class RatingService {
 
             // Invalidate ratings cache when a new rating is added/updated
             try {
-                const ratingsCacheService = window.firebaseManager?.getRatingsCacheService();
-                if (ratingsCacheService) {
-                    await ratingsCacheService.clearCache();
-                    console.log('Ratings cache cleared after rating update');
-                }
+                const ratingsCacheService = this.getLoadedRatingsCacheService();
+                if (ratingsCacheService) await ratingsCacheService.clearCache();
+                else await this.clearRatingsCacheStorage();
             } catch (cacheError) {
                 console.warn('Failed to clear ratings cache after rating update:', cacheError.message);
             }
@@ -462,13 +482,13 @@ class RatingService {
 
     async invalidateRatingTextCaches(userId = null, ratingId = null) {
         try {
-            const ratingsCacheService = typeof window !== 'undefined'
-                ? window.firebaseManager?.getRatingsCacheService?.()
-                : null;
+            const ratingsCacheService = this.getLoadedRatingsCacheService();
             if (ratingsCacheService?.clearRatingTextCache) {
                 await ratingsCacheService.clearRatingTextCache(userId, ratingId);
             } else if (ratingsCacheService?.clearCache) {
                 await ratingsCacheService.clearCache(userId);
+            } else {
+                await this.clearRatingsCacheStorage({ keepAverages: true });
             }
             await this.invalidateRatingsCache(userId);
         } catch (error) {

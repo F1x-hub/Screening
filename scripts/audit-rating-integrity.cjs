@@ -33,7 +33,7 @@ function parseArgs(argv) {
 function initializeAdmin() {
   if (getApps().length > 0) return;
   const credentialsPath = process.env.GOOGLE_APPLICATION_CREDENTIALS
-    || path.join(__dirname, '..', 'serviceAccountKey.json');
+    || path.join(__dirname, '..', '..', 'MovieListExstension-secrets', 'serviceAccountKey.json');
   if (!fs.existsSync(credentialsPath)) {
     throw new Error(
       `Firebase credentials not found at ${credentialsPath}. `

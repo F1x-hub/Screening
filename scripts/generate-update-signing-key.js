@@ -4,7 +4,10 @@ const crypto = require('crypto');
 
 const root = path.join(__dirname, '..');
 const programPath = path.join(root, 'native-host', 'Updater', 'Program.cs');
-const privatePath = path.join(root, 'update-signing-private.pem');
+// Outside the repository: Chrome loads the unpacked extension from its root, so a key
+// there would ship inside the extension.
+const privatePath = path.join(root, '..', 'MovieListExstension-secrets', 'update-signing-private.pem');
+fs.mkdirSync(path.dirname(privatePath), { recursive: true });
 const source = fs.readFileSync(programPath, 'utf8');
 const keyPair = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
 const publicKey = keyPair.publicKey.export({ type: 'spki', format: 'pem' }).toString();

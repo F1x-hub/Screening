@@ -205,8 +205,7 @@ class ExFsParser extends BaseParserService {
      * @returns {{ matches: Array<Object>, hasNextPage: boolean }}
      */
     parseSearchPage(html, targetTitle) {
-        const parser = new DOMParser();
-        const doc = parser.parseFromString(html, 'text/html');
+        const doc = this.parseHtmlDocument(html);
 
         const contentArea = doc.querySelector('#dle-content') || doc.body;
         const matches = [];
@@ -323,8 +322,7 @@ class ExFsParser extends BaseParserService {
      * Parse movie page HTML to extract video players
      */
     parseMoviePage(html) {
-        const parser = new DOMParser();
-        const doc = parser.parseFromString(html, 'text/html');
+        const doc = this.parseHtmlDocument(html);
         const players = [];
 
         const tabContent = doc.querySelector('.tab-content');
@@ -420,8 +418,7 @@ class ExFsParser extends BaseParserService {
      * Extract metadata from movie page HTML
      */
     extractMovieDetails(html, url) {
-        const parser = new DOMParser();
-        const doc = parser.parseFromString(html, 'text/html');
+        const doc = this.parseHtmlDocument(html);
         
         const movie = {
             kinopoiskId: null,

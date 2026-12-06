@@ -755,6 +755,10 @@ checklist; `npm run test:visual-design` enforces much of it.
 
 ### Sources and lifecycle
 
+- Parse provider pages with `this.parseHtmlDocument(html)` (`BaseParserService`), not a bare
+  `DOMParser`: it drops `on*=` attributes first. Chrome logs every inline handler as two CSP
+  violations while DOMParser reads a page (nothing runs), and KinoGo, Ex-FS and Seasonvar pages
+  filled the extension's error list with hundreds of them per movie page.
 - Never rewrite the `User-Agent` of provider or CDN requests. Alloha's stream CDN
   (`userplay.live`, `play-revers.live`, `reserve-stream.com`, links from
   `<frame host>/bnsi/movies/<id>`, also behind KinoGo's and Ex-FS's Allplay frames) does not
@@ -1342,6 +1346,10 @@ checklist; `npm run test:visual-design` enforces much of it.
   `#feedContent`; cache reads use `throwOnError` so an outage is not an empty feed, and
   `RatingsCacheService` results marked `isSuperseded` are ignored. At most two automatic page
   loads happen in a row until the user scrolls, and failed pagination waits for a retry.
+- `RatingsCacheService.js` loads only on a few pages (popup, home, ratings, profile, settings,
+  admin); `getRatingsCacheService()` throws elsewhere. `RatingService` rates titles on every page,
+  so it checks `getLoadedRatingsCacheService()` and otherwise clears the same `recent_ratings_*`
+  and average-ratings keys itself (`clearRatingsCacheStorage`); keep the two key lists in step.
 - Admin reports: a `reports` document is written by any visitor, guests included. Escape every
   field, show its picture only from `https`, link its page only for `chrome-extension:` or
   `https:`. `firebaseManager.deleteReport` deletes a Storage file only at
@@ -1581,6 +1589,9 @@ checklist; `npm run test:visual-design` enforces much of it.
   It never accepts shell commands or arbitrary paths from the extension; setup and apply take
   named locks, and older Setup binaries cannot downgrade it. `MovieListUpdater.csproj` `<Version>`
   is the only updater version source, and signed feeds keep the 1.1.4 `minUpdaterVersion` floor.
+- Secrets (`update-signing-private.pem`, `serviceAccountKey.json`) live in the sibling folder
+  `../MovieListExstension-secrets/`, never in the repository root: Chrome loads the unpacked
+  extension from the root, so any file there ships inside the extension and its pages can read it.
 - `UpdateService` owns update state in the extension. Manual updates ask for confirmation when
   playback is detected, and automatic ones wait for a safe moment. Only extension-owned playback
   counts (extension pages via `UPDATE_QUERY_PLAYBACK`, the offscreen radio); never scan ordinary

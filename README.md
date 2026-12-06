@@ -481,6 +481,22 @@ keeps npm-compatible three-component semver metadata.
 
 ### Fixes
 
+- Movie page console and the extension's error list no longer fill with hundreds of
+  "Executing inline event handler violates the following Content Security Policy" lines: the
+  KinoGo, Ex-FS and Seasonvar parsers drop `onclick=`-style attributes from provider pages
+  before `DOMParser` reads them (`BaseParserService.parseHtmlDocument`). Those handlers never
+  ran; Chrome only reported them, burying real errors.
+- Rating a title on a page without `RatingsCacheService.js` (the movie page, search, catalog,
+  «Кинозал» and others) now clears the popup's ratings cache instead of failing with
+  "RatingsCacheService class not found", so the popup no longer shows the old score for up to
+  24 hours; review edits there clear it too.
+- KinoGo: the dead `kinogo.gg` mirror, which redirects to `kinogo.fm` (blocked by CORS) or
+  answers 403, is replaced with `kinogo.fm` in the mirror list, host permissions and the embed
+  referer rule.
+- The update-signing private key and the Firebase service-account key moved out of the
+  repository root to `../MovieListExstension-secrets/`: Chrome loads the unpacked extension from
+  the root, so both files were shipped inside it. The key generator and the admin scripts now use
+  that folder.
 - «Кинозал» episode list: seasons sit on their own row under the series' name, in one line that
   scrolls sideways (arrow buttons at an end with more seasons, the mouse wheel too) with fading
   edges and the chosen season centred, instead of wrapping into ragged rows beside a truncated
