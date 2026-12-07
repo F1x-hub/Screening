@@ -211,11 +211,17 @@ class MovieDetailsPlayerHostMethods {
                 const parserId = this.activePlayerId;
                 const isActiveSource = url === this.currentVideoUrl || !!parserId;
                 if ((state === 'error' || state === 'unavailable') && isActiveSource) {
-                    if (parserId === 'kinogo' && event.data.reason === 'provider-content-not-found') {
-                        const recoveryScheduled = this.retryKinogoAfterContentError(url);
+                    const rawReason = event.data.reason;
+                    const httpStatus = Number.isInteger(event.data.status) && event.data.status >= 400 && event.data.status < 600
+                        ? event.data.status : null;
+                    if (rawReason === 'cdn-forbidden' || (rawReason === 'provider-http-error' && (!httpStatus || httpStatus >= 500))) {
+                        window.BaseParserService?.noteFailedEmbedHost?.(url);
+                    }
+                    if (parserId === 'kinogo' && ['provider-content-not-found', 'provider-http-error', 'provider-empty-page', 'cdn-forbidden'].includes(rawReason)) {
+                        const recoveryScheduled = this.retryKinogoAfterContentError(url, { reason: rawReason });
                         if (recoveryScheduled) return;
                         console.warn('[KinogoSearchTrace] fresh provider retry exhausted', {
-                            reason: event.data.reason,
+                            reason: rawReason,
                             providerId: parserId,
                             iframeUrl: url || null,
                             activePlayerId: this.activePlayerId,
@@ -228,15 +234,22 @@ class MovieDetailsPlayerHostMethods {
                     const movieId = String(this.selectedMovie?.kinopoiskId || '');
                     this.invalidateSourceCache(movieId);
                     // Only reasons the page knows travel on; a frame's text never does.
-                    const reason = ['region-blocked', 'provider-empty-page', 'provider-content-not-found', 'cdn-forbidden'].includes(event.data.reason)
-                        ? event.data.reason : undefined;
+                    const reason = ['region-blocked', 'provider-empty-page', 'provider-content-not-found', 'cdn-forbidden', 'provider-http-error'].includes(rawReason)
+                        ? rawReason : undefined;
                     const regionMessage = 'Этот источник не работает в вашем регионе.';
                     const cdnForbiddenMessage = 'Сервер источника отклонил загрузку видео. Попробуйте другой источник.';
+                    const httpErrorMessage = httpStatus
+                        ? `Сервер источника временно недоступен (${httpStatus}). Попробуйте другой источник.`
+                        : 'Сервер источника временно недоступен. Попробуйте другой источник.';
                     const stateMessage = reason === 'region-blocked'
                         ? window.PlayerLocale?.t?.('source_region_blocked', {}, regionMessage) || regionMessage
                         : reason === 'cdn-forbidden'
                             ? window.PlayerLocale?.t?.('source_cdn_forbidden', {}, cdnForbiddenMessage) || cdnForbiddenMessage
-                            : undefined;
+                            : reason === 'provider-http-error'
+                                ? (httpStatus
+                                    ? window.PlayerLocale?.t?.('source_http_error_status', { status: httpStatus }, httpErrorMessage) || httpErrorMessage
+                                    : window.PlayerLocale?.t?.('source_http_error', {}, httpErrorMessage) || httpErrorMessage)
+                                : undefined;
                     this.setPlayerSourceState(state, {
                         reason,
                         message: stateMessage,

@@ -777,11 +777,20 @@ checklist; `npm run test:visual-design` enforces much of it.
   failure; that is the whole answer to a refusal. `provider-ad-guard.js`
   (`watchAllplaySeekRecovery`) also nudges `hls.startLoad` at 4 s and `hls.recoverMediaError()`
   at 9 s when an Allplay video stalls after a seek. `BaseParserService.renderPlayer` and
-  `PlayerSources.getSourceProbeJob` skip known-failed `.ws` balancer embeds when a healthy
-  embed exists (`BalancerDomains.isKnownFailedUrl`). To find the cause of a 403, vary one
-  thing at a time on one fresh manifest address fetched from Node (`User-Agent`, `Origin`),
-  including strings never used before, and keep it to a few requests: two «fixes» were built
-  on a single passing string.
+  `PlayerSources.getSourceProbeJob` skip known-failed `.ws` balancer embeds
+  (`BalancerDomains.isKnownFailedUrl`) and session-failed embed hosts
+  (`BaseParserService.noteFailedEmbedHost` / `isEmbedHostFailed`, 3 min TTL, set on Alloha `5xx`,
+  in-frame `provider-http-error` `5xx`, and `cdn-forbidden`, cleared by `restartWatchSearch()`).
+  `player-cleaner` detects static HTTP `5xx` gateway errors (`500`/`502`/`503`/`504`/`520`–`526`)
+  and `404`/`410`/`422` stubs (leaving challenge pages and mounted videos alone) and posts
+  `PLAYER_SOURCE_STATE (reason: provider-http-error)` at 750 ms / 1800 ms so `WatchEntryPage` fails
+  over immediately and `PlayerSources.silenceDeadPlayerFrame` removes the dead iframe.
+  `KinogoParser` demotes mirrors whose embeds fail (`demoteMirror`, 10 min session cooldown) and
+  proactively switches from a mirror whose embeds are all unhealthy to an independent mirror
+  (`kinogo.film` → `cinemar.cc`); test: `tests/playerHttpErrorAndSpof.test.cjs`. To find the cause
+  of a 403, vary one thing at a time on one fresh manifest address fetched from Node (`User-Agent`,
+  `Origin`), including strings never used before, and keep it to a few requests: two «fixes» were
+  built on a single passing string.
 - `getPlayerType()` is a preference, not a filter. Sources stay in `WatchSourcePolicy` order, deduplicated
   by URL, with shared in-flight discovery. `getVideoSources()` accepts absolute HTTP(S) URLs only;
   title resolution happens earlier, in `parser.search()`.

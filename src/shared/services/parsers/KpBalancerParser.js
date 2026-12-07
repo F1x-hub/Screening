@@ -297,6 +297,7 @@ class KpBalancerParser extends BaseParserService {
                 return embed.href;
             }
             try { await response.body?.cancel?.(); } catch { /* ignore */ }
+            if (response.status >= 500) BaseParserService.noteFailedEmbedHost(probe.href);
             if (response.status !== 404 && response.status !== 410) throw new Error(`${this.name} answered ${response.status}`);
             // No such title, or a token the balancer no longer takes: the two look the same.
             if (attempt === 0 && await KpBalancerAccess.ask(id)) continue;

@@ -1004,10 +1004,12 @@ class MovieDetailsPlayerSourcesMethods {
                 return { height: best, label: '' };
             };
         }
-        // Match BaseParserService.renderPlayer: skip known-failed balancer embeds so KinoGo
-        // probes its healthy Allplay mirror when a retired .ws frame comes first, while still
-        // leaving a healthy Collaps frame unprobed.
-        const isKnownFailed = url => Boolean(window.BalancerDomains?.isKnownFailedUrl?.(url));
+        // Match BaseParserService.renderPlayer: skip known-failed balancer embeds and
+        // recently-failed hosts so KinoGo probes its healthy mirror when a broken frame comes first.
+        const isKnownFailed = url => Boolean(
+            window.BalancerDomains?.isKnownFailedUrl?.(url)
+            || window.BaseParserService?.isEmbedHostFailed?.(url)
+        );
         const primaryIframe = sources.find(s => s?.type === 'iframe' && s.url && !isKnownFailed(s.url))
             || sources[0];
         let page = null;
@@ -1181,7 +1183,7 @@ class MovieDetailsPlayerSourcesMethods {
                 if (this.sourceSwitchRequestId !== requestId || this.watchRunSummaryRequestId === requestId) return;
             }
         }
-        if (['error', 'unavailable'].includes(state) && options.reason === 'cdn-forbidden') {
+        if (['error', 'unavailable'].includes(state) && ['cdn-forbidden', 'provider-http-error'].includes(options.reason)) {
             this.silenceDeadPlayerFrame?.();
         }
         lifecycle.setState(this.elements.videoContainer, state, options);
@@ -1227,7 +1229,7 @@ class MovieDetailsPlayerSourcesMethods {
         };
     }
 
-    retryKinogoAfterContentError(failedUrl = null) {
+    retryKinogoAfterContentError(failedUrl = null, { reason = 'provider-content-not-found' } = {}) {
         const movieId = String(this.selectedMovie?.kinopoiskId || '');
         const selection = this.playbackController?.getSelection?.() || {};
         const recoveryKey = [
@@ -1236,6 +1238,7 @@ class MovieDetailsPlayerSourcesMethods {
             selection.episodeNumber ?? 'na'
         ].join(':');
         const recovery = this.kinogoContentRecovery;
+        const maxAttempts = reason === 'provider-content-not-found' ? 1 : 2;
 
         if (!recovery || !movieId) return false;
         if (recovery.key !== recoveryKey) {
@@ -1243,16 +1246,27 @@ class MovieDetailsPlayerSourcesMethods {
             recovery.attempts = 0;
             recovery.inFlight = null;
         }
-        if (recovery.inFlight || recovery.attempts >= 1) return false;
+        if (recovery.inFlight || recovery.attempts >= maxAttempts) return false;
+
+        const kinogoParser = this.parserRegistry?.get?.('kinogo');
+        if (kinogoParser?.demoteMirror && reason !== 'provider-content-not-found') {
+            const matchedSource = (this.currentSources || []).find(source =>
+                source?.parserId === 'kinogo' && source?.mirror
+                && (!failedUrl || source.url === failedUrl || failedUrl.startsWith(source.url.split('?')[0]))
+            );
+            const failedMirror = matchedSource?.mirror || kinogoParser._activeMirror || null;
+            if (failedMirror) kinogoParser.demoteMirror(failedMirror);
+        }
 
         recovery.attempts += 1;
-        console.warn('[KinogoSearchTrace] provider content 404; refreshing embed token', {
+        console.warn('[KinogoSearchTrace] provider frame error; refreshing on alternate mirror', {
             movieId,
+            reason,
             seasonNumber: selection.seasonNumber ?? null,
             episodeNumber: selection.episodeNumber ?? null,
             failedUrl: failedUrl || null,
             attempt: recovery.attempts,
-            maxAttempts: 1
+            maxAttempts
         });
 
         recovery.inFlight = this.forceResearchSources('parser:kinogo', 'kinogo')
@@ -1493,12 +1507,24 @@ class MovieDetailsPlayerSourcesMethods {
                 && selection?.seasonNumber != null;
 
             const usesBaseRenderer = parser.renderPlayer === BaseParserService.prototype.renderPlayer;
-            const reusableSources = usesBaseRenderer && !forceRefresh && !requiresSeasonSpecificSearch
+            let reusableSources = usesBaseRenderer && !forceRefresh && !requiresSeasonSpecificSearch
                 ? (this.currentSources || []).filter(source => {
                     if (source.parserId !== parserId || !source.url) return false;
                     return true;
                 })
                 : [];
+            // If every preloaded embed for this provider is now on a known-failed balancer
+            // or a host that just failed in this session (e.g. stravers.live 502 from Alloha),
+            // bypass the stale preloaded embeds so KinoGo can pick an independent mirror immediately.
+            if (reusableSources.length > 0 && window.BaseParserService?.isUnhealthyEmbedUrl
+                && reusableSources.every(source => window.BaseParserService.isUnhealthyEmbedUrl(source.url))) {
+                if (parserId === 'kinogo' && typeof parser.demoteMirror === 'function') {
+                    const staleMirrors = [...new Set(reusableSources.map(source => source.mirror).filter(Boolean))];
+                    staleMirrors.forEach(mirror => parser.demoteMirror(mirror));
+                }
+                parser.clearCache?.();
+                reusableSources = [];
+            }
             const reusedDiscoveredSources = reusableSources.length > 0;
             let searchResult = null;
             let sources = reusableSources;
@@ -1627,7 +1653,7 @@ class MovieDetailsPlayerSourcesMethods {
                         })}`);
                     }
                     sources = await parser.cachedVideoSources(
-                        searchResult?.videoId ? searchResult : { url: effectiveSeasonUrl },
+                        searchResult?.videoId ? searchResult : { ...(searchResult || {}), url: effectiveSeasonUrl },
                         { forceRefresh: forceFreshSeasonSource }
                     );
                 }

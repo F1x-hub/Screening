@@ -108,8 +108,12 @@ class BaseParserService {
         const preferred = compatibleSources.filter(candidate =>
             this.getSourcePlayerType(candidate) === preferredPlayerType
         );
-        const source = preferred.find(candidate => !BalancerDomains.isKnownFailedUrl(candidate.url))
+        const isHealthy = candidate => !BalancerDomains.isKnownFailedUrl(candidate.url)
+            && !BaseParserService.isEmbedHostFailed(candidate.url);
+        const source = preferred.find(isHealthy)
+            || preferred.find(candidate => !BalancerDomains.isKnownFailedUrl(candidate.url))
             || preferred[0]
+            || compatibleSources.find(isHealthy)
             || compatibleSources.find(candidate => !BalancerDomains.isKnownFailedUrl(candidate.url))
             || compatibleSources[0];
         if (!source) {
@@ -1195,7 +1199,71 @@ class BaseParserService {
     static isKnownFailedBalancerUrl(sourceUrl) {
         return BalancerDomains.isKnownFailedUrl(sourceUrl);
     }
+
+    /**
+     * Registrable host key for embed failover tracking (e.g. `rarity-as.stravers.live` -> `stravers.live`),
+     * so a 502 outage on one subdomain lets other providers avoid the same failing backend.
+     * @param {string} sourceUrl
+     * @returns {string|null}
+     */
+    static embedHostKey(sourceUrl) {
+        if (typeof sourceUrl !== 'string' || !sourceUrl) return null;
+        try {
+            const parsed = new URL(sourceUrl, 'https://relative.invalid');
+            if (parsed.hostname === 'relative.invalid') return null;
+            const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+            const parts = host.split('.').filter(Boolean);
+            if (parts.length < 2) return null;
+            return parts.slice(-2).join('.');
+        } catch {
+            return null;
+        }
+    }
+
+    /**
+     * Marks an embed host as temporarily failing (5xx outage, 403 CDN loop) in this page
+     * session so subsequent mounts prefer independent hosts/mirrors while the outage lasts.
+     * @param {string} sourceUrl
+     * @param {{ttlMs?: number}} [options]
+     * @returns {boolean}
+     */
+    static noteFailedEmbedHost(sourceUrl, { ttlMs = FAILED_EMBED_HOST_TTL_MS } = {}) {
+        const key = this.embedHostKey(sourceUrl);
+        if (!key) return false;
+        const duration = Number.isFinite(ttlMs) && ttlMs > 0 ? ttlMs : FAILED_EMBED_HOST_TTL_MS;
+        if (FAILED_EMBED_HOSTS.size >= FAILED_EMBED_HOST_LIMIT && !FAILED_EMBED_HOSTS.has(key)) {
+            FAILED_EMBED_HOSTS.delete(FAILED_EMBED_HOSTS.keys().next().value);
+        }
+        FAILED_EMBED_HOSTS.set(key, Date.now() + duration);
+        return true;
+    }
+
+    /** @param {string} sourceUrl */
+    static isEmbedHostFailed(sourceUrl) {
+        const key = this.embedHostKey(sourceUrl);
+        if (!key) return false;
+        const expiresAt = FAILED_EMBED_HOSTS.get(key);
+        if (!expiresAt) return false;
+        if (Date.now() >= expiresAt) {
+            FAILED_EMBED_HOSTS.delete(key);
+            return false;
+        }
+        return true;
+    }
+
+    static clearFailedEmbedHosts() {
+        FAILED_EMBED_HOSTS.clear();
+    }
+
+    /** @param {string} sourceUrl */
+    static isUnhealthyEmbedUrl(sourceUrl) {
+        return this.isKnownFailedBalancerUrl(sourceUrl) || this.isEmbedHostFailed(sourceUrl);
+    }
 }
+
+const FAILED_EMBED_HOST_TTL_MS = 3 * 60 * 1000;
+const FAILED_EMBED_HOST_LIMIT = 50;
+const FAILED_EMBED_HOSTS = new Map();
 
 const PARSER_DEBUG_STORAGE_KEY = 'movieExtension.debugParsers';
 

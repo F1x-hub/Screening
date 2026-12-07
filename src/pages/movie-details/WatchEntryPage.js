@@ -633,7 +633,11 @@
             const movieId = String(this.selectedMovie?.kinopoiskId ?? '');
             if (!movieId) return false;
             this.watchFailedSources?.delete(movieId);
-            this.parserRegistry?.getAll?.().forEach(parser => parser.clearCache?.());
+            global.BaseParserService?.clearFailedEmbedHosts?.();
+            this.parserRegistry?.getAll?.().forEach(parser => {
+                parser.clearCache?.();
+                parser.resetDemotedMirrors?.();
+            });
             this.invalidateSourceCache?.(movieId);
             this.currentSources = [];
             this.sourceProbePromise = null;

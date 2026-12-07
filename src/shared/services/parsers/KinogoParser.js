@@ -47,6 +47,8 @@ class KinogoParser extends BaseParserService {
         this.mirrorFallbackGraceMs = options.mirrorFallbackGraceMs ?? 2500;
 
         this._activeMirror = this.baseUrl;
+        /** @private @type {Map<string, number>} Mirrors whose embeds failed recently in this session. */
+        this._demotedMirrors = new Map();
         /** @private @type {Promise<void>} Resolves once the saved mirror is read. */
         this._activeMirrorReady = this._loadActiveMirrorFromStorage();
     }
@@ -117,14 +119,79 @@ class KinogoParser extends BaseParserService {
         }
     }
 
+    /** @private */
+    _originOf(mirrorOrUrl) {
+        if (!mirrorOrUrl) return null;
+        try {
+            const parsed = new URL(String(mirrorOrUrl));
+            return `${parsed.protocol}//${parsed.host}`.toLowerCase();
+        } catch {
+            return String(mirrorOrUrl).replace(/\/+$/, '').toLowerCase() || null;
+        }
+    }
+
+    /**
+     * Temporarily move a mirror whose embed failed (5xx, 404, 403 CDN loop) to the back
+     * of the pool so failover switches to an independent mirror (e.g. kinogo.film / cinemar.cc).
+     * @param {string} mirrorOrUrl
+     * @param {{ttlMs?: number}} [options]
+     * @returns {boolean}
+     */
+    demoteMirror(mirrorOrUrl, { ttlMs = 10 * 60 * 1000 } = {}) {
+        const origin = this._originOf(mirrorOrUrl);
+        if (!origin) return false;
+        const duration = Number.isFinite(ttlMs) && ttlMs > 0 ? ttlMs : 10 * 60 * 1000;
+        this._demotedMirrors.set(origin, Date.now() + duration);
+        if (this._originOf(this._activeMirror) === origin) {
+            const nextHealthy = this.mirrors
+                .map(m => String(m || '').replace(/\/+$/, ''))
+                .find(m => m && !this.isMirrorDemoted(m));
+            if (nextHealthy) {
+                this._mirrorChosenThisSession = true;
+                this._activeMirror = nextHealthy;
+                this.baseUrl = nextHealthy;
+            }
+            if (typeof chrome !== 'undefined' && chrome?.storage?.local?.remove) {
+                try {
+                    const rm = chrome.storage.local.remove([KinogoParser.STORAGE_KEY, KinogoParser.STORAGE_TIME_KEY]);
+                    rm?.catch?.(() => {});
+                } catch { /* ignore */ }
+            }
+        }
+        return true;
+    }
+
+    isMirrorDemoted(mirrorOrUrl) {
+        const origin = this._originOf(mirrorOrUrl);
+        if (!origin) return false;
+        const expiresAt = this._demotedMirrors.get(origin);
+        if (!expiresAt) return false;
+        if (Date.now() >= expiresAt) {
+            this._demotedMirrors.delete(origin);
+            return false;
+        }
+        return true;
+    }
+
+    resetDemotedMirrors() {
+        this._demotedMirrors.clear();
+    }
+
     /**
      * Get a prioritized mirror list. KinoGo's current series pages on kinogo.my
      * expose the native season/episode picker; keep every other mirror as fallback.
+     * Demoted mirrors stay at the end unless explicitly excluded.
      * @param {Object} [options]
      * @param {string|null} [options.mediaType]
+     * @param {Array<string>} [options.excludeMirrors]
      * @returns {Array<string>}
      */
-    getMirrors({ mediaType = null } = {}) {
+    getMirrors({ mediaType = null, excludeMirrors = [] } = {}) {
+        const excluded = new Set(
+            (Array.isArray(excludeMirrors) ? excludeMirrors : [])
+                .map(mirror => this._originOf(mirror))
+                .filter(Boolean)
+        );
         const active = this._activeMirror || this.baseUrl;
         const normalizedActive = String(active || '').replace(/\/+$/, '');
         const normalizedMirrors = this.mirrors
@@ -133,12 +200,14 @@ class KinogoParser extends BaseParserService {
         const preferred = this.isSeriesMediaType(mediaType)
             ? normalizedMirrors.filter(mirror => mirror === 'https://kinogo.my')
             : [];
-        const ordered = [
+        const unique = [...new Set([
             ...preferred,
             normalizedActive,
             ...normalizedMirrors
-        ];
-        return [...new Set(ordered)].filter(Boolean);
+        ])].filter(mirror => mirror && !excluded.has(this._originOf(mirror)));
+        const healthy = unique.filter(mirror => !this.isMirrorDemoted(mirror));
+        const demoted = unique.filter(mirror => this.isMirrorDemoted(mirror));
+        return [...healthy, ...demoted];
     }
 
     _logSearchTrace(message, details = {}) {
@@ -297,7 +366,9 @@ class KinogoParser extends BaseParserService {
             mirrors: this.getMirrors({ mediaType })
         });
         this.debugLog(`[DEBUG KinogoParser] search() called. title: "${title}", year: ${targetYear}, mediaType: ${mediaType || 'unknown'}`);
-        const mirrors = this.getMirrors({ mediaType });
+        const excludeMirrors = Array.isArray(options?.excludeMirrors) ? options.excludeMirrors : [];
+        const mirrors = this.getMirrors({ mediaType, excludeMirrors });
+        if (mirrors.length === 0) return null;
 
         const { value: result, mirror: matchedMirror, lastError, failures } = await this._raceMirrors(mirrors, async (mirror, signal) => {
             try {
@@ -328,6 +399,7 @@ class KinogoParser extends BaseParserService {
             this._saveActiveMirror(matchedMirror);
             result.parserId = this.id;
             result.source = this.id;
+            result.mirror = matchedMirror;
             this._logSearchTrace('final result selected', {
                 mirror: matchedMirror,
                 title: result.title,
@@ -459,9 +531,7 @@ class KinogoParser extends BaseParserService {
         if (rawUrl.startsWith('http://') || rawUrl.startsWith('https://')) {
             const originMatch = rawUrl.match(/^(https?:\/\/[^/]+)/i);
             if (originMatch) {
-                if (!this._activeMirror) {
-                    initialMirror = originMatch[1];
-                }
+                initialMirror = originMatch[1];
                 pathname = rawUrl.substring(originMatch[1].length);
             }
         }
@@ -516,6 +586,14 @@ class KinogoParser extends BaseParserService {
         });
 
         if (sources) {
+            const hasHealthyEmbed = list => list.some(source => !BaseParserService.isUnhealthyEmbedUrl(source?.url));
+            if (!hasHealthyEmbed(sources) && typeof searchResult === 'object' && searchResult?.title && !searchResult._alternateMirrorAttempt) {
+                const failedOrigin = this._originOf(matchedMirror || initialMirror);
+                const altSources = await this._findAlternateMirrorSources(searchResult, failedOrigin);
+                if (altSources && altSources.length > 0 && hasHealthyEmbed(altSources)) {
+                    return altSources;
+                }
+            }
             this._saveActiveMirror(matchedMirror);
             return sources;
         }
@@ -523,6 +601,26 @@ class KinogoParser extends BaseParserService {
             console.error(`[${this.name}] getVideoSources error across all mirrors:`, lastError);
         }
         return [];
+    }
+
+    /**
+     * When every embed on the matched mirror points to a dead Collaps domain or a
+     * recently-failed host (e.g. stravers.live 502), look for the same title on an
+     * independent mirror (such as kinogo.film / cinemar.cc) before mounting a broken frame.
+     * @private
+     */
+    async _findAlternateMirrorSources(searchResult, failedMirror) {
+        try {
+            const altResult = await this.search(searchResult.title, searchResult.year || null, {
+                mediaType: searchResult.type || null,
+                excludeMirrors: failedMirror ? [failedMirror] : []
+            });
+            if (!altResult?.url) return null;
+            return await this.getVideoSources({ ...altResult, _alternateMirrorAttempt: true });
+        } catch (error) {
+            console.warn('[KinogoParser] Alternate mirror search failed:', error?.message || error);
+            return null;
+        }
     }
 
     /**
@@ -925,7 +1023,7 @@ class KinogoParser extends BaseParserService {
                 const iframes = doc.querySelectorAll('iframe[src]');
                 for (const iframe of iframes) {
                     const src = iframe.getAttribute('src');
-                    if (src && (embedPattern.test(src) || src.includes('.ws/') || src.includes('.cc/') || src.includes('.live/'))) {
+                    if (src && (embedPattern.test(src) || src.includes('.ws/') || src.includes('.cc/') || src.includes('.live/') || src.includes('.online/'))) {
                         foundUrls.push(this._normalizeUrl(src));
                     }
                 }
@@ -948,7 +1046,7 @@ class KinogoParser extends BaseParserService {
         for (const pattern of scriptPatterns) {
             const matches = [...html.matchAll(pattern)].map(m => this._normalizeUrl(m[1] || m[0]));
             for (const u of matches) {
-                if (embedPattern.test(u) || u.includes('.ws/') || u.includes('.cc/') || u.includes('.live/')) {
+                if (embedPattern.test(u) || u.includes('.ws/') || u.includes('.cc/') || u.includes('.live/') || u.includes('.online/')) {
                     foundUrls.push(u);
                 }
             }
@@ -969,10 +1067,12 @@ class KinogoParser extends BaseParserService {
         // A page with only a YouTube trailer has no playable film. Report no
         // sources so discovery moves on to other providers instead of
         // presenting the trailer as "KinoGo".
+        const mirrorOrigin = this._originOf(pageUrl);
         return validUrls.map(url => ({
             name: 'KinoGo',
             url: url,
-            type: 'iframe'
+            type: 'iframe',
+            ...(mirrorOrigin ? { mirror: mirrorOrigin } : {})
         }));
     }
 

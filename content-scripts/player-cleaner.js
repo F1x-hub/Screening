@@ -397,6 +397,57 @@
         return true;
     };
 
+    // A balancer or reverse proxy (Angie, nginx, Cloudflare) that fails with 502/503/504
+    // or a static 404/410/422 stub renders a short error page whose load event still fires.
+    // Leaving it to the 15 s no-playback timer wastes time and hides the real cause.
+    // Challenge pages (Cloudflare / DDoS-Guard) and pages that already mounted a player
+    // are left alone so they can resolve on their own.
+    const CHALLENGE_PAGE_PATTERN = /(?:just\s+a\s+moment|checking\s+your\s+browser|checking\s+if\s+the\s+site\s+connection\s+is\s+secure|verify\s+you\s+are\s+human|ddos-?guard|cf-browser-verification|challenge-platform|ray\s+id[\s\S]{0,120}attention\s+required|\bпроверка\b)/iu;
+    const HTTP_GATEWAY_ERROR_PATTERN = /\b(?:500\s+internal\s+server\s+error|502\s+bad\s+gateway|503\s+service\s+(?:temporarily\s+)?unavailable|504\s+gateway\s+time-?out|52[0-6]\s+(?:web\s+server|origin|connection\s+timed\s+out|a\s+timeout|ssl))\b/i;
+    const HTTP_NOT_FOUND_STUB_PATTERN = /\b(?:404\s+not\s+found|410\s+gone|422\s+unprocessable)\b/i;
+    const isChallengePage = (combinedText) => Boolean(
+        document.querySelector('#challenge-form, #challenge-running, script[src*="challenge-platform"]')
+        || CHALLENGE_PAGE_PATTERN.test(combinedText)
+    );
+    const reportProviderHttpError = () => {
+        if (providerContentErrorReported || playbackStartReported || !document.body || !isProviderFrame()) return false;
+        if (document.querySelector('video, iframe')) return false;
+        const bodyText = String(document.body.innerText || document.body.textContent || '')
+            .replace(/\s+/g, ' ')
+            .trim();
+        // Empty error pages stay with reportEmptyProviderPage (provider-empty-page).
+        if (!bodyText) return false;
+        const title = String(document.title || '').replace(/\s+/g, ' ').trim();
+        const combined = `${title} ${bodyText}`.trim();
+        if (isChallengePage(combined)) return false;
+
+        const status = Number(performance.getEntriesByType?.('navigation')?.[0]?.responseStatus) || 0;
+        const isServerError = status >= 500 && bodyText.length <= 2000;
+        const isClientErrorStub = (status === 404 || status === 410 || status === 422)
+            && bodyText.length <= 1200
+            && (HTTP_NOT_FOUND_STUB_PATTERN.test(combined) || /\b(?:404|410|422)\b/.test(title));
+        const isTextGatewayError = status === 0
+            && bodyText.length <= 800
+            && HTTP_GATEWAY_ERROR_PATTERN.test(combined);
+        if (!isServerError && !isClientErrorStub && !isTextGatewayError) return false;
+
+        const inferredStatus = status || Number(/\b(50[0234]|52[0-6])\b/.exec(combined)?.[1]) || 0;
+        providerContentErrorReported = true;
+        console.warn('[PlayerCleaner] Provider returned an HTTP error page', {
+            hostname: window.location.hostname,
+            status: inferredStatus || status,
+            snippet: bodyText.slice(0, 120)
+        });
+        postToHost({
+            type: 'PLAYER_SOURCE_STATE',
+            state: 'unavailable',
+            reason: 'provider-http-error',
+            ...(inferredStatus ? { status: inferredStatus } : {}),
+            url: window.location.href
+        });
+        return true;
+    };
+
     const isProviderFrame = () => window.self !== window.top && /^https?:$/.test(window.location.protocol);
 
     // A provider that does not serve the viewer's country still loads its page and
@@ -611,6 +662,8 @@
         });
         // After the host has handled the frame's load event, which would overwrite this.
         setTimeout(() => reportEmptyProviderPage(), 750);
+        setTimeout(() => reportProviderHttpError(), 750);
+        setTimeout(() => reportProviderHttpError(), 1800);
         setTimeout(() => reportEmptyProviderPage(true), 8000);
         scheduleRegionBlockCheck([1500, 4000, 9000]);
     };
