@@ -68,6 +68,8 @@ for (const fromPending of [false, true]) {
     assert.equal(sampleSpinCurve(0, { fromPending }).eased, 0);
     assert.equal(sampleSpinCurve(1, { fromPending }).eased, 1);
     assert.equal(sampleSpinCurve(1, { fromPending }).normalizedSpeed, 0);
+    // Regression: wheel must still have visible rotation left at 80% progress (no 2-second dead stall before winner audio).
+    assert.ok(sampleSpinCurve(0.8, { fromPending, durationSeconds: 6 }).eased < 0.99, `Wheel must not stall early (fromPending=${fromPending})`);
 }
 
 // 3b. Anticipation wind-up dips backward briefly from rest and is 0 from pending or at endpoints.

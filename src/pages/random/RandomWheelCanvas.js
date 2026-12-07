@@ -115,18 +115,21 @@ export function sampleSpinCurve(progress, { fromPending = false, durationSeconds
     if (t >= 1) return { eased: 1, normalizedSpeed: 0 };
     if (t <= 0) return { eased: 0, normalizedSpeed: fromPending ? 1 : 0 };
 
-    const power = 3.8;
+    // Keep the wheel visibly moving all the way into the final ~0.3s so the visual halt
+    // and the winner sound coincide instead of stalling 2+ seconds early.
+    const posPower = 2.5;
+    const velPower = posPower - 1;
     if (fromPending) {
         const inv = 1 - t;
-        const eased = 1 - Math.pow(inv, power);
-        const normalizedSpeed = Math.pow(inv, power - 1);
+        const eased = 1 - Math.pow(inv, posPower);
+        const normalizedSpeed = Math.pow(inv, velPower);
         return { eased, normalizedSpeed };
     }
 
-    // Ramp-up over first ~6% (capped at 320ms) then power decay.
-    const r = Math.min(0.08, 0.32 / Math.max(1, durationSeconds));
+    // Ramp-up over first ~5% (capped at 280ms) then power decay.
+    const r = Math.min(0.06, 0.28 / Math.max(1, durationSeconds));
     const rampIntegral = (2 * r) / Math.PI;
-    const decayIntegral = (1 - r) / (power + 1);
+    const decayIntegral = (1 - r) / posPower;
     const totalArea = rampIntegral + decayIntegral;
 
     if (t < r) {
@@ -137,8 +140,8 @@ export function sampleSpinCurve(progress, { fromPending = false, durationSeconds
 
     const u = (t - r) / (1 - r);
     const inv = 1 - u;
-    const decayArea = decayIntegral * (1 - Math.pow(inv, power + 1));
-    const speed = Math.pow(inv, power);
+    const decayArea = decayIntegral * (1 - Math.pow(inv, posPower));
+    const speed = Math.pow(inv, velPower);
     return {
         eased: (rampIntegral + decayArea) / totalArea,
         normalizedSpeed: speed
