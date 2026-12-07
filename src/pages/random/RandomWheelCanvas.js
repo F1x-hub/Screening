@@ -18,6 +18,10 @@ function normalizeDeg(deg) {
     return ((deg % 360) + 360) % 360;
 }
 
+function signedAngleDiffDeg(a, b) {
+    return ((a - b + 540) % 360) - 180;
+}
+
 /** Cryptographically secure uniform float in [0, 1). */
 export function secureRandom() {
     const cryptoApi = globalThis.crypto;
@@ -84,28 +88,41 @@ export function getSectorIndexAtAngle(sectors, wheelAngleDeg) {
  * Compute target wheel rotation (deg) so the pointer lands inside winnerIdx
  * with a dramatic, edge-safe random offset.
  */
-export function computeSpinTargetAngle(sectors, winnerIdx, startAngleDeg, durationSeconds, randomFn = secureRandom) {
+export function computeSpinTargetAngle(sectors, winnerIdx, startAngleDeg, durationSeconds, randomFn = secureRandom, direction = 1, flickSpeed = 0) {
     const sector = sectors[winnerIdx];
     if (!sector) return startAngleDeg;
 
-    // 35% chance to land near the leading/trailing third for extra "will it cross?" tension,
-    // while always staying safely inside [0.12, 0.88] of the sector.
+    // 80% chance of a cliffhanger landing within 1.0-3.0 deg (5-14 px on a 620px wheel) of a peg,
+    // measured in degrees rather than % of sector width so even wide Pool sectors stay unpredictable.
+    const dir = direction < 0 ? -1 : 1;
+    const minEdgeDeg = Math.min(sector.spanDeg * 0.25, 1.0);
+    const maxEdgeDeg = Math.min(sector.spanDeg * 0.42, Math.max(minEdgeDeg + 0.4, 3.0));
+    const edgeDeg = minEdgeDeg + randomFn() * (maxEdgeDeg - minEdgeDeg);
     const r = randomFn();
-    let sliceOffset;
-    if (r < 0.175) {
-        sliceOffset = 0.12 + randomFn() * 0.14;
-    } else if (r < 0.35) {
-        sliceOffset = 0.74 + randomFn() * 0.14;
+    let landingLocalDeg;
+    if (r < 0.42) {
+        // Barely clear the entry peg in the spin direction
+        landingLocalDeg = dir > 0 ? sector.endDeg - edgeDeg : sector.startDeg + edgeDeg;
+    } else if (r < 0.80) {
+        // Stop millimeters short of the exit peg
+        landingLocalDeg = dir > 0 ? sector.startDeg + edgeDeg : sector.endDeg - edgeDeg;
     } else {
-        sliceOffset = 0.26 + randomFn() * 0.48;
+        // Organic interior landing (20%) so stops never feel scripted
+        const interiorOffset = 0.22 + randomFn() * 0.56;
+        landingLocalDeg = sector.startDeg + interiorOffset * sector.spanDeg;
     }
 
-    const landingLocalDeg = sector.startDeg + sliceOffset * sector.spanDeg;
     const targetMod = normalizeDeg(360 - landingLocalDeg);
     const currentMod = normalizeDeg(startAngleDeg);
-    const forwardDeg = normalizeDeg(targetMod - currentMod);
-    const fullTurns = Math.max(4, Math.round(durationSeconds * 1.15));
-    return startAngleDeg + fullTurns * 360 + forwardDeg;
+    const speedFactor = flickSpeed > 0 ? 0.34 + Math.min(0.16, flickSpeed / 2600) : 0.38;
+    const fullTurns = Math.max(2, Math.round(durationSeconds * speedFactor));
+
+    if (dir > 0) {
+        const forwardDeg = normalizeDeg(targetMod - currentMod);
+        return startAngleDeg + fullTurns * 360 + forwardDeg;
+    }
+    const backwardDeg = normalizeDeg(currentMod - targetMod);
+    return startAngleDeg - fullTurns * 360 - backwardDeg;
 }
 
 /**
@@ -183,6 +200,259 @@ export function computeFlickVelocity(samples, nowMs) {
     return (latest.angle - oldest.angle) / dtSec;
 }
 
+function isSafelyInSector(sectors, winnerIdx, angleDeg) {
+    if (!sectors.length || winnerIdx < 0 || winnerIdx >= sectors.length) return false;
+    if (getSectorIndexAtAngle(sectors, angleDeg) !== winnerIdx) return false;
+    if (sectors.length === 1) return true;
+    const s = sectors[winnerIdx];
+    const local = normalizeDeg(-angleDeg);
+    const margin = Math.min(0.8, s.spanDeg * 0.08);
+    return local - s.startDeg >= margin && s.endDeg - local >= margin;
+}
+
+function computeMinPegSpacing(pegDegrees) {
+    if (pegDegrees.length < 2) return 45;
+    let minGap = 360;
+    for (let i = 0; i < pegDegrees.length; i++) {
+        const next = pegDegrees[(i + 1) % pegDegrees.length];
+        const gap = normalizeDeg(next - pegDegrees[i]);
+        if (gap > 0.01 && gap < minGap) minGap = gap;
+    }
+    return minGap;
+}
+
+/**
+ * Fixed-timestep (120Hz) rigid-body rotational integration with viscous drag,
+ * Coulomb bearing friction, and conservative + damped peg-flapper potential bumps.
+ */
+function simulateRigidBodyCoast(startAng, omega0, direction, pegDegrees, cv, cd, pegTorquePeak, pegHalfWidth, maxTimeSec, recordFrames) {
+    const dt = 1 / 120;
+    const maxSteps = Math.max(60, Math.ceil(maxTimeSec / dt));
+    const angles = recordFrames ? new Float64Array(maxSteps + 1) : null;
+    const vels = recordFrames ? new Float64Array(maxSteps + 1) : null;
+
+    let ang = startAng;
+    let vel = direction * Math.abs(omega0);
+    let step = 0;
+    let restSteps = 0;
+    let hadRollback = false;
+    const pegCount = pegDegrees.length;
+    const restVel = Math.min(1.2, Math.max(0.08, cd * 0.05));
+
+    if (recordFrames) {
+        angles[0] = ang;
+        vels[0] = vel;
+    }
+
+    while (step < maxSteps) {
+        // 1. Peg-flapper potential bump torque (tactile resistance on final slow pegs)
+        let pegTorque = 0;
+        let pegDamp = 0;
+        if (pegTorquePeak > 0 && pegCount > 0) {
+            const local = normalizeDeg(-ang);
+            let minAbsDelta = 180;
+            let bestDelta = 0;
+            for (let i = 0; i < pegCount; i++) {
+                const d = signedAngleDiffDeg(local, pegDegrees[i]);
+                const ad = Math.abs(d);
+                if (ad < minAbsDelta) {
+                    minAbsDelta = ad;
+                    bestDelta = d;
+                }
+            }
+            if (minAbsDelta < pegHalfWidth) {
+                pegTorque = -pegTorquePeak * Math.sin((Math.PI * bestDelta) / pegHalfWidth);
+                pegDamp = -0.06 * vel;
+            }
+        }
+
+        // 2. Viscous + Coulomb dry bearing friction (smooth arrest near zero)
+        const dryTorque = Math.abs(vel) > restVel
+            ? -cd * Math.sign(vel)
+            : -cd * (vel / restVel);
+        const accel = -cv * vel + dryTorque + pegTorque + pegDamp;
+
+        vel += accel * dt;
+        ang += vel * dt;
+        step++;
+
+        if (vel * direction < -restVel * 1.2) hadRollback = true;
+
+        if (recordFrames) {
+            angles[step] = ang;
+            vels[step] = vel;
+        }
+
+        if (Math.abs(vel) < restVel && Math.abs(pegTorque) < cd * 0.95) {
+            restSteps++;
+            if (restSteps >= 3) break;
+        } else {
+            restSteps = 0;
+        }
+    }
+
+    return {
+        finalAngle: ang,
+        simDuration: step * dt,
+        steps: step,
+        angles,
+        vels,
+        hadRollback
+    };
+}
+
+/**
+ * Build a true rigid-body rotational physics spin plan that:
+ * - decelerates smoothly and gradually across the entire duration (unified viscous + Coulomb bearing friction);
+ * - simulates 120Hz peg-flapper resistance for the full spin (<= 12s) or seamlessly over the final 12s using the exact same ODE;
+ * - supports both clockwise (+1) and counter-clockwise (-1) inertia flicks;
+ * - solves initial angular velocity via bisection (< 0.5 ms) so the physical trajectory
+ *   naturally comes to rest inside `winnerIdx` right at `durationSeconds`.
+ */
+export function buildPhysicsSpinPlan({
+    sectors,
+    pegs = null,
+    winnerIdx,
+    startAngle = 0,
+    durationSeconds = 6,
+    direction = 1,
+    fromMotion = false,
+    fromPending = false,
+    flickSpeed = 0,
+    randomFn = secureRandom
+}) {
+    const dir = direction < 0 ? -1 : 1;
+    const T = Math.max(0.5, Number(durationSeconds) || 6);
+    const resolvedPegs = Array.isArray(pegs) && pegs.length ? pegs : buildPegAngles(sectors);
+    const pegDegrees = resolvedPegs.map((p) => p.deg);
+    const targetAngle = computeSpinTargetAngle(sectors, winnerIdx, startAngle, T, randomFn, dir, flickSpeed);
+    const totalDist = Math.abs(targetAngle - startAngle);
+
+    // Unified viscous + steady bearing friction across the ENTIRE duration T tuned for a
+    // 20% fast opening / 30% medium middle / 50% extended slow ant-crawl finale (lambda 3.0 -> 3.6)
+    // so posters stay readable early and the winner remains unpredictable until the final peg.
+    const longBlend = Math.max(0, Math.min(1, Math.log(Math.max(4, T) / 4) / Math.log(60 / 4)));
+    const lambda = 3.0 + longBlend * 0.6;
+    const cv = lambda / T;
+    const expL = Math.exp(lambda);
+    const denom = expL - 1 - lambda;
+    const cd = (totalDist * cv * cv) / denom;
+
+    const finaleWindow = Math.min(T, Math.max(12, Math.min(28, T * 0.38)));
+    const tSplit = Math.max(0, T - finaleWindow);
+    const remAtSplit = T - tSplit;
+    const expSplit = Math.exp(cv * remAtSplit);
+    const cruiseDist = tSplit > 0
+        ? (cd / (cv * cv)) * (expL - expSplit) - (cd / cv) * tSplit
+        : 0;
+    const omegaAtSplit = (cd / cv) * (expSplit - 1);
+    const startSimAngle = startAngle + dir * cruiseDist;
+
+    const minPegGap = computeMinPegSpacing(pegDegrees);
+    const pegHalfWidth = Math.min(5.2, Math.max(1.5, minPegGap * 0.34));
+    // Keep peg resistance proportional below bearing friction (<= 0.65*cd) so pegs visibly tug
+    // during the slow ant-crawl without stalling or bouncing backward early.
+    const basePegTorque = sectors.length > 1 ? Math.min(cd * 0.65, 45) : 0;
+
+    // Solve initial velocity at tSplit via bisection so the physical rest point lands cleanly inside winnerIdx.
+    const solveWithPegTorque = (pegTorquePeak) => {
+        let lo = omegaAtSplit * 0.72;
+        let hi = omegaAtSplit * 1.32;
+        const maxSimTime = finaleWindow * 1.5 + 1.5;
+        let bestW = omegaAtSplit;
+        let bestErr = Infinity;
+        let bestInWinner = false;
+
+        for (let iter = 0; iter < 22; iter++) {
+            const mid = (lo + hi) * 0.5;
+            const sim = simulateRigidBodyCoast(startSimAngle, mid, dir, pegDegrees, cv, cd, pegTorquePeak, pegHalfWidth, maxSimTime, false);
+            const signedErr = (sim.finalAngle - targetAngle) * dir;
+            const absErr = Math.abs(signedErr);
+            const inWinner = isSafelyInSector(sectors, winnerIdx, sim.finalAngle);
+
+            if ((inWinner && !bestInWinner) || (inWinner === bestInWinner && absErr < bestErr)) {
+                bestW = mid;
+                bestErr = absErr;
+                bestInWinner = inWinner;
+            }
+            if (signedErr < 0) lo = mid;
+            else hi = mid;
+        }
+
+        const recorded = simulateRigidBodyCoast(startSimAngle, bestW, dir, pegDegrees, cv, cd, pegTorquePeak, pegHalfWidth, maxSimTime, true);
+        return { sim: recorded, omegaSplit: bestW, inWinner: isSafelyInSector(sectors, winnerIdx, recorded.finalAngle) };
+    };
+
+    let solved = solveWithPegTorque(basePegTorque);
+    if (!solved.inWinner && basePegTorque > 0) {
+        solved = solveWithPegTorque(basePegTorque * 0.45);
+    }
+    if (!solved.inWinner) {
+        solved = solveWithPegTorque(0);
+    }
+
+    const sim = solved.sim;
+    const finalAngle = sim.finalAngle;
+    const splitFrac = tSplit / T;
+    const finaleTimeScale = finaleWindow > 0 ? sim.simDuration / finaleWindow : 1;
+    const omegaStart = tSplit > 0 ? (cd / cv) * (expL - 1) : solved.omegaSplit * finaleTimeScale;
+
+    const pushFrac = fromMotion ? 0 : Math.min(0.05, 0.14 / T);
+    const pendingBlendFrac = fromPending ? Math.min(0.12, 0.4 / T) : 0;
+
+    const sampleCoast = (p) => {
+        if (p <= 0) return { angle: startAngle, velocity: dir * omegaStart };
+        if (p >= 1) return { angle: finalAngle, velocity: 0 };
+
+        if (tSplit > 0 && p < splitFrac) {
+            const t = p * T;
+            const rem = T - t;
+            const expRem = Math.exp(cv * rem);
+            const dist = (cd / (cv * cv)) * (expL - expRem) - (cd / cv) * t;
+            const omega = (cd / cv) * (expRem - 1);
+            return { angle: startAngle + dir * dist, velocity: dir * omega };
+        }
+
+        const localP = splitFrac < 1 ? (p - splitFrac) / (1 - splitFrac) : 1;
+        const fIdx = localP * sim.steps;
+        const i0 = Math.min(sim.steps, Math.floor(fIdx));
+        const i1 = Math.min(sim.steps, i0 + 1);
+        const frac = fIdx - i0;
+        const angle = sim.angles[i0] + (sim.angles[i1] - sim.angles[i0]) * frac;
+        const velocity = (sim.vels[i0] + (sim.vels[i1] - sim.vels[i0]) * frac) * finaleTimeScale;
+        return { angle, velocity };
+    };
+
+    return {
+        finalAngle,
+        direction: dir,
+        hadRollback: sim.hadRollback,
+        sample(progress) {
+            const p = Math.max(0, Math.min(1, progress));
+            if (p >= 1) return { angle: finalAngle, velocity: 0 };
+            if (p <= 0) {
+                const v0 = fromPending ? dir * PENDING_SPEED_DEG_PER_SEC : (fromMotion ? dir * omegaStart : 0);
+                return { angle: startAngle, velocity: v0 };
+            }
+
+            const base = sampleCoast(p);
+            if (pushFrac > 0 && p < pushFrac) {
+                // Brief tactile hand wind-up (-3.8 deg) smoothly blending into coasting inertia.
+                const u = p / pushFrac;
+                const windup = -3.8 * dir * Math.sin(u * Math.PI);
+                return { angle: base.angle + windup, velocity: base.velocity * u };
+            }
+            if (pendingBlendFrac > 0 && p < pendingBlendFrac) {
+                // Smooth velocity handoff from Marathon pending speed without a sudden jump.
+                const u = p / pendingBlendFrac;
+                const blendedVel = dir * PENDING_SPEED_DEG_PER_SEC * (1 - u) + base.velocity * u;
+                return { angle: base.angle, velocity: blendedVel };
+            }
+            return base;
+        }
+    };
+}
+
 /**
  * Build peg angles (in degrees clockwise from 12 o'clock).
  * Every sector boundary gets a peg; when there are very few sectors,
@@ -213,8 +483,6 @@ function readWheelPalette() {
             bezelMid: '#f4f4f5',
             bezelInner: '#a1a1aa',
             bezelStroke: '#18181b',
-            bezelTick: 'rgba(24, 24, 27, 0.28)',
-            bezelTickMajor: 'rgba(24, 24, 27, 0.65)',
             sliceEven: '#e4e4e7',
             sliceOdd: '#f4f4f5',
             divider: 'rgba(24, 24, 27, 0.88)',
@@ -222,18 +490,14 @@ function readWheelPalette() {
             pegFill: '#18181b',
             pegHighlight: '#ffffff',
             pegShadow: 'rgba(9, 9, 11, 0.35)',
-            text: '#ffffff',
-            textStroke: 'rgba(9, 9, 11, 0.85)',
             fallbackText: '#18181b',
             dimOverlay: 'rgba(244, 244, 245, 0.48)',
             winnerStroke: '#09090b',
-            winnerGlow: 'rgba(255, 255, 255, 0.14)',
             activeArc: '#09090b',
             hubShadow: 'rgba(9, 9, 11, 0.25)',
             pointerBody: '#18181b',
             pointerEdge: '#ffffff',
-            pointerRidge: 'rgba(255, 255, 255, 0.22)',
-            pointerPin: '#f4f4f5'
+            pointerRidge: 'rgba(255, 255, 255, 0.22)'
         };
     }
     return {
@@ -242,8 +506,6 @@ function readWheelPalette() {
         bezelMid: '#3f3f46',
         bezelInner: '#09090b',
         bezelStroke: '#e4e4e7',
-        bezelTick: 'rgba(255, 255, 255, 0.2)',
-        bezelTickMajor: 'rgba(255, 255, 255, 0.6)',
         sliceEven: '#18181b',
         sliceOdd: '#27272a',
         divider: 'rgba(250, 250, 250, 0.82)',
@@ -251,18 +513,14 @@ function readWheelPalette() {
         pegFill: '#f4f4f5',
         pegHighlight: '#ffffff',
         pegShadow: 'rgba(0, 0, 0, 0.72)',
-        text: '#fafafa',
-        textStroke: 'rgba(9, 9, 11, 0.92)',
         fallbackText: '#e4e4e7',
         dimOverlay: 'rgba(9, 9, 11, 0.48)',
         winnerStroke: '#ffffff',
-        winnerGlow: 'rgba(255, 255, 255, 0.1)',
         activeArc: '#ffffff',
         hubShadow: 'rgba(0, 0, 0, 0.65)',
         pointerBody: '#fafafa',
         pointerEdge: '#09090b',
-        pointerRidge: 'rgba(9, 9, 11, 0.18)',
-        pointerPin: '#18181b'
+        pointerRidge: 'rgba(9, 9, 11, 0.18)'
     };
 }
 
@@ -280,7 +538,7 @@ function truncateLabel(ctx, text, maxWidth) {
 }
 
 export class RandomWheelCanvas {
-    constructor(canvas, { getPosterUrls = null, onTick = null, onActiveSectorChange = null, onHoverSector = null, onRequestSpin = null } = {}) {
+    constructor(canvas, { getPosterUrls = null, onTick = null, onActiveSectorChange = null, onHoverSector = null, onRequestSpin = null, onInteractionStart = null } = {}) {
         this.canvas = canvas;
         this.ctx = canvas?.getContext?.('2d') || null;
         this.getPosterUrls = typeof getPosterUrls === 'function' ? getPosterUrls : () => [];
@@ -288,6 +546,7 @@ export class RandomWheelCanvas {
         this.onActiveSectorChange = onActiveSectorChange;
         this.onHoverSector = onHoverSector;
         this.onRequestSpin = onRequestSpin;
+        this.onInteractionStart = onInteractionStart;
 
         this.sectors = [];
         this.pegs = [];
@@ -301,9 +560,10 @@ export class RandomWheelCanvas {
         this.hasWeightedSectors = false;
         this.isPending = false;
         this.isSpinning = false;
+        this.suspense = 0;
         this._interactive = false;
         this._dragState = null;
-        this._flickLaunched = false;
+        this._flickLaunch = null;
 
         // Pointer spring-damper state (in degrees, negative = deflected counter-clockwise)
         this.pointerDeg = 0;
@@ -322,10 +582,20 @@ export class RandomWheelCanvas {
         this._dpr = 1;
         this._palette = readWheelPalette();
         this._themeObserver = null;
+        this._resizeObserver = null;
         this._pointerHandlers = null;
 
         this._bindThemeObserver();
+        this._bindResizeObserver();
         this._bindPointerInteraction();
+    }
+
+    _bindResizeObserver() {
+        if (!this.canvas || typeof ResizeObserver !== 'function') return;
+        this._resizeObserver = new ResizeObserver(() => {
+            if (this.canvas?.clientWidth > 40) this.render();
+        });
+        this._resizeObserver.observe(this.canvas);
     }
 
     _bindThemeObserver() {
@@ -355,8 +625,8 @@ export class RandomWheelCanvas {
     }
 
     consumeFlickLaunch() {
-        const value = this._flickLaunched;
-        this._flickLaunched = false;
+        const value = this._flickLaunch;
+        this._flickLaunch = null;
         return value;
     }
 
@@ -372,9 +642,9 @@ export class RandomWheelCanvas {
             const dy = event.clientY - cy;
             const r = Math.hypot(dx, dy);
             const size = rect.width;
-            const outerR = size * 0.468;
+            const outerR = size * 0.456;
             const discR = outerR - Math.max(8, size * 0.022);
-            const hubR = size * 0.125;
+            const hubR = Math.max(34, size * 0.108);
             const degFromTop = normalizeDeg(Math.atan2(dy, dx) / DEG_TO_RAD + 90);
             return { r, discR, hubR, degFromTop };
         };
@@ -397,11 +667,6 @@ export class RandomWheelCanvas {
                 const dt = Math.max(0.004, (now - this._dragState.lastTime) / 1000);
                 this._dragState.lastTime = now;
                 const nextAngle = this.angleDeg + delta;
-                // Lift the previous winner spotlight once the user actively turns the wheel by hand.
-                if (this.winnerIdx >= 0 && this._dragState.totalDeg >= 2) {
-                    this._stopWinnerReveal();
-                    this.winnerIdx = -1;
-                }
                 this._dragState.samples.push({ time: now, angle: nextAngle });
                 while (this._dragState.samples.length > 12 || (this._dragState.samples.length > 2 && now - this._dragState.samples[0].time > FLICK_WINDOW_MS * 1.5)) {
                     this._dragState.samples.shift();
@@ -437,6 +702,7 @@ export class RandomWheelCanvas {
             const polar = getPolar(event);
             if (!polar || polar.r < polar.hubR || polar.r > polar.discR) return;
             this._clearHover();
+            this.onInteractionStart?.();
             const now = performance.now();
             this._dragState = {
                 pointerId: event.pointerId,
@@ -466,15 +732,18 @@ export class RandomWheelCanvas {
             const isFlick = Math.abs(velocity) >= FLICK_MIN_VELOCITY_DEG_PER_SEC && drag.totalDeg >= FLICK_MIN_DRAG_DEG;
 
             if (isFlick) {
-                // Continue seamlessly forward on inertia when flicked clockwise, skipping backward wind-up.
-                this._flickLaunched = velocity > 0;
+                // Launch on real inertia in the exact direction and strength of the user's flick.
+                this._flickLaunch = {
+                    direction: velocity >= 0 ? 1 : -1,
+                    velocity
+                };
                 this.onRequestSpin?.();
             } else if (isClick) {
-                this._flickLaunched = false;
+                this._flickLaunch = null;
                 this.onRequestSpin?.();
             } else {
                 // User held/stopped the wheel with their hand before releasing: stay at rest.
-                this._flickLaunched = false;
+                this._flickLaunch = null;
                 this.angularVelocity = 0;
                 this.pointerDeg = 0;
                 this.pointerVel = 0;
@@ -531,6 +800,18 @@ export class RandomWheelCanvas {
         const gen = ++this._posterGeneration;
         if (typeof Image === 'undefined') return;
 
+        // Prune stale poster cache entries when switching between large lists.
+        if (this._posterCache.size > 40) {
+            const activeKeys = new Set();
+            for (const sector of this.sectors) {
+                const urls = this.getPosterUrls(sector.item);
+                if (urls.length) activeKeys.add(urls[0]);
+            }
+            for (const key of this._posterCache.keys()) {
+                if (!activeKeys.has(key)) this._posterCache.delete(key);
+            }
+        }
+
         for (const sector of this.sectors) {
             const urls = this.getPosterUrls(sector.item);
             if (!urls.length) continue;
@@ -574,6 +855,7 @@ export class RandomWheelCanvas {
         this._winnerReveal = 1;
         this.hoveredIdx = -1;
         this.isSpinning = false;
+        this._setSuspense(0);
         this.pointerDeg = 0;
         this.pointerVel = 0;
         this.activeIdx = getSectorIndexAtAngle(this.sectors, this.angleDeg);
@@ -620,8 +902,17 @@ export class RandomWheelCanvas {
         this.hoveredIdx = -1;
         this.setInteractive(false);
         this.isSpinning = true;
+        this._setSuspense(0);
         this._lastPegIndex = this._findPegIndex(this.angleDeg);
         this.render();
+    }
+
+    _setSuspense(value) {
+        const clamped = Math.max(0, Math.min(1, value));
+        if (Math.abs(clamped - this.suspense) < 0.004 && clamped !== 0) return;
+        this.suspense = clamped;
+        const overlay = this.canvas?.closest?.('.roll-modal-overlay');
+        overlay?.style?.setProperty('--roll-suspense', clamped.toFixed(3));
     }
 
     _stopWinnerReveal() {
@@ -635,6 +926,7 @@ export class RandomWheelCanvas {
         this._stopWinnerReveal();
         this.winnerIdx = winnerIdx;
         this.isSpinning = false;
+        this._setSuspense(0);
         this.angularVelocity = 0;
         this.pointerDeg = 0;
         this.pointerVel = 0;
@@ -648,7 +940,7 @@ export class RandomWheelCanvas {
         }
 
         const start = performance.now();
-        const duration = 420;
+        const duration = 520;
         this._winnerReveal = 0;
         const stepReveal = (now) => {
             if (this.winnerIdx !== winnerIdx) return;
@@ -674,40 +966,65 @@ export class RandomWheelCanvas {
         this.angleDeg = nextAngleDeg;
         this.angularVelocity = speedDegPerSec;
 
+        // Smoothly build suspense during the tense final slow-down (< 240 deg/s).
+        if (this.isSpinning && !this.isPending) {
+            const absV = Math.abs(speedDegPerSec);
+            const targetSuspense = absV < 240 ? Math.min(1, (240 - absV) / 215) : 0;
+            const blend = Math.min(1, dtSec * 6.5);
+            this._setSuspense(this.suspense + (targetSuspense - this.suspense) * blend);
+        }
+
         // Detect peg crossing(s) and geometric peg contact on slow approach
         const pegCount = this.pegs.length;
         if (pegCount > 0 && Math.abs(nextAngleDeg - prevAngle) > 0.001) {
             const pegIdx = this._findPegIndex(nextAngleDeg);
             if (pegIdx !== this._lastPegIndex && this._lastPegIndex !== -1) {
-                const kick = Math.min(36, 12 + Math.abs(speedDegPerSec) * 0.032);
+                const absV = Math.abs(speedDegPerSec);
+                // Keep high-speed flutter lively (-14..-23 deg) instead of pinning sideways at -36 deg.
+                const kick = absV > 320
+                    ? 14 + Math.min(9, (absV - 320) * 0.009)
+                    : Math.min(27, 15 + absV * 0.036);
                 const dir = nextAngleDeg >= prevAngle ? -1 : 1;
                 this.pointerDeg = dir < 0 ? Math.min(this.pointerDeg, -kick) : Math.max(this.pointerDeg, kick);
-                this.pointerVel = dir * kick * 6;
-                const intensity = Math.min(1, 0.35 + Math.abs(speedDegPerSec) / 700);
-                this.onTick?.(intensity);
+                this.pointerVel = dir * kick * 7.5;
+                const intensity = Math.min(1, 0.4 + absV / 650);
+                this.onTick?.(intensity, this.suspense);
             }
             this._lastPegIndex = pegIdx;
 
-            // On slow forward crawl, physically bend the pointer tip against an approaching peg.
-            if (speedDegPerSec > 0 && speedDegPerSec < 180) {
+            // On slow crawl (either direction), physically bend the pointer tip against the approaching peg.
+            const absSpeed = Math.abs(speedDegPerSec);
+            if (absSpeed > 0.5 && absSpeed < 200) {
                 const local = normalizeDeg(-nextAngleDeg);
-                const nextPeg = this.pegs[(pegIdx + 1) % pegCount];
-                const distToPeg = normalizeDeg(local - nextPeg.deg);
-                if (distToPeg > 355.5) {
-                    const contactRatio = (distToPeg - 355.5) / 4.5;
-                    const contactDeg = -18 * contactRatio;
-                    if (contactDeg < this.pointerDeg) {
-                        this.pointerDeg = contactDeg;
-                        this.pointerVel = 0;
+                if (speedDegPerSec > 0) {
+                    const approachingPeg = this.pegs[pegIdx];
+                    const ahead = normalizeDeg(local - approachingPeg.deg);
+                    if (ahead < 5.2) {
+                        const contactDeg = -26 * (1 - ahead / 5.2);
+                        if (contactDeg < this.pointerDeg) {
+                            this.pointerDeg = contactDeg;
+                            this.pointerVel = 0;
+                        }
+                    }
+                } else {
+                    const approachingPeg = this.pegs[(pegIdx + 1) % pegCount];
+                    const ahead = normalizeDeg(approachingPeg.deg - local);
+                    if (ahead < 5.2) {
+                        const contactDeg = 26 * (1 - ahead / 5.2);
+                        if (contactDeg > this.pointerDeg) {
+                            this.pointerDeg = contactDeg;
+                            this.pointerVel = 0;
+                        }
                     }
                 }
             }
         }
 
-        // Update spring-damper pointer physics
+        // Snappy spring-damper pointer physics so the flapper chatters rapidly at high speed
+        // and snaps cleanly back past center on slow final pegs.
         const dt = Math.min(0.04, Math.max(0.001, dtSec));
-        const stiffness = 420;
-        const damping = 22;
+        const stiffness = 780;
+        const damping = 26;
         const accel = -stiffness * this.pointerDeg - damping * this.pointerVel;
         this.pointerVel += accel * dt;
         this.pointerDeg += this.pointerVel * dt;
@@ -721,7 +1038,7 @@ export class RandomWheelCanvas {
         if (nextActive !== this.activeIdx) {
             this.activeIdx = nextActive;
             if (nextActive >= 0 && this.sectors[nextActive]) {
-                this.onActiveSectorChange?.(this.sectors[nextActive].item, nextActive);
+                this.onActiveSectorChange?.(this.sectors[nextActive].item, nextActive, this.suspense > 0.22);
             }
         }
 
@@ -741,8 +1058,10 @@ export class RandomWheelCanvas {
 
     _syncSize() {
         if (!this.canvas || !this.ctx) return false;
-        const rect = this.canvas.getBoundingClientRect?.();
-        const cssSize = rect && rect.width > 40 ? Math.round(rect.width) : 520;
+        // Read layout clientWidth (unaffected by CSS transform: scale) so suspense zoom
+        // never invalidates canvas dimensions or rebuilds the offscreen poster disc mid-spin.
+        const layoutWidth = this.canvas.clientWidth || this.canvas.parentElement?.clientWidth || 0;
+        const cssSize = layoutWidth > 40 ? Math.round(layoutWidth) : 520;
         const dpr = Math.min(2.5, Math.max(1, globalThis.devicePixelRatio || 1));
         const pxSize = Math.round(cssSize * dpr);
 
@@ -776,9 +1095,9 @@ export class RandomWheelCanvas {
         const size = this._size;
         const cx = size / 2;
         const cy = size / 2;
-        const outerR = size * 0.468;
+        const outerR = size * 0.456;
         const discR = outerR - Math.max(8, size * 0.022);
-        const hubR = size * 0.125;
+        const hubR = Math.max(34, size * 0.108);
         const palette = this._palette;
 
         dctx.save();
@@ -966,10 +1285,10 @@ export class RandomWheelCanvas {
         const size = this._size;
         const cx = size / 2;
         const cy = size / 2;
-        const outerR = size * 0.468;
+        const outerR = size * 0.456;
         const rimWidth = Math.max(8, size * 0.022);
         const discR = outerR - rimWidth;
-        const hubR = size * 0.125;
+        const hubR = Math.max(34, size * 0.108);
         const palette = this._palette;
 
         ctx.save();
@@ -988,8 +1307,9 @@ export class RandomWheelCanvas {
             ctx.drawImage(disc, -size / 2, -size / 2, size, size);
         }
 
-        // 3. Winner spotlight, hover highlight, or active spinning arc
-        if (this.winnerIdx >= 0 && this.sectors[this.winnerIdx]) {
+        // 3. Winner spotlight (suppressed transiently while actively dragging by hand), hover highlight, or active spinning arc
+        const draggingByHand = Boolean(this._dragState && this._dragState.totalDeg >= 2);
+        if (this.winnerIdx >= 0 && this.sectors[this.winnerIdx] && !draggingByHand) {
             this._drawWinnerHighlight(ctx, discR, hubR, palette);
         } else if (this.hoveredIdx >= 0 && this.sectors[this.hoveredIdx] && !this.isSpinning) {
             const hovered = this.sectors[this.hoveredIdx];
@@ -1010,19 +1330,53 @@ export class RandomWheelCanvas {
             ctx.stroke();
             ctx.restore();
         } else if (this.activeIdx >= 0 && this.sectors[this.activeIdx] && this.sectors.length > 1) {
-            // Subtle active arc highlight under pointer while spinning/idle
+            // Active arc highlight under pointer — intensifies smoothly with suspense & pointer tension
             const active = this.sectors[this.activeIdx];
             const startRad = TOP_ANGLE_RAD + active.startDeg * DEG_TO_RAD;
             const endRad = TOP_ANGLE_RAD + active.endDeg * DEG_TO_RAD;
+            const tension = Math.min(1, Math.abs(this.pointerDeg) / 22);
+            if (this.suspense > 0.05) {
+                // Soft monochrome highlight over the contender slice under 12 o'clock
+                ctx.save();
+                ctx.beginPath();
+                ctx.moveTo(hubR * Math.cos(startRad), hubR * Math.sin(startRad));
+                ctx.lineTo((discR - 1.5) * Math.cos(startRad), (discR - 1.5) * Math.sin(startRad));
+                ctx.arc(0, 0, discR - 1.5, startRad, endRad);
+                ctx.lineTo(hubR * Math.cos(endRad), hubR * Math.sin(endRad));
+                ctx.arc(0, 0, hubR, endRad, startRad, true);
+                ctx.closePath();
+                ctx.fillStyle = palette.isLight
+                    ? `rgba(255, 255, 255, ${(0.08 * this.suspense + 0.06 * tension).toFixed(3)})`
+                    : `rgba(255, 255, 255, ${(0.09 * this.suspense + 0.07 * tension).toFixed(3)})`;
+                ctx.fill();
+                ctx.restore();
+            }
             ctx.beginPath();
             ctx.arc(0, 0, discR - 2, startRad, endRad);
             ctx.strokeStyle = palette.activeArc;
-            ctx.lineWidth = 3;
+            ctx.lineWidth = 3 + this.suspense * 1.5;
             ctx.stroke();
         }
         ctx.restore();
 
-        // 4. Subtle top-left glass specular sheen over the disc
+        // 4. Monochrome shockwave ring expanding from the bezel on victory
+        if (this.winnerIdx >= 0 && this._winnerReveal > 0 && this._winnerReveal < 1) {
+            const r = this._winnerReveal;
+            const eased = 1 - Math.pow(1 - r, 3);
+            const ringR = outerR + eased * 18;
+            const alpha = (1 - r) * 0.72;
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(cx, cy, ringR, 0, TAU);
+            ctx.strokeStyle = palette.isLight
+                ? `rgba(24, 24, 27, ${alpha.toFixed(3)})`
+                : `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
+            ctx.lineWidth = Math.max(1, 3.5 * (1 - r));
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        // 5. Subtle top-left glass specular sheen over the disc
         const sheen = ctx.createLinearGradient(cx - discR, cy - discR, cx + discR * 0.6, cy + discR * 0.6);
         sheen.addColorStop(0, palette.isLight ? 'rgba(255, 255, 255, 0.18)' : 'rgba(255, 255, 255, 0.07)');
         sheen.addColorStop(0.45, 'rgba(255, 255, 255, 0)');
@@ -1032,14 +1386,14 @@ export class RandomWheelCanvas {
         ctx.fillStyle = sheen;
         ctx.fill();
 
-        // 5. Center hub shadow ring (sits right under the tactile HTML center button)
+        // 6. Center hub shadow ring (sits right under the tactile HTML center button)
         ctx.beginPath();
         ctx.arc(cx, cy, hubR + 3, 0, TAU);
         ctx.strokeStyle = palette.hubShadow;
         ctx.lineWidth = 6;
         ctx.stroke();
 
-        // 6. Mechanical spring-loaded pointer at 12 o'clock
+        // 7. Mechanical spring-loaded pointer at 12 o'clock
         this._drawPointer(ctx, cx, cy - outerR, size, palette);
 
         ctx.restore();
@@ -1177,6 +1531,8 @@ export class RandomWheelCanvas {
         this._posterGeneration++;
         this._themeObserver?.disconnect();
         this._themeObserver = null;
+        this._resizeObserver?.disconnect();
+        this._resizeObserver = null;
         if (this.canvas && this._pointerHandlers) {
             const { onPointerMove, onPointerDown, onPointerUp, onPointerCancel, onPointerLeave } = this._pointerHandlers;
             this.canvas.removeEventListener('pointermove', onPointerMove);

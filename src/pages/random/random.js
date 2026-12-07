@@ -1,7 +1,7 @@
 
 import { i18n } from '../../shared/i18n/I18n.js';
 import { RandomWheelAudio } from './RandomWheelAudio.js';
-import { RandomWheelCanvas, buildWheelSectors, computeSpinTargetAngle, sampleSpinCurve, computeAnticipationOffset, secureRandom } from './RandomWheelCanvas.js';
+import { RandomWheelCanvas, buildPhysicsSpinPlan, buildWheelSectors, computeSpinTargetAngle, sampleSpinCurve, computeAnticipationOffset, secureRandom } from './RandomWheelCanvas.js';
 import { describeRound, listRounds, loadMarathonItems, raterIds, scoreWatched } from '../../shared/utils/marathonHistory.js';
 
 const DEFAULT_SPINNER_POSTER = '/src/shared/assets/icons/app/icon128-white.png';
@@ -175,6 +175,7 @@ class RandomManager {
                 this._renderConfigSummary();
                 // Marathon and pool text is rendered from the locale, not data-i18n.
                 this._syncSearchLabels();
+                this._syncRollOverlayLocale();
                 this._renderMarathon();
                 this._renderMarathonHistory();
                 this._refreshPoolList();
@@ -2515,7 +2516,9 @@ class RandomManager {
             const weight = 1.0 + diffDays * POOL_DAILY_WEIGHT_STEP;
             const chancePercent = totalWeight > 0 ? ((weight / totalWeight) * 100).toFixed(1) : '0.0';
             const numericRating = Number(m.rating);
-            const ratingLabel = Number.isFinite(numericRating) ? numericRating.toFixed(1) : '—';
+            const subLine = Number.isFinite(numericRating) && numericRating > 0
+                ? this._t('kp_rating', { year: m.year || '', rating: numericRating.toFixed(1) })
+                : String(m.year || '');
 
             let dateStr;
             const today = new Date();
@@ -2542,7 +2545,7 @@ class RandomManager {
                 <img alt="">
                 <div class="pool-list-item-meta">
                     <a class="pool-list-item-title" href="${chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?movieId=${m.kpId}`)}">${this._escapeHtml(m.title || '—')}</a>
-                    <div class="pool-list-item-sub">${this._escapeHtml(this._t('kp_rating', { year: m.year || '', rating: ratingLabel }))}</div>
+                    <div class="pool-list-item-sub">${this._escapeHtml(subLine)}</div>
                     <div class="pool-list-item-bonus">
                         <span>${this._escapeHtml(this._t('added_on', { date: dateStr }))}</span>
                         <span class="bonus-tag" title="${this._escapeHtml(this._t('bonus_title', { n: bonusPercent }))}">+${bonusPercent}%</span>
@@ -2629,7 +2632,7 @@ class RandomManager {
             },
             reroll: () => this._rollFromPool(),
             poolRemovalHint: true,
-            actionLabel: (winner) => this._t('watch_title', { title: winner.title })
+            actionLabel: () => this._t('watch')
         });
     }
 
@@ -2678,12 +2681,14 @@ class RandomManager {
                     <div class="roll-wheel-frame"><canvas class="roll-wheel" id="rollWheel" aria-hidden="true"></canvas></div>
                     <button class="roll-wheel-center" id="rollCenterBtn">${this._escapeHtml(this._t('spin'))}</button>
                 </div>
-                <div class="roll-result" id="rollResult" aria-live="polite"></div>
-                <p class="roll-gesture-hint" id="rollGestureHint" hidden>${this._escapeHtml(this._t('wheel_gesture_hint'))}</p>
-                <p id="rollPoolHint" hidden aria-live="polite"></p>
-                <div class="roll-actions" id="rollActions" hidden>
-                    <button class="roll-action-btn secondary" id="rollRerollBtn">${this._escapeHtml(this._t('spin_again'))}</button>
-                    <button class="roll-action-btn" id="rollGoBtn" style="flex:3">${this._escapeHtml(this._t('watch'))}</button>
+                <div class="roll-footer">
+                    <div class="roll-result" id="rollResult" aria-live="polite"></div>
+                    <p class="roll-gesture-hint" id="rollGestureHint" hidden>${this._escapeHtml(this._t('wheel_gesture_hint'))}</p>
+                    <p id="rollPoolHint" hidden aria-live="polite"></p>
+                    <div class="roll-actions" id="rollActions" hidden>
+                        <button class="roll-action-btn secondary" id="rollRerollBtn">${this._escapeHtml(this._t('spin_again'))}</button>
+                        <button class="roll-action-btn" id="rollGoBtn" style="flex:2">${this._escapeHtml(this._t('watch'))}</button>
+                    </div>
                 </div>
             </div>`;
         document.body.appendChild(el);
@@ -2692,9 +2697,10 @@ class RandomManager {
         this._wheelCanvas = typeof RandomWheelCanvas === 'function' && wheelCanvasEl
             ? new RandomWheelCanvas(wheelCanvasEl, {
                 getPosterUrls: (movie) => getMarathonPosterUrls(movie.poster, movie.kpId),
-                onTick: (intensity) => this._rollAudio.playTick?.(intensity),
-                onActiveSectorChange: (movie) => this._updateRollTicker(movie),
+                onTick: (intensity, suspense) => this._rollAudio.playTick?.(intensity, suspense),
+                onActiveSectorChange: (movie, _idx, isTense) => this._updateRollTicker(movie, isTense),
                 onHoverSector: (movie, chancePercent) => this._updateRollHover(movie, chancePercent),
+                onInteractionStart: () => this._rollAudio.unlock?.(),
                 onRequestSpin: () => {
                     const startFn = this._rollAnimationReroll || this._rollStart;
                     startFn?.();
@@ -2719,6 +2725,7 @@ class RandomManager {
             volumeInput.setAttribute('aria-valuetext', this.rollVolumePercent === 0
                 ? this._t('volume_off') : `${this.rollVolumePercent}%`);
         };
+        this._showRollVolume = showVolume;
         volumeInput.value = this.rollVolumePercent;
         showVolume();
         volumeInput.addEventListener('input', () => {
@@ -2738,11 +2745,13 @@ class RandomManager {
             const unit = this._t('seconds').slice(0, 1);
             if (durationBadge) durationBadge.textContent = `${this.rollDurationSeconds}${unit}`;
             for (const btn of presetButtons) {
+                btn.textContent = `${btn.dataset.rollPreset}${unit}`;
                 const active = Number(btn.dataset.rollPreset) === this.rollDurationSeconds;
                 btn.classList.toggle('is-active', active);
                 btn.setAttribute('aria-pressed', String(active));
             }
         };
+        this._syncRollDurationUi = syncDurationUi;
         syncDurationUi();
         for (const btn of presetButtons) {
             btn.addEventListener('click', () => {
@@ -2843,6 +2852,37 @@ class RandomManager {
         el.querySelector('#rollRerollBtn').addEventListener('click', () => this._rollAnimationReroll?.());
     }
 
+    _syncRollOverlayLocale() {
+        const overlay = document.getElementById('rollAnimOverlay');
+        if (!overlay) return;
+        overlay.querySelector('#rollSettingsBtn')?.setAttribute('aria-label', this._t('wheel_settings'));
+        overlay.querySelector('#rollCloseBtn')?.setAttribute('aria-label', this._t('close_wheel'));
+        const durationLabel = overlay.querySelector('label[for="rollDurationInput"]');
+        if (durationLabel) durationLabel.textContent = this._t('spin_time');
+        const durationUnit = overlay.querySelector('.roll-settings-field span');
+        if (durationUnit) durationUnit.textContent = this._t('seconds');
+        const settingsHint = overlay.querySelector('#rollSettingsHint');
+        if (settingsHint) settingsHint.textContent = this._t('spin_hint');
+        const saveBtn = overlay.querySelector('.roll-settings-save');
+        if (saveBtn) saveBtn.textContent = this._t('save');
+        const volumeLabel = overlay.querySelector('label[for="rollVolumeInput"]');
+        if (volumeLabel) volumeLabel.textContent = this._t('volume');
+        const gestureHint = overlay.querySelector('#rollGestureHint');
+        if (gestureHint) gestureHint.textContent = this._t('wheel_gesture_hint');
+        const rerollBtn = overlay.querySelector('#rollRerollBtn');
+        if (rerollBtn) rerollBtn.textContent = this._t('spin_again');
+        const poolHint = overlay.querySelector('#rollPoolHint');
+        if (poolHint && !poolHint.hidden) poolHint.textContent = i18n.get('random.pool.watch_removes');
+        this._syncRollDurationUi?.();
+        this._showRollVolume?.();
+        if (!this.rollAnimRunning && overlay.querySelector('#rollActions')?.hidden) {
+            const title = overlay.querySelector('.roll-title');
+            if (title) title.textContent = this._t('wheel_title');
+            const center = overlay.querySelector('#rollCenterBtn');
+            if (center) center.textContent = this._t('spin');
+        }
+    }
+
     _setRollBusy(busy) {
         this.rollAnimRunning = busy;
         const overlay = document.getElementById('rollAnimOverlay');
@@ -2857,12 +2897,12 @@ class RandomManager {
         }
     }
 
-    _updateRollTicker(movie) {
+    _updateRollTicker(movie, isTense = false) {
         if (!this.rollAnimRunning || !movie) return;
         const result = document.getElementById('rollResult');
         if (!result) return;
         const label = document.createElement('span');
-        label.className = 'roll-ticker-title';
+        label.className = isTense ? 'roll-ticker-title is-tense' : 'roll-ticker-title';
         label.textContent = movie.title || this._t('untitled');
         result.replaceChildren(label);
     }
@@ -3002,11 +3042,11 @@ class RandomManager {
         if (rollTitle) rollTitle.textContent = this._t('choosing');
         result.textContent = this._t('choosing');
 
-        const fromPending = Boolean(
-            this._wheelCanvas?.isPending
-            || this._wheelCanvas?.consumeFlickLaunch?.()
-            || wheel.classList.contains('roll-wheel--pending')
-        );
+        const flickLaunch = this._wheelCanvas?.consumeFlickLaunch?.() || null;
+        const fromPending = Boolean(this._wheelCanvas?.isPending || wheel.classList.contains('roll-wheel--pending'));
+        const fromMotion = Boolean(fromPending || flickLaunch);
+        const direction = flickLaunch ? flickLaunch.direction : 1;
+        const flickSpeed = flickLaunch ? Math.abs(flickLaunch.velocity) : 0;
         this._wheelCanvas?.stopPending();
         const startAngle = this._wheelCanvas ? this._wheelCanvas.angleDeg : 0;
         wheel.classList.remove('roll-wheel--pending');
@@ -3025,10 +3065,25 @@ class RandomManager {
                 spanDeg: 360 / candidates.length,
                 midDeg: ((index + 0.5) * 360) / candidates.length
             }));
-        const endAngle = typeof computeSpinTargetAngle === 'function'
-            ? computeSpinTargetAngle(sectors, winnerIdx, startAngle, this.rollDurationSeconds)
-            : startAngle + Math.max(4, Math.round(this.rollDurationSeconds * 1.15)) * 360
-                + ((360 - (winnerIdx + 0.15 + Math.random() * 0.7) * (360 / candidates.length)) % 360 - startAngle + 360) % 360;
+        const spinPlan = typeof buildPhysicsSpinPlan === 'function'
+            ? buildPhysicsSpinPlan({
+                sectors,
+                pegs: this._wheelCanvas?.pegs,
+                winnerIdx,
+                startAngle,
+                durationSeconds: this.rollDurationSeconds,
+                direction,
+                fromMotion,
+                fromPending,
+                flickSpeed
+            })
+            : null;
+        const endAngle = spinPlan
+            ? spinPlan.finalAngle
+            : (typeof computeSpinTargetAngle === 'function'
+                ? computeSpinTargetAngle(sectors, winnerIdx, startAngle, this.rollDurationSeconds)
+                : startAngle + Math.max(4, Math.round(this.rollDurationSeconds * 1.15)) * 360
+                    + ((360 - (winnerIdx + 0.15 + Math.random() * 0.7) * (360 / candidates.length)) % 360 - startAngle + 360) % 360);
 
         const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
         const duration = reducedMotion ? 0 : this.rollDurationSeconds * 1000;
@@ -3044,17 +3099,25 @@ class RandomManager {
             const progress = duration ? Math.min((now - startTime) / duration, 1) : 1;
             const dtSec = Math.max(0.001, (now - lastFrameTime) / 1000);
             lastFrameTime = now;
-            const sample = typeof sampleSpinCurve === 'function'
-                ? sampleSpinCurve(progress, { fromPending, durationSeconds: this.rollDurationSeconds })
-                : { eased: 1 - Math.pow(1 - progress, 3.8), normalizedSpeed: Math.pow(1 - progress, 2.8) };
-            const windup = !reducedMotion && typeof computeAnticipationOffset === 'function'
-                ? computeAnticipationOffset(progress, { fromPending, durationSeconds: this.rollDurationSeconds })
-                : 0;
-            const currentAngle = startAngle + totalDelta * sample.eased + windup;
-            const estSpeed = duration ? (totalDelta / (duration / 1000)) * sample.normalizedSpeed * 2.6 : 0;
+            let currentAngle;
+            let currentSpeed;
+            if (spinPlan && !reducedMotion) {
+                const state = spinPlan.sample(progress);
+                currentAngle = state.angle;
+                currentSpeed = state.velocity;
+            } else {
+                const sample = typeof sampleSpinCurve === 'function'
+                    ? sampleSpinCurve(progress, { fromPending: fromMotion, durationSeconds: this.rollDurationSeconds })
+                    : { eased: 1 - Math.pow(1 - progress, 2.5), normalizedSpeed: Math.pow(1 - progress, 1.5) };
+                const windup = !reducedMotion && typeof computeAnticipationOffset === 'function'
+                    ? computeAnticipationOffset(progress, { fromPending: fromMotion, durationSeconds: this.rollDurationSeconds })
+                    : 0;
+                currentAngle = startAngle + totalDelta * sample.eased + windup;
+                currentSpeed = duration ? (totalDelta / (duration / 1000)) * sample.normalizedSpeed * 2.6 : 0;
+            }
 
             if (this._wheelCanvas) {
-                this._wheelCanvas.setAngle(currentAngle, dtSec, estSpeed);
+                this._wheelCanvas.setAngle(currentAngle, dtSec, currentSpeed);
             } else {
                 wheel.style.transform = `rotate(${currentAngle}deg)`;
             }

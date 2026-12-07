@@ -26,6 +26,7 @@ export class RandomWheelAudio {
         this.generation = 0;
         this.buffers = new Map();
         this._lastTickMs = 0;
+        this._tickNoiseBuffer = null;
     }
 
     setVolume(volume) {
@@ -56,8 +57,27 @@ export class RandomWheelAudio {
         void this._play('winner', this.generation);
     }
 
-    /** Synthesize a crisp mechanical peg click routed through the wheel's volume gain. */
-    playTick(intensity = 1) {
+    /** Ensure AudioContext is ready inside a user gesture (e.g. grabbing the wheel before first spin). */
+    unlock() {
+        if (this.volume <= 0) return;
+        try {
+            if (!this.context) {
+                if (typeof AudioContext !== 'function') return;
+                this.context = new AudioContext();
+                this.gain = this.context.createGain();
+                this.gain.gain.value = this.volume;
+                this.gain.connect(this.context.destination);
+            }
+            if (this.context.state === 'suspended' && typeof this.context.resume === 'function') {
+                this.context.resume().catch(() => {});
+            }
+        } catch {
+            // Audio unlock is optional and must never block wheel interaction.
+        }
+    }
+
+    /** Synthesize a mechanical peg click that grows deeper and weightier during final suspense. */
+    playTick(intensity = 1, suspense = 0) {
         if (this.volume <= 0 || !this.context || !this.gain) return;
         if (this.context.state && this.context.state !== 'running') return;
         const nowMs = performance.now();
@@ -68,15 +88,23 @@ export class RandomWheelAudio {
             if (typeof ctx.createOscillator !== 'function') return;
             const now = ctx.currentTime;
             const clamped = Math.max(0.25, Math.min(1, Number(intensity) || 0.7));
+            const s = Math.max(0, Math.min(1, Number(suspense) || 0));
+
             const osc = ctx.createOscillator();
             const env = ctx.createGain();
             osc.type = 'triangle';
-            const startFreq = 720 + clamped * 440;
+            // Fast spin: crisp high ratchet; slow finale: heavy, lower-pitched dramatic "thock"
+            // loud enough to cut cleanly through the background spin music.
+            const startFreq = (780 + clamped * 440) * (1 - s * 0.42);
+            const endFreq = 210 * (1 - s * 0.45);
+            const decaySec = 0.02 + s * 0.02;
+            const peakGain = (0.42 * clamped) * (1 - s * 0.15) + 0.28 * s;
+
             osc.frequency.setValueAtTime(startFreq, now);
-            osc.frequency.exponentialRampToValueAtTime(220, now + 0.018);
+            osc.frequency.exponentialRampToValueAtTime(Math.max(70, endFreq), now + decaySec);
             env.gain.setValueAtTime(0.0001, now);
-            env.gain.linearRampToValueAtTime(0.22 * clamped, now + 0.002);
-            env.gain.exponentialRampToValueAtTime(0.0001, now + 0.022);
+            env.gain.linearRampToValueAtTime(peakGain, now + 0.0018);
+            env.gain.exponentialRampToValueAtTime(0.0001, now + decaySec + 0.006);
             osc.connect(env);
             env.connect(this.gain);
             osc.onended = () => {
@@ -84,7 +112,59 @@ export class RandomWheelAudio {
                 env.disconnect();
             };
             osc.start(now);
-            osc.stop(now + 0.025);
+            osc.stop(now + decaySec + 0.01);
+
+            // Crisp wooden/plastic strike transient so every peg click reads clearly over music.
+            if (typeof ctx.createBuffer === 'function' && typeof ctx.createBiquadFilter === 'function') {
+                if (!this._tickNoiseBuffer) {
+                    const sampleRate = ctx.sampleRate || 44100;
+                    const len = Math.max(256, Math.round(sampleRate * 0.014));
+                    const buf = ctx.createBuffer(1, len, sampleRate);
+                    const ch = buf.getChannelData(0);
+                    for (let i = 0; i < len; i++) {
+                        ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2);
+                    }
+                    this._tickNoiseBuffer = buf;
+                }
+                const noise = ctx.createBufferSource();
+                const filter = ctx.createBiquadFilter();
+                const noiseEnv = ctx.createGain();
+                noise.buffer = this._tickNoiseBuffer;
+                filter.type = 'bandpass';
+                filter.frequency.setValueAtTime(2100 - s * 650, now);
+                filter.Q.setValueAtTime(1.8, now);
+                noiseEnv.gain.setValueAtTime(0.32 + s * 0.24, now);
+                noiseEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.014);
+                noise.connect(filter);
+                filter.connect(noiseEnv);
+                noiseEnv.connect(this.gain);
+                noise.onended = () => {
+                    noise.disconnect();
+                    filter.disconnect();
+                    noiseEnv.disconnect();
+                };
+                noise.start(now);
+            }
+
+            // Add a warm low-end body resonance on slow final-second pegs.
+            if (s > 0.35) {
+                const body = ctx.createOscillator();
+                const bodyEnv = ctx.createGain();
+                body.type = 'sine';
+                body.frequency.setValueAtTime(Math.max(110, startFreq * 0.46), now);
+                body.frequency.exponentialRampToValueAtTime(68, now + decaySec + 0.016);
+                bodyEnv.gain.setValueAtTime(0.0001, now);
+                bodyEnv.gain.linearRampToValueAtTime(0.28 * s, now + 0.003);
+                bodyEnv.gain.exponentialRampToValueAtTime(0.0001, now + decaySec + 0.02);
+                body.connect(bodyEnv);
+                bodyEnv.connect(this.gain);
+                body.onended = () => {
+                    body.disconnect();
+                    bodyEnv.disconnect();
+                };
+                body.start(now);
+                body.stop(now + decaySec + 0.025);
+            }
         } catch {
             // Tick audio is purely decorative and must never interrupt a spin.
         }

@@ -2311,9 +2311,12 @@ img.marathon-item-poster--unavailable {
 
 .roll-wheel-stage {
     position: relative;
-    width: min(640px, 100%, clamp(220px, calc(100dvh - 245px), 640px));
+    width: min(620px, 100%, clamp(220px, calc(100dvh - 290px), 620px));
     aspect-ratio: 1;
-    margin: 4px auto 0;
+    margin: 12px auto 0;
+    transform: scale(calc(1 + var(--roll-suspense, 0) * 0.015));
+    will-change: transform;
+    transition: transform 240ms var(--motion-ease-out);
 }
 
 .roll-wheel-frame {
@@ -2346,7 +2349,7 @@ img.marathon-item-poster--unavailable {
     z-index: 4;
     top: 50%;
     left: 50%;
-    width: 22.5%;
+    width: clamp(72px, 19.5%, 124px);
     aspect-ratio: 1;
     transform: translate(-50%, -50%);
     border: 2px solid var(--ui-color-content);
@@ -2356,8 +2359,8 @@ img.marathon-item-poster--unavailable {
         0 6px 18px rgba(0, 0, 0, .42),
         inset 0 1px 0 rgba(255, 255, 255, .14);
     color: var(--ui-color-content);
-    font: 800 clamp(11px, 1.9vw, 16px)/1.1 var(--font-family);
-    letter-spacing: 0.02em;
+    font: 800 clamp(9.5px, 1.35vmin, 13px)/1.1 var(--font-family);
+    letter-spacing: 0.03em;
     text-transform: uppercase;
     cursor: var(--cursor-pointer, pointer);
     transition: transform 140ms var(--motion-ease-out), background-color 140ms var(--motion-ease-out), box-shadow 140ms var(--motion-ease-out);
@@ -2421,9 +2424,19 @@ img.marathon-item-poster--unavailable {
     white-space: nowrap;
 }
 
+.roll-footer {
+    min-height: 154px;
+    margin-top: 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
 .roll-result {
-    min-height: 40px;
-    margin: 10px auto 0;
+    min-height: 36px;
+    margin: 0 auto;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -2432,18 +2445,26 @@ img.marathon-item-poster--unavailable {
 }
 
 .roll-gesture-hint {
-    margin: 6px auto 0;
+    margin: 0 auto;
     color: var(--ui-color-content-muted);
     font: 500 12px/1.4 var(--font-family);
-    opacity: .85;
+    opacity: .8;
 }
 
 .roll-gesture-hint[hidden] { display: none; }
 
+#rollPoolHint {
+    margin: 0 auto;
+    color: var(--ui-color-content-muted);
+    font: 500 12px/1.35 var(--font-family);
+}
+
+#rollPoolHint[hidden] { display: none; }
+
 .roll-ticker-title {
     display: inline-block;
-    max-width: min(440px, 100%);
-    padding: 6px 14px;
+    max-width: min(460px, 100%);
+    padding: 7px 16px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -2454,12 +2475,22 @@ img.marathon-item-poster--unavailable {
     font: 600 14px/1.3 var(--font-family);
 }
 
+.roll-ticker-title.is-tense {
+    border-color: var(--ui-color-content);
+    animation: roll-ticker-pulse 150ms var(--motion-ease-out);
+}
+
+@keyframes roll-ticker-pulse {
+    from { transform: scale(1.06); }
+    to { transform: scale(1); }
+}
+
 .roll-winner-card {
     display: inline-flex;
     align-items: center;
     gap: 12px;
-    max-width: min(480px, 100%);
-    padding: 8px 14px 8px 8px;
+    max-width: min(500px, 100%);
+    padding: 8px 16px 8px 8px;
     border: 1px solid var(--ui-color-border-hover);
     border-radius: var(--radius-lg);
     background: var(--ui-color-surface-muted);
@@ -2474,9 +2505,9 @@ img.marathon-item-poster--unavailable {
 }
 
 .roll-winner-poster {
-    width: 38px;
-    height: 54px;
-    flex: 0 0 38px;
+    width: 44px;
+    height: 62px;
+    flex: 0 0 44px;
     object-fit: cover;
     border-radius: var(--radius-sm);
     border: 1px solid var(--ui-color-border);
@@ -2506,8 +2537,8 @@ img.marathon-item-poster--unavailable {
 .roll-actions {
     display: flex;
     gap: 10px;
-    max-width: 520px;
-    margin: 14px auto 0;
+    width: min(460px, 100%);
+    margin: 2px auto 0;
     animation: roll-winner-enter 220ms var(--motion-ease-out);
 }
 
@@ -2551,7 +2582,9 @@ img.marathon-item-poster--unavailable {
 @media (prefers-reduced-motion: reduce) {
     .roll-modal-box,
     .roll-winner-card,
-    .roll-actions { animation: none; }
+    .roll-actions,
+    .roll-ticker-title.is-tense { animation: none; }
+    .roll-wheel-stage { transform: none; transition: none; }
     .main-container { opacity: 1; }
     .skeleton-poster-img,
     .skeleton-poster-img.spinning { transform: none; }

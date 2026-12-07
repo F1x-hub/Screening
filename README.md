@@ -514,16 +514,25 @@ keeps npm-compatible three-component semver metadata.
   on Details.
 - Random page wheel (`src/pages/random/RandomWheelCanvas.js`, `RandomWheelAudio.js`, `random.js`,
   `random.css`): rebuilt the Pool and Marathon roulette on a HiDPI Canvas 2D renderer with
-  offscreen disc caching, upper-third-framed radial posters (with upright fallback titles when a
-  poster is missing), proportional sector widths for weighted Pool items (daily Pool weight bonus
-  raised to `+5%` per day, leaving Marathon equal-weighted), a machined Obsidian-Zinc
-  bezel with physical boundary pegs, geometric peg-contact + spring-damped faceted pointer physics,
-  synthesized Web Audio peg clicks tied to wheel volume, `crypto.getRandomValues()` selection,
-  hover sector preview (with Pool `%` chance), click/drag-to-flick and `Space` spin controls,
-  enlarged `640px` single-column modal with a single-row header, live duration badge, quick
-  duration presets (`3s`/`6s`/`15s`/`30s`), gesture hint, smooth modal entrance, start wind-up and
-  seamless `pending` → `spin` handoff, live active-movie ticker, smooth animated winner spotlight
-  (cleared cleanly on re-spin), and a poster/metadata winner card.
+  offscreen disc caching (sized from layout `clientWidth` + `ResizeObserver` so suspense zoom
+  never rebuilds the poster disc mid-spin), upper-third-framed radial posters (with upright
+  fallback titles when a poster is missing), proportional sector widths for weighted Pool items
+  (daily Pool weight bonus raised to `+5%` per day, leaving Marathon equal-weighted), a machined
+  Obsidian-Zinc bezel with physical boundary pegs, geometric peg-contact + spring-damped faceted
+  pointer physics, synthesized Web Audio peg clicks tied to wheel volume (unlocked on first hand
+  grab), `crypto.getRandomValues()` selection, hover sector preview (with Pool `%` chance),
+  click/drag-to-flick (bidirectional, release-velocity gated, and enabled on re-spin) and `Space`
+  spin controls, 120Hz rigid-body rotational physics (20% calmer fast opening, 30% readable
+  middle, and 50% extended slow ant-crawl finale with C1-smooth pending/120Hz peg-resistance
+  handoff and degree-based (1°–3°) near-edge cliffhanger stops across both narrow and wide
+  sectors so the winner stays unpredictable to the last peg),
+  clean finale tension cues
+  (subtle micro-zoom, pulsed contender ticker, deeper weighted final peg ticks), enlarged `640px`
+  single-column modal with a single-row
+  header, live duration badge, quick duration presets (`3s`/`6s`/`15s`/`30s`), live locale
+  synchronization, gesture hint, smooth modal entrance, smooth animated winner spotlight (cleared
+  cleanly on re-spin), compact-viewport hub sizing, and a poster/metadata winner card (hiding
+  `КП 0.0` for unrated entries in the Pool list as well).
 
 ### Fixes
 
