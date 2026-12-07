@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { ProfileInsightsView } from '../src/pages/profile/ProfileInsightsView.js';
 import {
     activityLevel,
     averageScore,
@@ -213,5 +214,47 @@ assert.deepEqual(swapPinned(pinned, 0, 1).map(item => item.movieId), ['2', '1', 
 assert.deepEqual(swapPinned(pinned, 4, 0).map(item => item.movieId), ['5', '2', '3', '4', '1']);
 assert.deepEqual(swapPinned(pinned, 1, 9).map(item => item.movieId), ['1', '2', '3', '4', '5']);
 assert.deepEqual(swapPinned(pinned, 2, 2).map(item => item.movieId), ['1', '2', '3', '4', '5']);
+
+// Marathon poster fallback chain: saved poster, cached title poster, Kinopoisk poster by ID.
+{
+    const stub = {
+        safeImageUrl: url => (typeof url === 'string' && /^https?:\/\//i.test(url.trim()) ? url.trim() : ''),
+        escape: value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char])),
+        movieUrl: id => `/movie?movieId=${id}`,
+        t: key => key,
+        formatScore: value => value.toFixed(1),
+        locale: 'ru-RU',
+        marathonPosterUrls: ProfileInsightsView.prototype.marathonPosterUrls,
+        poster: ProfileInsightsView.prototype.poster
+    };
+    const titles = new Map([
+        ['4540126', { title: 'Дюна: Часть вторая', posterUrl: 'https://avatars.mds.yandex.net/get-kinopoisk-image/dune/600x900' }]
+    ]);
+
+    // Missing marathon poster falls back to cached movie poster, then Kinopoisk poster by ID.
+    assert.deepEqual(
+        ProfileInsightsView.prototype.marathonPosterUrls.call(stub, { kpId: 4540126, poster: '' }, titles),
+        [
+            'https://avatars.mds.yandex.net/get-kinopoisk-image/dune/600x900',
+            'https://st.kp.yandex.net/images/film_iphone/iphone360_4540126.jpg'
+        ]
+    );
+    // Unrated film without a saved poster still gets the Kinopoisk poster by ID.
+    assert.deepEqual(
+        ProfileInsightsView.prototype.marathonPosterUrls.call(stub, { kpId: 301, poster: '' }, titles),
+        ['https://st.kp.yandex.net/images/film_iphone/iphone360_301.jpg']
+    );
+    // Saved poster stays first and duplicates are removed.
+    assert.deepEqual(
+        ProfileInsightsView.prototype.marathonPosterUrls.call(stub, { kpId: 4540126, poster: 'https://avatars.mds.yandex.net/get-kinopoisk-image/dune/600x900' }, titles),
+        [
+            'https://avatars.mds.yandex.net/get-kinopoisk-image/dune/600x900',
+            'https://st.kp.yandex.net/images/film_iphone/iphone360_4540126.jpg'
+        ]
+    );
+    const html = ProfileInsightsView.prototype.marathonPoster.call(stub, { kpId: 4540126, title: 'Дюна: Часть вторая', poster: '', average: 9, watchedAt: 0 }, titles);
+    assert.match(html, /src="https:\/\/avatars\.mds\.yandex\.net\/get-kinopoisk-image\/dune\/600x900"/);
+    assert.match(html, /data-fallback-posters=/);
+}
 
 console.log('Profile insights tests passed');

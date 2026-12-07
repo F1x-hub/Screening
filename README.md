@@ -501,6 +501,10 @@ keeps npm-compatible three-component semver metadata.
   season tabs in the episodes drawer, resume hint banner, and «watched through» hero advancement
   on Details.
 
+### Fixes
+
+- Profile statistics («Киномарафоны») now falls back to the cached movie poster and Kinopoisk poster by ID (with `<img>` error failover) when a marathon item has no saved `poster`, and `functions/randomMarathon.js` now accepts `*.svc.cdn.yandex.net/get-kinopoisk-image/` poster URLs in step with `PosterUrl`.
+
 </details>
 
 <details>

@@ -75,7 +75,12 @@ function normalizePoster(value) {
   } catch {
     return null;
   }
-  const prefix = POSTER_PATH_PREFIXES.get(url.hostname.toLowerCase());
+  const host = url.hostname.toLowerCase();
+  // Kinopoisk also serves posters from per-client Yandex CDN hosts,
+  // e.g. https://cdnrrviubnyuntopbez5.svc.cdn.yandex.net/get-kinopoisk-image/….
+  const prefix = POSTER_PATH_PREFIXES.has(host)
+    ? POSTER_PATH_PREFIXES.get(host)
+    : (/^[a-z0-9-]+\.svc\.cdn\.yandex\.net$/.test(host) ? "/get-kinopoisk-image/" : null);
   if (!prefix || url.username || url.password || url.port) return null;
   // URL.port hides a default port written out explicitly; refuse that as well.
   const authority = input.replace(/^(?:https?:)?\/\//i, "").split(/[/?#]/, 1)[0];

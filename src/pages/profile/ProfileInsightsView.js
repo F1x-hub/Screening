@@ -457,12 +457,37 @@ export class ProfileInsightsView {
         window.scrollBy({ top: distance, behavior: calm ? 'auto' : 'smooth' });
     }
 
-    poster({ movieId, title, posterUrl, caption, detail = '' }) {
+    poster({ movieId, title, posterUrl, fallbackUrls = [], caption, detail = '' }) {
+        const fallbacks = fallbackUrls.length ? ` data-fallback-posters="${this.escape(JSON.stringify(fallbackUrls))}"` : '';
         return `
             <a class="insight-poster" href="${this.escape(this.movieUrl(movieId))}" title="${this.escape(title)}">
-                <span class="insight-poster__image">${posterUrl ? `<img src="${this.escape(posterUrl)}" alt="${this.escape(title)}" loading="lazy" decoding="async">` : `<span class="insight-poster__fallback">${this.escape(title)}</span>`}</span>
+                <span class="insight-poster__image">${posterUrl ? `<img src="${this.escape(posterUrl)}" alt="${this.escape(title)}" loading="lazy" decoding="async"${fallbacks}>` : `<span class="insight-poster__fallback">${this.escape(title)}</span>`}</span>
                 ${caption ? `<span class="insight-poster__caption">${this.escape(caption)}${detail ? `<small>${this.escape(detail)}</small>` : ''}</span>` : ''}
             </a>`;
+    }
+
+    /** Tries fallback poster URLs when an image fails to load, then shows the title placeholder. */
+    bindPosterFallbacks(container) {
+        container.querySelectorAll('.insight-poster__image img').forEach(img => {
+            img.addEventListener('error', () => {
+                let remaining = [];
+                if (img.dataset.fallbackPosters) {
+                    try { remaining = JSON.parse(img.dataset.fallbackPosters); } catch { remaining = []; }
+                }
+                while (remaining.length) {
+                    const next = this.safeImageUrl(remaining.shift());
+                    if (next && next !== img.currentSrc && next !== img.src) {
+                        img.dataset.fallbackPosters = JSON.stringify(remaining);
+                        img.src = next;
+                        return;
+                    }
+                }
+                const fallback = document.createElement('span');
+                fallback.className = 'insight-poster__fallback';
+                fallback.textContent = img.alt || '';
+                img.replaceWith(fallback);
+            });
+        });
     }
 
     // ---- Taste match -------------------------------------------------------------
@@ -582,7 +607,7 @@ export class ProfileInsightsView {
 
     // ---- Marathon history ------------------------------------------------------------
 
-    async loadMarathon({ targetUid, isOther, ratings: ownRatings }, { section, subtitle, body }, stale) {
+    async loadMarathon({ targetUid, isOther, ratings: ownRatings, titles }, { section, subtitle, body }, stale) {
         let items;
         try {
             items = await loadMarathonItems(this.db);
@@ -615,9 +640,10 @@ export class ProfileInsightsView {
         body.innerHTML = `
             ${this.renderMarathonVerdict(summary, isOther)}
             ${summary.films.length
-                ? `<div class="insight-posters">${summary.films.slice(0, MARATHON_FILMS_SHOWN).map(film => this.marathonPoster(film)).join('')}</div>`
+                ? `<div class="insight-posters">${summary.films.slice(0, MARATHON_FILMS_SHOWN).map(film => this.marathonPoster(film, titles)).join('')}</div>`
                 : `<p class="taste-empty">${this.escape(this.t('marathon_watched_empty'))}</p>`}
             <a class="insight-more" href="${this.escape(this.marathonUrl())}">${this.escape(this.t('marathon_all'))}</a>`;
+        this.bindPosterFallbacks(body);
     }
 
     /** How the company liked this person's films, and the one it liked most, which leads to its round. */
@@ -628,15 +654,30 @@ export class ProfileInsightsView {
         return `<p class="insight-verdict"><b>${this.escape(verdict)}</b>${praised}</p>`;
     }
 
-    marathonPoster(film) {
+    /** Saved marathon poster, then cached movie poster, then Kinopoisk poster by ID. */
+    marathonPosterUrls(film, titles = this.data?.titles) {
+        const movieId = Number(film?.kpId);
+        const candidates = [
+            this.safeImageUrl(film?.poster),
+            this.safeImageUrl(titles?.get(String(film?.kpId ?? ''))?.posterUrl || ''),
+            Number.isSafeInteger(movieId) && movieId > 0
+                ? `https://st.kp.yandex.net/images/film_iphone/iphone360_${movieId}.jpg`
+                : ''
+        ];
+        return [...new Set(candidates.filter(Boolean))];
+    }
+
+    marathonPoster(film, titles = this.data?.titles) {
         const date = film.watchedAt
             ? new Intl.DateTimeFormat(this.locale, new Date(film.watchedAt).getFullYear() === new Date().getFullYear()
                 ? { day: 'numeric', month: 'short' } : { month: 'short', year: 'numeric' }).format(film.watchedAt) : '';
         const score = film.average === null ? this.t('marathon_unscored') : `★ ${this.formatScore(film.average)}`;
+        const posterUrls = this.marathonPosterUrls(film, titles);
         return this.poster({
             movieId: film.kpId,
             title: film.title,
-            posterUrl: this.safeImageUrl(film.poster),
+            posterUrl: posterUrls[0] || '',
+            fallbackUrls: posterUrls.slice(1),
             caption: score,
             detail: date
         });

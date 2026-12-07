@@ -41,6 +41,7 @@ const kinopoiskPosters = [
   'https://image.openmoviedb.com/kinopoisk-ott-images/1648503/2a000001876d5a7d3f2c9e9f3b0d5f0c2b8b/orig',
   'https://avatars.mds.yandex.net/get-kinopoisk-image/1599028/637271d5-61b4-4e46-ac83-6d07494c7645/600x900',
   'https://avatars.mds.yandex.net/get-kinopoisk-image/1599028/637271d5-61b4-4e46-ac83-6d07494c7645/orig',
+  'https://cdnrrviubnyuntopbez5.svc.cdn.yandex.net/get-kinopoisk-image/1599028/637271d5-61b4-4e46-ac83-6d07494c7645/orig',
 ];
 for (const poster of kinopoiskPosters) {
   assert.equal(normalizeMovie({ kpId: 301, title: 'Матрица', year: 1999, rating: 8.5, poster }).poster, poster,
@@ -58,6 +59,7 @@ for (const poster of [
   'http://example.test/poster.jpg',
   'https://image.tmdb.org/other/poster.jpg',
   'https://st.kp.yandex.net/robots.txt',
+  'https://cdnrrviubnyuntopbez5.svc.cdn.yandex.net/other/poster.jpg',
   'https://user:pass@avatars.mds.yandex.net/get-kinopoisk-image/1/x/orig',
   'https://avatars.mds.yandex.net:8443/get-kinopoisk-image/1/x/orig',
   'https://avatars.mds.yandex.net:443/get-kinopoisk-image/1/x/orig',
