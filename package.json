@@ -29,7 +29,7 @@
     "test:live-planner": "node tests/cinemaChannel.test.cjs && node tests/cinemaScheduleTransactions.test.cjs && node tests/liveSchedulePlanner.test.cjs && node tests/adminLivePlanner.test.cjs && node tests/adminLiveSeries.test.cjs && node tests/broadcastEpisodePlayback.test.cjs && node tests/liveYoutubeSync.test.cjs && node tests/liveStandby.test.cjs && node tests/liveProgramme.test.cjs && node tests/youtubeMediaElement.test.cjs",
     "test:admin": "node tests/adminAccessibilityContract.test.js && node tests/adminRatingsFilters.test.cjs && node tests/adminSettingsConfirmations.test.cjs && node tests/adminFirestoreUsageContract.test.js && node tests/adminApprovals.test.js && node tests/adminIdentityWorkspace.test.js && node tests/commentReactionConfig.test.js",
     "test:random-marathon": "node tests/randomMarathonFunction.test.cjs && node tests/randomMarathonClient.test.cjs && node tests/randomMarathonContract.test.js",
-    "test:random-wheel": "node tests/randomWheelAudio.test.js && node tests/randomPageHardening.test.js && node tests/randomSkipSeenAndHints.test.js && node tests/randomMarathonContract.test.js",
+    "test:random-wheel": "node tests/randomWheelCanvas.test.mjs && node tests/randomWheelAudio.test.js && node tests/randomPageHardening.test.js && node tests/randomSkipSeenAndHints.test.js && node tests/randomMarathonContract.test.js",
     "test:shared-mappings": "node tests/sharedIdMappingFirestore.test.js && node tests/sharedIdMappingFirestoreRules.test.js",
     "test:catalog-navigation": "node tests/catalogNavigationDependencies.test.js",
     "test:box-office": "node tests/boxOfficeService.test.cjs && node tests/boxOfficePage.test.cjs",

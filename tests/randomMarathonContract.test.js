@@ -37,7 +37,7 @@ assert.match(page, /const DEFAULT_ROLL_DURATION_SECONDS = 6;/);
 assert.match(page, /const ROLL_DURATION_STORAGE_KEY = 'random_wheel_duration_seconds';/);
 assert.match(page, /localStorage\.setItem\(ROLL_DURATION_STORAGE_KEY, String\(seconds\)\)/);
 assert.match(page, /const duration = reducedMotion \? 0 : this\.rollDurationSeconds \* 1000;/);
-assert.match(page, /const eased = 1 - Math\.pow\(1 - progress, 3\);/);
+assert.match(page, /sampleSpinCurve/);
 assert.match(service, /maxMoviesPerUser\(\)\s*\{\s*return 3;/);
 assert.match(service, /resolveCurrent\(resolution = 'watched', expectedRoundId = null, expectedItemId = null\)/);
 assert.match(service, /expectedRoundId/);
@@ -82,8 +82,8 @@ assert.match(page, /this\._renderRollCandidates\(wheel, candidates\)/);
 assert.match(page, /this\._showRollReady\(candidates, \(\) => this\._rollMarathonWithAnimation\(\)\)/);
 assert.match(page, /this\._showRollReady\(this\.pool, \(\) => this\._rollFromPool\(\)\)/);
 // The wheel stops at a random point inside the winner's slice, away from its edges.
-assert.match(page, /const sliceOffset = \.15 \+ Math\.random\(\) \* \.7;/);
-assert.match(page, /const targetAngle = \(360 - \(winnerIdx \+ sliceOffset\) \* stepAngle\) % 360/);
+assert.match(page, /computeSpinTargetAngle/);
+assert.match(page, /if \(this\.rollAnimRunning\) \{\s*this\._marathonRenderDeferred = true;\s*return;\s*\}/);
 assert.match(page, /aria-labelledby="rollTitle"/);
 assert.match(page, /id="rollSettingsBtn"/);
 assert.match(page, /id="rollDurationInput" type="number" min="2" max="1800"/);
@@ -114,13 +114,11 @@ assert.match(css, /grid-template-columns:\s*36px\s+minmax\(0,\s*1fr\)\s+auto/);
 assert.match(css, /\.pool-list-item-actions\s*\{/);
 assert.match(css, /\.marathon-list-item\s*\{/);
 assert.match(css, /\.marathon-item-poster\s*\{[\s\S]*cursor:\s*zoom-in/);
-assert.match(css, /\.roll-wheel--pending\s*\{[\s\S]*animation:\s*roll-wheel-pending\s+550ms\s+linear\s+infinite/);
-assert.match(css, /\.roll-wheel-frame\s*\{[\s\S]*overflow:\s*hidden/);
-assert.match(css, /\.roll-wheel-pointer\s*\{/);
-assert.match(css, /\.roll-wheel-lines\s*\{[\s\S]*width:\s*100%/);
-assert.match(css, /\.roll-wheel-line\s*\{[\s\S]*stroke:\s*var\(--ui-color-content\)/);
-assert.match(page, /linesSvg = document\.createElementNS\(svgNs, 'svg'\)/);
-assert.match(page, /line\.setAttribute\('class', 'roll-wheel-line'\)/);
+assert.match(css, /\.roll-wheel-frame\s*\{[\s\S]*border-radius:\s*var\(--radius-circle\)/);
+assert.match(css, /\.roll-wheel\s*\{[\s\S]*width:\s*100%/);
+assert.match(css, /\.roll-winner-card\s*\{/);
+assert.match(css, /\.roll-ticker-title\s*\{/);
+assert.match(page, /new RandomWheelCanvas\(wheelCanvasEl/);
 assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
 assert.match(css, /\.marathon-item-actions\s*\{/);
 assert.match(css, /\.pool-list-item-bonus \.chance-tag\s*\{[\s\S]*margin-left:\s*0/);
@@ -241,68 +239,26 @@ assert.deepEqual(alerts, ['Сеть недоступна']);
 assert.equal(visibleButtons[0].textContent, 'Отметить просмотренным');
 assert.equal(visibleButtons[0].disabled, false);
 
-// Test Wheel Geometry & Alignment Contract
-for (const count of [2, 3, 5, 6, 7]) {
-    const wheelMock = mockElement('div');
+// Test Wheel Canvas Geometry & Alignment Contract via RandomWheelCanvas helpers
+const wheelCanvasModule = await import('../src/pages/random/RandomWheelCanvas.js');
+for (const count of [1, 2, 3, 5, 6, 7]) {
     const candidates = Array.from({ length: count }, (_, i) => ({
         kpId: 100 + i,
         title: `Movie ${i + 1}`,
         poster: `p${i + 1}.jpg`
     }));
 
-    manager._renderRollCandidates(wheelMock, candidates);
+    const sectors = wheelCanvasModule.buildWheelSectors(candidates);
+    assert.equal(sectors.length, count, `Wheel should have ${count} sectors`);
+    assert.ok(Math.abs(sectors[0].startDeg) < 0.001);
+    assert.ok(Math.abs(sectors.at(-1).endDeg - 360) < 0.001);
 
-    // count slices + 1 SVG lines overlay
-    assert.equal(wheelMock.children.length, count + 1, `Wheel should have ${count} slices and 1 SVG overlay`);
-    const slices = wheelMock.children.slice(0, count);
-    const linesSvg = wheelMock.children[count];
-
-    assert.equal(linesSvg.tag, 'svg');
-    assert.equal(linesSvg.getAttribute('class'), 'roll-wheel-lines');
-    assert.equal(linesSvg.children.length, count, `Wheel must have exactly ${count} divider lines`);
-
-    const sectorAngle = 360 / count;
     for (let i = 0; i < count; i++) {
-        const line = linesSvg.children[i];
-        const x1 = parseFloat(line.getAttribute('x1'));
-        const y1 = parseFloat(line.getAttribute('y1'));
-        const x2 = parseFloat(line.getAttribute('x2'));
-        const y2 = parseFloat(line.getAttribute('y2'));
-
-        const angleDeg = -90 + i * sectorAngle;
-        const rad = angleDeg * Math.PI / 180;
-        const expectedX1 = 50 + 12 * Math.cos(rad);
-        const expectedY1 = 50 + 12 * Math.sin(rad);
-        const expectedX2 = 50 + 50 * Math.cos(rad);
-        const expectedY2 = 50 + 50 * Math.sin(rad);
-
-        assert.ok(Math.abs(x1 - expectedX1) < 0.01, `N=${count} Line ${i} x1 should match inner circle boundary`);
-        assert.ok(Math.abs(y1 - expectedY1) < 0.01, `N=${count} Line ${i} y1 should match inner circle boundary`);
-        assert.ok(Math.abs(x2 - expectedX2) < 0.01, `N=${count} Line ${i} x2 should match outer wheel boundary`);
-        assert.ok(Math.abs(y2 - expectedY2) < 0.01, `N=${count} Line ${i} y2 should match outer wheel boundary`);
-
-        // Slice i clip-path start boundary point matches Line i outer point
-        const sliceClip = slices[i].style.clipPath;
-        assert.ok(
-            sliceClip.includes(`${expectedX2.toFixed(4)}% ${expectedY2.toFixed(4)}%`),
-            `N=${count} Slice ${i} clip-path must contain the start boundary point matching Line ${i}`
-        );
-
-        // Previous slice (i - 1 + count) % count end boundary point matches Line i outer point
-        const prevSlice = slices[(i + count - 1) % count];
-        assert.ok(
-            prevSlice.style.clipPath.includes(`${expectedX2.toFixed(4)}% ${expectedY2.toFixed(4)}%`),
-            `N=${count} Previous slice must contain the end boundary point matching Line ${i}`
-        );
+        const expectedSpan = 360 / count;
+        assert.ok(Math.abs(sectors[i].spanDeg - expectedSpan) < 0.01, `N=${count} sector ${i} span must be equal`);
+        const target = wheelCanvasModule.computeSpinTargetAngle(sectors, i, 0, 6);
+        assert.equal(wheelCanvasModule.getSectorIndexAtAngle(sectors, target), i, `N=${count} target for ${i} must land on ${i}`);
     }
-}
-
-// Single candidate wheel test: no divider lines
-{
-    const wheelMock = mockElement('div');
-    manager._renderRollCandidates(wheelMock, [{ kpId: 1, title: 'Solo', poster: 'solo.jpg' }]);
-    assert.equal(wheelMock.children.length, 1, 'Single movie wheel should have only 1 slice');
-    assert.equal(wheelMock.children[0].style.clipPath, 'circle(50% at 50% 50%)');
 }
 
 console.log('Random marathon contract passed.');

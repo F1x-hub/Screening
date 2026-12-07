@@ -25,6 +25,7 @@ export class RandomWheelAudio {
         this.spinFadeSeconds = SPIN_FADE_SECONDS;
         this.generation = 0;
         this.buffers = new Map();
+        this._lastTickMs = 0;
     }
 
     setVolume(volume) {
@@ -53,6 +54,40 @@ export class RandomWheelAudio {
     finish() {
         this.stop();
         void this._play('winner', this.generation);
+    }
+
+    /** Synthesize a crisp mechanical peg click routed through the wheel's volume gain. */
+    playTick(intensity = 1) {
+        if (this.volume <= 0 || !this.context || !this.gain) return;
+        if (this.context.state && this.context.state !== 'running') return;
+        const nowMs = performance.now();
+        if (nowMs - this._lastTickMs < 28) return;
+        this._lastTickMs = nowMs;
+        try {
+            const ctx = this.context;
+            if (typeof ctx.createOscillator !== 'function') return;
+            const now = ctx.currentTime;
+            const clamped = Math.max(0.25, Math.min(1, Number(intensity) || 0.7));
+            const osc = ctx.createOscillator();
+            const env = ctx.createGain();
+            osc.type = 'triangle';
+            const startFreq = 720 + clamped * 440;
+            osc.frequency.setValueAtTime(startFreq, now);
+            osc.frequency.exponentialRampToValueAtTime(220, now + 0.018);
+            env.gain.setValueAtTime(0.0001, now);
+            env.gain.linearRampToValueAtTime(0.22 * clamped, now + 0.002);
+            env.gain.exponentialRampToValueAtTime(0.0001, now + 0.022);
+            osc.connect(env);
+            env.connect(this.gain);
+            osc.onended = () => {
+                osc.disconnect();
+                env.disconnect();
+            };
+            osc.start(now);
+            osc.stop(now + 0.025);
+        } catch {
+            // Tick audio is purely decorative and must never interrupt a spin.
+        }
     }
 
     stop() {

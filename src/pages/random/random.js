@@ -1,6 +1,7 @@
 
 import { i18n } from '../../shared/i18n/I18n.js';
 import { RandomWheelAudio } from './RandomWheelAudio.js';
+import { RandomWheelCanvas, buildWheelSectors, computeSpinTargetAngle, sampleSpinCurve, computeAnticipationOffset, secureRandom } from './RandomWheelCanvas.js';
 import { describeRound, listRounds, loadMarathonItems, raterIds, scoreWatched } from '../../shared/utils/marathonHistory.js';
 
 const DEFAULT_SPINNER_POSTER = '/src/shared/assets/icons/app/icon128-white.png';
@@ -13,6 +14,8 @@ const ROLL_VOLUME_STORAGE_KEY = 'random_wheel_volume_percent';
 const RECENT_RESULTS_STORAGE_KEY = 'random_recent_results';
 const SKIP_SEEN_STORAGE_KEY = 'random_skip_seen';
 const RECENT_RESULTS_LIMIT = 30;
+const POOL_DAILY_BONUS_PERCENT = 5;
+const POOL_DAILY_WEIGHT_STEP = POOL_DAILY_BONUS_PERCENT / 100;
 // Kinopoisk draws per roll while looking for an unseen movie; each costs API quota.
 const SKIP_SEEN_MAX_ATTEMPTS = 3;
 const DEFAULT_ROLL_VOLUME_PERCENT = 100;
@@ -98,6 +101,8 @@ class RandomManager {
         this._modalKeyHandlers = [];
         this.rollAnimRunning = false;
         this._rollAnimationId = 0;
+        this._wheelCanvas = null;
+        this._marathonRenderDeferred = false;
         const storedRollVolume = localStorage.getItem(ROLL_VOLUME_STORAGE_KEY);
         const savedRollVolume = storedRollVolume === null ? DEFAULT_ROLL_VOLUME_PERCENT : Number(storedRollVolume);
         this.rollVolumePercent = Number.isInteger(savedRollVolume) && savedRollVolume >= 0 && savedRollVolume <= 100
@@ -761,6 +766,8 @@ class RandomManager {
         clearTimeout(this._marathonSearchTimer);
         this._stopPosterSpinning();
         this._stopRollAnimation();
+        this._wheelCanvas?.destroy();
+        this._wheelCanvas = null;
         this._marathonUnsubscribe?.();
         for (const handler of this._modalKeyHandlers) document.removeEventListener('keydown', handler);
         if (this._rollShortcutHandler) document.removeEventListener('keydown', this._rollShortcutHandler);
@@ -1592,6 +1599,12 @@ class RandomManager {
      * marks it watched or removes it and spins again. There is no preset order.
      */
     _renderMarathon() {
+        // Never leak the newly rolled marathon movie in the background while the wheel is spinning.
+        if (this.rollAnimRunning) {
+            this._marathonRenderDeferred = true;
+            return;
+        }
+        this._marathonRenderDeferred = false;
         const summary = document.getElementById('marathonSummary');
         const list = document.getElementById('marathonList');
         const actions = document.getElementById('marathonActions');
@@ -2177,13 +2190,19 @@ class RandomManager {
 
         this._renderRollCandidates(wheel, candidates);
         if (title) title.textContent = this._t('choosing');
-        actionsBox.style.visibility = 'hidden';
+        const result = overlay.querySelector('#rollResult');
+        if (result) result.textContent = this._t('choosing');
+        actionsBox.hidden = true;
+        overlay.querySelector('#rollGestureHint').hidden = true;
         overlay.querySelector('#rollPoolHint').hidden = true;
         center.disabled = true;
         center.textContent = this._t('spinning');
         wheel.classList.add('roll-wheel--pending');
         this._openModal('rollAnimOverlay');
         this._setRollBusy(true);
+        this._wheelCanvas?.setInteractive(false);
+        const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        this._wheelCanvas?.startPending(Boolean(reducedMotion));
         this._rollAudio.startSpin();
     }
 
@@ -2192,6 +2211,8 @@ class RandomManager {
         const wheel = document.getElementById('rollWheel');
         this._rollAnimationId++;
         this._rollAudio.stop();
+        this._wheelCanvas?.setInteractive(false);
+        this._wheelCanvas?.stopPending();
         wheel?.classList.remove('roll-wheel--pending');
         if (wheel) wheel.style.removeProperty('transform');
         const volumePanel = overlay?.querySelector('#rollVolumePanel');
@@ -2199,6 +2220,7 @@ class RandomManager {
         overlay?.querySelector('#rollVolumeBtn')?.setAttribute('aria-expanded', 'false');
         this._closeModal('rollAnimOverlay');
         this._setRollBusy(false);
+        if (this._marathonRenderDeferred) this._renderMarathon();
     }
 
     /** Re-render the pool list and keep focus on the same control of the same movie. */
@@ -2471,11 +2493,8 @@ class RandomManager {
         }
 
         // Calculate total weight to show the actual percentage chance for each movie
+        const weights = this._getPoolWeights(this.pool);
         let totalWeight = 0;
-        const weights = this.pool.map(m => {
-            const diffDays = this._getDaysInPool(m.addedAt);
-            return 1.0 + diffDays * 0.01;
-        });
         weights.forEach(w => { totalWeight += w; });
 
         const marathonRound = this.marathonState?.round;
@@ -2492,8 +2511,8 @@ class RandomManager {
         this.pool.forEach(m => {
             const addedDate = m.addedAt ? new Date(m.addedAt) : new Date();
             const diffDays = this._getDaysInPool(m.addedAt);
-            const bonusPercent = diffDays;
-            const weight = 1.0 + diffDays * 0.01;
+            const bonusPercent = diffDays * POOL_DAILY_BONUS_PERCENT;
+            const weight = 1.0 + diffDays * POOL_DAILY_WEIGHT_STEP;
             const chancePercent = totalWeight > 0 ? ((weight / totalWeight) * 100).toFixed(1) : '0.0';
             const numericRating = Number(m.rating);
             const ratingLabel = Number.isFinite(numericRating) ? numericRating.toFixed(1) : '—';
@@ -2570,19 +2589,20 @@ class RandomManager {
         });
     }
 
+    _getPoolWeights(entries) {
+        return entries.map((movie) => 1.0 + this._getDaysInPool(movie.addedAt) * POOL_DAILY_WEIGHT_STEP);
+    }
+
     /** Pick a random movie from the pool and display it */
     _rollFromPool() {
         if (!this.pool.length) return;
 
-        // Weighted selection based on days in pool (base weight = 1.0, +1% of base weight per day)
+        // Weighted selection based on days in pool (base weight = 1.0, +5% of base weight per day)
+        const weights = this._getPoolWeights(this.pool);
         let totalWeight = 0;
-        const weights = this.pool.map(m => {
-            const diffDays = this._getDaysInPool(m.addedAt);
-            return 1.0 + diffDays * 0.01;
-        });
         weights.forEach(w => { totalWeight += w; });
 
-        let random = Math.random() * totalWeight;
+        let random = (typeof secureRandom === 'function' ? secureRandom() : Math.random()) * totalWeight;
         let winnerIdx = 0;
         for (let i = 0; i < this.pool.length; i++) {
             random -= weights[i];
@@ -2593,6 +2613,7 @@ class RandomManager {
         }
 
         this._showRollAnimation(this.pool, winnerIdx, {
+            weights,
             onWinner: async (winner, overlay) => {
                 const animationId = this._rollAnimationId;
                 // Remove from pool only after the user has seen the result.
@@ -2620,16 +2641,29 @@ class RandomManager {
         el.className = 'roll-modal-overlay hidden';
         el.innerHTML = `
             <div class="roll-modal-box" role="dialog" aria-modal="true" aria-labelledby="rollTitle">
-                <button class="roll-settings-btn" id="rollSettingsBtn" type="button" aria-label="${this._escapeHtml(this._t('wheel_settings'))}" aria-expanded="false" aria-controls="rollSettingsPanel">
-                    <svg data-icon="SETTINGS" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10.58 1.22C10.96 1.25 11.41 1.12 11.58 2.04C11.76 2.97 11.88 3.57 12.13 3.71C12.39 3.85 12.66 3.96 12.94 4.04C13.22 4.13 13.73 3.78 14.51 3.25C15.29 2.73 15.51 3.14 15.8 3.38C16.1 3.63 16.37 3.9 16.62 4.2C16.86 4.49 17.27 4.71 16.75 5.49C16.22 6.27 15.87 6.78 15.96 7.06C16.04 7.34 16.15 7.61 16.29 7.87C16.43 8.12 17.03 8.24 17.96 8.42C18.88 8.59 18.75 9.04 18.78 9.42C18.82 9.81 18.82 10.19 18.78 10.58C18.75 10.96 18.88 11.41 17.96 11.58C17.03 11.76 16.43 11.88 16.29 12.13C16.15 12.39 16.04 12.66 15.96 12.94C15.87 13.22 16.22 13.73 16.75 14.51C17.27 15.29 16.86 15.51 16.62 15.8C16.37 16.1 16.1 16.37 15.8 16.62C15.51 16.86 15.29 17.27 14.51 16.75C13.73 16.22 13.22 15.87 12.94 15.96C12.66 16.04 12.39 16.15 12.13 16.29C11.88 16.43 11.76 17.03 11.58 17.96C11.41 18.88 10.96 18.75 10.58 18.78C10.19 18.82 9.81 18.82 9.42 18.78C9.04 18.75 8.59 18.88 8.42 17.96C8.24 17.03 8.12 16.43 7.87 16.29C7.61 16.15 7.34 16.04 7.06 15.96C6.78 15.87 6.27 16.22 5.49 16.75C4.71 17.27 4.49 16.86 4.2 16.62C3.9 16.37 3.63 16.1 3.38 15.8C3.14 15.51 2.73 15.29 3.25 14.51C3.78 13.73 4.13 13.22 4.04 12.94C3.96 12.66 3.85 12.39 3.71 12.13C3.57 11.88 2.97 11.76 2.04 11.58C1.12 11.41 1.25 10.96 1.22 10.58C1.18 10.19 1.18 9.81 1.22 9.42C1.25 9.04 1.12 8.59 2.04 8.42C2.97 8.24 3.57 8.12 3.71 7.87C3.85 7.61 3.96 7.34 4.04 7.06C4.13 6.78 3.78 6.27 3.25 5.49C2.73 4.71 3.14 4.49 3.38 4.2C3.63 3.9 3.9 3.63 4.2 3.38C4.49 3.14 4.71 2.73 5.49 3.25C6.27 3.78 6.78 4.13 7.06 4.04C7.34 3.96 7.61 3.85 7.87 3.71C8.12 3.57 8.24 2.97 8.42 2.04C8.59 1.12 9.04 1.25 9.42 1.22C9.81 1.18 10.19 1.18 10.58 1.22ZM10 6.8A3.2 3.2 0 1 0 10 13.2A3.2 3.2 0 1 0 10 6.8Z"/></svg>
-                </button>
-                <button class="roll-volume-btn" id="rollVolumeBtn" type="button" aria-label="${this._escapeHtml(this._t('volume'))}" aria-expanded="false" aria-controls="rollVolumePanel">
-                    <svg data-icon="VOLUME_HIGH" class="roll-volume-waves" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.4A3.8 3.8 0 0 1 13.6 12.6M15.8 4.6A7.6 7.6 0 0 1 15.8 15.4"/></svg><svg data-icon="VOLUME_MUTE" class="roll-volume-muted-mark" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.8L18 12.2M18 7.8L13.6 12.2"/></svg>
-                </button>
-                <button class="roll-close-btn" id="rollCloseBtn" type="button" aria-label="${this._escapeHtml(this._t('close_wheel'))}">×</button>
-                <div class="roll-title" id="rollTitle">${this._escapeHtml(this._t('wheel_title'))}</div>
+                <div class="roll-header">
+                    <div class="roll-header-controls">
+                        <button class="roll-settings-btn" id="rollSettingsBtn" type="button" aria-label="${this._escapeHtml(this._t('wheel_settings'))}" aria-expanded="false" aria-controls="rollSettingsPanel">
+                            <svg data-icon="SETTINGS" aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10.58 1.22C10.96 1.25 11.41 1.12 11.58 2.04C11.76 2.97 11.88 3.57 12.13 3.71C12.39 3.85 12.66 3.96 12.94 4.04C13.22 4.13 13.73 3.78 14.51 3.25C15.29 2.73 15.51 3.14 15.8 3.38C16.1 3.63 16.37 3.9 16.62 4.2C16.86 4.49 17.27 4.71 16.75 5.49C16.22 6.27 15.87 6.78 15.96 7.06C16.04 7.34 16.15 7.61 16.29 7.87C16.43 8.12 17.03 8.24 17.96 8.42C18.88 8.59 18.75 9.04 18.78 9.42C18.82 9.81 18.82 10.19 18.78 10.58C18.75 10.96 18.88 11.41 17.96 11.58C17.03 11.76 16.43 11.88 16.29 12.13C16.15 12.39 16.04 12.66 15.96 12.94C15.87 13.22 16.22 13.73 16.75 14.51C17.27 15.29 16.86 15.51 16.62 15.8C16.37 16.1 16.1 16.37 15.8 16.62C15.51 16.86 15.29 17.27 14.51 16.75C13.73 16.22 13.22 15.87 12.94 15.96C12.66 16.04 12.39 16.15 12.13 16.29C11.88 16.43 11.76 17.03 11.58 17.96C11.41 18.88 10.96 18.75 10.58 18.78C10.19 18.82 9.81 18.82 9.42 18.78C9.04 18.75 8.59 18.88 8.42 17.96C8.24 17.03 8.12 16.43 7.87 16.29C7.61 16.15 7.34 16.04 7.06 15.96C6.78 15.87 6.27 16.22 5.49 16.75C4.71 17.27 4.49 16.86 4.2 16.62C3.9 16.37 3.63 16.1 3.38 15.8C3.14 15.51 2.73 15.29 3.25 14.51C3.78 13.73 4.13 13.22 4.04 12.94C3.96 12.66 3.85 12.39 3.71 12.13C3.57 11.88 2.97 11.76 2.04 11.58C1.12 11.41 1.25 10.96 1.22 10.58C1.18 10.19 1.18 9.81 1.22 9.42C1.25 9.04 1.12 8.59 2.04 8.42C2.97 8.24 3.57 8.12 3.71 7.87C3.85 7.61 3.96 7.34 4.04 7.06C4.13 6.78 3.78 6.27 3.25 5.49C2.73 4.71 3.14 4.49 3.38 4.2C3.63 3.9 3.9 3.63 4.2 3.38C4.49 3.14 4.71 2.73 5.49 3.25C6.27 3.78 6.78 4.13 7.06 4.04C7.34 3.96 7.61 3.85 7.87 3.71C8.12 3.57 8.24 2.97 8.42 2.04C8.59 1.12 9.04 1.25 9.42 1.22C9.81 1.18 10.19 1.18 10.58 1.22ZM10 6.8A3.2 3.2 0 1 0 10 13.2A3.2 3.2 0 1 0 10 6.8Z"/></svg>
+                            <span class="roll-duration-badge" id="rollDurationBadge">${this.rollDurationSeconds}${this._escapeHtml(this._t('seconds').slice(0, 1))}</span>
+                        </button>
+                        <button class="roll-volume-btn" id="rollVolumeBtn" type="button" aria-label="${this._escapeHtml(this._t('volume'))}" aria-expanded="false" aria-controls="rollVolumePanel">
+                            <svg data-icon="VOLUME_HIGH" class="roll-volume-waves" aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.4A3.8 3.8 0 0 1 13.6 12.6M15.8 4.6A7.6 7.6 0 0 1 15.8 15.4"/></svg><svg data-icon="VOLUME_MUTE" class="roll-volume-muted-mark" aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.8L18 12.2M18 7.8L13.6 12.2"/></svg>
+                        </button>
+                    </div>
+                    <div class="roll-title" id="rollTitle">${this._escapeHtml(this._t('wheel_title'))}</div>
+                    <div class="roll-header-close">
+                        <button class="roll-close-btn" id="rollCloseBtn" type="button" aria-label="${this._escapeHtml(this._t('close_wheel'))}">×</button>
+                    </div>
+                </div>
                 <form class="roll-settings-panel" id="rollSettingsPanel" novalidate hidden>
                     <label for="rollDurationInput">${this._escapeHtml(this._t('spin_time'))}</label>
+                    <div class="roll-duration-presets" id="rollDurationPresets">
+                        <button type="button" class="roll-preset-btn" data-roll-preset="3">3${this._escapeHtml(this._t('seconds').slice(0, 1))}</button>
+                        <button type="button" class="roll-preset-btn" data-roll-preset="6">6${this._escapeHtml(this._t('seconds').slice(0, 1))}</button>
+                        <button type="button" class="roll-preset-btn" data-roll-preset="15">15${this._escapeHtml(this._t('seconds').slice(0, 1))}</button>
+                        <button type="button" class="roll-preset-btn" data-roll-preset="30">30${this._escapeHtml(this._t('seconds').slice(0, 1))}</button>
+                    </div>
                     <div class="roll-settings-field"><input id="rollDurationInput" type="number" min="2" max="1800" step="1" inputmode="numeric" aria-describedby="rollSettingsHint rollSettingsError" required><span>${this._escapeHtml(this._t('seconds'))}</span></div>
                     <div class="roll-settings-hint" id="rollSettingsHint">${this._escapeHtml(this._t('spin_hint'))}</div>
                     <div class="roll-settings-error" id="rollSettingsError" aria-live="polite"></div>
@@ -2641,18 +2675,29 @@ class RandomManager {
                     <input id="rollVolumeInput" type="range" min="0" max="100" step="1">
                 </div>
                 <div class="roll-wheel-stage">
-                    <div class="roll-wheel-pointer" aria-hidden="true"></div>
-                    <div class="roll-wheel-frame"><div class="roll-wheel" id="rollWheel" aria-hidden="true"></div></div>
+                    <div class="roll-wheel-frame"><canvas class="roll-wheel" id="rollWheel" aria-hidden="true"></canvas></div>
                     <button class="roll-wheel-center" id="rollCenterBtn">${this._escapeHtml(this._t('spin'))}</button>
                 </div>
                 <div class="roll-result" id="rollResult" aria-live="polite"></div>
+                <p class="roll-gesture-hint" id="rollGestureHint" hidden>${this._escapeHtml(this._t('wheel_gesture_hint'))}</p>
                 <p id="rollPoolHint" hidden aria-live="polite"></p>
-                <div class="roll-actions" id="rollActions" style="visibility:hidden">
+                <div class="roll-actions" id="rollActions" hidden>
                     <button class="roll-action-btn secondary" id="rollRerollBtn">${this._escapeHtml(this._t('spin_again'))}</button>
                     <button class="roll-action-btn" id="rollGoBtn" style="flex:3">${this._escapeHtml(this._t('watch'))}</button>
                 </div>
             </div>`;
         document.body.appendChild(el);
+
+        const wheelCanvasEl = el.querySelector('#rollWheel');
+        this._wheelCanvas = typeof RandomWheelCanvas === 'function' && wheelCanvasEl
+            ? new RandomWheelCanvas(wheelCanvasEl, {
+                getPosterUrls: (movie) => getMarathonPosterUrls(movie.poster, movie.kpId),
+                onTick: (intensity) => this._rollAudio.playTick?.(intensity),
+                onActiveSectorChange: (movie) => this._updateRollTicker(movie),
+                onHoverSector: (movie, chancePercent) => this._updateRollHover(movie, chancePercent),
+                onRequestSpin: () => this._rollStart?.()
+            })
+            : null;
 
         const volumeInput = el.querySelector('#rollVolumeInput');
         const volumeValue = el.querySelector('#rollVolumeValue');
@@ -2683,7 +2728,32 @@ class RandomManager {
         const settingsButton = el.querySelector('#rollSettingsBtn');
         const settingsPanel = el.querySelector('#rollSettingsPanel');
         const durationInput = el.querySelector('#rollDurationInput');
+        const durationBadge = el.querySelector('#rollDurationBadge');
+        const presetButtons = [...el.querySelectorAll('.roll-preset-btn')];
         const settingsError = el.querySelector('#rollSettingsError');
+        const syncDurationUi = () => {
+            const unit = this._t('seconds').slice(0, 1);
+            if (durationBadge) durationBadge.textContent = `${this.rollDurationSeconds}${unit}`;
+            for (const btn of presetButtons) {
+                const active = Number(btn.dataset.rollPreset) === this.rollDurationSeconds;
+                btn.classList.toggle('is-active', active);
+                btn.setAttribute('aria-pressed', String(active));
+            }
+        };
+        syncDurationUi();
+        for (const btn of presetButtons) {
+            btn.addEventListener('click', () => {
+                const seconds = Number(btn.dataset.rollPreset);
+                if (!Number.isInteger(seconds)) return;
+                this.rollDurationSeconds = seconds;
+                durationInput.value = seconds;
+                settingsError.textContent = '';
+                localStorage.setItem(ROLL_DURATION_STORAGE_KEY, String(seconds));
+                syncDurationUi();
+                hideSettings();
+                settingsButton.focus();
+            });
+        }
         const hideSettings = () => {
             settingsPanel.hidden = true;
             settingsButton.setAttribute('aria-expanded', 'false');
@@ -2722,6 +2792,7 @@ class RandomManager {
             }
             this.rollDurationSeconds = seconds;
             localStorage.setItem(ROLL_DURATION_STORAGE_KEY, String(seconds));
+            syncDurationUi();
             hideSettings();
             settingsButton.focus();
         });
@@ -2731,6 +2802,7 @@ class RandomManager {
                 hideSettings();
                 hideVolume();
                 this._closeModal('rollAnimOverlay');
+                if (this._marathonRenderDeferred) this._renderMarathon();
             }
         };
         el.addEventListener('click', (event) => {
@@ -2750,6 +2822,17 @@ class RandomManager {
                 } else {
                     close();
                 }
+            } else if ((event.key === ' ' || event.code === 'Space') && !this.rollAnimRunning && settingsPanel.hidden && volumePanel.hidden) {
+                if (event.target?.closest?.('input, textarea, select, button, a')) return;
+                const center = el.querySelector('#rollCenterBtn');
+                const reroll = el.querySelector('#rollRerollBtn');
+                if (center && !center.disabled && this._rollStart) {
+                    event.preventDefault();
+                    this._rollStart();
+                } else if (reroll && !reroll.hidden && !reroll.disabled && this._rollAnimationReroll) {
+                    event.preventDefault();
+                    this._rollAnimationReroll();
+                }
             }
         });
         el.querySelector('#rollCloseBtn').addEventListener('click', close);
@@ -2761,6 +2844,7 @@ class RandomManager {
         this.rollAnimRunning = busy;
         const overlay = document.getElementById('rollAnimOverlay');
         if (!overlay) return;
+        overlay.classList.toggle('is-spinning', busy);
         overlay.querySelector('#rollSettingsBtn').disabled = busy;
         overlay.querySelector('#rollCloseBtn').disabled = busy;
         if (busy) {
@@ -2770,7 +2854,92 @@ class RandomManager {
         }
     }
 
-    _showRollReady(entries, start) {
+    _updateRollTicker(movie) {
+        if (!this.rollAnimRunning || !movie) return;
+        const result = document.getElementById('rollResult');
+        if (!result) return;
+        const label = document.createElement('span');
+        label.className = 'roll-ticker-title';
+        label.textContent = movie.title || this._t('untitled');
+        result.replaceChildren(label);
+    }
+
+    _updateRollHover(movie, chancePercent) {
+        if (this.rollAnimRunning || (this._wheelCanvas && this._wheelCanvas.winnerIdx >= 0)) return;
+        const result = document.getElementById('rollResult');
+        if (!result) return;
+        if (!movie) {
+            result.textContent = this._rollReadySummaryText || '';
+            return;
+        }
+        const label = document.createElement('span');
+        label.className = 'roll-ticker-title';
+        const title = movie.title || this._t('untitled');
+        label.textContent = chancePercent ? `${title} · ${chancePercent}%` : title;
+        result.replaceChildren(label);
+    }
+
+    _renderRollWinner(result, winner) {
+        const title = document.createElement('a');
+        title.className = 'roll-result-link';
+        title.textContent = winner.title || this._t('untitled');
+        const movieId = Number(winner.kpId);
+        if (Number.isSafeInteger(movieId) && movieId > 0) {
+            title.href = chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?movieId=${movieId}`);
+        } else {
+            title.removeAttribute('href');
+        }
+
+        const posterUrls = getMarathonPosterUrls(winner.poster, winner.kpId);
+        const yearText = winner.year ? String(winner.year) : '';
+        const numericRating = Number(winner.rating);
+        const hasRating = winner.rating !== null && winner.rating !== undefined && winner.rating !== '' && Number.isFinite(numericRating) && numericRating > 0;
+        const hasRichMeta = Boolean(posterUrls.length || yearText || hasRating);
+
+        if (!hasRichMeta) {
+            result.replaceChildren(title);
+            return;
+        }
+
+        const card = document.createElement('div');
+        card.className = 'roll-winner-card';
+
+        if (posterUrls.length) {
+            const poster = document.createElement('img');
+            poster.className = 'roll-winner-poster';
+            poster.alt = '';
+            let idx = 0;
+            const tryNext = () => {
+                if (idx >= posterUrls.length) {
+                    poster.remove();
+                    return;
+                }
+                poster.src = posterUrls[idx++];
+            };
+            poster.addEventListener('error', tryNext);
+            tryNext();
+            card.appendChild(poster);
+        }
+
+        const info = document.createElement('div');
+        info.className = 'roll-winner-info';
+        info.appendChild(title);
+
+        if (yearText || hasRating) {
+            const meta = document.createElement('div');
+            meta.className = 'roll-winner-meta';
+            const parts = [];
+            if (yearText) parts.push(yearText);
+            if (hasRating) parts.push(`★ ${numericRating.toFixed(1)}`);
+            meta.textContent = parts.join(' · ');
+            info.appendChild(meta);
+        }
+
+        card.appendChild(info);
+        result.replaceChildren(card);
+    }
+
+    _showRollReady(entries, start, { weights = null } = {}) {
         const candidates = Array.isArray(entries) ? entries.filter(Boolean) : [];
         if (!candidates.length || this.rollAnimRunning) return;
         const overlay = document.getElementById('rollAnimOverlay');
@@ -2780,20 +2949,26 @@ class RandomManager {
         this._rollAudio.stop();
         this._rollStart = start;
         wheel.classList.remove('roll-wheel--pending');
-        wheel.style.transform = 'rotate(0deg)';
-        this._renderRollCandidates(wheel, candidates);
+        wheel.style.removeProperty('transform');
+        const resolvedWeights = weights || (entries === this.pool ? this._getPoolWeights(candidates) : null);
+        this._wheelCanvas?.reset(0);
+        this._renderRollCandidates(wheel, candidates, resolvedWeights);
         center.disabled = false;
         center.textContent = this._t('spin');
         overlay.querySelector('.roll-title').textContent = this._t('wheel_title');
-        overlay.querySelector('#rollResult').textContent = this._t('on_wheel', { n: candidates.length });
-        overlay.querySelector('#rollActions').style.visibility = 'hidden';
+        this._rollReadySummaryText = this._t('on_wheel', { n: candidates.length });
+        overlay.querySelector('#rollResult').textContent = this._rollReadySummaryText;
+        overlay.querySelector('#rollGestureHint').hidden = false;
+        overlay.querySelector('#rollActions').hidden = true;
         overlay.querySelector('#rollPoolHint').hidden = true;
         this._openModal('rollAnimOverlay', 'rollCenterBtn');
         this._setRollBusy(false);
+        this._wheelCanvas?.setInteractive(true);
+        this._wheelCanvas?.render();
         center.focus();
     }
 
-    _showRollAnimation(entries, winnerIdx, { onWinner = null, reroll = null, actionLabel = null, poolRemovalHint = false } = {}) {
+    _showRollAnimation(entries, winnerIdx, { weights = null, onWinner = null, reroll = null, actionLabel = null, poolRemovalHint = false } = {}) {
         const candidates = Array.isArray(entries) ? entries.filter(Boolean) : [];
         if (!candidates.length || !Number.isInteger(winnerIdx) || !candidates[winnerIdx]) return;
 
@@ -2812,55 +2987,78 @@ class RandomManager {
         });
         if (rerollBtn) rerollBtn.hidden = typeof reroll !== 'function';
         rerollBtn.disabled = false;
-        actionsBox.style.visibility = 'hidden';
+        actionsBox.hidden = true;
+        overlay.querySelector('#rollGestureHint').hidden = true;
         overlay.querySelector('#rollPoolHint').hidden = true;
         goBtn.disabled = true;
         center.disabled = true;
         center.textContent = this._t('spinning');
         this._setRollBusy(true);
+        const rollTitle = overlay.querySelector('.roll-title');
+        if (rollTitle) rollTitle.textContent = this._t('choosing');
         result.textContent = this._t('choosing');
-        const matrix = getComputedStyle(wheel).transform;
-        const values = matrix.match(/^matrix\(([^)]+)\)$/)?.[1].split(',').map(Number);
-        const startAngle = values ? Math.atan2(values[1], values[0]) * 180 / Math.PI : 0;
+
+        const fromPending = Boolean(this._wheelCanvas?.isPending || wheel.classList.contains('roll-wheel--pending'));
+        this._wheelCanvas?.stopPending();
+        const startAngle = this._wheelCanvas ? this._wheelCanvas.angleDeg : 0;
         wheel.classList.remove('roll-wheel--pending');
-        wheel.style.transform = `rotate(${startAngle}deg)`;
-        this._renderRollCandidates(wheel, candidates);
+        this._renderRollCandidates(wheel, candidates, weights);
+        this._wheelCanvas?.beginSpin();
         this._openModal('rollAnimOverlay');
-        const stepAngle = 360 / candidates.length;
-        // Land at a random point inside the winner slice, away from its edges
-        const sliceOffset = .15 + Math.random() * .7;
-        const targetAngle = (360 - (winnerIdx + sliceOffset) * stepAngle) % 360;
-        const forwardAngle = (targetAngle - startAngle + 360) % 360;
-        const fullTurns = Math.max(2, Math.round(this.rollDurationSeconds * .65));
-        const endAngle = startAngle + fullTurns * 360 + forwardAngle;
+
+        const sectors = typeof buildWheelSectors === 'function'
+            ? buildWheelSectors(candidates, weights)
+            : candidates.map((item, index) => ({
+                index,
+                item,
+                weight: 1,
+                startDeg: (index * 360) / candidates.length,
+                endDeg: ((index + 1) * 360) / candidates.length,
+                spanDeg: 360 / candidates.length,
+                midDeg: ((index + 0.5) * 360) / candidates.length
+            }));
+        const endAngle = typeof computeSpinTargetAngle === 'function'
+            ? computeSpinTargetAngle(sectors, winnerIdx, startAngle, this.rollDurationSeconds)
+            : startAngle + Math.max(4, Math.round(this.rollDurationSeconds * 1.15)) * 360
+                + ((360 - (winnerIdx + 0.15 + Math.random() * 0.7) * (360 / candidates.length)) % 360 - startAngle + 360) % 360;
+
         const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
         const duration = reducedMotion ? 0 : this.rollDurationSeconds * 1000;
         const animationId = ++this._rollAnimationId;
         const startTime = performance.now();
+        let lastFrameTime = startTime;
+        const totalDelta = endAngle - startAngle;
         if (duration > 0) this._rollAudio.startSpin(duration);
         else this._rollAudio.stop();
 
         const step = (now) => {
             if (animationId !== this._rollAnimationId) return;
             const progress = duration ? Math.min((now - startTime) / duration, 1) : 1;
-            const eased = 1 - Math.pow(1 - progress, 3);
-            wheel.style.transform = `rotate(${startAngle + (endAngle - startAngle) * eased}deg)`;
+            const dtSec = Math.max(0.001, (now - lastFrameTime) / 1000);
+            lastFrameTime = now;
+            const sample = typeof sampleSpinCurve === 'function'
+                ? sampleSpinCurve(progress, { fromPending, durationSeconds: this.rollDurationSeconds })
+                : { eased: 1 - Math.pow(1 - progress, 3.8), normalizedSpeed: Math.pow(1 - progress, 2.8) };
+            const windup = !reducedMotion && typeof computeAnticipationOffset === 'function'
+                ? computeAnticipationOffset(progress, { fromPending, durationSeconds: this.rollDurationSeconds })
+                : 0;
+            const currentAngle = startAngle + totalDelta * sample.eased + windup;
+            const estSpeed = duration ? (totalDelta / (duration / 1000)) * sample.normalizedSpeed * 2.6 : 0;
+
+            if (this._wheelCanvas) {
+                this._wheelCanvas.setAngle(currentAngle, dtSec, estSpeed);
+            } else {
+                wheel.style.transform = `rotate(${currentAngle}deg)`;
+            }
+
             if (progress < 1) {
                 requestAnimationFrame(step);
             } else {
+                this._wheelCanvas?.setWinner(winnerIdx, { instant: Boolean(reducedMotion) });
                 this._rollAudio.finish();
                 this._setRollBusy(false);
                 const winner = candidates[winnerIdx];
-                const title = document.createElement('a');
-                title.className = 'roll-result-link';
-                title.textContent = winner.title || this._t('untitled');
-                const movieId = Number(winner.kpId);
-                if (Number.isSafeInteger(movieId) && movieId > 0) {
-                    title.href = chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?movieId=${movieId}`);
-                } else {
-                    title.removeAttribute('href');
-                }
-                result.replaceChildren(title);
+                this._renderRollWinner(result, winner);
                 const hint = overlay.querySelector('#rollPoolHint');
                 hint.textContent = i18n.get('random.pool.watch_removes');
                 hint.hidden = !poolRemovalHint;
@@ -2868,7 +3066,7 @@ class RandomManager {
                 goBtn.textContent = typeof actionLabel === 'function'
                     ? actionLabel(winner)
                     : this._t('watch_title', { title: winner.title });
-                actionsBox.style.visibility = 'visible';
+                actionsBox.hidden = false;
                 goBtn.disabled = false;
                 center.textContent = this._t('done');
                 goBtn.onclick = async () => {
@@ -2892,102 +3090,13 @@ class RandomManager {
         requestAnimationFrame(step);
     }
 
-    _renderRollCandidates(wheel, candidates) {
-        wheel.replaceChildren();
-        const count = candidates.length;
-        if (!count) return;
-
-        const baseAngle = -90;
-        const sectorAngle = 360 / count;
-        const getBoundaryAngle = (index) => baseAngle + index * sectorAngle;
-
-        candidates.forEach((movie, index) => {
-            const startAngle = getBoundaryAngle(index);
-            const middleAngle = startAngle + sectorAngle / 2;
-
-            const slice = document.createElement('div');
-            slice.className = 'roll-wheel-slice';
-
-            if (count === 1) {
-                slice.style.clipPath = 'circle(50% at 50% 50%)';
-            } else {
-                const points = ['50% 50%'];
-                const arcSteps = Math.max(6, Math.ceil(sectorAngle / 2));
-                for (let point = 0; point <= arcSteps; point++) {
-                    const angleDeg = startAngle + (point / arcSteps) * sectorAngle;
-                    const rad = angleDeg * Math.PI / 180;
-                    points.push(`${(50 + 50 * Math.cos(rad)).toFixed(4)}% ${(50 + 50 * Math.sin(rad)).toFixed(4)}%`);
-                }
-                slice.style.clipPath = `polygon(${points.join(', ')})`;
-            }
-
-            const radians = middleAngle * Math.PI / 180;
-            const art = document.createElement('img');
-            art.className = 'roll-wheel-poster';
-            art.alt = '';
-            art.style.left = count === 1 ? '50%' : `${(50 + 31 * Math.cos(radians)).toFixed(4)}%`;
-            art.style.top = count === 1 ? '50%' : `${(50 + 31 * Math.sin(radians)).toFixed(4)}%`;
-            art.style.width = count === 1 ? '100%' : `${Math.min(70, Math.max(18, 130 * Math.sin(Math.PI / count)))}%`;
-            if (count === 1) art.style.height = '100%';
-
-            const posterUrls = getMarathonPosterUrls(movie.poster, movie.kpId);
-            let posterIndex = 0;
-            const nextPoster = () => {
-                if (posterIndex >= posterUrls.length) {
-                    art.removeAttribute('src');
-                    slice.classList.add('roll-wheel-slice--no-poster');
-                    return;
-                }
-                art.src = posterUrls[posterIndex++];
-            };
-            if (posterUrls.length) {
-                art.addEventListener('error', nextPoster);
-                nextPoster();
-            } else {
-                slice.classList.add('roll-wheel-slice--no-poster');
-            }
-
-            const label = document.createElement('span');
-            label.className = 'roll-wheel-fallback';
-            label.textContent = String(index + 1).padStart(2, '0');
-            label.style.left = art.style.left;
-            label.style.top = art.style.top;
-
-            slice.append(art, label);
-            wheel.appendChild(slice);
-        });
-
-        if (count > 1) {
-            const svgNs = 'http://www.w3.org/2000/svg';
-            const linesSvg = document.createElementNS(svgNs, 'svg');
-            linesSvg.setAttribute('class', 'roll-wheel-lines');
-            linesSvg.setAttribute('viewBox', '0 0 100 100');
-            linesSvg.setAttribute('aria-hidden', 'true');
-
-            const rInner = 12;
-            const rOuter = 50;
-
-            for (let i = 0; i < count; i++) {
-                const boundaryAngle = getBoundaryAngle(i);
-                const rad = boundaryAngle * Math.PI / 180;
-                const cos = Math.cos(rad);
-                const sin = Math.sin(rad);
-
-                const line = document.createElementNS(svgNs, 'line');
-                line.setAttribute('class', 'roll-wheel-line');
-                line.setAttribute('x1', (50 + rInner * cos).toFixed(4));
-                line.setAttribute('y1', (50 + rInner * sin).toFixed(4));
-                line.setAttribute('x2', (50 + rOuter * cos).toFixed(4));
-                line.setAttribute('y2', (50 + rOuter * sin).toFixed(4));
-                line.setAttribute('stroke', 'var(--ui-color-content)');
-                line.setAttribute('stroke-width', '3.5');
-                line.setAttribute('stroke-linecap', 'round');
-                line.setAttribute('vector-effect', 'non-scaling-stroke');
-                linesSvg.appendChild(line);
-            }
-
-            wheel.appendChild(linesSvg);
+    _renderRollCandidates(wheel, candidates, weights = null) {
+        if (this._wheelCanvas) {
+            this._wheelCanvas.setCandidates(candidates, weights);
+            return;
         }
+        // Fallback metadata when running in non-canvas unit tests.
+        if (wheel) wheel.dataset.candidateCount = String(Array.isArray(candidates) ? candidates.length : 0);
     }
 }
 
