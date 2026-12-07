@@ -7508,15 +7508,38 @@
                     .player-rating-inline__btn.is-selected {
                         background: #f4f4f5; border-color: #f4f4f5; color: #09090b;
                     }
+                    .player-rating-inline__btn:disabled { opacity: 0.45; cursor: var(--cursor-default, default); }
+                    .player-rating-inline__btn.is-selected:disabled { opacity: 0.82; }
+                    .player-rating-inline__btn.is-pending,
+                    .player-rating-inline__btn.is-pending:disabled {
+                        position: relative; opacity: 1; color: transparent;
+                    }
+                    .player-rating-inline__btn.is-pending::after {
+                        content: ''; position: absolute; inset: 0; width: 14px; height: 14px; margin: auto;
+                        box-sizing: border-box; border: 2px solid rgba(9, 9, 11, 0.28); border-top-color: #09090b;
+                        border-radius: 50%; animation: player-rating-inline-spin 700ms linear infinite;
+                    }
                     .player-rating-inline__foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; }
-                    .player-rating-inline__hint { font-size: 12px; color: rgba(244, 244, 245, 0.72); font-variant-numeric: tabular-nums; }
+                    .player-rating-inline__hint { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: rgba(244, 244, 245, 0.72); font-variant-numeric: tabular-nums; }
+                    .player-rating-inline[data-saving="true"] .player-rating-inline__hint,
                     .player-rating-inline[data-saved="true"] .player-rating-inline__hint { color: #f4f4f5; font-weight: 600; }
+                    .player-rating-inline[data-saving="true"] .player-rating-inline__hint::before {
+                        content: ''; flex: none; width: 12px; height: 12px; box-sizing: border-box;
+                        border: 2px solid rgba(244, 244, 245, 0.25); border-top-color: #f4f4f5;
+                        border-radius: 50%; animation: player-rating-inline-spin 700ms linear infinite;
+                    }
+                    @keyframes player-rating-inline-spin { to { transform: rotate(360deg); } }
+                    @media (prefers-reduced-motion: reduce) {
+                        .player-rating-inline__btn.is-pending::after,
+                        .player-rating-inline[data-saving="true"] .player-rating-inline__hint::before { animation: none; }
+                    }
                     .player-rating-inline__review {
                         padding: 4px 10px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 8px;
                         background: rgba(255, 255, 255, 0.08); color: #f4f4f5; font: 500 12px/1.2 inherit;
                         cursor: var(--cursor-pointer, pointer);
                     }
                     .player-rating-inline__review:hover { background: rgba(255, 255, 255, 0.18); }
+                    .player-rating-inline__review:disabled { opacity: 0.5; cursor: var(--cursor-default, default); }
                 `;
                 (document.head || document.documentElement).appendChild(ratingStyle);
             }
@@ -7553,14 +7576,21 @@
                 ratingInlineScale.appendChild(scoreBtn);
             }
             const syncInlineRatingPreview = (preview = 0) => {
+                const isSaving = Boolean(ratingHostState?.saving);
                 const savedScore = Number(ratingHostState?.score) || 0;
-                const active = preview > 0 ? preview : savedScore;
+                const active = !isSaving && preview > 0 ? preview : savedScore;
                 ratingInlineScale.querySelectorAll('.player-rating-inline__btn').forEach(btn => {
                     const n = Number(btn.dataset.rating);
-                    btn.classList.toggle('is-preview', preview > 0 && n <= preview);
+                    btn.disabled = isSaving;
+                    btn.classList.toggle('is-preview', !isSaving && preview > 0 && n <= preview);
                     btn.classList.toggle('is-selected', savedScore > 0 && n <= savedScore);
+                    btn.classList.toggle('is-pending', isSaving && savedScore > 0 && n === savedScore);
                 });
-                if (ratingHostState?.saved && preview <= 0) {
+                if (isSaving) {
+                    ratingInlineHint.textContent = pt('rate_saving', 'Сохраняем…');
+                } else if (ratingHostState?.error && preview <= 0) {
+                    ratingInlineHint.textContent = pt('rate_save_error', 'Не удалось сохранить оценку');
+                } else if (ratingHostState?.saved && preview <= 0) {
                     ratingInlineHint.textContent = ratingHostState.kind === 'episode'
                         ? `Оценка серии: ${savedScore}/10`
                         : `Ваша оценка: ${savedScore}/10`;
@@ -7570,19 +7600,25 @@
             };
             const syncInlineRatingVisibility = () => {
                 const inFullscreen = Boolean(document.fullscreenElement);
-                const visible = inFullscreen && Boolean(ratingHostState?.eligible) && (ratingLastActive || ratingHostState?.saved === true);
+                const isSaving = Boolean(ratingHostState?.saving);
+                const visible = inFullscreen && Boolean(ratingHostState?.eligible) && (ratingLastActive || ratingHostState?.saved === true || isSaving);
                 ratingInline.hidden = !visible;
                 if (!visible) return;
                 ratingInline.dataset.saved = ratingHostState.saved ? 'true' : 'false';
+                ratingInline.dataset.saving = isSaving ? 'true' : 'false';
+                if (isSaving) ratingInline.setAttribute('aria-busy', 'true');
+                else ratingInline.removeAttribute('aria-busy');
                 ratingInlineEyebrow.textContent = ratingHostState.eyebrow || '';
                 ratingInlineSubject.textContent = ratingHostState.subject || '';
                 ratingInlineReview.hidden = ratingHostState.kind !== 'film';
+                ratingInlineReview.disabled = isSaving;
                 ratingInlineReview.textContent = ratingHostState.saved
                     ? pt('rate_add_comment', 'Добавить комментарий')
                     : pt('rate_add_review', 'Написать отзыв');
                 syncInlineRatingPreview(0);
             };
             ratingInlineScale.addEventListener('mouseover', event => {
+                if (ratingHostState?.saving) return;
                 const btn = event.target?.closest?.('.player-rating-inline__btn');
                 if (btn) syncInlineRatingPreview(Number(btn.dataset.rating) || 0);
             });
@@ -7591,9 +7627,14 @@
             });
             ratingInlineScale.addEventListener('click', event => {
                 event.stopPropagation();
+                if (ratingHostState?.saving) return;
                 const btn = event.target?.closest?.('.player-rating-inline__btn');
                 const rating = Number(btn?.dataset?.rating);
                 if (!Number.isInteger(rating) || rating < 1 || rating > 10) return;
+                if (ratingHostState) {
+                    ratingHostState = { ...ratingHostState, saving: true, saved: false, error: false, score: rating };
+                    syncInlineRatingVisibility();
+                }
                 postToHost({ type: 'PLAYER_RATE_SUBMIT', rating, mediaKey: ratingHostState?.mediaKey || null });
             });
             ratingInlineReview.addEventListener('click', event => {

@@ -345,6 +345,7 @@ const ROUND_OBJECTS = {
     'src/shared/styles/common.css': ['.app-loader__indicator'],
     'src/shared/styles/components.css': ['.btn--pending::after'],
     'src/shared/styles/full-page-auth.css': ['.full-page-auth-spinner'],
+    'src/shared/styles/player.css': ['.player-rating-prompt__btn.is-pending::after', '.player-rating-prompt[data-saving="true"] .player-rating-prompt__hint::before'],
     'src/shared/styles/report-widget.css': ['.report-spinner'],
     'src/shared/styles/seasonal-newyear.css': ['.ny-leader__sweep'],
     'src/shared/styles/seasonal.css': ['.season-banner__mark::before']

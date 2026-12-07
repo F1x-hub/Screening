@@ -394,3 +394,139 @@ test('GhostPlayer aborts background work on active video seek and binary-searche
     assert.ok(Math.abs(gappedSearch.result[0].start - 10241) <= 15,
         `a frame without text inside the credits does not move the start, got ${gappedSearch.result[0].start}`);
 });
+
+test('PlayerHost.submitInPlayerRating publishes immediate saving feedback and settles on success and failure', async () => {
+    const code = fs.readFileSync(path.join(__dirname, '..', 'src', 'pages', 'movie-details', 'PlayerHost.js'), 'utf8');
+    const posted = [];
+    const makeEl = () => {
+        const classes = new Set();
+        const attrs = new Map();
+        const children = [];
+        return {
+            hidden: false,
+            disabled: false,
+            textContent: '',
+            dataset: {},
+            children,
+            classList: {
+                add: c => classes.add(c),
+                remove: c => classes.delete(c),
+                toggle: (c, f) => (f ? classes.add(c) : classes.delete(c)),
+                contains: c => classes.has(c)
+            },
+            setAttribute: (k, v) => attrs.set(k, String(v)),
+            removeAttribute: k => attrs.delete(k),
+            getAttribute: k => attrs.get(k),
+            addEventListener() {},
+            replaceChildren() { children.length = 0; },
+            appendChild(child) { children.push(child); return child; },
+            querySelectorAll(sel) {
+                return sel === '.player-rating-prompt__btn' ? children : [];
+            }
+        };
+    };
+    const context = {
+        window: {
+            location: { origin: 'chrome-extension://test' },
+            postMessage: msg => posted.push(msg),
+            PlayerLocale: { t: (_k, _p, fb) => fb }
+        },
+        document: { createElement: () => makeEl() },
+        globalThis: null,
+        console,
+        setTimeout,
+        clearTimeout,
+        isSeriesMedia: movie => movie?.type === 'tv-series'
+    };
+    context.globalThis = context;
+    vm.runInNewContext(code, context);
+    const proto = context.MovieDetailsPlayerHostMethods.prototype;
+
+    const root = makeEl();
+    root.hidden = true;
+    const scale = makeEl();
+    const hint = makeEl();
+    const reviewBtn = makeEl();
+
+    const manager = Object.create(proto);
+    manager.currentUser = { uid: 'u1' };
+    manager.broadcastEpisode = null;
+    manager.broadcastLock = false;
+    manager.selectedMovie = { kinopoiskId: 843650, name: 'Мстители: Финал', type: 'movie' };
+    manager.currentPersonalRating = null;
+    manager.elements = {
+        videoContainer: { querySelectorAll: () => [] },
+        playerRatingPrompt: root,
+        playerRatingScale: scale,
+        playerRatingHint: hint,
+        playerRatingReviewBtn: reviewBtn,
+        playerRatingEyebrow: makeEl(),
+        playerRatingSubject: makeEl()
+    };
+
+    let resolveSave;
+    let saveCalls = 0;
+    manager.saveRating = () => {
+        saveCalls += 1;
+        return new Promise(resolve => { resolveSave = resolve; });
+    };
+    manager.refreshAfterRatingSave = async () => {};
+
+    manager.handlePlayerRatingPrompt({ active: true, reason: 'credits' });
+    const pendingPromise = manager.submitInPlayerRating(8, { mediaKey: 'film:843650' });
+
+    // Immediate saving feedback before saveRating resolves
+    assert.equal(root.dataset.saving, 'true');
+    assert.equal(root.getAttribute('aria-busy'), 'true');
+    assert.equal(hint.textContent, 'Сохраняем…');
+    assert.equal(reviewBtn.disabled, true);
+    assert.equal(scale.children.every(b => b.disabled), true);
+    assert.equal(scale.children[7].classList.contains('is-pending'), true);
+    assert.equal(scale.children[7].classList.contains('is-selected'), true);
+    assert.equal(scale.children[8].classList.contains('is-selected'), false);
+    assert.equal(posted.at(-1).type, 'PLAYER_RATING_STATE');
+    assert.equal(posted.at(-1).saving, true);
+    assert.equal(posted.at(-1).saved, false);
+    assert.equal(posted.at(-1).score, 8);
+
+    // Duplicate click while saving is ignored, and active:false does not hide mid-save
+    assert.equal(await manager.submitInPlayerRating(9, { mediaKey: 'film:843650' }), false);
+    assert.equal(saveCalls, 1);
+    manager.handlePlayerRatingPrompt({ active: false });
+    assert.equal(root.hidden, false);
+
+    resolveSave();
+    assert.equal(await pendingPromise, true);
+    assert.equal(root.dataset.saving, 'false');
+    assert.equal(root.dataset.saved, 'true');
+    assert.equal(root.getAttribute('aria-busy'), undefined);
+    assert.equal(scale.children[7].classList.contains('is-pending'), false);
+    assert.equal(scale.children.every(b => !b.disabled), true);
+    assert.equal(reviewBtn.disabled, false);
+    assert.equal(hint.textContent, 'Ваша оценка: 8/10');
+    assert.equal(posted.at(-1).saving, false);
+    assert.equal(posted.at(-1).saved, true);
+    assert.equal(posted.at(-1).score, 8);
+    clearTimeout(manager.playerRatingAutoHideTimer);
+
+    // Failure path clears saving state and notifies fullscreen overlay with error:true
+    manager.saveRating = async () => { throw new Error('network'); };
+    manager.playerRatingPromptState = null;
+    manager.handlePlayerRatingPrompt({ active: true, reason: 'credits' });
+    const origError = console.error;
+    console.error = () => {};
+    let failRes;
+    try {
+        failRes = await manager.submitInPlayerRating(6, { mediaKey: 'film:843650' });
+    } finally {
+        console.error = origError;
+    }
+    assert.equal(failRes, false);
+    assert.equal(root.dataset.saving, 'false');
+    assert.equal(root.dataset.saved, 'false');
+    assert.equal(scale.children.every(b => !b.disabled && !b.classList.contains('is-pending')), true);
+    assert.equal(hint.textContent, 'Не удалось сохранить оценку');
+    assert.equal(posted.at(-1).saving, false);
+    assert.equal(posted.at(-1).saved, false);
+    assert.equal(posted.at(-1).error, true);
+});

@@ -893,10 +893,11 @@ class MovieDetailsPlayerHostMethods {
     handlePlayerRatingPrompt(data = {}, sourceEvent = null) {
         const active = data?.active === true;
         if (!active) {
+            if (this.playerRatingPromptState?.saving) return;
             if (!this.playerRatingPromptState?.saved) {
                 this.hidePlayerRatingPrompt();
+                this.publishPlayerRatingState({ eligible: false, active: false }, sourceEvent);
             }
-            this.publishPlayerRatingState({ eligible: false, active: false }, sourceEvent);
             return;
         }
         const ctx = this.getPlayerRatingContext();
@@ -904,6 +905,9 @@ class MovieDetailsPlayerHostMethods {
         if (!ctx || ctx.existingScore > 0 || this.playerRatingDismissedKeys.has(ctx.mediaKey)) {
             this.hidePlayerRatingPrompt();
             this.publishPlayerRatingState({ eligible: false, active: false, mediaKey: ctx?.mediaKey || null }, sourceEvent);
+            return;
+        }
+        if (this.playerRatingPromptState?.saving && this.playerRatingPromptState.mediaKey === ctx.mediaKey) {
             return;
         }
         this.renderPlayerRatingPrompt(ctx);
@@ -915,7 +919,9 @@ class MovieDetailsPlayerHostMethods {
             eyebrow: ctx.eyebrow,
             subject: ctx.subject,
             score: 0,
-            saved: false
+            saving: false,
+            saved: false,
+            error: false
         }, sourceEvent);
     }
 
@@ -939,16 +945,22 @@ class MovieDetailsPlayerHostMethods {
         }
 
         const setPreview = preview => {
+            const isSaving = Boolean(this.playerRatingPromptState?.saving);
             const selected = Number(this.playerRatingPromptState?.score) || 0;
-            const activeScore = preview > 0 ? preview : selected;
+            const activeScore = !isSaving && preview > 0 ? preview : selected;
             scale.querySelectorAll('.player-rating-prompt__btn').forEach(btn => {
                 const n = Number(btn.dataset.rating);
-                btn.classList.toggle('is-preview', preview > 0 && n <= preview);
+                btn.classList.toggle('is-preview', !isSaving && preview > 0 && n <= preview);
                 btn.classList.toggle('is-selected', selected > 0 && n <= selected);
+                btn.classList.toggle('is-pending', isSaving && selected > 0 && n === selected);
                 btn.setAttribute('aria-checked', String(selected > 0 && n === selected));
             });
-            if (this.elements.playerRatingHint && !this.playerRatingPromptState?.saving) {
-                if (this.playerRatingPromptState?.saved && preview <= 0) {
+            if (this.elements.playerRatingHint) {
+                if (isSaving) {
+                    this.elements.playerRatingHint.textContent = window.PlayerLocale?.t?.('rate_saving', {}, 'Сохраняем…') || 'Сохраняем…';
+                } else if (this.playerRatingPromptState?.error && preview <= 0) {
+                    this.elements.playerRatingHint.textContent = window.PlayerLocale?.t?.('rate_save_error', {}, 'Не удалось сохранить оценку') || 'Не удалось сохранить оценку';
+                } else if (this.playerRatingPromptState?.saved && preview <= 0) {
                     const kind = this.playerRatingPromptState.kind;
                     this.elements.playerRatingHint.textContent = kind === 'episode'
                         ? `Оценка серии: ${selected}/10`
@@ -963,6 +975,7 @@ class MovieDetailsPlayerHostMethods {
         this._syncPlayerRatingPreview = setPreview;
 
         scale.addEventListener('mouseover', event => {
+            if (this.playerRatingPromptState?.saving) return;
             const btn = event.target?.closest?.('.player-rating-prompt__btn');
             if (!btn || btn.disabled) return;
             setPreview(Number(btn.dataset.rating) || 0);
@@ -977,6 +990,7 @@ class MovieDetailsPlayerHostMethods {
             void this.submitInPlayerRating(rating, { mediaKey: this.playerRatingPromptState?.mediaKey });
         });
         scale.addEventListener('keydown', event => {
+            if (this.playerRatingPromptState?.saving) return;
             const buttons = [...scale.querySelectorAll('.player-rating-prompt__btn')];
             const index = buttons.indexOf(event.target);
             if (index < 0) return;
@@ -1008,17 +1022,21 @@ class MovieDetailsPlayerHostMethods {
         this.ensurePlayerRatingPromptBound();
         clearTimeout(this.playerRatingAutoHideTimer);
         this.playerRatingAutoHideTimer = null;
-        this.playerRatingPromptState = { ...ctx, score: 0, saving: false, saved: false };
+        this.playerRatingPromptState = { ...ctx, score: 0, saving: false, saved: false, error: false };
         root.dataset.saved = 'false';
+        root.dataset.saving = 'false';
+        root.removeAttribute?.('aria-busy');
         root.dataset.kind = ctx.kind;
         if (this.elements.playerRatingEyebrow) this.elements.playerRatingEyebrow.textContent = ctx.eyebrow;
         if (this.elements.playerRatingSubject) this.elements.playerRatingSubject.textContent = ctx.subject;
         if (this.elements.playerRatingReviewBtn) {
             this.elements.playerRatingReviewBtn.hidden = ctx.kind !== 'film';
+            this.elements.playerRatingReviewBtn.disabled = false;
             this.elements.playerRatingReviewBtn.textContent = window.PlayerLocale?.t?.('rate_add_review', {}, 'Написать отзыв') || 'Написать отзыв';
         }
         this.elements.playerRatingScale?.querySelectorAll('.player-rating-prompt__btn').forEach(btn => {
             btn.disabled = false;
+            btn.classList?.remove('is-pending');
         });
         this._syncPlayerRatingPreview?.(0);
         root.hidden = false;
@@ -1033,10 +1051,19 @@ class MovieDetailsPlayerHostMethods {
 
     async submitInPlayerRating(rawRating, { mediaKey = null, sourceEvent = null } = {}) {
         const rating = Number(rawRating);
-        if (!Number.isInteger(rating) || rating < 1 || rating > 10) return false;
+        if (!Number.isInteger(rating) || rating < 1 || rating > 10) {
+            if (sourceEvent && !this.playerRatingPromptState?.saving) {
+                this.publishPlayerRatingState({ eligible: false, active: false, saving: false }, sourceEvent);
+            }
+            return false;
+        }
         const ctx = this.getPlayerRatingContext();
-        if (!ctx) return false;
-        if (mediaKey && mediaKey !== ctx.mediaKey) return false;
+        if (!ctx || (mediaKey && mediaKey !== ctx.mediaKey)) {
+            if (sourceEvent && !this.playerRatingPromptState?.saving) {
+                this.publishPlayerRatingState({ eligible: false, active: false, saving: false, mediaKey: ctx?.mediaKey || null }, sourceEvent);
+            }
+            return false;
+        }
         if (this.playerRatingPromptState?.saving) return false;
 
         this.ensurePlayerRatingPromptBound();
@@ -1045,13 +1072,34 @@ class MovieDetailsPlayerHostMethods {
             this.renderPlayerRatingPrompt(ctx);
         }
         this.playerRatingPromptState.saving = true;
+        this.playerRatingPromptState.error = false;
         this.playerRatingPromptState.score = rating;
+        if (root) {
+            root.dataset.saving = 'true';
+            root.setAttribute?.('aria-busy', 'true');
+        }
         this.elements?.playerRatingScale?.querySelectorAll('.player-rating-prompt__btn').forEach(btn => {
             btn.disabled = true;
         });
+        if (this.elements?.playerRatingReviewBtn) {
+            this.elements.playerRatingReviewBtn.disabled = true;
+        }
+        this._syncPlayerRatingPreview?.(0);
         if (this.elements?.playerRatingHint) {
             this.elements.playerRatingHint.textContent = window.PlayerLocale?.t?.('rate_saving', {}, 'Сохраняем…') || 'Сохраняем…';
         }
+        this.publishPlayerRatingState({
+            eligible: true,
+            active: true,
+            kind: ctx.kind,
+            mediaKey: ctx.mediaKey,
+            eyebrow: ctx.eyebrow,
+            subject: ctx.subject,
+            score: rating,
+            saving: true,
+            saved: false,
+            error: false
+        }, sourceEvent);
 
         let savedOk = false;
         try {
@@ -1081,12 +1129,20 @@ class MovieDetailsPlayerHostMethods {
 
         if (!this.playerRatingPromptState || this.playerRatingPromptState.mediaKey !== ctx.mediaKey) return savedOk;
         this.playerRatingPromptState.saving = false;
+        if (root) {
+            root.dataset.saving = 'false';
+            root.removeAttribute?.('aria-busy');
+        }
         this.elements?.playerRatingScale?.querySelectorAll('.player-rating-prompt__btn').forEach(btn => {
             btn.disabled = false;
         });
+        if (this.elements?.playerRatingReviewBtn) {
+            this.elements.playerRatingReviewBtn.disabled = false;
+        }
 
         if (savedOk) {
             this.playerRatingPromptState.saved = true;
+            this.playerRatingPromptState.error = false;
             this.playerRatingPromptState.score = rating;
             if (root) root.dataset.saved = 'true';
             if (this.elements?.playerRatingReviewBtn && ctx.kind === 'film') {
@@ -1102,12 +1158,27 @@ class MovieDetailsPlayerHostMethods {
                 eyebrow: ctx.eyebrow,
                 subject: ctx.subject,
                 score: rating,
-                saved: true
+                saving: false,
+                saved: true,
+                error: false
             }, sourceEvent);
             this.schedulePlayerRatingAutoHide(ctx.kind === 'film' ? 6500 : 4500);
         } else {
             this.playerRatingPromptState.score = 0;
+            this.playerRatingPromptState.error = true;
             this._syncPlayerRatingPreview?.(0);
+            this.publishPlayerRatingState({
+                eligible: true,
+                active: true,
+                kind: ctx.kind,
+                mediaKey: ctx.mediaKey,
+                eyebrow: ctx.eyebrow,
+                subject: ctx.subject,
+                score: 0,
+                saving: false,
+                saved: false,
+                error: true
+            }, sourceEvent);
         }
         return savedOk;
     }
@@ -1138,6 +1209,8 @@ class MovieDetailsPlayerHostMethods {
         if (this.elements?.playerRatingPrompt) {
             this.elements.playerRatingPrompt.hidden = true;
             this.elements.playerRatingPrompt.dataset.saved = 'false';
+            this.elements.playerRatingPrompt.dataset.saving = 'false';
+            this.elements.playerRatingPrompt.removeAttribute?.('aria-busy');
         }
     }
 
