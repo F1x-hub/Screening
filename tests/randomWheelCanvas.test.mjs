@@ -9,6 +9,7 @@ import {
     RandomWheelCanvas,
     buildWheelSectors,
     computeAnticipationOffset,
+    computeFlickVelocity,
     computeSpinTargetAngle,
     getSectorIndexAtAngle,
     sampleSpinCurve,
@@ -82,6 +83,21 @@ for (const fromPending of [false, true]) {
         const v = secureRandom();
         assert.ok(v >= 0 && v < 1, 'secureRandom must stay in [0, 1)');
     }
+
+    // 3c. Flick release velocity: stopping the hand before release returns 0; brisk flick returns real velocity.
+    assert.equal(
+        computeFlickVelocity([{ time: 100, angle: 0 }, { time: 140, angle: 25 }], 250),
+        0,
+        'Pausing hand for >80ms before release must produce 0 velocity (wheel stays stopped)'
+    );
+    assert.ok(
+        Math.abs(computeFlickVelocity([{ time: 100, angle: 0 }, { time: 200, angle: 6 }], 210)) < 140,
+        'Slow gentle positioning drag must stay below flick threshold'
+    );
+    assert.ok(
+        computeFlickVelocity([{ time: 100, angle: 0 }, { time: 160, angle: 30 }], 170) >= 140,
+        'Brisk flick released while moving must exceed flick threshold'
+    );
 }
 
 // 4. RandomWheelCanvas tracks peg crossings, spring pointer deflection, and active sector callbacks even without a 2D context.
@@ -229,13 +245,14 @@ for (const fromPending of [false, true]) {
     assert.equal(manager._wheelCanvas.winnerIdx, 0);
     assert.equal(dom.window.document.getElementById('rollTitle').textContent, 'Выпал фильм');
 
-    // Re-spin with the exact same candidates
-    manager._showRollAnimation(manager.marathonState.items, 1);
+    // Re-spin with the exact same candidates (with reroll enabled, wheel becomes interactive again on finish)
+    manager._showRollAnimation(manager.marathonState.items, 1, { reroll: () => {} });
     assert.equal(manager._wheelCanvas.winnerIdx, -1, 'Re-spinning must clear previous winner spotlight immediately');
     assert.notEqual(dom.window.document.getElementById('rollTitle').textContent, 'Выпал фильм', 'Re-spinning must reset the modal title');
     now = 12000;
     frames.pop()(now);
     assert.equal(manager._wheelCanvas.winnerIdx, 1);
+    assert.equal(manager._wheelCanvas._interactive, true, 'Finished spin with reroll must allow grabbing and flicking again');
     assert.equal(manager.rollAnimRunning, false);
     dom.window.document.getElementById('rollCloseBtn').click();
     assert.match(

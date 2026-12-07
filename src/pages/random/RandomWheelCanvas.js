@@ -9,6 +9,10 @@ const DEG_TO_RAD = Math.PI / 180;
 const TOP_ANGLE_RAD = -Math.PI / 2;
 const PENDING_SPEED_DEG_PER_SEC = 520;
 const MIN_TICK_PEGS = 8;
+const FLICK_WINDOW_MS = 110;
+const FLICK_STOP_IDLE_MS = 80;
+const FLICK_MIN_VELOCITY_DEG_PER_SEC = 140;
+const FLICK_MIN_DRAG_DEG = 10;
 
 function normalizeDeg(deg) {
     return ((deg % 360) + 360) % 360;
@@ -161,6 +165,25 @@ export function computeAnticipationOffset(progress, { fromPending = false, durat
 }
 
 /**
+ * Compute angular release velocity (deg/s) from recent pointer drag samples.
+ * Returns 0 if the user paused their hand before releasing (stopped the wheel).
+ */
+export function computeFlickVelocity(samples, nowMs) {
+    if (!Array.isArray(samples) || samples.length < 2) return 0;
+    const latest = samples[samples.length - 1];
+    if (nowMs - latest.time > FLICK_STOP_IDLE_MS) return 0;
+    const cutoff = nowMs - FLICK_WINDOW_MS;
+    let oldest = samples[0];
+    for (let i = samples.length - 1; i >= 0; i--) {
+        if (samples[i].time >= cutoff) oldest = samples[i];
+        else break;
+    }
+    const dtSec = (latest.time - oldest.time) / 1000;
+    if (dtSec < 0.008) return 0;
+    return (latest.angle - oldest.angle) / dtSec;
+}
+
+/**
  * Build peg angles (in degrees clockwise from 12 o'clock).
  * Every sector boundary gets a peg; when there are very few sectors,
  * evenly spaced intermediate pegs are added for visual rhythm and ticks.
@@ -280,6 +303,7 @@ export class RandomWheelCanvas {
         this.isSpinning = false;
         this._interactive = false;
         this._dragState = null;
+        this._flickLaunched = false;
 
         // Pointer spring-damper state (in degrees, negative = deflected counter-clockwise)
         this.pointerDeg = 0;
@@ -330,6 +354,12 @@ export class RandomWheelCanvas {
         this.canvas?.classList?.toggle('is-dragging', false);
     }
 
+    consumeFlickLaunch() {
+        const value = this._flickLaunched;
+        this._flickLaunched = false;
+        return value;
+    }
+
     _bindPointerInteraction() {
         if (!this.canvas || typeof this.canvas.addEventListener !== 'function') return;
 
@@ -366,11 +396,22 @@ export class RandomWheelCanvas {
                 const now = performance.now();
                 const dt = Math.max(0.004, (now - this._dragState.lastTime) / 1000);
                 this._dragState.lastTime = now;
-                this.setAngle(this.angleDeg + delta, dt, delta / dt);
+                const nextAngle = this.angleDeg + delta;
+                // Lift the previous winner spotlight once the user actively turns the wheel by hand.
+                if (this.winnerIdx >= 0 && this._dragState.totalDeg >= 2) {
+                    this._stopWinnerReveal();
+                    this.winnerIdx = -1;
+                }
+                this._dragState.samples.push({ time: now, angle: nextAngle });
+                while (this._dragState.samples.length > 12 || (this._dragState.samples.length > 2 && now - this._dragState.samples[0].time > FLICK_WINDOW_MS * 1.5)) {
+                    this._dragState.samples.shift();
+                }
+                this.setAngle(nextAngle, dt, delta / dt);
                 return;
             }
 
             if (polar.r >= polar.hubR && polar.r <= polar.discR) {
+                if (this.winnerIdx >= 0) return;
                 const localDeg = normalizeDeg(polar.degFromTop - this.angleDeg);
                 let idx = this.sectors.length - 1;
                 for (let i = 0; i < this.sectors.length; i++) {
@@ -396,6 +437,7 @@ export class RandomWheelCanvas {
             const polar = getPolar(event);
             if (!polar || polar.r < polar.hubR || polar.r > polar.discR) return;
             this._clearHover();
+            const now = performance.now();
             this._dragState = {
                 pointerId: event.pointerId,
                 startX: event.clientX,
@@ -403,7 +445,8 @@ export class RandomWheelCanvas {
                 lastDeg: polar.degFromTop,
                 totalDeg: 0,
                 movedPx: 0,
-                lastTime: performance.now()
+                lastTime: now,
+                samples: [{ time: now, angle: this.angleDeg }]
             };
             this.canvas.setPointerCapture?.(event.pointerId);
             this.canvas.classList?.add('is-dragging');
@@ -415,8 +458,27 @@ export class RandomWheelCanvas {
             this._dragState = null;
             this.canvas.releasePointerCapture?.(drag.pointerId);
             this.canvas.classList?.remove('is-dragging');
-            if (!cancelled && this._interactive && !this.isSpinning && (drag.totalDeg >= 8 || drag.movedPx < 8)) {
+            if (cancelled || !this._interactive || this.isSpinning) return;
+
+            const now = performance.now();
+            const velocity = computeFlickVelocity(drag.samples, now);
+            const isClick = drag.movedPx < 6 && drag.totalDeg < 3;
+            const isFlick = Math.abs(velocity) >= FLICK_MIN_VELOCITY_DEG_PER_SEC && drag.totalDeg >= FLICK_MIN_DRAG_DEG;
+
+            if (isFlick) {
+                // Continue seamlessly forward on inertia when flicked clockwise, skipping backward wind-up.
+                this._flickLaunched = velocity > 0;
                 this.onRequestSpin?.();
+            } else if (isClick) {
+                this._flickLaunched = false;
+                this.onRequestSpin?.();
+            } else {
+                // User held/stopped the wheel with their hand before releasing: stay at rest.
+                this._flickLaunched = false;
+                this.angularVelocity = 0;
+                this.pointerDeg = 0;
+                this.pointerVel = 0;
+                this.render();
             }
         };
 

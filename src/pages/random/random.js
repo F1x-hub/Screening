@@ -2695,7 +2695,10 @@ class RandomManager {
                 onTick: (intensity) => this._rollAudio.playTick?.(intensity),
                 onActiveSectorChange: (movie) => this._updateRollTicker(movie),
                 onHoverSector: (movie, chancePercent) => this._updateRollHover(movie, chancePercent),
-                onRequestSpin: () => this._rollStart?.()
+                onRequestSpin: () => {
+                    const startFn = this._rollAnimationReroll || this._rollStart;
+                    startFn?.();
+                }
             })
             : null;
 
@@ -2948,6 +2951,7 @@ class RandomManager {
         this._rollAnimationId++;
         this._rollAudio.stop();
         this._rollStart = start;
+        this._rollAnimationReroll = null;
         wheel.classList.remove('roll-wheel--pending');
         wheel.style.removeProperty('transform');
         const resolvedWeights = weights || (entries === this.pool ? this._getPoolWeights(candidates) : null);
@@ -2998,7 +3002,11 @@ class RandomManager {
         if (rollTitle) rollTitle.textContent = this._t('choosing');
         result.textContent = this._t('choosing');
 
-        const fromPending = Boolean(this._wheelCanvas?.isPending || wheel.classList.contains('roll-wheel--pending'));
+        const fromPending = Boolean(
+            this._wheelCanvas?.isPending
+            || this._wheelCanvas?.consumeFlickLaunch?.()
+            || wheel.classList.contains('roll-wheel--pending')
+        );
         this._wheelCanvas?.stopPending();
         const startAngle = this._wheelCanvas ? this._wheelCanvas.angleDeg : 0;
         wheel.classList.remove('roll-wheel--pending');
@@ -3069,6 +3077,9 @@ class RandomManager {
                 actionsBox.hidden = false;
                 goBtn.disabled = false;
                 center.textContent = this._t('done');
+                if (typeof reroll === 'function') {
+                    this._wheelCanvas?.setInteractive(true);
+                }
                 goBtn.onclick = async () => {
                     if (animationId !== this._rollAnimationId || this.rollAnimRunning || this._disposed) return;
                     this._rollAudio.stop();
