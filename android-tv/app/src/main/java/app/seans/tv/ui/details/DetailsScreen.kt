@@ -393,15 +393,28 @@ private fun mainAction(details: TitleDetails, seasons: List<SeasonInfo>, progres
     }
     val episode = latest?.episode
     if (latest != null && episode != null) {
-        if (!latest.completed) {
+        val watchedThrough = latest.completed || isEpisodeWatchedThrough(latest)
+        if (!watchedThrough) {
             return MainAction("${episode.shortLabel()} с ${Format.position(latest.positionMs)}", episode, SelectionReason.RESUME, latest.fraction)
         }
         val next = seasons.filter { it.number >= episode.season }.flatMap { it.episodes }.map { it.key }.sorted().firstOrNull { it > episode }
-        return if (next != null) MainAction("Смотреть ${next.shortLabel()}", next, SelectionReason.EPISODE_PICK, null)
+        return if (next != null) MainAction("Смотреть ${next.shortLabel()}", next, SelectionReason.NEXT_EPISODE, null)
         else MainAction("Смотреть ${episode.shortLabel()}", episode, SelectionReason.EPISODE_PICK, null)
     }
     val first = firstWatchableSeason(seasons)?.episodes?.firstOrNull()?.key ?: EpisodeKey(1, 1)
     return MainAction("Смотреть ${first.shortLabel()}", first, SelectionReason.EPISODE_PICK, null)
+}
+
+/**
+ * Matches the extension's `isEpisodeWatchedThrough`: a series position at 90% or within the last
+ * 3 min (capped at 15% of the episode; content of 2 min or less never) advances the hero button.
+ */
+private fun isEpisodeWatchedThrough(pos: app.seans.tv.model.PlaybackPosition): Boolean {
+    val dur = pos.durationMs
+    if (dur <= 120_000L || pos.positionMs <= 0L) return false
+    if (pos.positionMs.toDouble() / dur >= 0.90) return true
+    val tail = minOf(180_000L, (dur * 0.15).toLong())
+    return pos.remainingMs <= tail
 }
 
 /** Season 1 and on come first; specials (season 0) only when nothing else exists. */
@@ -465,48 +478,50 @@ private fun androidx.compose.foundation.layout.BoxScope.SourcePanel(
 ) {
     val initial = remember { FocusRequester() }
     SidePanel(visible = visible, onDismiss = onDismiss, initialFocus = initial) {
-        PanelTitle("Источник")
-        PanelList {
-            var initialUsed = false
-            fun Modifier.initialIf(cond: Boolean): Modifier =
-                if (cond && !initialUsed) { initialUsed = true; this.focusRequester(initial) } else this
-            sources.options.forEach { opt ->
-                val playable = opt.isPlayable()
-                val subtitle = listOfNotNull(
-                    opt.quality,
-                    opt.voices.size.takeIf { it > 0 }?.let { Format.voices(it) },
-                    if (opt.kind == SourceKind.WEB) "через веб-плеер — пока не поддерживается" else null,
-                    opt.unavailableReason,
-                ).joinToString(" · ").ifEmpty { null }
-                PanelOption(
-                    title = opt.providerId.label,
-                    subtitle = subtitle,
-                    current = opt.providerId == current,
-                    off = !playable,
-                    onClick = { if (playable) onPickSource(opt.providerId) },
-                    modifier = Modifier.initialIf(opt.providerId == current),
-                )
-            }
-            sources.failed.filter { id -> sources.options.none { it.providerId == id } }.forEach { id ->
-                PanelOption(title = id.label, subtitle = "Не ответил", off = true, onClick = {})
-            }
-            when {
-                !sources.done -> PanelOption(title = "Ищем источники…", off = true, onClick = {}, modifier = Modifier.initialIf(true))
-                sources.options.isEmpty() -> PanelOption(
-                    title = "Источников не нашлось",
-                    subtitle = "Нажмите, чтобы поискать снова",
-                    onClick = onRetry,
-                    modifier = Modifier.initialIf(true),
-                )
-            }
-        }
-        val opt = sources.options.firstOrNull { it.providerId == current }
-        if (opt != null && opt.voices.isNotEmpty()) {
-            PanelTitle("Озвучка")
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            PanelTitle("Источник")
             PanelList {
-                val selected = chosenVoice ?: opt.voices.first().id
-                opt.voices.forEach { v ->
-                    PanelOption(title = v.name, current = v.id == selected, onClick = { onPickVoice(opt.providerId, v.id, v.name) })
+                var initialUsed = false
+                fun Modifier.initialIf(cond: Boolean): Modifier =
+                    if (cond && !initialUsed) { initialUsed = true; this.focusRequester(initial) } else this
+                sources.options.forEach { opt ->
+                    val playable = opt.isPlayable()
+                    val subtitle = listOfNotNull(
+                        opt.quality,
+                        opt.voices.size.takeIf { it > 0 }?.let { Format.voices(it) },
+                        if (opt.kind == SourceKind.WEB) "через веб-плеер — пока не поддерживается" else null,
+                        opt.unavailableReason,
+                    ).joinToString(" · ").ifEmpty { null }
+                    PanelOption(
+                        title = opt.providerId.label,
+                        subtitle = subtitle,
+                        current = opt.providerId == current,
+                        off = !playable,
+                        onClick = { if (playable) onPickSource(opt.providerId) },
+                        modifier = Modifier.initialIf(opt.providerId == current),
+                    )
+                }
+                sources.failed.filter { id -> sources.options.none { it.providerId == id } }.forEach { id ->
+                    PanelOption(title = id.label, subtitle = "Не ответил", off = true, onClick = {})
+                }
+                when {
+                    !sources.done -> PanelOption(title = "Ищем источники…", off = true, onClick = {}, modifier = Modifier.initialIf(true))
+                    sources.options.isEmpty() -> PanelOption(
+                        title = "Источников не нашлось",
+                        subtitle = "Нажмите, чтобы поискать снова",
+                        onClick = onRetry,
+                        modifier = Modifier.initialIf(true),
+                    )
+                }
+            }
+            val opt = sources.options.firstOrNull { it.providerId == current }
+            if (opt != null && opt.voices.isNotEmpty()) {
+                PanelTitle("Озвучка")
+                PanelList {
+                    val selected = chosenVoice ?: opt.voices.first().id
+                    opt.voices.forEach { v ->
+                        PanelOption(title = v.name, current = v.id == selected, onClick = { onPickVoice(opt.providerId, v.id, v.name) })
+                    }
                 }
             }
         }

@@ -19,16 +19,35 @@ enum class ProviderId(
     val supportsAutoNext: Boolean,
     val marksCompletion: Boolean,
 ) {
-    SEASONVAR("seasonvar", "Seasonvar", supportsEpisodes = true, supportsAutoNext = true, marksCompletion = true),
     COLLAPS("collaps", "Collaps", supportsEpisodes = true, supportsAutoNext = true, marksCompletion = true),
-    ANIMEGO("animego", "Kodik", supportsEpisodes = true, supportsAutoNext = true, marksCompletion = true),
+    KINOGO("kinogo", "KinoGo", supportsEpisodes = true, supportsAutoNext = true, marksCompletion = true),
+    VEOVEO("veoveo", "Veoveo", supportsEpisodes = true, supportsAutoNext = true, marksCompletion = true),
+    ANILIBERTY("aniliberty", "AniLiberty", supportsEpisodes = true, supportsAutoNext = true, marksCompletion = true),
+    DREAMCAST("dreamcast", "Dream Cast", supportsEpisodes = true, supportsAutoNext = true, marksCompletion = true),
+    KODIK("kodik", "Kodik", supportsEpisodes = true, supportsAutoNext = true, marksCompletion = true),
+    ANIMEVOST("animevost", "AnimeVost", supportsEpisodes = true, supportsAutoNext = true, marksCompletion = true),
+    ANIMEGO("animego", "AnimeGo", supportsEpisodes = true, supportsAutoNext = true, marksCompletion = true),
+    SEASONVAR("seasonvar", "Seasonvar", supportsEpisodes = true, supportsAutoNext = true, marksCompletion = true),
     RUTUBE("rutube", "Rutube", supportsEpisodes = false, supportsAutoNext = false, marksCompletion = false);
 
     companion object {
         fun fromKey(key: String?): ProviderId? = when (key?.lowercase()) {
             null -> null
-            "kodik" -> ANIMEGO
             else -> entries.firstOrNull { it.key == key.lowercase() }
+        }
+
+        /**
+         * Best-first provider order per title kind, matching the extension's `WatchSourcePolicy.ORDER`.
+         */
+        fun rankOrder(isAnime: Boolean, isFilm: Boolean): List<ProviderId> = when {
+            isAnime -> listOf(ANILIBERTY, DREAMCAST, KODIK, ANIMEVOST, ANIMEGO, COLLAPS, KINOGO, VEOVEO, SEASONVAR, RUTUBE)
+            isFilm -> listOf(COLLAPS, KINOGO, VEOVEO, KODIK, ANILIBERTY, DREAMCAST, ANIMEVOST, ANIMEGO, SEASONVAR, RUTUBE)
+            else -> listOf(COLLAPS, KINOGO, VEOVEO, KODIK, SEASONVAR, ANILIBERTY, DREAMCAST, ANIMEVOST, ANIMEGO, RUTUBE)
+        }
+
+        fun rankIndex(provider: ProviderId, isAnime: Boolean, isFilm: Boolean): Int {
+            val idx = rankOrder(isAnime, isFilm).indexOf(provider)
+            return if (idx >= 0) idx else entries.size
         }
     }
 }
@@ -104,6 +123,26 @@ enum class StreamFormat { HLS, MP4, DASH }
 @Serializable
 data class SubtitleTrack(val url: String, val language: String, val label: String)
 
+/** A time span within an episode or film (intro, recap or closing credits), in seconds. */
+@Serializable
+data class SkipSegment(
+    val startSec: Double,
+    val endSec: Double,
+) {
+    val startMs: Long get() = (startSec * 1000.0).toLong()
+    val endMs: Long get() = (endSec * 1000.0).toLong()
+}
+
+/** Opening, recap and closing credits spans for one episode or film. */
+@Serializable
+data class SkipSegments(
+    val intro: SkipSegment? = null,
+    val recap: SkipSegment? = null,
+    val credits: SkipSegment? = null,
+) {
+    val isEmpty: Boolean get() = intro == null && recap == null && credits == null
+}
+
 /**
  * A resolved, playable stream. Signed URLs expire: never persist one; on 401/403/404/410 the
  * player calls [SourceResolver.resolve] again and seeks back.
@@ -126,10 +165,17 @@ data class PlayableStream(
      * DASH `lang="ruN"`). Null when the provider resolved the voice into the URL itself.
      */
     val audioTrackIndex: Int? = null,
+    /**
+     * Exact HLS/DASH audio track label (`NAME` attribute in `EXT-X-MEDIA`), when the manifest
+     * repeats the same voices across multiple quality `GROUP-ID`s (e.g. Veoveo).
+     */
+    val audioTrackLabel: String? = null,
     /** Same content in another format to try when [url] fails to start (Collaps: DASH first, HLS fallback). */
     val fallback: StreamFallback? = null,
     /** Epoch millis after which the URL is expected to fail; null when unknown. */
     val expiresAt: Long? = null,
+    /** Optional skip timings supplied directly by the provider (e.g. AniLiberty opening/ending). */
+    val skipSegments: SkipSegments? = null,
 )
 
 @Serializable

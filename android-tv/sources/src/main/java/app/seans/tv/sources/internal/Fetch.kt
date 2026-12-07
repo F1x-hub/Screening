@@ -12,8 +12,10 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 
 /** A provider answer, read whole. [finalUrl] is where redirects ended. */
@@ -37,6 +39,8 @@ internal class HttpResult(
 internal interface Fetcher {
     suspend fun get(url: String, headers: Map<String, String> = emptyMap()): HttpResult
     suspend fun postForm(url: String, form: List<Pair<String, String>>, headers: Map<String, String> = emptyMap()): HttpResult
+    suspend fun postJson(url: String, json: String, headers: Map<String, String> = emptyMap()): HttpResult =
+        throw UnsupportedOperationException("postJson not implemented")
 }
 
 internal class OkHttpFetcher(
@@ -49,6 +53,15 @@ internal class OkHttpFetcher(
     override suspend fun postForm(url: String, form: List<Pair<String, String>>, headers: Map<String, String>): HttpResult {
         val body = FormBody.Builder().apply { form.forEach { (k, v) -> add(k, v) } }.build()
         return execute(Request.Builder().url(url).post(body).apply { headers.forEach { (k, v) -> header(k, v) } }.build())
+    }
+
+    override suspend fun postJson(url: String, json: String, headers: Map<String, String>): HttpResult {
+        val body = json.toRequestBody(JSON_MEDIA_TYPE)
+        return execute(Request.Builder().url(url).post(body).apply { headers.forEach { (k, v) -> header(k, v) } }.build())
+    }
+
+    private companion object {
+        val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
     }
 
     private suspend fun execute(request: Request): HttpResult {

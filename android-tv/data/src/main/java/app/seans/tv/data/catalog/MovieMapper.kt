@@ -23,7 +23,7 @@ internal object MovieMapper {
     val CARD_FIELDS = listOf(
         "kinopoiskId", "id", "name", "alternativeName", "originalName", "enName", "year", "type", "isSeries",
         "posterUrl", "posterPreviewUrl", "backdropUrl", "backdrop", "kpRating", "imdbRating", "rating",
-        "avgRating", "ratingsCount", "genres", "seasonsInfo", "identity", "tmdbId",
+        "avgRating", "ratingsCount", "genres", "seasonsInfo", "identity", "tmdbId", "imdbId",
     )
 
     fun kinopoiskId(map: Map<String, Any?>, fallbackId: String? = null): Long? =
@@ -50,6 +50,15 @@ internal object MovieMapper {
         return Values.long(identity["tmdbId"])?.takeIf { it > 0 }
     }
 
+    fun imdbId(map: Map<String, Any?>): String? {
+        val identity = Values.map(map["identity"])
+        val external = Values.map(map["externalId"])
+        val raw = Values.string(identity?.get("imdbId"))
+            ?: Values.string(map["imdbId"])
+            ?: Values.string(external?.get("imdb"))
+        return raw?.trim()?.takeIf { Regex("^tt\\d+$").matches(it) }
+    }
+
     fun summary(map: Map<String, Any?>, fallbackId: String? = null): TitleSummary? {
         val kp = kinopoiskId(map, fallbackId) ?: return null
         val ref = TitleRef.ofOrNull(kp, mediaType(map), verifiedTmdbId(map)) ?: return null
@@ -72,6 +81,7 @@ internal object MovieMapper {
             ),
             // All genres: source routing (anime) looks past the first few.
             genres = Values.names(map["genres"]),
+            imdbId = imdbId(map),
         )
     }
 

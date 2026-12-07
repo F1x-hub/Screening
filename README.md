@@ -476,6 +476,33 @@ Release entries are intentionally collapsed to keep this page readable.
 The extension manifest is the source of truth for the Chrome build version; `package.json`
 keeps npm-compatible three-component semver metadata.
 
+<details open>
+<summary><strong>Unreleased</strong></summary>
+
+### Features
+
+- Android TV (`android-tv/`) sources parity with extension v1.6.0: added native direct-stream
+  providers **KinoGo** (`kinogo.film` → Cinemar/Vibix 1080p adaptive HLS for films and series with
+  multi-dub and subtitles), **Veoveo** by Kinopoisk ID (`player.shortener2.link` native 1080p
+  multi-audio HLS played directly in ExoPlayer without ads, with label-aware audio track matching),
+  **AniLiberty** (official API v1, 1080p/720p/480p HLS + franchise season lookup + opening/ending
+  timings), direct **Kodik** by Kinopoisk ID (`v1.kod-api.com/get-player` with automatic token
+  refresh and multi-dub switching), **Dream Cast** (`dreamerscast.com` adaptive HLS), and
+  **AnimeVost** (`api.animevost.org` 720p/480p HTTPS MP4); upgraded Collaps `BalancerDomains` with
+  12 h failed-domain tracking and `.ws` recovery probing; aligned provider ranking per title kind
+  (film / series / anime) with `WatchSourcePolicy.ORDER` in both Details and the player; retired
+  Rutube from active TV sources.
+- Android TV (`android-tv/`) player upgrades: added opening/recap/credits skip (`SkipSegmentsService`
+  across AniLiberty, AniSkip v2, TheIntroDB and IntroDB + `SkipPolicy` with button/auto intro
+  modes, 8 s credits countdown, chapter cuts and chapter label on the timeline), in-process Media3
+  **Night audio** («Ночной звук») PCM dynamics compressor (`NightAudioProcessor`), background
+  next-episode pre-warming in the final 2.5 minutes, playback speed selector (`0.5×`–`2×`),
+  expanded stuck-stall failover in `StallWatch`, next-episode and restart controls, scrollable
+  season tabs in the episodes drawer, resume hint banner, and «watched through» hero advancement
+  on Details.
+
+</details>
+
 <details>
 <summary><strong>1.6.0</strong> — «Сеанс года», rebuilt Bookmarks, Calendar and «Новости», six new sources, Night audio and a week of «Эфир»</summary>
 

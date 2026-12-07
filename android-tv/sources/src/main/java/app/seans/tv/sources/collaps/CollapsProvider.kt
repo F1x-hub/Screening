@@ -125,12 +125,13 @@ internal class CollapsProvider(
         if (!fresh) synchronized(pages) {
             pages[kp]?.takeIf { clock() - it.at < PAGE_TTL_MS }?.let { return it.page }
         }
-        for (attempt in 0..1) {
+        for (attempt in 0..2) {
             val host = domains.host()
-            val result = fetcher.get("https://$host/embed/kp/$kp", PAGE_HEADERS)
+            val path = "/embed/kp/$kp"
+            val result = fetcher.get("https://$host$path", PAGE_HEADERS)
             // What a domain the balancer has left answers.
             if (result.code == 422) {
-                if (attempt == 0 && domains.refresh()) continue
+                if (attempt < 2 && domains.recover(host, path)) continue
                 throw SeansError(SeansError.Code.PROVIDER_CHANGED, "Collaps domain retired")
             }
             val usable = result.requireUsable("Collaps") ?: return null

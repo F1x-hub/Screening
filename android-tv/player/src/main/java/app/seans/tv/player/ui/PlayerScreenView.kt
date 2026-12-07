@@ -2,22 +2,29 @@ package app.seans.tv.player.ui
 
 import android.os.SystemClock
 import android.view.KeyEvent as AndroidKeyEvent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -39,8 +46,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -63,13 +70,16 @@ import app.seans.tv.designsystem.PinToStart
 import app.seans.tv.designsystem.SText
 import app.seans.tv.designsystem.SeansButton
 import app.seans.tv.designsystem.SeansColors
+import app.seans.tv.designsystem.SeansIcon
 import app.seans.tv.designsystem.SeansIcons
+import app.seans.tv.designsystem.SeansMotion
 import app.seans.tv.designsystem.SeansRadius
 import app.seans.tv.designsystem.SeansSpace
 import app.seans.tv.designsystem.SeansText
 import app.seans.tv.designsystem.SeasonTab
 import app.seans.tv.designsystem.SidePanel
-import app.seans.tv.designsystem.TimelineBar
+import app.seans.tv.designsystem.rememberFocusInteraction
+import app.seans.tv.designsystem.seansClickable
 import app.seans.tv.designsystem.tryRequestFocus
 import app.seans.tv.model.AppGraph
 import app.seans.tv.model.EpisodeKey
@@ -80,12 +90,19 @@ import app.seans.tv.player.engine.ExoEngine
 import app.seans.tv.player.engine.PlaybackEngine
 import app.seans.tv.player.engine.PlayerBudget
 import app.seans.tv.player.progress.ProgressWriter
+import app.seans.tv.player.session.BarAction
+import app.seans.tv.player.session.BarKeys
+import app.seans.tv.player.session.CreditsSkipMode
+import app.seans.tv.player.session.IntroSkipMode
 import app.seans.tv.player.session.Phase
 import app.seans.tv.player.session.PlayerSession
 import app.seans.tv.player.session.PlayerUiState
-import app.seans.tv.player.session.BarAction
-import app.seans.tv.player.session.BarKeys
 import app.seans.tv.player.session.Scrubber
+import app.seans.tv.player.session.SharedPlayerPreferences
+import app.seans.tv.player.session.SkipPromptState
+import app.seans.tv.player.skip.SkipKind
+import app.seans.tv.player.skip.SkipSegmentsService
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -96,13 +113,15 @@ private val ProgressScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.im
 
 private const val CONTROLS_TIMEOUT_MS = 5_000L
 
-private enum class Overlay { None, Episodes, Sources, Subtitles, Quality, Settings }
+private enum class Overlay { None, Episodes, Sources, Subtitles, Quality, Speed, SkipSettings, Settings }
 
 @Composable
 internal fun PlayerScreenView(request: PlaybackRequest, graph: AppGraph, onExit: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val engine = remember(graph) { ExoEngine(context.applicationContext, graph.http) }
+    val skipService = remember(graph) { SkipSegmentsService(graph.http) }
+    val prefs = remember(context) { SharedPlayerPreferences(context.applicationContext) }
     val session = remember(request, graph) {
         PlayerSession(
             request = request,
@@ -113,6 +132,8 @@ internal fun PlayerScreenView(request: PlaybackRequest, graph: AppGraph, onExit:
             scope = scope,
             writer = ProgressWriter(ProgressScope, System::currentTimeMillis) { graph.progress.save(it) },
             elapsed = SystemClock::elapsedRealtime,
+            skipService = skipService,
+            prefs = prefs,
         )
     }
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
@@ -269,6 +290,7 @@ private fun PlayerContent(
             if (!down) {
                 when {
                     scrubTarget != null -> { scrubber.cancel(); scrubTarget = null }
+                    !controlsVisible && s.skipPrompt != null -> session.dismissSkip()
                     controlsVisible && s.phase == Phase.Playing && engine.playWhenReady -> controlsVisible = false
                     else -> latestExit()
                 }
@@ -277,8 +299,14 @@ private fun PlayerContent(
         }
         val action = BarKeys.action(code)
         if (!controlsVisible) {
-            // Controls hidden: OK pauses, Left/Right start scrubbing; every key shows the controls.
+            // Controls hidden: when a skip prompt is visible, OK performs the skip right away;
+            // otherwise OK pauses, Left/Right start scrubbing, every key wakes the controls.
             if (down) {
+                if (action == BarAction.TogglePause && s.skipPrompt != null) {
+                    session.performSkip()
+                    swallowUp = event.key
+                    return true
+                }
                 when (action) {
                     BarAction.TogglePause -> session.togglePause()
                     BarAction.SeekBack -> scrub(-1, repeat = false)
@@ -323,11 +351,23 @@ private fun PlayerContent(
                     scrubTargetMs = scrubTarget,
                     onBarFocused = { barFocused = it },
                     onMenu = { open(if (state.isSeries) Overlay.Episodes else Overlay.Sources, focus.menu) },
+                    onNextEpisode = session::nextEpisode,
                     onTogglePause = session::togglePause,
                     onQuality = { open(Overlay.Quality, focus.quality) },
                     onSettings = { open(Overlay.Settings, focus.gear) },
                 )
             }
+        }
+        if (state.phase == Phase.Playing && overlay == Overlay.None && state.autoNextIn == null) {
+            state.skipPrompt?.let { prompt ->
+                SkipPromptOverlay(
+                    prompt = prompt,
+                    controlsVisible = controlsVisible,
+                    focus = focus,
+                    onPerform = { session.performSkip() },
+                )
+            }
+            ResumeHintOverlay(state.resumeHintMs)
         }
         if (state.phase == Phase.Loading) Spinner(Modifier.align(Alignment.Center))
         StatusCard(state, session, onExit)
@@ -357,36 +397,211 @@ private fun PlayerContent(
             },
         )
         SidePanel(visible = overlay == Overlay.Settings, onDismiss = ::closeOverlay) {
-            PanelTitle("Настройки")
-            PanelList {
-                val voice = state.voices.firstOrNull { it.id == state.voiceId }?.name
-                PanelOption("Озвучка", onClick = { overlay = Overlay.Sources }, subtitle = voice ?: "—")
-                PanelOption(
-                    "Субтитры", onClick = { overlay = Overlay.Subtitles },
-                    subtitle = state.subtitles.firstOrNull { it.url == state.subtitleUrl }?.label ?: "Выкл",
-                )
-                PanelOption("Источник", onClick = { overlay = Overlay.Sources }, subtitle = state.option?.providerId?.label ?: "—")
-                PanelOption("Качество", onClick = { overlay = Overlay.Quality }, subtitle = state.qualities.getOrNull(state.qualityIndex) ?: "Автоматически")
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                PanelTitle("Настройки")
+                PanelList {
+                    val voice = state.voices.firstOrNull { it.id == state.voiceId }?.name
+                    PanelOption("Озвучка", onClick = { overlay = Overlay.Sources }, subtitle = voice ?: "—")
+                    PanelOption(
+                        "Субтитры", onClick = { overlay = Overlay.Subtitles },
+                        subtitle = state.subtitles.firstOrNull { it.url == state.subtitleUrl }?.label ?: "Выкл",
+                    )
+                    PanelOption("Источник", onClick = { overlay = Overlay.Sources }, subtitle = state.option?.providerId?.label ?: "—")
+                    PanelOption("Качество", onClick = { overlay = Overlay.Quality }, subtitle = qualitySubtitle(state, engine))
+                    PanelOption("Скорость", onClick = { overlay = Overlay.Speed }, subtitle = formatSpeed(state.speed))
+                    PanelOption(
+                        title = "Ночной звук",
+                        subtitle = if (state.nightAudio) "Вкл · выравнивает громкость" else "Выкл",
+                        current = state.nightAudio,
+                        onClick = { session.setNightAudio(!state.nightAudio) },
+                    )
+                    if (state.isSeries) {
+                        PanelOption(
+                            title = "Пропуск заставок",
+                            subtitle = "${state.introSkipMode.label} · титры: ${state.creditsSkipMode.label}",
+                            onClick = { overlay = Overlay.SkipSettings },
+                        )
+                    }
+                    PanelOption(
+                        title = if (state.isSeries) "Серию с начала" else "С начала",
+                        onClick = {
+                            session.restartFromBeginning()
+                            closeOverlay()
+                        },
+                    )
+                }
             }
         }
         SidePanel(visible = overlay == Overlay.Subtitles, onDismiss = ::closeOverlay) {
-            PanelTitle("Субтитры")
-            PanelList {
-                PanelOption("Выкл", onClick = { session.selectSubtitle(null); closeOverlay() }, current = state.subtitleUrl == null)
-                state.subtitles.forEach { track ->
-                    PanelOption(track.label, onClick = { session.selectSubtitle(track.url); closeOverlay() }, current = state.subtitleUrl == track.url)
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                PanelTitle("Субтитры")
+                PanelList {
+                    PanelOption("Выкл", onClick = { session.selectSubtitle(null); closeOverlay() }, current = state.subtitleUrl == null)
+                    state.subtitles.forEach { track ->
+                        PanelOption(track.label, onClick = { session.selectSubtitle(track.url); closeOverlay() }, current = state.subtitleUrl == track.url)
+                    }
                 }
             }
         }
         SidePanel(visible = overlay == Overlay.Quality, onDismiss = ::closeOverlay) {
-            PanelTitle("Качество")
-            PanelList {
-                if (!state.qualitiesAreStreams) {
-                    PanelOption("Автоматически", onClick = { session.selectQuality(-1); closeOverlay() }, current = state.qualityIndex < 0)
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                PanelTitle("Качество")
+                PanelList {
+                    if (state.qualities.isEmpty()) {
+                        val h = engine.videoHeight
+                        val label = if (h > 0) "${h}p — другого источник не даёт" else "Автоматически"
+                        PanelOption(label, onClick = ::closeOverlay, current = true)
+                    } else if (state.qualities.size == 1) {
+                        PanelOption("${state.qualities.first()} — другого источник не даёт", onClick = ::closeOverlay, current = true)
+                    } else {
+                        if (!state.qualitiesAreStreams) {
+                            PanelOption("Автоматически", onClick = { session.selectQuality(-1); closeOverlay() }, current = state.qualityIndex < 0)
+                        }
+                        state.qualities.forEachIndexed { index, label ->
+                            PanelOption(label, onClick = { session.selectQuality(index); closeOverlay() }, current = state.qualityIndex == index)
+                        }
+                    }
                 }
-                state.qualities.forEachIndexed { index, label ->
-                    PanelOption(label, onClick = { session.selectQuality(index); closeOverlay() }, current = state.qualityIndex == index)
+            }
+        }
+        SidePanel(visible = overlay == Overlay.Speed, onDismiss = ::closeOverlay) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                PanelTitle("Скорость")
+                PanelList {
+                    PlayerSession.SPEEDS.forEach { sp ->
+                        val label = if (abs(sp - 1.0f) < 0.01f) "1× (Обычная)" else formatSpeed(sp)
+                        PanelOption(
+                            title = label,
+                            current = abs(state.speed - sp) < 0.01f,
+                            onClick = {
+                                session.setSpeed(sp)
+                                closeOverlay()
+                            },
+                        )
+                    }
                 }
+            }
+        }
+        SidePanel(visible = overlay == Overlay.SkipSettings, onDismiss = ::closeOverlay) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                PanelTitle("Заставки и опенинги")
+                PanelList {
+                    IntroSkipMode.entries.forEach { mode ->
+                        PanelOption(
+                            title = mode.label,
+                            current = state.introSkipMode == mode,
+                            onClick = { session.setIntroSkipMode(mode) },
+                        )
+                    }
+                }
+                PanelTitle("Титры и следующая серия")
+                PanelList {
+                    CreditsSkipMode.entries.forEach { mode ->
+                        PanelOption(
+                            title = mode.label,
+                            current = state.creditsSkipMode == mode,
+                            onClick = { session.setCreditsSkipMode(mode) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun qualitySubtitle(state: PlayerUiState, engine: PlaybackEngine): String {
+    state.qualities.getOrNull(state.qualityIndex)?.let { return it }
+    if (state.qualities.size == 1) return state.qualities.first()
+    val h = engine.videoHeight
+    return if (h > 0) "Авто · ${h}p" else "Автоматически"
+}
+
+/**
+ * Floating «Пропустить опенинг / заставку» or «Следующая серия» button over the video.
+ * Stays visible when controls fade out (OK triggers it, Back dismisses it); when controls are
+ * visible it sits above the progress bar and is reachable with D-pad Up from the bar.
+ */
+@Composable
+private fun BoxScope.SkipPromptOverlay(
+    prompt: SkipPromptState,
+    controlsVisible: Boolean,
+    focus: ControlFocus,
+    onPerform: () -> Unit,
+) {
+    val bottomPadding = if (controlsVisible) 136.dp else SeansSpace.SafeY + 14.dp
+    val interaction = rememberFocusInteraction()
+    val focused = interaction.focused
+    val fill by animateColorAsState(
+        if (focused) Color.White else Color(0xCC121215),
+        tween(SeansMotion.Focus),
+        label = "skipFill",
+    )
+    val contentColor = if (focused) SeansColors.OnFocus else Color.White
+    val icon = if (prompt.kind == SkipKind.CREDITS_NEXT || prompt.kind == SkipKind.NEAR_END_NEXT) {
+        SeansIcons.Skip
+    } else {
+        SeansIcons.FastForward
+    }
+    Column(
+        Modifier
+            .align(Alignment.BottomEnd)
+            .padding(end = SeansSpace.SafeX, bottom = bottomPadding),
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(
+            Modifier
+                .focusRequester(focus.skip)
+                .focusProperties { down = focus.bar }
+                .seansClickable(interaction, 1.04f, description = prompt.label, onClick = onPerform)
+                .clip(RoundedCornerShape(SeansRadius.Md))
+                .background(fill)
+                .height(44.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            prompt.countdownProgress?.let { progress ->
+                if (!focused && progress > 0f) {
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(progress.coerceIn(0f, 1f))
+                            .background(Color(0x33FFFFFF)),
+                    )
+                }
+            }
+            Row(
+                Modifier.padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val text = prompt.countdownSecondsLeft?.let { "${prompt.label} ($it)" } ?: prompt.label
+                SText(text, SeansText.Button, color = contentColor, maxLines = 1)
+                SeansIcon(icon, tint = contentColor, size = 18.dp)
+            }
+        }
+        if (!controlsVisible) {
+            SText("OK — пропустить · Назад — скрыть", SeansText.Caption, color = Color(0xB3FFFFFF), maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.ResumeHintOverlay(positionMs: Long?) {
+    AnimatedVisibility(
+        visible = positionMs != null,
+        modifier = Modifier.align(Alignment.TopCenter).padding(top = SeansSpace.SafeY),
+        enter = fadeIn(tween(200)),
+        exit = fadeOut(tween(300)),
+    ) {
+        val text = remember(positionMs) { positionMs?.let { "Продолжаем с ${formatTime(it)}" }.orEmpty() }
+        if (text.isNotEmpty()) {
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(SeansRadius.Md))
+                    .background(Color(0xCC121215))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                SText(text, SeansText.CaptionStrong, color = Color.White, maxLines = 1)
             }
         }
     }
@@ -461,7 +676,7 @@ private fun AutoNextCard(state: PlayerUiState) {
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.EpisodesDrawer(
+private fun BoxScope.EpisodesDrawer(
     visible: Boolean,
     state: PlayerUiState,
     onDismiss: () -> Unit,
@@ -474,15 +689,27 @@ private fun androidx.compose.foundation.layout.BoxScope.EpisodesDrawer(
         Row(
             Modifier.fillMaxWidth().padding(horizontal = SeansSpace.SafeX),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (state.seasons.size > 1) {
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    state.seasons.forEach { s ->
-                        SeasonTab(if (s.number == 0) "Спецвыпуски" else "Сезон ${s.number}", current = s.number == season, onClick = { season = s.number })
+                // Single-line scrollable season strip (matching the extension's one-line season row).
+                val seasonIndex = state.seasons.indexOfFirst { it.number == season }.coerceAtLeast(0)
+                val seasonListState = rememberLazyListState(initialFirstVisibleItemIndex = seasonIndex)
+                LazyRow(
+                    state = seasonListState,
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(state.seasons, key = { it.number }) { s ->
+                        SeasonTab(
+                            if (s.number == 0) "Спецвыпуски" else "Сезон ${s.number}",
+                            current = s.number == season,
+                            onClick = { season = s.number },
+                        )
                     }
                 }
             } else {
-                SText("Сезон $season", SeansText.Section, Modifier.weight(1f), maxLines = 1)
+                SText(if (season == 0) "Спецвыпуски" else "Сезон $season", SeansText.Section, Modifier.weight(1f), maxLines = 1)
             }
             SText("◄ ► выбор серии · OK — смотреть", SeansText.Caption, maxLines = 1)
         }
@@ -526,7 +753,7 @@ private fun androidx.compose.foundation.layout.BoxScope.EpisodesDrawer(
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.SourcesPanel(
+private fun BoxScope.SourcesPanel(
     visible: Boolean,
     state: PlayerUiState,
     onDismiss: () -> Unit,

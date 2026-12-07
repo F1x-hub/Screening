@@ -10,15 +10,21 @@ import app.seans.tv.model.SourceQuery
 import app.seans.tv.model.SourceResolver
 import app.seans.tv.network.SeansHttp
 import app.seans.tv.sources.animego.AnimeGoProvider
+import app.seans.tv.sources.animego.KodikResolver
+import app.seans.tv.sources.aniliberty.AniLibertyProvider
+import app.seans.tv.sources.animevost.AnimeVostProvider
 import app.seans.tv.sources.collaps.BalancerDomains
 import app.seans.tv.sources.collaps.CollapsProvider
+import app.seans.tv.sources.dreamcast.DreamCastProvider
+import app.seans.tv.sources.kinogo.KinogoProvider
+import app.seans.tv.sources.kodik.KodikProvider
+import app.seans.tv.sources.veoveo.VeoveoProvider
 import java.io.File
 import app.seans.tv.sources.internal.Fetcher
 import app.seans.tv.sources.internal.OkHttpFetcher
 import app.seans.tv.sources.internal.Provider
 import app.seans.tv.sources.internal.hostOf
 import app.seans.tv.sources.internal.toSeansError
-import app.seans.tv.sources.rutube.RutubeProvider
 import app.seans.tv.sources.seasonvar.SeasonvarProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -48,12 +54,20 @@ class SourcesModule(http: SeansHttp, stateDir: File? = null) {
     val resolver: SourceResolver = ProviderResolver(defaultProviders(OkHttpFetcher(http.client), stateDir))
 
     internal companion object {
-        fun defaultProviders(fetcher: Fetcher, stateDir: File? = null): List<Provider> = listOf(
-            SeasonvarProvider(fetcher),
-            CollapsProvider(fetcher, BalancerDomains(fetcher, stateDir?.let { File(it, "collaps-domain.txt") })),
-            AnimeGoProvider(fetcher),
-            RutubeProvider(fetcher),
-        )
+        fun defaultProviders(fetcher: Fetcher, stateDir: File? = null): List<Provider> {
+            val kodik = KodikResolver(fetcher)
+            return listOf(
+                CollapsProvider(fetcher, BalancerDomains(fetcher, stateDir?.let { File(it, "collaps-domain.txt") })),
+                KinogoProvider(fetcher),
+                VeoveoProvider(fetcher),
+                AniLibertyProvider(fetcher),
+                DreamCastProvider(fetcher),
+                KodikProvider(fetcher, kodik, stateDir?.let { File(it, "kodik-token.txt") }),
+                AnimeVostProvider(fetcher),
+                AnimeGoProvider(fetcher, kodik),
+                SeasonvarProvider(fetcher),
+            )
+        }
     }
 }
 

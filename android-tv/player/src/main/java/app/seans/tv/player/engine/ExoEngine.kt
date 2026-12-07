@@ -43,6 +43,7 @@ internal class ExoEngine(
     private var pendingSubtitle: String? = null
     private var subtitleChosen = false
     private var pendingAudio: Int? = null
+    private var pendingAudioLabel: String? = null
     private var audioChosen = false
     private var loadedFormat: StreamFormat = StreamFormat.HLS
     private var muted = false
@@ -79,7 +80,7 @@ internal class ExoEngine(
 
         override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
             if (subtitleChosen) applySubtitle(pendingSubtitle)
-            if (audioChosen) applyAudio(pendingAudio)
+            if (audioChosen) applyAudio(pendingAudio, pendingAudioLabel)
             listener?.onTracksChanged()
         }
 
@@ -110,6 +111,7 @@ internal class ExoEngine(
         pendingSubtitle = null
         audioChosen = false
         pendingAudio = null
+        pendingAudioLabel = null
         loadedFormat = format
         val source = try {
             mediaSourceFactory(stream).createMediaSource(mediaItem(stream, url, format))
@@ -148,6 +150,16 @@ internal class ExoEngine(
     override val videoHeight: Int get() = owned()?.videoSize?.height ?: 0
     override val speed: Float get() = owned()?.playbackParameters?.speed ?: 1f
 
+    override fun setSpeed(speed: Float) {
+        owned()?.setPlaybackSpeed(speed.coerceIn(0.5f, 2.0f))
+    }
+
+    override val nightAudio: Boolean get() = SharedPlayer.nightAudioEnabled
+
+    override fun setNightAudio(enabled: Boolean) {
+        SharedPlayer.nightAudioEnabled = enabled
+    }
+
     override fun setMuted(muted: Boolean) {
         this.muted = muted
         owned()?.volume = if (muted) 0f else 1f
@@ -175,24 +187,48 @@ internal class ExoEngine(
             .build()
     }
 
-    override fun selectAudioTrack(index: Int?) {
-        audioChosen = index != null
+    override fun selectAudioTrack(index: Int?, label: String?) {
+        audioChosen = index != null || label != null
         pendingAudio = index
-        if (index != null) applyAudio(index)
+        pendingAudioLabel = label
+        if (audioChosen) applyAudio(index, label)
     }
 
-    private fun applyAudio(index: Int?) {
+    private fun applyAudio(index: Int?, label: String?) {
         val p = owned() ?: return
-        if (index == null) return
+        if (index == null && label == null) return
         val groups = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
         if (groups.isEmpty()) return // Tracks not known yet; applied again on onTracksChanged.
-        val group = if (loadedFormat == StreamFormat.DASH) {
+        var matchedTracks: Pair<androidx.media3.common.Tracks.Group, List<Int>>? = null
+        if (loadedFormat == StreamFormat.DASH && index != null) {
             // Collaps shuffles the AdaptationSet ids; the voice index is the digit of lang="ruN".
             groups.firstOrNull { g -> (0 until g.length).any { i -> dashVoiceIndex(g.getTrackFormat(i)) == index } }
+                ?.let { g ->
+                    val tracks = (0 until g.length).filter { g.isTrackSupported(it) }.ifEmpty { listOf(0) }
+                    matchedTracks = g to tracks
+                }
         } else {
-            groups.getOrNull(index)
-        } ?: return
-        val override = TrackSelectionOverride(group.mediaTrackGroup, (0 until group.length).filter { group.isTrackSupported(it) }.ifEmpty { listOf(0) })
+            if (!label.isNullOrBlank()) {
+                for (g in groups) {
+                    val exact = (0 until g.length).filter { i ->
+                        g.getTrackFormat(i).label?.equals(label, ignoreCase = true) == true
+                    }
+                    if (exact.isNotEmpty()) {
+                        val supported = exact.filter { g.isTrackSupported(it) }.ifEmpty { exact }
+                        matchedTracks = g to supported
+                        break
+                    }
+                }
+            }
+            if (matchedTracks == null && index != null) {
+                groups.getOrNull(index)?.let { g ->
+                    val tracks = (0 until g.length).filter { g.isTrackSupported(it) }.ifEmpty { listOf(0) }
+                    matchedTracks = g to tracks
+                }
+            }
+        }
+        val (group, trackIndices) = matchedTracks ?: return
+        val override = TrackSelectionOverride(group.mediaTrackGroup, trackIndices)
         if (p.trackSelectionParameters.overrides[group.mediaTrackGroup] == override) return
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_AUDIO)

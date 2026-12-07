@@ -252,6 +252,20 @@ class CollapsTest {
     }
 
     @Test
+    fun `when actualize js still names a 422 domain, recovery probes another ws domain`() = runTest {
+        val workingPage = """<script>var embedHost = "api.datavex.ws"; new VenomPlayer();</script>""" + fixture("collaps/film.html")
+        val fetcher = FakeFetcher(
+            "https://api.corevia.ws/embed/kp/258687" to 422,
+            BalancerDomains.SCRIPT_URL to """var actual = "https://api.corevia.ws", re = /(nextembed|femd|datavex)\.ws/;""",
+            "https://api.datavex.ws/embed/kp/258687" to workingPage,
+        )
+        val domains = BalancerDomains(fetcher)
+        val option = CollapsProvider(fetcher, domains).find(film)
+        assertTrue(option != null)
+        assertEquals("api.datavex.ws", domains.host())
+    }
+
+    @Test
     fun `names from another release move onto the renditions of their language`() = runTest {
         // «Мстители» (KP 263531): the dub name sat on an English rendition and played English.
         val names = """["Рус. Дублированный","Омикрон","Ю. Сербин","Ю. Живов","Д. Есарев","Укр. Дубльований","Eng.Original"]"""

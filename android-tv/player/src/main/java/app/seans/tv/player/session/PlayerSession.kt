@@ -10,6 +10,7 @@ import app.seans.tv.model.ProgressRepository
 import app.seans.tv.model.ProviderId
 import app.seans.tv.model.SeasonInfo
 import app.seans.tv.model.SelectionReason
+import app.seans.tv.model.SkipSegments
 import app.seans.tv.model.SourceEvent
 import app.seans.tv.model.SourceOption
 import app.seans.tv.model.SourceQuery
@@ -23,6 +24,11 @@ import app.seans.tv.player.engine.PlaybackEngine
 import app.seans.tv.player.engine.PlayerBudget
 import app.seans.tv.player.progress.ProgressIdentity
 import app.seans.tv.player.progress.ProgressWriter
+import app.seans.tv.player.skip.SkipDecision
+import app.seans.tv.player.skip.SkipKind
+import app.seans.tv.player.skip.SkipLookupRequest
+import app.seans.tv.player.skip.SkipPolicy
+import app.seans.tv.player.skip.SkipSegmentsProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -51,6 +57,15 @@ internal sealed interface Phase {
     data class Failed(val failed: ProviderId?, val offer: SourceOption?) : Phase
 }
 
+internal data class SkipPromptState(
+    val kind: SkipKind,
+    val label: String,
+    val targetSec: Double?,
+    /** 0f..1f fill progress during credits countdown; null when no countdown runs. */
+    val countdownProgress: Float? = null,
+    val countdownSecondsLeft: Int? = null,
+)
+
 internal data class PlayerUiState(
     val title: String,
     val episode: EpisodeKey? = null,
@@ -65,7 +80,7 @@ internal data class PlayerUiState(
     /** Quality labels the viewer can pick, best first; index -1 is automatic. */
     val qualities: List<String> = emptyList(),
     val qualityIndex: Int = -1,
-    /** True when [qualities] are separate streams (Kodik) rather than variants of one. */
+    /** True when [qualities] are separate streams (Kodik, AniLiberty, AnimeVost) rather than variants of one. */
     val qualitiesAreStreams: Boolean = false,
     val seasons: List<SeasonInfo> = emptyList(),
     val episodeProgress: Map<EpisodeKey, PlaybackPosition> = emptyMap(),
@@ -74,18 +89,32 @@ internal data class PlayerUiState(
     val autoNextIn: Int? = null,
     val ended: Boolean = false,
     val cues: List<String> = emptyList(),
+    /** Playback speed (0.5..2.0). */
+    val speed: Float = 1.0f,
+    /** Night audio («Ночной звук») dynamics compressor active. */
+    val nightAudio: Boolean = false,
+    /** Opening/recap/credits timings for the active episode or film. */
+    val skipSegments: SkipSegments? = null,
+    /** Current skip or next-episode action button over the video. */
+    val skipPrompt: SkipPromptState? = null,
+    /** Current chapter label («Опенинг», «Заставка», «Пересказ», «Титры») for the progress bar. */
+    val chapterLabel: String? = null,
+    val introSkipMode: IntroSkipMode = IntroSkipMode.BUTTON,
+    val creditsSkipMode: CreditsSkipMode = CreditsSkipMode.COUNTDOWN,
+    /** Non-null briefly after resuming from >= 60 s so the UI can show «Продолжаем с …». */
+    val resumeHintMs: Long? = null,
 ) {
     val isSeries: Boolean get() = episode != null
 }
 
 /**
  * Personal playback without the UI: chooses and resolves sources, drives a [PlaybackEngine],
- * retries expired URLs, steps Kodik qualities down, runs auto-next and writes progress through
- * [ProgressWriter]. Every user selection bumps a version that is checked after each suspend point
- * (risk P3), so a slow resolve never overrides a newer choice.
+ * retries expired URLs, steps separate-stream qualities down, fails over on lasting stalls,
+ * pre-warms the next episode in the final 2.5 minutes, manages opening/credits skip + countdown,
+ * Night audio, playback speed, auto-next and writes progress through [ProgressWriter].
  *
- * The screen calls [onStart]/[onStop] with the lifecycle (the engine is released on stop) and
- * [close] when it leaves.
+ * Every user selection bumps a version that is checked after each suspend point (risk P3),
+ * so a slow resolve never overrides a newer choice.
  */
 internal class PlayerSession(
     private val request: PlaybackRequest,
@@ -97,8 +126,18 @@ internal class PlayerSession(
     private val writer: ProgressWriter,
     private val elapsed: () -> Long,
     private val searchTimeoutMs: Long = SEARCH_TIMEOUT_MS,
+    private val skipService: SkipSegmentsProvider? = null,
+    private val prefs: PlayerPreferencesStore = InMemoryPlayerPreferences(),
 ) : EngineListener {
-    private val _state = MutableStateFlow(PlayerUiState(title = request.summary.title, episode = request.episode))
+    private val _state = MutableStateFlow(
+        PlayerUiState(
+            title = request.summary.title,
+            episode = request.episode,
+            nightAudio = prefs.nightAudio,
+            introSkipMode = prefs.introSkipMode,
+            creditsSkipMode = prefs.creditsSkipMode,
+        ),
+    )
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
 
     private val ref = request.summary.ref
@@ -109,6 +148,9 @@ internal class PlayerSession(
     private var searchJob: Job? = null
     private var tickJob: Job? = null
     private var autoNextJob: Job? = null
+    private var skipFetchJob: Job? = null
+    private var prewarmJob: Job? = null
+    private var resumeHintJob: Job? = null
 
     private var picker: SourcePicker? = null
     private val pickerUpdates = MutableStateFlow(0)
@@ -138,10 +180,40 @@ internal class PlayerSession(
     private var usingFallback = false
     private val stalls = StallWatch(elapsed)
 
+    // Skip state (per episode/film)
+    private var skipSegments: SkipSegments? = null
+    private var skipFetchedForKey: String? = null
+    private val dismissedSkips = mutableSetOf<String>()
+    private val autoSkipped = mutableSetOf<String>()
+    private var skipCountdownElapsedMs = 0L
+    private var skipCountdownKind: SkipKind? = null
+
+    // Next-episode prewarm state
+    private data class PrewarmedStream(
+        val providerId: ProviderId,
+        val episode: EpisodeKey,
+        val voiceId: String?,
+        val stream: PlayableStream,
+        val atMs: Long,
+    )
+    private var prewarmedKey: String? = null
+    private var prewarmed: PrewarmedStream? = null
+
+    // Catalog metadata
+    private val seasonsReady = MutableStateFlow<List<SeasonInfo>?>(null)
+    private var catalogGenres: List<String> = emptyList()
+    private var catalogTmdbId: Long? = request.summary.ref.tmdbId
+    private var catalogImdbId: String? = request.summary.imdbId
+
+    private fun isAnimeTitle(): Boolean =
+        (request.summary.genres + catalogGenres).any { it.contains("аниме", ignoreCase = true) || it.equals("anime", ignoreCase = true) }
+
     // Lifecycle
 
     fun onStart() {
         engine.listener = this
+        engine.setNightAudio(prefs.nightAudio)
+        engine.setSpeed(_state.value.speed)
         tickJob = scope.launch {
             while (true) {
                 delay(TICK_MS)
@@ -178,6 +250,9 @@ internal class PlayerSession(
         selectionJob?.cancel()
         searchJob?.cancel()
         tickJob?.cancel()
+        skipFetchJob?.cancel()
+        prewarmJob?.cancel()
+        resumeHintJob?.cancel()
         writer.close()
         engine.stop()
         if (engine.listener === this) engine.listener = null
@@ -202,11 +277,23 @@ internal class PlayerSession(
         writer.flush(writerVersion)
     }
 
+    fun restartFromBeginning() {
+        if (!engine.hasMedia) return
+        resumeHintJob?.cancel()
+        engine.seekTo(0)
+        dismissedSkips.clear()
+        autoSkipped.clear()
+        resetSkipCountdown()
+        _state.update { it.copy(ended = false, resumeHintMs = null) }
+        if (!engine.playWhenReady) engine.play()
+    }
+
     fun seekBy(deltaMs: Long) {
         if (!engine.hasMedia) return
         val duration = engine.durationMs
         val target = (engine.positionMs + deltaMs).coerceAtLeast(0).let { if (duration > 0) it.coerceAtMost(duration - 1_000) else it }
         engine.seekTo(target)
+        onSeekedTo(target)
         if (_state.value.ended && deltaMs < 0) _state.update { it.copy(ended = false) }
     }
 
@@ -214,8 +301,62 @@ internal class PlayerSession(
     fun seekTo(positionMs: Long) {
         if (!engine.hasMedia) return
         val duration = engine.durationMs
-        engine.seekTo(if (duration > 0) positionMs.coerceIn(0, duration - 1_000) else positionMs.coerceAtLeast(0))
+        val target = if (duration > 0) positionMs.coerceIn(0, duration - 1_000) else positionMs.coerceAtLeast(0)
+        engine.seekTo(target)
+        onSeekedTo(target)
         if (_state.value.ended) _state.update { it.copy(ended = false) }
+    }
+
+    fun setSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 2.0f)
+        engine.setSpeed(clamped)
+        _state.update { it.copy(speed = clamped) }
+    }
+
+    fun setNightAudio(enabled: Boolean) {
+        prefs.nightAudio = enabled
+        engine.setNightAudio(enabled)
+        _state.update { it.copy(nightAudio = enabled) }
+    }
+
+    fun setIntroSkipMode(mode: IntroSkipMode) {
+        prefs.introSkipMode = mode
+        _state.update { it.copy(introSkipMode = mode) }
+        evaluateSkips(engine.positionMs, engine.durationMs, advanceCountdown = false)
+    }
+
+    fun setCreditsSkipMode(mode: CreditsSkipMode) {
+        prefs.creditsSkipMode = mode
+        resetSkipCountdown()
+        _state.update { it.copy(creditsSkipMode = mode) }
+        evaluateSkips(engine.positionMs, engine.durationMs, advanceCountdown = false)
+    }
+
+    /** Performs the currently offered skip or next-episode action. Returns true if an action ran. */
+    fun performSkip(): Boolean {
+        val prompt = _state.value.skipPrompt ?: return false
+        dismissedSkips += prompt.kind.bucket
+        resetSkipCountdown()
+        _state.update { it.copy(skipPrompt = null) }
+        val targetSec = prompt.targetSec
+        if (targetSec != null) {
+            seekTo((targetSec * 1000.0).toLong())
+            return true
+        }
+        if (_state.value.next != null) {
+            nextEpisode()
+            return true
+        }
+        return false
+    }
+
+    /** Dismisses the currently offered skip prompt for this episode. */
+    fun dismissSkip(): Boolean {
+        val prompt = _state.value.skipPrompt ?: return false
+        dismissedSkips += prompt.kind.bucket
+        resetSkipCountdown()
+        _state.update { it.copy(skipPrompt = null) }
+        return true
     }
 
     fun selectEpisode(key: EpisodeKey, reason: SelectionReason = SelectionReason.EPISODE_PICK) {
@@ -266,9 +407,9 @@ internal class PlayerSession(
             val at = positionToKeep()
             writer.end()
             voiceId = id
-            stream = playing.copy(audioTrackIndex = index, voiceId = id)
+            stream = playing.copy(audioTrackIndex = index, audioTrackLabel = fresh.audioTrackLabel, voiceId = id)
             writerVersion = writer.begin(ProgressIdentity(ref, episode, opt.providerId, id), at, null)
-            engine.selectAudioTrack(index)
+            engine.selectAudioTrack(index, fresh.audioTrackLabel)
             _state.update { it.copy(voiceId = id) }
             publishEpisode()
         }
@@ -440,7 +581,9 @@ internal class PlayerSession(
 
     private fun startSearch(key: EpisodeKey?, preferred: ProviderId?, seasons: List<SeasonInfo>) {
         searchJob?.cancel()
-        val p = SourcePicker(preferred ?: request.preferredProvider, storedProvider, key)
+        val anime = isAnimeTitle()
+        val film = key == null && ref.mediaType == MediaType.MOVIE
+        val p = SourcePicker(preferred ?: request.preferredProvider, storedProvider, key, isAnime = anime, isFilm = film)
         picker = p
         pickerEpisode = key
         searchForced = false
@@ -476,16 +619,32 @@ internal class PlayerSession(
         voiceId = voice
         everReady = false
         expiredRetries = 0
+        resetSkipState()
+        prewarmJob?.cancel()
+        prewarmedKey = null
         _state.update { it.copy(phase = Phase.Loading, option = target, voices = target.voices, voiceId = voice) }
-        val resolved = try {
-            sources.resolve(target, episode, voice)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (!current(v)) return
-            PlayerLog.w(TAG, "resolve failed: ${target.providerId.key}")
-            sourceFailed(v, target, automatic = true, atMs = startMs)
-            return
+
+        val cachedPrewarm = prewarmed?.takeIf {
+            it.providerId == target.providerId &&
+                it.episode == episode &&
+                (voice == null || it.voiceId == voice) &&
+                elapsed() - it.atMs < PREWARM_TTL_MS
+        }
+        val resolved = if (cachedPrewarm != null) {
+            prewarmed = null
+            PlayerLog.i(TAG, "using prewarmed ${target.providerId.key} for ${episode?.shortLabel()}")
+            cachedPrewarm.stream
+        } else {
+            try {
+                sources.resolve(target, episode, voice)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!current(v)) return
+                PlayerLog.w(TAG, "resolve failed: ${target.providerId.key}")
+                sourceFailed(v, target, automatic = true, atMs = startMs)
+                return
+            }
         }
         if (!current(v)) return
         val wanted = episode
@@ -501,6 +660,9 @@ internal class PlayerSession(
         }
         episode = Selection.canonicalEpisode(episode, resolved.episode)
         stream = resolved
+        if (resolved.skipSegments != null && !resolved.skipSegments!!.isEmpty) {
+            skipSegments = resolved.skipSegments
+        }
         val newLadder = QualityLadder.of(resolved, target.quality)
         val keepPinned = qualityPinned && ladder.isNotEmpty() && newLadder.size == ladder.size
         ladder = newLadder
@@ -515,28 +677,43 @@ internal class PlayerSession(
                 qualities = ladder.map { s -> s.option.label },
                 qualityIndex = step,
                 qualitiesAreStreams = ladder.isNotEmpty(),
+                skipSegments = skipSegments,
                 ended = false,
             )
         }
         usingFallback = false
         load(resolved, startMs, playWhenReady)
         _state.value.subtitleUrl?.let(engine::selectSubtitle)
+        if (reason == SelectionReason.RESUME && startMs >= RESUME_HINT_MIN_MS) {
+            showResumeHint(startMs)
+        }
         PlayerLog.i(TAG, "playing ${target.providerId.key} reason=$reason")
     }
 
-    private fun load(s: PlayableStream, startMs: Long, playWhenReady: Boolean) {
+    private fun showResumeHint(positionMs: Long) {
+        resumeHintJob?.cancel()
+        _state.update { it.copy(resumeHintMs = positionMs) }
+        resumeHintJob = scope.launch {
+            delay(RESUME_HINT_DURATION_MS)
+            _state.update { it.copy(resumeHintMs = null) }
+        }
+    }
+
+    private fun load(s: PlayableStream, startMs: Long, playWhenReady: Boolean, alreadyStarted: Boolean = false) {
         val fallback = s.fallback?.takeIf { usingFallback }
         val url = fallback?.url ?: ladder.getOrNull(step)?.url ?: s.url
         engine.load(s, url, fallback?.format ?: s.format, startMs, playWhenReady)
-        engine.selectAudioTrack(s.audioTrackIndex)
-        if (playWhenReady && ladder.isNotEmpty() && !qualityPinned) stalls.onLoad() else stalls.stop()
+        engine.selectAudioTrack(s.audioTrackIndex, s.audioTrackLabel)
+        engine.setSpeed(_state.value.speed)
+        engine.setNightAudio(prefs.nightAudio)
+        if (playWhenReady) stalls.onLoad(alreadyStarted) else stalls.stop()
     }
 
-    private fun reloadAtCurrentPosition() {
+    private fun reloadAtCurrentPosition(alreadyStarted: Boolean = true) {
         val s = stream ?: return
         val at = engine.positionMs
         val wasPlaying = engine.playWhenReady
-        load(s, at, wasPlaying)
+        load(s, at, wasPlaying, alreadyStarted = alreadyStarted && wasPlaying)
     }
 
     /**
@@ -572,6 +749,7 @@ internal class PlayerSession(
                 st.copy(qualities = heights.map { h -> "${h}p" }, qualitiesAreStreams = false, qualityIndex = st.qualityIndex.takeIf { it < heights.size } ?: -1)
             }
         }
+        maybeFetchSkipSegments(engine.durationMs)
     }
 
     override fun onTracksChanged() {
@@ -602,7 +780,8 @@ internal class PlayerSession(
     override fun onEnded() {
         writer.ended(writerVersion)
         stalls.stop()
-        _state.update { it.copy(ended = true) }
+        resetSkipCountdown()
+        _state.update { it.copy(ended = true, skipPrompt = null) }
         val provider = option?.providerId ?: return
         val next = episode?.let { Selection.nextEpisode(_state.value.seasons, it) } ?: return
         // Auto-next needs a provider with direct episodes and a real `ended`, and a known next episode.
@@ -665,27 +844,232 @@ internal class PlayerSession(
 
     private fun tick() {
         if (!engine.hasMedia) return
-        writer.report(writerVersion, engine.positionMs, engine.durationMs, engine.isPlaying)
-        if (step >= 0 && !qualityPinned && stalls.check() && step < ladder.lastIndex) {
-            step++
-            PlayerLog.i(TAG, "stepping down to ${ladder[step].option.label}")
-            reloadAtCurrentPosition()
-            _state.update { it.copy(qualityIndex = step) }
+        val posMs = engine.positionMs
+        val durMs = engine.durationMs
+        val playing = engine.isPlaying
+        writer.report(writerVersion, posMs, durMs, playing)
+
+        // Stall watch: step down quality if possible, else fail over to next source when stuck.
+        val canStepDown = step >= 0 && !qualityPinned && step < ladder.lastIndex
+        when (stalls.check(canStepDown = canStepDown)) {
+            StallAction.STEP_DOWN -> {
+                step++
+                PlayerLog.i(TAG, "stepping down to ${ladder[step].option.label}")
+                reloadAtCurrentPosition(alreadyStarted = true)
+                _state.update { it.copy(qualityIndex = step) }
+            }
+            StallAction.STUCK -> {
+                val target = option
+                if (target != null) {
+                    PlayerLog.w(TAG, "${target.providerId.key} playback stalled, failing over")
+                    val at = maxOf(positionToKeep(), posMs)
+                    writer.end()
+                    launchSelection { nv -> sourceFailed(nv, target, automatic = true, atMs = at) }
+                }
+            }
+            StallAction.NONE -> Unit
+        }
+
+        if (durMs > 0L) {
+            maybeFetchSkipSegments(durMs)
+            evaluateSkips(posMs, durMs, advanceCountdown = playing)
+            maybePrewarmNextEpisode(posMs, durMs)
+        }
+    }
+
+    // Skip segments & policy
+
+    private fun resetSkipState() {
+        skipFetchJob?.cancel()
+        skipFetchJob = null
+        skipSegments = null
+        skipFetchedForKey = null
+        dismissedSkips.clear()
+        autoSkipped.clear()
+        resetSkipCountdown()
+        _state.update { it.copy(skipSegments = null, skipPrompt = null, chapterLabel = null) }
+    }
+
+    private fun resetSkipCountdown() {
+        skipCountdownElapsedMs = 0L
+        skipCountdownKind = null
+    }
+
+    private fun onSeekedTo(targetMs: Long) {
+        val sec = targetMs / 1000.0
+        val seg = skipSegments
+        if (seg != null) {
+            if (seg.intro != null && sec < seg.intro!!.startSec - SkipPolicy.PRE_SHOW_SEC) dismissedSkips.remove("intro")
+            if (seg.recap != null && sec < seg.recap!!.startSec - SkipPolicy.PRE_SHOW_SEC) dismissedSkips.remove("recap")
+            if (seg.credits != null && sec < seg.credits!!.startSec - SkipPolicy.PRE_SHOW_SEC) dismissedSkips.remove("credits")
+        }
+        val durSec = engine.durationMs / 1000.0
+        if (seg?.credits == null && durSec > 0.0 && sec < durSec - SkipPolicy.FALLBACK_MAX_SEC) {
+            dismissedSkips.remove("near-end")
+        }
+        resetSkipCountdown()
+        evaluateSkips(targetMs, engine.durationMs, advanceCountdown = false)
+    }
+
+    private fun maybeFetchSkipSegments(durationMs: Long) {
+        val service = skipService ?: return
+        if (durationMs <= 0L) return
+        val ep = episode
+        val key = "${ref.kinopoiskId}:${ep?.storageKey() ?: "film"}:${durationMs / 1000}"
+        if (skipFetchedForKey == key) return
+        // If AniLiberty already supplied both intro and credits directly, no extra lookup needed.
+        if (skipSegments?.intro != null && skipSegments?.credits != null) {
+            skipFetchedForKey = key
+            return
+        }
+        skipFetchedForKey = key
+        val v = selectionVersion
+        skipFetchJob?.cancel()
+        skipFetchJob = scope.launch {
+            val fetched = runCatching {
+                service.fetch(
+                    SkipLookupRequest(
+                        title = request.summary.title,
+                        originalTitle = request.summary.originalTitle,
+                        year = request.summary.year,
+                        tmdbId = catalogTmdbId,
+                        imdbId = catalogImdbId,
+                        isAnime = isAnimeTitle(),
+                        episode = ep,
+                        durationSec = durationMs / 1000.0,
+                    ),
+                )
+            }.getOrNull()
+            if (!current(v) || fetched == null) return@launch
+            val existing = skipSegments
+            val merged = SkipSegments(
+                intro = existing?.intro ?: fetched.intro,
+                recap = existing?.recap ?: fetched.recap,
+                credits = existing?.credits ?: fetched.credits,
+            )
+            if (!merged.isEmpty) {
+                skipSegments = merged
+                _state.update { it.copy(skipSegments = merged) }
+                evaluateSkips(engine.positionMs, engine.durationMs, advanceCountdown = false)
+            }
+        }
+    }
+
+    private fun evaluateSkips(posMs: Long, durMs: Long, advanceCountdown: Boolean) {
+        val timeSec = posMs / 1000.0
+        val durSec = durMs / 1000.0
+        val anime = isAnimeTitle()
+        val chapter = SkipPolicy.chapterLabelAt(timeSec, skipSegments, anime)
+        if (_state.value.chapterLabel != chapter) {
+            _state.update { it.copy(chapterLabel = chapter) }
+        }
+        if (!isSeries) {
+            if (_state.value.skipPrompt != null) _state.update { it.copy(skipPrompt = null) }
+            return
+        }
+
+        val introMode = _state.value.introSkipMode
+        val creditsMode = _state.value.creditsSkipMode
+        val decision: SkipDecision? = SkipPolicy.decide(
+            timeSec = timeSec,
+            durationSec = durSec,
+            segments = skipSegments,
+            hasNext = _state.value.next != null,
+            introMode = introMode,
+            creditsMode = creditsMode,
+            dismissed = dismissedSkips,
+        )
+
+        if (decision == null) {
+            resetSkipCountdown()
+            if (_state.value.skipPrompt != null) _state.update { it.copy(skipPrompt = null) }
+            return
+        }
+
+        // Auto-skip intro / recap once per segment once playhead actually enters it.
+        if ((decision.kind == SkipKind.INTRO || decision.kind == SkipKind.RECAP) &&
+            introMode == IntroSkipMode.AUTO &&
+            decision.kind.bucket !in autoSkipped
+        ) {
+            val segStart = if (decision.kind == SkipKind.INTRO) skipSegments?.intro?.startSec else skipSegments?.recap?.startSec
+            if (segStart != null && timeSec >= segStart && decision.targetSec != null) {
+                autoSkipped += decision.kind.bucket
+                dismissedSkips += decision.kind.bucket
+                resetSkipCountdown()
+                _state.update { it.copy(skipPrompt = null) }
+                seekTo((decision.targetSec * 1000.0).toLong())
+                return
+            }
+        }
+
+        var progress: Float? = null
+        var leftSec: Int? = null
+        if (decision.kind == SkipKind.CREDITS_NEXT && creditsMode == CreditsSkipMode.COUNTDOWN) {
+            if (skipCountdownKind != decision.kind) {
+                skipCountdownKind = decision.kind
+                skipCountdownElapsedMs = 0L
+            } else if (advanceCountdown) {
+                skipCountdownElapsedMs += TICK_MS
+            }
+            val totalMs = SkipPolicy.COUNTDOWN_SECONDS * 1_000L
+            progress = (skipCountdownElapsedMs.toFloat() / totalMs).coerceIn(0f, 1f)
+            leftSec = ((totalMs - skipCountdownElapsedMs + 999L) / 1_000L).toInt().coerceAtLeast(1)
+            if (skipCountdownElapsedMs >= totalMs) {
+                dismissedSkips += decision.kind.bucket
+                resetSkipCountdown()
+                _state.update { it.copy(skipPrompt = null) }
+                nextEpisode()
+                return
+            }
+        } else {
+            resetSkipCountdown()
+        }
+
+        val prompt = SkipPromptState(
+            kind = decision.kind,
+            label = SkipPolicy.labelFor(decision.kind, anime),
+            targetSec = decision.targetSec,
+            countdownProgress = progress,
+            countdownSecondsLeft = leftSec,
+        )
+        if (_state.value.skipPrompt != prompt) {
+            _state.update { it.copy(skipPrompt = prompt) }
+        }
+    }
+
+    // Background next-episode pre-warming (port of PlaybackController._maybePrewarmNextEpisode)
+
+    private fun maybePrewarmNextEpisode(posMs: Long, durMs: Long) {
+        if (!isSeries || durMs < PREWARM_MIN_DURATION_MS) return
+        val remaining = durMs - posMs
+        if (remaining > PREWARM_REMAINING_MS && posMs.toDouble() / durMs < PREWARM_FRACTION) return
+        val currentOpt = option ?: return
+        val currentEp = episode ?: return
+        val nextEp = _state.value.next ?: return
+        if (nextEp.season != currentEp.season) return
+        val key = "${currentOpt.providerId.key}:${nextEp.storageKey()}:${voiceId ?: ""}"
+        if (prewarmedKey == key) return
+        prewarmedKey = key
+        val targetVoice = voiceId
+        prewarmJob?.cancel()
+        prewarmJob = scope.launch {
+            val resolved = runCatching { sources.resolve(currentOpt, nextEp, targetVoice, fresh = false) }.getOrNull() ?: return@launch
+            if (resolved.episode == nextEp) {
+                prewarmed = PrewarmedStream(currentOpt.providerId, nextEp, targetVoice, resolved, elapsed())
+                PlayerLog.i(TAG, "prewarmed ${currentOpt.providerId.key} ${nextEp.shortLabel()}")
+            }
         }
     }
 
     // Seasons and labels
 
-    private val seasonsReady = MutableStateFlow<List<SeasonInfo>?>(null)
-
-    /** Genres the catalogue knows for the title; the request's summary may carry none (anime flag). */
-    private var catalogGenres: List<String> = emptyList()
-
     private fun loadSeasonsInBackground() {
         scope.launch {
-            // The catalogue answers from its cache (Details just read it): seasons for series, genres for all.
+            // The catalogue answers from its cache (Details just read it): seasons for series, genres/ids for all.
             val details = runCatching { catalog?.details(ref) }.getOrNull()
             catalogGenres = details?.summary?.genres.orEmpty()
+            catalogTmdbId = details?.summary?.ref?.tmdbId ?: catalogTmdbId
+            catalogImdbId = details?.summary?.imdbId ?: catalogImdbId
             val fromCatalog = if (isSeries) details?.seasons.orEmpty() else emptyList()
             seasonsReady.value = fromCatalog
             if (_state.value.seasons.isEmpty()) _state.update { it.copy(seasons = fromCatalog) }
@@ -720,6 +1104,13 @@ internal class PlayerSession(
         const val BETTER_SOURCE_WAIT_MS = 3_000L
         const val MAX_EXPIRED_RETRIES = 2
         const val AUTO_NEXT_SECONDS = 10
+        const val RESUME_HINT_MIN_MS = 60_000L
+        const val RESUME_HINT_DURATION_MS = 6_000L
+        const val PREWARM_MIN_DURATION_MS = 180_000L
+        const val PREWARM_REMAINING_MS = 150_000L
+        const val PREWARM_FRACTION = 0.85
+        const val PREWARM_TTL_MS = 10 * 60 * 1000L
+        val SPEEDS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
         val SEEK_STEP_MS = PlayerBudget.SEEK_STEP_MS
     }
 }

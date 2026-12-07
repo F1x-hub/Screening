@@ -10,7 +10,8 @@ import app.seans.tv.model.SourceOption
  * Collects the answers of `SourceResolver.find` and decides which option to play.
  *
  * Order: the request's preferred provider, then the provider stored with the progress, then
- * [ProviderId] priority order. An option is offered as soon as every better-ranked provider has
+ * [ProviderId.rankOrder] for this kind of title (film / series / anime, matching the extension's
+ * `WatchSourcePolicy.ORDER`). An option is offered as soon as every better-ranked provider has
  * answered, so a fast low-priority provider never wins over a slower better one, and nobody waits
  * for the slowest provider when the best one is already in. Web-only options and options that
  * cannot play the episode are listed for the panel but never played.
@@ -19,6 +20,8 @@ internal class SourcePicker(
     private val preferred: ProviderId?,
     private val stored: ProviderId?,
     private val episode: EpisodeKey?,
+    private val isAnime: Boolean = false,
+    private val isFilm: Boolean = episode == null,
 ) {
     private val found = mutableListOf<SourceOption>()
     private val answered = mutableSetOf<ProviderId>()
@@ -49,7 +52,7 @@ internal class SourcePicker(
     fun rank(provider: ProviderId): Int = when (provider) {
         preferred -> 0
         stored -> 1
-        else -> 2 + provider.ordinal
+        else -> 2 + ProviderId.rankIndex(provider, isAnime = isAnime, isFilm = isFilm)
     }
 
     /** Whether the player can play [option] for the requested episode. */

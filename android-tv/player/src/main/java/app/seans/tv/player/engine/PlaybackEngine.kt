@@ -15,10 +15,11 @@ internal interface PlaybackEngine {
     fun load(stream: PlayableStream, url: String, format: StreamFormat, startPositionMs: Long, playWhenReady: Boolean)
 
     /**
-     * Picks the voice among the manifest's audio tracks (Collaps, [PlayableStream.audioTrackIndex]):
-     * HLS renditions in manifest order, DASH by the digit of `lang="ruN"`. Null leaves the default.
+     * Picks the voice among the manifest's audio tracks ([PlayableStream.audioTrackIndex] /
+     * [PlayableStream.audioTrackLabel]): matched by label when present (Veoveo multi-group HLS),
+     * by DASH `lang="ruN"` digit, or by HLS rendition order. Null leaves the default.
      */
-    fun selectAudioTrack(index: Int?)
+    fun selectAudioTrack(index: Int?, label: String? = null)
     fun play()
     fun pause()
     fun seekTo(positionMs: Long)
@@ -37,6 +38,11 @@ internal interface PlaybackEngine {
     val videoHeight: Int
     /** Playback speed (1.0 normally), for «Конец в …». */
     val speed: Float
+    fun setSpeed(speed: Float) {}
+
+    /** Night audio («Ночной звук») compressor active. */
+    val nightAudio: Boolean get() = false
+    fun setNightAudio(enabled: Boolean) {}
 
     fun setMuted(muted: Boolean)
     /** A side-loaded subtitle by its URL; null turns subtitles off. */

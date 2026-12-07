@@ -27,6 +27,8 @@ data class TitleSummary(
     val backdropUrl: String? = null,
     val ratings: Ratings = Ratings(),
     val genres: List<String> = emptyList(),
+    /** IMDb identifier («tt0903747»), when known; used for opening/credits skip lookups. */
+    val imdbId: String? = null,
 )
 
 @Serializable

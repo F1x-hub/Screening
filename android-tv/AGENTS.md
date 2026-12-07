@@ -15,7 +15,7 @@ in this folder at once; the rules below keep them out of each other's way.
   `SeansHttp` (`:core:network`), which resolves over DNS-over-HTTPS.
 - A cold start of the debug skeleton took 10.6 s. Judge speed on a release build with R8 and a
   baseline profile, never on debug.
-- adb: `C:/Users/irakl/AppData/Local/Android/Sdk/platform-tools/adb.exe -s 192.168.1.9:5555`.
+- adb: `C:/Users/irakl/AppData/Local/Android/Sdk/platform-tools/adb.exe -s 192.168.1.3:5555` (discover via `adb mdns services` if DHCP changes).
 
 ## Modules and owners
 
@@ -65,10 +65,17 @@ in this folder at once; the rules below keep them out of each other's way.
 
 ## Decisions for v1 (2026-11-27)
 
-- **Sources:** Seasonvar (series), Collaps by Kinopoisk ID (films and series; `/embed/kp/<id>`,
-  the Venom balancer, not the linkpp network), AnimeGo/Kodik (anime), Rutube (position only).
-  Collaps is ported natively first; if it cannot be played without a WebView, `tv-sources`
-  reports before building one. KinoGo, Ex-FS, Alloha, Veoveo and HDRezka are out.
+- **Sources:** Collaps by Kinopoisk ID (films and series; `/embed/kp/<id>`, the Venom balancer with
+  `.ws` 422 recovery, not the linkpp network), **KinoGo** (`kinogo.film` backed by Cinemar/Vibix
+  native 1080p adaptive HLS for films and series, multi-dub + subtitles), **Veoveo** by Kinopoisk ID
+  (`player.shortener2.link` native 1080p multi-audio HLS directly into ExoPlayer without ads, never
+  contacting linkpp), direct Kodik by Kinopoisk ID (`v1.kod-api.com`, films/series/anime/doramas,
+  direct HLS via `KodikResolver`), AniLiberty (official API v1, 1080p/720p/480p HLS +
+  opening/ending timings), Dream Cast (`dreamerscast.com` adaptive HLS), AnimeVost
+  (`api.animevost.org` direct HTTPS MP4), AnimeGo (title-search Kodik fallback for anime), and
+  Seasonvar (series). Ranked per title kind (film / series / anime) with KinoGo and Veoveo ahead of
+  Seasonvar for films and non-anime series. Rutube is retired from active providers; Alloha, Ex-FS,
+  HDRezka and WebView-only TMDB embeds (VidLink/VidFast) remain out.
 - **Sign-in:** QR or a 6-character code approved by a signed-in user of the extension
   (Settings → «Телевизор», or the page `https://movielistdb-13208.web.app/tv?c=<code>` that
   the QR opens). No email/password. «Продолжить без входа» is a local guest mode: Live and public

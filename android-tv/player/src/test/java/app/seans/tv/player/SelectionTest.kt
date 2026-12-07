@@ -15,6 +15,7 @@ import app.seans.tv.model.VoiceOption
 import app.seans.tv.player.session.QualityLadder
 import app.seans.tv.player.session.Selection
 import app.seans.tv.player.session.SourcePicker
+import app.seans.tv.player.session.StallAction
 import app.seans.tv.player.session.StallWatch
 import app.seans.tv.model.PlayableStream
 import app.seans.tv.model.QualityOption
@@ -69,17 +70,17 @@ class SelectionTest {
     @Test
     fun `picker waits for better providers and follows preference`() {
         val picker = SourcePicker(preferred = null, stored = ProviderId.ANIMEGO, episode = EpisodeKey(1, 1))
-        picker.onEvent(SourceEvent.Found(SourceOption(ProviderId.SEASONVAR, handle = "a")))
+        picker.onEvent(SourceEvent.Found(SourceOption(ProviderId.COLLAPS, handle = "a")))
         assertNull("the stored provider has not answered yet", picker.next(emptyList()))
         picker.onEvent(SourceEvent.Failed(ProviderId.ANIMEGO, app.seans.tv.model.SeansError(app.seans.tv.model.SeansError.Code.NETWORK)))
-        assertEquals(ProviderId.SEASONVAR, picker.next(emptyList())?.providerId)
+        assertEquals(ProviderId.COLLAPS, picker.next(emptyList())?.providerId)
 
-        val pref = SourcePicker(preferred = ProviderId.COLLAPS, stored = null, episode = null)
-        pref.onEvent(SourceEvent.Found(SourceOption(ProviderId.SEASONVAR, handle = "s")))
+        val pref = SourcePicker(preferred = ProviderId.SEASONVAR, stored = null, episode = null)
         pref.onEvent(SourceEvent.Found(SourceOption(ProviderId.COLLAPS, handle = "c")))
-        assertEquals(ProviderId.COLLAPS, pref.next(emptyList())?.providerId)
-        assertEquals("no better provider is still out", ProviderId.SEASONVAR, pref.next(listOf(pref.options.first()))?.providerId)
-        assertEquals(ProviderId.SEASONVAR, pref.next(listOf(pref.options.first()), force = true)?.providerId)
+        pref.onEvent(SourceEvent.Found(SourceOption(ProviderId.SEASONVAR, handle = "s")))
+        assertEquals(ProviderId.SEASONVAR, pref.next(emptyList())?.providerId)
+        assertEquals("no better provider is still out", ProviderId.COLLAPS, pref.next(listOf(pref.options.first()))?.providerId)
+        assertEquals(ProviderId.COLLAPS, pref.next(listOf(pref.options.first()), force = true)?.providerId)
     }
 
     @Test
@@ -120,18 +121,18 @@ class SelectionTest {
         val watch = StallWatch { now }
         watch.onLoad()
         now += 12_000
-        assertTrue("a start over 12 s", watch.check())
+        assertEquals("a start over 12 s", StallAction.STEP_DOWN, watch.check(canStepDown = true))
 
         watch.onLoad()
         watch.onPlaying()
         watch.onBuffering(); now += 2_600
-        assertFalse(watch.check())
+        assertEquals(StallAction.NONE, watch.check(canStepDown = true))
         watch.onPlaying(); now += 30_000
         watch.onBuffering(); now += 1_000
-        assertFalse("a short stall does not count yet", watch.check())
+        assertEquals("a short stall does not count yet", StallAction.NONE, watch.check(canStepDown = true))
         watch.onPauseOrSeek(); now += 5_000
-        assertFalse("waiting after a seek is not a stall", watch.check())
+        assertEquals("waiting after a seek is not a stall", StallAction.NONE, watch.check(canStepDown = true))
         watch.onPlaying(); watch.onBuffering(); now += 2_500
-        assertTrue(watch.check())
+        assertEquals(StallAction.STEP_DOWN, watch.check(canStepDown = true))
     }
 }

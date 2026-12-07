@@ -9,6 +9,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 
 /**
  * The one `ExoPlayer` of the process (risk M2: the TV's SoC may allow one video decoder).
@@ -18,10 +20,16 @@ import androidx.media3.exoplayer.ExoPlayer
  * detached, and the old owner's later [release] does nothing. The instance is released when its
  * owner leaves or stops (`ON_STOP`), and built again on the next acquire. Main thread only.
  */
+@OptIn(UnstableApi::class)
 internal object SharedPlayer {
     private var player: ExoPlayer? = null
     private var owner: Any? = null
     private var listener: Player.Listener? = null
+    private val nightAudioProcessor = NightAudioProcessor()
+
+    var nightAudioEnabled: Boolean
+        get() = nightAudioProcessor.enabled
+        set(value) { nightAudioProcessor.enabled = value }
 
     fun acquire(context: Context, owner: Any, listener: Player.Listener): ExoPlayer {
         check(Looper.myLooper() == Looper.getMainLooper()) { "SharedPlayer is main-thread only" }
@@ -30,6 +38,7 @@ internal object SharedPlayer {
             current.stop()
             current.clearMediaItems()
             current.volume = 1f
+            current.setPlaybackSpeed(1f)
             this.owner = owner
         }
         this.listener?.let(current::removeListener)
@@ -50,9 +59,19 @@ internal object SharedPlayer {
         this.owner = null
     }
 
-    @OptIn(UnstableApi::class)
     private fun build(context: Context): ExoPlayer {
-        val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
+        val renderers = object : DefaultRenderersFactory(context) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): AudioSink = DefaultAudioSink.Builder(context)
+                .setEnableFloatOutput(false)
+                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .setAudioProcessors(arrayOf(nightAudioProcessor))
+                .build()
+        }.setEnableDecoderFallback(true)
+
         val player = ExoPlayer.Builder(context, renderers)
             .setLoadControl(PlayerBudget.loadControl())
             .setAudioAttributes(

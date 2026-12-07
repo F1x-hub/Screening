@@ -70,12 +70,13 @@ class ProviderResolverTest {
         slow.complete(option(ProviderId.SEASONVAR))
         val list = events.await()
         assertEquals(SourceEvent.Done, list.last())
-        assertEquals(5, list.size)
+        assertEquals(ProviderId.entries.size + 1, list.size)
         assertEquals("the skipped provider answers first", SourceEvent.Failed::class, list.first()::class)
         assertTrue(list.toString(), list.indexOfFirst { it is SourceEvent.Found && it.option.providerId == ProviderId.COLLAPS } <
             list.indexOfFirst { it is SourceEvent.Found && it.option.providerId == ProviderId.SEASONVAR })
         val failures = list.filterIsInstance<SourceEvent.Failed>().associate { it.providerId to it.error.code }
-        assertEquals(mapOf(ProviderId.RUTUBE to SeansError.Code.PROVIDER_BLOCKED, ProviderId.ANIMEGO to SeansError.Code.UNSUPPORTED), failures)
+        assertEquals(SeansError.Code.PROVIDER_BLOCKED, failures[ProviderId.RUTUBE])
+        assertEquals(SeansError.Code.UNSUPPORTED, failures[ProviderId.ANIMEGO])
         assertEquals(0, skipped.calls.get())
     }
 
@@ -95,14 +96,24 @@ class ProviderResolverTest {
     }
 
     @Test
-    fun `a film query hears from Seasonvar and AnimeGo at once, before any network answer`() = runTest {
+    fun `a film query hears from skipped providers at once, before any network answer`() = runTest {
         val resolver = ProviderResolver(SourcesModule.defaultProviders(SilentFetcher()), log = {}, scope = lookups())
         val received = mutableListOf<SourceEvent>()
         val collecting = launch { resolver.find(query).collect { received += it } }
         testScheduler.runCurrent()
         val early = received.filterIsInstance<SourceEvent.Failed>().associate { it.providerId to it.error.code }
-        assertEquals(mapOf(ProviderId.SEASONVAR to SeansError.Code.UNSUPPORTED, ProviderId.ANIMEGO to SeansError.Code.UNSUPPORTED), early)
-        assertFalse("Collaps and Rutube are still asking", received.contains(SourceEvent.Done))
+        assertEquals(
+            mapOf(
+                ProviderId.ANILIBERTY to SeansError.Code.UNSUPPORTED,
+                ProviderId.DREAMCAST to SeansError.Code.UNSUPPORTED,
+                ProviderId.ANIMEVOST to SeansError.Code.UNSUPPORTED,
+                ProviderId.ANIMEGO to SeansError.Code.UNSUPPORTED,
+                ProviderId.SEASONVAR to SeansError.Code.UNSUPPORTED,
+                ProviderId.RUTUBE to SeansError.Code.UNSUPPORTED,
+            ),
+            early,
+        )
+        assertFalse("Collaps and Kodik are still asking", received.contains(SourceEvent.Done))
         collecting.cancel()
     }
 
@@ -198,8 +209,21 @@ class ProviderResolverTest {
     }
 
     @Test
-    fun `the default module has the four v1 providers`() {
+    fun `the default module has the active providers`() {
         val ids = SourcesModule.defaultProviders(FakeFetcher()).map { it.id }
-        assertEquals(listOf(ProviderId.SEASONVAR, ProviderId.COLLAPS, ProviderId.ANIMEGO, ProviderId.RUTUBE), ids)
+        assertEquals(
+            listOf(
+                ProviderId.COLLAPS,
+                ProviderId.KINOGO,
+                ProviderId.VEOVEO,
+                ProviderId.ANILIBERTY,
+                ProviderId.DREAMCAST,
+                ProviderId.KODIK,
+                ProviderId.ANIMEVOST,
+                ProviderId.ANIMEGO,
+                ProviderId.SEASONVAR,
+            ),
+            ids,
+        )
     }
 }

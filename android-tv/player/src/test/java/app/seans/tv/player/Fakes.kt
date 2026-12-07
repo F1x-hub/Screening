@@ -37,11 +37,17 @@ internal class FakeEngine : PlaybackEngine {
     override var playWhenReady = false
     override var isBuffering = false
     override var videoHeight = 0
-    override var speed = 1f
+    private var _speed = 1f
+    private var _nightAudio = false
+    override val speed: Float get() = _speed
+    override val nightAudio: Boolean get() = _nightAudio
+
+    override fun setSpeed(speed: Float) { _speed = speed }
+    override fun setNightAudio(enabled: Boolean) { _nightAudio = enabled }
 
     val audioTracks = mutableListOf<Int?>()
 
-    override fun selectAudioTrack(index: Int?) { audioTracks += index }
+    override fun selectAudioTrack(index: Int?, label: String?) { audioTracks += index }
 
     override fun load(stream: PlayableStream, url: String, format: StreamFormat, startPositionMs: Long, playWhenReady: Boolean) {
         loads += Load(url, stream.providerId, stream.episode, startPositionMs, playWhenReady, format)

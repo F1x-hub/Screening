@@ -38,7 +38,8 @@ class PlayerSessionTest {
 
     private fun seasonvar() = SourceOption(ProviderId.SEASONVAR, handle = "sv", seasons = seasons)
     private fun collaps() = SourceOption(ProviderId.COLLAPS, handle = "cl", seasons = seasons)
-    private fun kodik() = SourceOption(ProviderId.ANIMEGO, handle = "kd", seasons = seasons)
+    private fun kodik() = SourceOption(ProviderId.KODIK, handle = "kd", seasons = seasons)
+    private fun animego() = SourceOption(ProviderId.ANIMEGO, handle = "ag", seasons = seasons)
 
     private class Rig(
         scope: TestScope,
@@ -71,7 +72,7 @@ class PlayerSessionTest {
         rig.session.onStart()
         runCurrent()
         val load = rig.engine.loads.single()
-        assertEquals(ProviderId.ANIMEGO, load.providerId)
+        assertEquals(ProviderId.KODIK, load.providerId)
         assertEquals(187_000, load.startMs)
         assertEquals(EpisodeKey(2, 4), load.episode)
     }
@@ -101,24 +102,24 @@ class PlayerSessionTest {
     @Test
     fun `a delayed resolve never supersedes a newer switch, even with failing storage`() = runTest {
         val slow = CompletableDeferred<PlayableStream>()
-        val resolver = FakeResolver(events(seasonvar(), collaps(), kodik()))
+        val resolver = FakeResolver(events(seasonvar(), collaps(), animego()))
         resolver.resolveHook = { option, episode, voice ->
-            if (option.providerId == ProviderId.COLLAPS) slow.await() else FakeResolver.stream(option.providerId, episode, voice)
+            if (option.providerId == ProviderId.SEASONVAR) slow.await() else FakeResolver.stream(option.providerId, episode, voice)
         }
         val rig = Rig(this, seriesRequest(), resolver)
         rig.session.onStart()
         runCurrent()
         rig.engine.ready()
         rig.progress.gate = CompletableDeferred()
-        rig.session.selectSource(collaps())
+        rig.session.selectSource(seasonvar())
         runCurrent()
-        rig.session.selectSource(kodik())
+        rig.session.selectSource(animego())
         runCurrent()
-        slow.complete(FakeResolver.stream(ProviderId.COLLAPS, EpisodeKey(2, 4)))
+        slow.complete(FakeResolver.stream(ProviderId.SEASONVAR, EpisodeKey(2, 4)))
         rig.progress.gate!!.completeExceptionally(IllegalStateException("Storage unavailable"))
         runCurrent()
         assertEquals(ProviderId.ANIMEGO, rig.engine.loads.last().providerId)
-        assertTrue(rig.engine.loads.none { it.providerId == ProviderId.COLLAPS })
+        assertTrue(rig.engine.loads.none { it.providerId == ProviderId.SEASONVAR })
         assertEquals(ProviderId.ANIMEGO, rig.session.state.value.option?.providerId)
     }
 
@@ -145,7 +146,7 @@ class PlayerSessionTest {
 
     @Test
     fun `expired urls are resolved again twice, then the next source plays at the same position`() = runTest {
-        val rig = Rig(this, seriesRequest(EpisodeKey(2, 1), SelectionReason.EPISODE_PICK), FakeResolver(events(seasonvar(), collaps())))
+        val rig = Rig(this, seriesRequest(EpisodeKey(2, 1), SelectionReason.EPISODE_PICK), FakeResolver(events(collaps(), seasonvar())))
         rig.session.onStart()
         runCurrent()
         rig.engine.ready()
@@ -155,14 +156,14 @@ class PlayerSessionTest {
             rig.engine.fail(EngineError(expired = true, httpCode = 403, code = "IO_BAD_HTTP_STATUS"))
             runCurrent()
             val load = rig.engine.loads.last()
-            assertEquals(ProviderId.SEASONVAR, load.providerId)
+            assertEquals(ProviderId.COLLAPS, load.providerId)
             assertEquals(600_000, load.startMs)
             rig.engine.ready()
         }
         rig.engine.fail(EngineError(expired = true, httpCode = 410, code = "IO_BAD_HTTP_STATUS"))
         runCurrent()
         val load = rig.engine.loads.last()
-        assertEquals(ProviderId.COLLAPS, load.providerId)
+        assertEquals(ProviderId.SEASONVAR, load.providerId)
         assertEquals(600_000, load.startMs)
         assertEquals(4, rig.engine.loads.size)
         assertEquals("the retries bypass the resolver's cache", listOf(false, true, true, false), rig.resolver.freshFlags)
@@ -170,40 +171,40 @@ class PlayerSessionTest {
 
     @Test
     fun `a stream without an episode from a provider with episodes is a source failure`() = runTest {
-        val resolver = FakeResolver(events(seasonvar(), collaps()))
+        val resolver = FakeResolver(events(collaps(), seasonvar()))
         resolver.resolveHook = { option, episode, voice ->
-            // Seasonvar answers with a film-like stream that names no episode.
-            if (option.providerId == ProviderId.SEASONVAR) FakeResolver.stream(option.providerId, null, voice)
+            // Collaps answers with a film-like stream that names no episode.
+            if (option.providerId == ProviderId.COLLAPS) FakeResolver.stream(option.providerId, null, voice)
             else FakeResolver.stream(option.providerId, episode, voice)
         }
         val rig = Rig(this, seriesRequest(EpisodeKey(2, 3), SelectionReason.EPISODE_PICK), resolver)
         rig.session.onStart()
         runCurrent()
         val load = rig.engine.loads.single()
-        assertEquals(ProviderId.COLLAPS, load.providerId)
+        assertEquals(ProviderId.SEASONVAR, load.providerId)
         assertEquals(EpisodeKey(2, 3), load.episode)
         rig.session.close()
     }
 
     @Test
     fun `a stream confirmed for another episode is a source failure, never played under this one`() = runTest {
-        val resolver = FakeResolver(events(seasonvar(), collaps()))
+        val resolver = FakeResolver(events(collaps(), seasonvar()))
         resolver.resolveHook = { option, episode, voice ->
-            if (option.providerId == ProviderId.SEASONVAR) FakeResolver.stream(option.providerId, EpisodeKey(2, 5), voice)
+            if (option.providerId == ProviderId.COLLAPS) FakeResolver.stream(option.providerId, EpisodeKey(2, 5), voice)
             else FakeResolver.stream(option.providerId, episode, voice)
         }
         val rig = Rig(this, seriesRequest(EpisodeKey(2, 4), SelectionReason.EPISODE_PICK), resolver)
         rig.session.onStart()
         runCurrent()
         val load = rig.engine.loads.single()
-        assertEquals(ProviderId.COLLAPS, load.providerId)
+        assertEquals(ProviderId.SEASONVAR, load.providerId)
         assertEquals(EpisodeKey(2, 4), load.episode)
         rig.session.close()
     }
 
     @Test
     fun `a failure after playback started offers the next source instead of switching`() = runTest {
-        val rig = Rig(this, seriesRequest(EpisodeKey(2, 1), SelectionReason.EPISODE_PICK), FakeResolver(events(seasonvar(), collaps())))
+        val rig = Rig(this, seriesRequest(EpisodeKey(2, 1), SelectionReason.EPISODE_PICK), FakeResolver(events(collaps(), seasonvar())))
         rig.session.onStart()
         runCurrent()
         rig.engine.ready()
@@ -212,25 +213,25 @@ class PlayerSessionTest {
         rig.engine.fail(EngineError(expired = false, code = "DECODING_FAILED"))
         runCurrent()
         val phase = rig.session.state.value.phase as Phase.Failed
-        assertEquals(ProviderId.COLLAPS, phase.offer?.providerId)
+        assertEquals(ProviderId.SEASONVAR, phase.offer?.providerId)
         assertEquals(1, rig.engine.loads.size)
         rig.session.tryOffered()
         runCurrent()
-        assertEquals(ProviderId.COLLAPS, rig.engine.loads.last().providerId)
+        assertEquals(ProviderId.SEASONVAR, rig.engine.loads.last().providerId)
         assertEquals(300_000, rig.engine.loads.last().startMs)
     }
 
     @Test
     fun `a found source waits only a short grace for a better provider that never answers`() = runTest {
         val film = PlaybackRequest(TitleSummary(TitleRef(301, MediaType.MOVIE), "Film"), null, SelectionReason.RESUME)
-        val resolver = FakeResolver(listOf(SourceEvent.Found(SourceOption(ProviderId.COLLAPS, handle = "cl"))))
-        resolver.hang = true // Seasonvar (ranked higher) never answers for a film.
+        val resolver = FakeResolver(listOf(SourceEvent.Found(SourceOption(ProviderId.KODIK, handle = "kd"))))
+        resolver.hang = true // Collaps (ranked higher for a film) never answers.
         val rig = Rig(this, film, resolver)
         rig.session.onStart()
         advanceTimeBy(2_500)
         assertTrue(rig.engine.loads.isEmpty())
         advanceTimeBy(1_000)
-        assertEquals(ProviderId.COLLAPS, rig.engine.loads.single().providerId)
+        assertEquals(ProviderId.KODIK, rig.engine.loads.single().providerId)
         rig.session.close()
     }
 
@@ -266,15 +267,15 @@ class PlayerSessionTest {
 
     @Test
     fun `a failing first source falls through to the next one automatically`() = runTest {
-        val resolver = FakeResolver(events(seasonvar(), collaps()))
+        val resolver = FakeResolver(events(collaps(), seasonvar()))
         resolver.resolveHook = { option, episode, voice ->
-            if (option.providerId == ProviderId.SEASONVAR) throw SeansError(SeansError.Code.PROVIDER_BLOCKED)
+            if (option.providerId == ProviderId.COLLAPS) throw SeansError(SeansError.Code.PROVIDER_BLOCKED)
             FakeResolver.stream(option.providerId, episode, voice)
         }
         val rig = Rig(this, seriesRequest(), resolver)
         rig.session.onStart()
         runCurrent()
-        assertEquals(ProviderId.COLLAPS, rig.engine.loads.single().providerId)
+        assertEquals(ProviderId.SEASONVAR, rig.engine.loads.single().providerId)
     }
 
     @Test

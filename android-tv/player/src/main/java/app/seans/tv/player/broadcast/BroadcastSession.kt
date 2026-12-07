@@ -20,6 +20,7 @@ import app.seans.tv.player.engine.PlaybackEngine
 import app.seans.tv.player.session.QualityLadder
 import app.seans.tv.player.session.QualityStep
 import app.seans.tv.player.session.SourcePicker
+import app.seans.tv.player.session.StallAction
 import app.seans.tv.player.session.StallWatch
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
@@ -66,7 +67,13 @@ internal class BroadcastSession(
     private val searchTimeoutMs: Long = SEARCH_TIMEOUT_MS,
     private val catalog: CatalogRepository? = null,
 ) : BroadcastController, EngineListener {
-    private val picker = SourcePicker(request.preferredProvider, stored = null, episode = request.episode)
+    private val picker = SourcePicker(
+        preferred = request.preferredProvider,
+        stored = null,
+        episode = request.episode,
+        isAnime = request.summary.genres.any { it.contains("аниме", ignoreCase = true) || it.equals("anime", ignoreCase = true) },
+        isFilm = request.episode == null && request.summary.ref.mediaType == app.seans.tv.model.MediaType.MOVIE,
+    )
     private val tried = mutableListOf<SourceOption>()
     private var option: SourceOption? = null
     private var stream: PlayableStream? = null
@@ -116,7 +123,12 @@ internal class BroadcastSession(
             while (true) {
                 delay(TICK_MS)
                 sync()
-                if (step >= 0 && stalls.check()) stepDown()
+                val canStep = step >= 0 && step < ladder.lastIndex
+                when (stalls.check(canStepDown = canStep)) {
+                    StallAction.STEP_DOWN -> stepDown()
+                    StallAction.STUCK -> optionFailed()
+                    StallAction.NONE -> Unit
+                }
             }
         }
     }
@@ -208,8 +220,12 @@ internal class BroadcastSession(
             if (trackSwitch && playing != null && resolved.audioTrackIndex != null &&
                 resolved.url.substringBefore('?') == playing.url.substringBefore('?') && resolved.format == playing.format
             ) {
-                stream = playing.copy(audioTrackIndex = resolved.audioTrackIndex, voiceId = resolved.voiceId)
-                engine.selectAudioTrack(resolved.audioTrackIndex)
+                stream = playing.copy(
+                    audioTrackIndex = resolved.audioTrackIndex,
+                    audioTrackLabel = resolved.audioTrackLabel,
+                    voiceId = resolved.voiceId,
+                )
+                engine.selectAudioTrack(resolved.audioTrackIndex, resolved.audioTrackLabel)
                 return@launch
             }
             val keepStep = playing?.let { it.providerId == resolved.providerId } == true && step >= 0
@@ -232,7 +248,7 @@ internal class BroadcastSession(
         ready = false
         seekPending = false
         engine.load(s, url, fallback?.format ?: s.format, target + if (paused) 0 else seekLatencyMs, playWhenReady = !paused)
-        engine.selectAudioTrack(s.audioTrackIndex)
+        engine.selectAudioTrack(s.audioTrackIndex, s.audioTrackLabel)
         if (!paused && step >= 0) stalls.onLoad()
         prefs.subtitleUrl?.takeIf { sub -> s.subtitles.any { it.url == sub } }?.let(engine::selectSubtitle)
     }

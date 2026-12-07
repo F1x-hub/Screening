@@ -6,9 +6,11 @@ import app.seans.tv.model.AppGraph
 import app.seans.tv.model.AuthState
 import app.seans.tv.model.BookmarkStatus
 import app.seans.tv.model.EpisodeKey
+import app.seans.tv.model.MediaType
 import app.seans.tv.model.PlaybackPosition
 import app.seans.tv.model.PlaybackRequest
 import app.seans.tv.model.ProviderId
+import app.seans.tv.model.SeansError
 import app.seans.tv.model.SeasonInfo
 import app.seans.tv.model.SelectionReason
 import app.seans.tv.model.SourceEvent
@@ -132,15 +134,26 @@ class DetailsViewModel(private val graph: AppGraph, val ref: TitleRef) : ViewMod
         sourcesJob?.cancel()
         _sources.value = SourcesState()
         sourcesJob = viewModelScope.launch {
+            val query = SourceQuery.forTitle(d.summary, episode, d.seasons)
+            val isAnime = query.isAnime
+            val isFilm = episode == null && d.summary.ref.mediaType == MediaType.MOVIE
             runCatching {
-                graph.sources.find(SourceQuery.forTitle(d.summary, episode, d.seasons))
+                graph.sources.find(query)
                     .collect { e ->
                         when (e) {
                             is SourceEvent.Found -> {
-                                _sources.update { it.copy(options = it.options + e.option) }
+                                _sources.update { state ->
+                                    val merged = (state.options.filterNot { it.providerId == e.option.providerId } + e.option)
+                                        .sortedBy { ProviderId.rankIndex(it.providerId, isAnime = isAnime, isFilm = isFilm) }
+                                    state.copy(options = merged)
+                                }
                                 if (_sourceSeasons.value.isEmpty() && e.option.seasons.isNotEmpty()) _sourceSeasons.value = e.option.seasons
                             }
-                            is SourceEvent.Failed -> _sources.update { it.copy(failed = it.failed + e.providerId) }
+                            is SourceEvent.Failed -> {
+                                if (e.error.code != SeansError.Code.UNSUPPORTED && e.error.code != SeansError.Code.NOT_FOUND) {
+                                    _sources.update { it.copy(failed = (it.failed + e.providerId).distinct()) }
+                                }
+                            }
                             SourceEvent.Done -> _sources.update { it.copy(done = true) }
                         }
                     }

@@ -9,7 +9,13 @@ fun fixture(path: String): String =
         .readText(Charsets.UTF_8)
 
 /** One recorded request. */
-data class Recorded(val method: String, val url: String, val headers: Map<String, String>, val form: List<Pair<String, String>> = emptyList())
+data class Recorded(
+    val method: String,
+    val url: String,
+    val headers: Map<String, String>,
+    val form: List<Pair<String, String>> = emptyList(),
+    val body: String? = null,
+)
 
 /**
  * Answers from fixtures by URL; anything unknown is a 404, so a test can never reach a
@@ -28,6 +34,11 @@ internal class FakeFetcher(vararg routes: Pair<String, Any>) : Fetcher {
 
     override suspend fun postForm(url: String, form: List<Pair<String, String>>, headers: Map<String, String>): HttpResult {
         requests += Recorded("POST", url, headers, form)
+        return answer(url)
+    }
+
+    override suspend fun postJson(url: String, json: String, headers: Map<String, String>): HttpResult {
+        requests += Recorded("POST", url, headers, body = json)
         return answer(url)
     }
 

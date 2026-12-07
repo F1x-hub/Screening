@@ -6,12 +6,17 @@ import app.seans.tv.model.SourceQuery
 import app.seans.tv.model.TitleRef
 import app.seans.tv.network.SeansHttp
 import app.seans.tv.sources.animego.AnimeGoProvider
+import app.seans.tv.sources.aniliberty.AniLibertyProvider
+import app.seans.tv.sources.animevost.AnimeVostProvider
 import app.seans.tv.sources.collaps.CollapsProvider
+import app.seans.tv.sources.dreamcast.DreamCastProvider
 import app.seans.tv.sources.internal.OkHttpFetcher
 import app.seans.tv.sources.internal.Provider
 import app.seans.tv.sources.internal.hostOf
-import app.seans.tv.sources.rutube.RutubeProvider
+import app.seans.tv.sources.kinogo.KinogoProvider
+import app.seans.tv.sources.kodik.KodikProvider
 import app.seans.tv.sources.seasonvar.SeasonvarProvider
+import app.seans.tv.sources.veoveo.VeoveoProvider
 import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -71,5 +76,58 @@ class LiveSmokeTest {
     )
 
     @Test
-    fun rutube() = smoke(RutubeProvider(fetcher), SourceQuery(TitleRef(301, MediaType.MOVIE), "Матрица", year = 1999), null)
+    fun aniliberty() = smoke(
+        AniLibertyProvider(fetcher),
+        SourceQuery(TitleRef(1236063, MediaType.SERIES), "Магическая битва", "Jujutsu Kaisen", 2020, EpisodeKey(1, 2), isAnime = true),
+        EpisodeKey(1, 2),
+    )
+
+    @Test
+    fun kodik() = smoke(
+        KodikProvider(fetcher),
+        SourceQuery(TitleRef(749374, MediaType.SERIES), "Атака титанов", "Attack on Titan", 2013, EpisodeKey(1, 2), isAnime = true),
+        EpisodeKey(1, 2),
+    )
+
+    @Test
+    fun dreamcast() = smoke(
+        DreamCastProvider(fetcher),
+        SourceQuery(TitleRef(5260016, MediaType.SERIES), "Поднятие уровня в одиночку", "Ore dake Level Up na Ken", 2024, EpisodeKey(1, 2), isAnime = true),
+        EpisodeKey(1, 2),
+    )
+
+    @Test
+    fun animevost() = smoke(
+        AnimeVostProvider(fetcher),
+        SourceQuery(TitleRef(1236063, MediaType.SERIES), "Магическая битва", "Jujutsu Kaisen", 2020, EpisodeKey(1, 2), isAnime = true),
+        EpisodeKey(1, 2),
+    )
+
+    @Test
+    fun kinogoSeries() = smoke(
+        KinogoProvider(fetcher),
+        SourceQuery(TitleRef(412344, MediaType.SERIES), "Менталист", "The Mentalist", 2008, EpisodeKey(1, 1)),
+        EpisodeKey(1, 1),
+    )
+
+    @Test
+    fun kinogoFilm() = smoke(
+        KinogoProvider(fetcher),
+        SourceQuery(TitleRef(258687, MediaType.MOVIE), "Интерстеллар", "Interstellar", 2014),
+        null,
+    )
+
+    @Test
+    fun veoveoSeries() = smoke(
+        VeoveoProvider(fetcher),
+        SourceQuery(TitleRef(412344, MediaType.SERIES), "Менталист", "The Mentalist", 2008, EpisodeKey(1, 1)),
+        EpisodeKey(1, 1),
+    )
+
+    @Test
+    fun veoveoFilm() = smoke(
+        VeoveoProvider(fetcher),
+        SourceQuery(TitleRef(258687, MediaType.MOVIE), "Интерстеллар", "Interstellar", 2014),
+        null,
+    )
 }
