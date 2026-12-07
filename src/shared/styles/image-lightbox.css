@@ -28,27 +28,57 @@
     transition-timing-function: var(--motion-ease-out), linear;
 }
 
-.image-lightbox-image {
-    max-width: 90vw;
-    max-height: 90vh;
-    object-fit: contain;
-    border-radius: var(--radius-md);
+/* One stage for every picture: 16:9, as large as the window allows while leaving
+   room for the arrows, the close button and the counter around it. The picture is
+   contained in it over a blurred, darkened copy of itself, so a portrait poster and
+   a wide still fill the same window. The viewer stays dark in both themes. */
+.image-lightbox-stage {
+    --image-lightbox-gutter: 152px;
+    position: relative;
+    width: min(calc(100vw - var(--image-lightbox-gutter)), calc((100vh - 144px) * 16 / 9), 1600px);
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    isolation: isolate;
+    background: #09090b;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: var(--radius-lg);
     box-shadow: var(--elevation-3);
     transform: translateY(var(--motion-distance-enter)) scale(var(--motion-scale-enter));
     transition: transform var(--motion-duration-fast) var(--motion-ease-in);
     cursor: var(--cursor-pointer, pointer);
     user-select: none;
-    -webkit-user-drag: none;
 }
 
-.image-lightbox-overlay.visible .image-lightbox-image {
+.image-lightbox-stage::before {
+    content: '';
+    position: absolute;
+    inset: -40px;
+    z-index: -1;
+    background: var(--image-lightbox-ambient, none) center / cover no-repeat;
+    filter: blur(36px) brightness(0.4) saturate(1.1);
+    transition: background-image var(--motion-duration-menu) var(--motion-ease-out);
+}
+
+.image-lightbox-overlay.visible .image-lightbox-stage {
     transform: translateY(0) scale(1);
     transition: transform var(--motion-duration-base) var(--motion-ease-out);
 }
 
+.image-lightbox-image,
 .image-lightbox-crossfade {
-    border-radius: var(--radius-md);
-    box-shadow: var(--elevation-3);
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+    -webkit-user-drag: none;
+}
+
+@media (max-width: 720px) {
+    .image-lightbox-stage {
+        --image-lightbox-gutter: 24px;
+    }
 }
 
 .image-lightbox-close {

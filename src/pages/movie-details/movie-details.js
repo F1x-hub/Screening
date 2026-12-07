@@ -280,6 +280,8 @@ class MovieDetailsManager {
         this.franchiseLoadedForMovieId = null;
         this.franchiseState = { movieId: null, status: 'idle', data: null };
         this.franchiseObserver = null;
+        // The viewer's marks for the history cards, read once per title.
+        this.historyMarks = null;
         this.trailerService = new TrailerParsingService();
         this.seasonsService = new SeasonsParsingService();
         this.skipSegmentsService = null; // Lazy-loaded on the player's first request
@@ -862,6 +864,10 @@ class MovieDetailsManager {
                 this.restartPlaybackFromBeginning();
             } else if (action === 'retry-franchise') {
                 void this.loadFranchiseAsync(this.selectedMovie);
+            } else if (action === 'retry-similar') {
+                this.retrySimilar();
+            } else if (action === 'toggle-hide-watched-similar') {
+                this.toggleHideWatchedSimilar();
             } else if (action === 'toggle-episode-watched') {
                 const seasonNumber = Number(actionBtn.getAttribute('data-season-number'));
                 const episodeNumber = Number(actionBtn.getAttribute('data-episode-number'));
@@ -875,26 +881,8 @@ class MovieDetailsManager {
                 void this.requestPlayerEpisodeNavigation('previous');
             } else if (action === 'player-next-episode') {
                 void this.requestPlayerEpisodeNavigation('next');
-            } else if (action === 'scroll-recommendations-prev') {
-                const carousel = document.getElementById('movieRecommendationsCarousel');
-                if (carousel) {
-                    carousel.scrollBy({ left: -carousel.clientWidth * 0.75, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-                }
-            } else if (action === 'scroll-recommendations-next') {
-                const carousel = document.getElementById('movieRecommendationsCarousel');
-                if (carousel) {
-                    carousel.scrollBy({ left: carousel.clientWidth * 0.75, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-                }
-            } else if (action === 'scroll-franchise-prev') {
-                const carousel = document.getElementById('movieFranchiseCarousel');
-                if (carousel) {
-                    carousel.scrollBy({ left: -carousel.clientWidth * 0.75, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-                }
-            } else if (action === 'scroll-franchise-next') {
-                const carousel = document.getElementById('movieFranchiseCarousel');
-                if (carousel) {
-                    carousel.scrollBy({ left: carousel.clientWidth * 0.75, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-                }
+            } else if (action === 'scroll-rail') {
+                this.scrollRail(actionBtn);
             }
         });
 
@@ -1879,8 +1867,7 @@ class MovieDetailsManager {
                 // Cached content is already displayed. Just silently update the internal state
                 // so that user actions (rate, bookmark) use the freshest data.
                 this.selectedMovie = movie;
-                this.patchFranchiseSection(movie);
-                this.patchRelatedRelations(movie);
+                this.patchHistorySection(movie);
                 this.patchActorsTab?.(movie);
 
             } else {
@@ -1956,37 +1943,12 @@ class MovieDetailsManager {
     }
 
     /**
-     * Update only the frames section without a full re-render
+     * Late frames reach the «Видео и кадры» block without a full re-render.
      */
     updateFramesSection(movie) {
         if (!movie) return;
-        const framesHTML = this.createMovieFramesSection(movie);
-        if (!framesHTML) return;
-
-        const framesContainer = this.elements.movieDetailsContainer?.querySelector('.movie-frames-section');
-        if (framesContainer) {
-            const temp = document.createElement('div');
-            temp.innerHTML = framesHTML;
-            if (temp.firstElementChild) {
-                framesContainer.replaceWith(temp.firstElementChild);
-            }
-        } else {
-            const descriptionSection = this.elements.movieDetailsContainer?.querySelector('.movie-detail-description');
-            if (descriptionSection) {
-                const userRatingsSection = descriptionSection.querySelector('#userRatingsSection');
-                const temp = document.createElement('div');
-                temp.innerHTML = framesHTML;
-                const newSection = temp.firstElementChild;
-                if (newSection) {
-                    if (userRatingsSection) {
-                        descriptionSection.insertBefore(newSection, userRatingsSection);
-                    } else {
-                        descriptionSection.appendChild(newSection);
-                    }
-                }
-            }
-        }
-        this.bindMovieFrameInteractions();
+        this.updateMediaFrames?.(movie);
+        this.scheduleRailNavSync();
     }
 
     async loadAwardsInBackground(movieId, movie, pageContext = this.capturePageContext(movie)) {
@@ -2377,8 +2339,8 @@ class MovieDetailsManager {
     async loadFramesInBackground(movieId, movie, pageContext, kinopoiskService) {
         try {
             const images = this.perf
-                ? await this.perf.trackRequest('FRAMES', { purpose: 'movie-images' }, () => kinopoiskService.getMovieImages(movieId))
-                : await kinopoiskService.getMovieImages(movieId);
+                ? await this.perf.trackRequest('FRAMES', { purpose: 'movie-images' }, () => kinopoiskService.getMovieImages(movieId, { limit: 60 }))
+                : await kinopoiskService.getMovieImages(movieId, { limit: 60 });
             if (!this.isPageContextCurrent(pageContext)) return;
             if (images?.length) {
                 movie.frames = images;
@@ -2518,6 +2480,7 @@ class MovieDetailsManager {
         const previousView = previousMovieKey === nextMovieKey ? this.captureRenderedView() : null;
         this.elements.movieDetailsContainer.innerHTML = movieHTML;
         this.bindMovieFrameInteractions();
+        this.setupRelatedRails(this.elements.movieDetailsContainer);
         this.setupActorsGridVisibility();
         this.setupCharacterTranslation();
         this.setProtectedControlsEnabled(this.authVerified);
@@ -3545,11 +3508,10 @@ class MovieDetailsManager {
                 <div class="movie-detail-description">
                     <h3>${i18n.get('movie_details.description')}</h3>
                     <p>${this.escapeHtml(description)}</p>
-                    ${this.renderFranchiseSectionPlaceholder(movie)}
-                    ${this.renderVideosSection(movie.videos, primaryTrailerKey)}
-                    ${this.renderSequelsAndPrequels(movie.sequelsAndPrequels, movie)}
+                    ${this.renderMediaSection?.(movie, primaryTrailerKey) ?? ''}
+                    ${this.renderHistorySection(movie)}
                     ${this.renderRecommendationsSectionPlaceholder(movie)}
-                    ${this.createMovieFramesSection(movie)}
+                    <hr class="md-section-divider" aria-hidden="true">
                     <div id="userRatingsSection" class="user-ratings-section" data-movie-id="${movie.kinopoiskId}">
                         <div class="user-ratings-loading app-loader app-loader--inline app-loader--compact" style="display: none;" role="status" aria-live="polite">
                             <div class="app-loader__indicator" aria-hidden="true"></div>
@@ -3611,6 +3573,7 @@ class MovieDetailsManager {
         this.renderEnrichmentSnapshot = null;
         this.personalStateSnapshot = null;
         this.franchiseState = null;
+        this.historyMarks = null;
         if (this.franchiseObserver) {
             try { this.franchiseObserver.disconnect(); } catch { /* ignore */ }
             this.franchiseObserver = null;
@@ -4152,6 +4115,8 @@ class MovieDetailsManager {
                     this.failedSequelImages.add(img);
                     this.handleSequelPosterError(img);
                     
+                } else if (type === 'franchise-poster') {
+                    this.showSequelPlaceholder(img);
                 } else if (type === 'detail' || type === 'poster') {
                     img.style.display = 'none';
                     const placeholder = img.nextElementSibling;
@@ -4219,26 +4184,6 @@ class MovieDetailsManager {
                     }, youtubeCommentLink);
                     this.loadYouTubeCommentTitle(youtubeCommentLink.getAttribute('href') || '', key);
                 }
-                return;
-            }
-
-            const videoCard = e.target.closest('.movie-video-card');
-            if (videoCard) {
-                const key = videoCard.getAttribute('data-video-key');
-                const name = videoCard.getAttribute('data-video-name');
-                if (key) {
-                    this.openVideoModal({ provider: 'YouTube', key, name });
-                }
-                return;
-            }
-
-            const trailerBlock = e.target.closest('.trailer-block');
-            if (trailerBlock) {
-                const key = trailerBlock.getAttribute('data-video-key');
-                const videoUrl = trailerBlock.getAttribute('data-video-url');
-                const provider = trailerBlock.getAttribute('data-video-provider');
-                const name = trailerBlock.getAttribute('data-video-name');
-                this.openVideoModal({ key, videoUrl, provider, name });
                 return;
             }
 

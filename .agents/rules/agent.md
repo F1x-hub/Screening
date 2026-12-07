@@ -1101,8 +1101,8 @@ checklist; `npm run test:visual-design` enforces much of it.
 - `movie-details.js` keeps the controller: constructor and bootstrap, broadcast lock, home-route
   resolution, `loadMovieById`, page generation, the modal stack, the hero and metadata render,
   enrichment orchestration, provider ratings, personal state and toolbar actions, announce, and
-  every static member. Method groups live in installer files: `RelatedTitles.js` (sequels,
-  recommendations, franchise), `CreditsAndVideos.js` (cast and crew, actors/awards/facts tabs,
+  every static member. Method groups live in installer files: `RelatedTitles.js` (the history
+  section and «Похожие»), `CreditsAndVideos.js` (cast and crew, actors/awards/facts tabs,
   frames, trailers, soundtrack), `SeasonsBrowser.js` (seasons tab, progress, episode ratings),
   `EpisodeNavigation.js` (player arrows, episode picker), `WatchActions.js` (watch and episode
   play, resume, hero watch buttons), `PlayerSources.js` (discovery, selector, switching, parser
@@ -1147,10 +1147,46 @@ checklist; `npm run test:visual-design` enforces much of it.
   film, malformed numbers or an episode the loaded catalogue lacks fall back to plain «Смотреть».
   This is not the broadcast lock (`configureBroadcastEpisode`, embedded «Эфир» only).
 - Trailers: TMDB structured videos first, then Kinopoisk's, and the scraper only as an async
-  fallback. Recommendations: one Kinopoisk `/like/` parse first and TMDB recommendations when it
+  fallback. TMDB details ask `include_video_language` = own language, `en`, `null`
+  (`TMDBService.videoLanguages`); without it TMDB returns only videos in `language`. «Видео и
+  кадры» lists TMDB `videos` and Kinopoisk `trailers` (YouTube only,
+  `KinopoiskService.normalizeTrailers`) together, and stills as Kinopoisk's (up to 60, `limit`)
+  then TMDB `stills` (backdrops without lettering, `normalizeStills`). Raise
+  `MediaAggregatorService.MEDIA_SCHEMA_VERSION` when those fields change. Recommendations: one Kinopoisk `/like/` parse first and TMDB recommendations when it
   yields fewer than four; at least four cards. Franchise parts are batch-mapped once and never
   enter the unmapped queue. Comment links open the trailer dialog only for verified YouTube URLs
   (`Utils.extractYouTubeVideoInfo()`).
+- Related rails (history, «Видео и кадры», «Похожие») share the `md-rail-*` classes and
+  variables at the top of their block in `movie-details.css`; the rail's padding is room for the
+  hover lift and focus ring, so don't zero it. Prev/next buttons come from `renderRailNav()`
+  (`data-action="scroll-rail"`, `aria-controls`) and stay `hidden` until `syncRailNavs()` sees
+  overflow; call `scheduleRailNavSync()` after changing a rail's cards. `.md-rail-img` fades in
+  through `Utils.bindImageReveal` on the details container. Frame tiles load `previewUrl` (TMDB
+  `/original/` → `w780`); `data-frame-url`, `displayFrames[].url` and the lightbox keep the
+  original. The lightbox list is `mediaFrameUrls` of the section last rendered and the clicked
+  tile is found by its URL: `selectedMovie` may be another object than the one a patch rendered. History patches compare `data-history-key`, not live markup.
+  «Трейлеры» and «Кадры» panels share one cell of `.md-media-stack`: the closed panel is
+  `hidden` but laid out (`visibility: hidden`), so the section keeps the taller panel's height;
+  don't go back to `display: none`. The trailers panel lists every video (no cap): the side
+  column (`.md-media-side`) takes no height of its own, its list scrolls inside the main
+  trailer's height and keeps padding for the hover lift; the shared scrollbar is not restyled.
+  The section is rendered inside `.movie-detail-description`, whose `p` rule (32px margin, body
+  text size) outranks a single class: use `div`/`span` for text inside the section, not `p`.
+- `ImageLightbox` (shared): pictures sit in `#shared-image-lightbox-stage`, a fixed 16:9 stage;
+  the `<img>` has `pointer-events: none`, so the stage takes clicks — its halves page, it never
+  closes. Only a click whose target is the overlay itself, the close button or Esc closes.
+- «<Франшиза> — вся история» (`#movieHistorySection`) is one rail for the TMDB collection parts and
+  Kinopoisk `sequelsAndPrequels`, merged by stable IDs only (never titles) and sorted by year;
+  the old «Франшиза» and «Сиквелы и приквелы» sections are gone. Personal data for both rails
+  comes from `readPersonalMarks()`: one `FavoriteService.getBookmarksBatch` and one
+  `RatingService.getUserRatingsForMovies` per rail, null when signed out, empty on a failed read
+  (never an invented mark). History marks are patched after render and cached per title in
+  `historyMarks`; they do not refresh when the viewer rates something on the page.
+- «Похожие» cards are `MovieCard` with `ratingBadges: 'kp'` and `personalMark`; the switch
+  «Скрыть просмотренные» stores `'1'` under `movie_details_hide_watched_similar` and shows only
+  when personal data was read. Sections with too little data fold through `.md-collapsible`
+  (`data-collapsed`, `inert`, `aria-hidden`) and stay in the DOM; errors keep the section with a
+  `.md-rail-status` retry row (`retry-franchise`, `retry-similar`).
 - Announce stamp (`src/pages/movie-details/announce-stamp/`): three.js is imported only when an
   announcement plays, and `scripts/vendor-three.mjs` must collect the stage's imports. The poster
   is fetched as a credentialless CORS blob so the canvas stays untainted. Every tunable is in

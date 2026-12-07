@@ -1,0 +1,501 @@
+/* ==========================================================================
+   «Видео и кадры» on Movie Details (CreditsAndVideos.js → renderMediaSection).
+   One section: the main trailer large with the other videos beside it, and a
+   mosaic of stills, switched by two tabs. Monochrome: the official mark is a
+   word in the meta line, not a coloured badge. Images fade in over the neutral
+   surface (.md-rail-img + Utils.bindImageReveal); a missing image leaves the
+   surface, stills with the film icon. Hover lifts by the rails' 3px, and
+   nothing here clips overflow, so a raised tile is never cut.
+   The section is its own size container: narrow columns stack by its width,
+   not the window's, and mosaic rows follow its width at 16:9.
+   ========================================================================== */
+.md-media-section {
+    container: md-media / inline-size;
+    --md-media-gap: 12px;
+    --md-media-lift: var(--md-rail-lift, 3px);
+}
+
+.md-media-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+    min-height: 32px;
+    margin-bottom: 16px;
+}
+
+/* Tabs: a segmented control; the open tab is inverted, the other muted. */
+.md-media-tabs {
+    display: flex;
+    gap: 4px;
+    padding: 4px;
+    background: var(--ui-color-surface-card);
+    border: 1px solid var(--theme-border);
+    border-radius: calc(var(--radius-md) + 4px);
+}
+
+.md-media-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 14px;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--theme-text-secondary);
+    font-family: var(--font-family);
+    font-size: var(--font-size-md);
+    font-weight: 600;
+    line-height: 1.3;
+    cursor: var(--cursor-pointer, pointer);
+    transition: background-color var(--motion-duration-base) var(--motion-ease-out),
+        color var(--motion-duration-base) var(--motion-ease-out);
+}
+
+.md-media-tab:hover {
+    color: var(--theme-text-primary);
+}
+
+.md-media-tab[aria-selected="true"] {
+    background: var(--theme-text-primary);
+    color: var(--theme-bg-primary);
+}
+
+.md-media-tab:focus-visible {
+    outline: 2px solid var(--theme-text-primary);
+    outline-offset: 2px;
+}
+
+.md-media-tab-count {
+    font-family: var(--font-data, var(--font-family));
+    font-weight: 500;
+    opacity: 0.7;
+}
+
+/* Both panels share one grid cell, so the section keeps the taller panel's
+   height whichever tab is open and switching tabs never moves the page below.
+   The closed panel stays laid out but invisible: no clicks, no focus, not read. */
+.md-media-stack {
+    display: grid;
+}
+
+.md-media-stack > .md-media-panel {
+    grid-area: 1 / 1;
+    min-width: 0;
+}
+
+.md-media-stack > .md-media-panel[hidden] {
+    display: block;
+    visibility: hidden;
+}
+
+/* Shared tile behaviour: feature, list videos and stills. */
+.md-media-feature,
+.md-media-video,
+.md-media-frame {
+    position: relative;
+    display: block;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--theme-border);
+    border-radius: var(--radius-lg);
+    background: var(--ui-color-surface-card);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: var(--cursor-pointer, pointer);
+    transition: transform var(--motion-duration-base) var(--motion-ease-out),
+        border-color var(--motion-duration-base) var(--motion-ease-out),
+        box-shadow var(--motion-duration-base) var(--motion-ease-out);
+    -webkit-user-drag: none;
+    user-select: none;
+}
+
+.md-media-feature:hover,
+.md-media-video:hover,
+.md-media-frame:hover {
+    border-color: var(--theme-border-hover);
+    box-shadow: var(--elevation-2);
+}
+
+.md-media-feature:focus-visible,
+.md-media-video:focus-visible,
+.md-media-frame:focus-visible {
+    outline: 2px solid var(--theme-text-primary);
+    outline-offset: 3px;
+}
+
+/* The neutral surface is the loading and the missing state at once. */
+.md-media-thumb {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    background: var(--ui-color-surface-muted);
+}
+
+.md-media-img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.md-media-img.motion-image[data-motion-image] {
+    transition: opacity var(--motion-duration-base) var(--motion-ease-out),
+        transform var(--motion-duration-slow) var(--motion-ease-out);
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .md-media-feature:hover,
+    .md-media-video:hover,
+    .md-media-frame:hover {
+        transform: translateY(calc(-1 * var(--md-media-lift)));
+    }
+
+    .md-media-feature:hover .md-media-img,
+    .md-media-frame:hover .md-media-img {
+        transform: scale(var(--md-rail-zoom, 1.03));
+    }
+}
+
+/* Play mark: a rounded square, white over the picture in both themes. */
+.md-media-play {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 64px;
+    height: 64px;
+    border-radius: var(--radius-lg);
+    background: rgba(255, 255, 255, 0.92);
+    color: #09090b;
+    box-shadow: 0 6px 20px -6px rgba(0, 0, 0, 0.5);
+    transform: translate(-50%, -50%);
+    transition: transform var(--motion-duration-base) var(--motion-ease-out),
+        background-color var(--motion-duration-base) var(--motion-ease-out);
+    pointer-events: none;
+}
+
+.md-media-play svg {
+    width: 26px;
+    height: 26px;
+    margin-left: 2px;
+}
+
+.md-media-feature:hover .md-media-play {
+    background: #ffffff;
+}
+
+.md-media-play--small {
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-md);
+    background: rgba(9, 9, 11, 0.62);
+    color: #f4f4f5;
+    box-shadow: none;
+}
+
+.md-media-play--small svg {
+    width: 16px;
+    height: 16px;
+    margin-left: 1px;
+}
+
+.md-media-video:hover .md-media-play--small {
+    background: rgba(9, 9, 11, 0.78);
+}
+
+/* Videos: the main trailer large, every other video beside it in a list that
+   scrolls within the trailer's height (the page's one scrollbar style applies). */
+.md-media-videos {
+    display: grid;
+    grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+    gap: 20px;
+    align-items: stretch;
+}
+
+/* The side column adds no height of its own: the row is the trailer's height. */
+.md-media-side {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+}
+
+.md-media-side-inner {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.md-media-videos--single .md-media-side,
+.md-media-videos--single .md-media-side-inner {
+    position: static;
+}
+
+.md-media-side-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin: 0;
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--theme-text-secondary);
+}
+
+.md-media-side-count {
+    font-family: var(--font-data, var(--font-family));
+    font-weight: 500;
+    color: var(--theme-text-muted);
+}
+
+.md-media-feature {
+    overflow: hidden;
+    aspect-ratio: 16 / 9;
+}
+
+.md-media-feature > .md-media-thumb {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+}
+
+.md-media-feature-caption {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 56px 22px 18px;
+    /* Dark enough for text over YouTube thumbnails that carry their own lettering. */
+    background: linear-gradient(to bottom, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.6) 45%, rgba(0, 0, 0, 0.86));
+    color: #f4f4f5;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+    pointer-events: none;
+}
+
+.md-media-feature-title {
+    font-family: var(--font-family);
+    font-size: var(--font-size-lg);
+    font-weight: 600;
+    line-height: 1.3;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.md-media-feature-meta {
+    font-size: var(--font-size-sm);
+    font-weight: 500;
+    color: #d4d4d8;
+}
+
+.md-media-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex: 1 1 auto;
+    min-height: 0;
+    margin: 0;
+    /* Room for the hover lift and focus ring inside the scrolling box. */
+    padding: calc(var(--md-media-lift) + 3px) 6px 6px 3px;
+    list-style: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.md-media-list:focus {
+    outline: none;
+}
+
+.md-media-list-item {
+    min-width: 0;
+}
+
+.md-media-video {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    padding: 8px;
+}
+
+.md-media-thumb--video {
+    flex: 0 0 136px;
+    aspect-ratio: 16 / 9;
+    border-radius: var(--radius-md);
+}
+
+.md-media-video-text {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.md-media-video-title {
+    font-family: var(--font-family);
+    font-size: var(--font-size-md);
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--theme-text-primary);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.md-media-video-meta {
+    font-size: var(--font-size-sm);
+    line-height: 1.4;
+    color: var(--theme-text-muted);
+}
+
+/* Stills: four columns by two rows, the first still 2×2. Rows are 16:9 of one
+   column, computed from the section's width; fewer stills use fewer columns. */
+.md-media-mosaic {
+    --md-media-cols: 4;
+    display: grid;
+    grid-template-columns: repeat(var(--md-media-cols), minmax(0, 1fr));
+    grid-auto-rows: minmax(calc((100cqi - (var(--md-media-cols) - 1) * var(--md-media-gap)) / var(--md-media-cols) * 9 / 16), 1fr);
+    gap: var(--md-media-gap);
+    /* Rows are at least 16:9 and grow to fill a taller trailers panel. */
+    height: 100%;
+}
+
+.md-media-frame {
+    overflow: hidden;
+    min-width: 0;
+    min-height: 0;
+}
+
+.md-media-frame > .md-media-thumb {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+}
+
+.md-media-frame:first-child {
+    grid-column: span 2;
+    grid-row: span 2;
+}
+
+.md-media-mosaic[data-count="1"],
+.md-media-mosaic[data-count="3"] {
+    --md-media-cols: 3;
+}
+
+.md-media-mosaic[data-count="2"] {
+    --md-media-cols: 2;
+}
+
+.md-media-mosaic[data-count="2"] > .md-media-frame:first-child {
+    grid-column: auto;
+    grid-row: auto;
+}
+
+/* Four stills: the last one spans the two cells the fifth would take. */
+.md-media-mosaic[data-count="4"] > .md-media-frame:last-child {
+    grid-column: span 2;
+}
+
+.md-media-frame .md-rail-placeholder {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--theme-text-muted);
+}
+
+.md-media-frame .md-rail-placeholder svg {
+    width: 24px;
+    height: 24px;
+}
+
+/* «+N все кадры» over the last tile. */
+.md-media-more {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    background: rgba(9, 9, 11, 0.62);
+    color: #f4f4f5;
+    transition: background-color var(--motion-duration-base) var(--motion-ease-out);
+    pointer-events: none;
+}
+
+.md-media-frame:hover .md-media-more {
+    background: rgba(9, 9, 11, 0.72);
+}
+
+.md-media-more-count {
+    font-family: var(--font-data, var(--font-family));
+    font-size: var(--font-size-2xl);
+    font-weight: 700;
+    line-height: 1.1;
+}
+
+.md-media-more-label {
+    font-size: var(--font-size-sm);
+    font-weight: 500;
+    color: #d4d4d8;
+}
+
+/* Narrow: the list goes under the trailer, the mosaic keeps two columns. */
+@container md-media (width < 640px) {
+    .md-media-videos {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    /* Stacked under the trailer: the list keeps its own height and scrolls. */
+    .md-media-side,
+    .md-media-side-inner {
+        position: static;
+    }
+
+    .md-media-list {
+        max-height: 360px;
+    }
+
+    .md-media-mosaic,
+    .md-media-mosaic[data-count] {
+        --md-media-cols: 2;
+        /* Stacked trailers are much taller here: keep 16:9 rows and leave the
+           rest of the reserved height empty rather than stretch the stills. */
+        height: auto;
+        align-content: start;
+    }
+
+    .md-media-play {
+        width: 52px;
+        height: 52px;
+    }
+
+    .md-media-feature-caption {
+        padding: 24px 14px 10px;
+    }
+
+    .md-media-feature-title {
+        -webkit-line-clamp: 1;
+    }
+
+    .md-media-feature-title {
+        font-size: var(--font-size-md);
+    }
+
+    .md-media-thumb--video {
+        flex-basis: 112px;
+    }
+}

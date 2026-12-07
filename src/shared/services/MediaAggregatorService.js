@@ -21,6 +21,9 @@ class MediaAggregatorService {
     // The cast's shape: 1 is every season of a series, 150 actors and Kinopoisk's
     // actors TMDB lacks. A cached film with an older cast is aggregated again once.
     static CAST_SCHEMA_VERSION = 1;
+    // Raise when the media fields change (all-language videos, `stills`, `trailers`): a cached
+    // movie built before is rebuilt from TMDB and Kinopoisk once.
+    static MEDIA_SCHEMA_VERSION = 1;
 
     static CYRILLIC_TO_LATIN = {
         а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i',
@@ -984,6 +987,9 @@ class MediaAggregatorService {
             sequelsAndPrequels: Array.isArray(kpMovie?.sequelsAndPrequels) ? kpMovie.sequelsAndPrequels.map(item => ({ ...item })) : [],
             similarMovies: Array.isArray(kpMovie?.similarMovies) ? kpMovie.similarMovies.map(item => ({ ...item })) : [],
             videos,
+            // TMDB backdrops without lettering and Kinopoisk's YouTube trailers, for «Видео и кадры».
+            stills: Array.isArray(tmdbData?.stills) ? tmdbData.stills.slice(0, 40) : [],
+            trailers: Array.isArray(kpMovie?.trailers) ? kpMovie.trailers.slice(0, 10) : [],
             watchability,
             distributors,
 
@@ -1036,7 +1042,8 @@ class MediaAggregatorService {
                             tmdbData.collection !== undefined || tmdbData.belongs_to_collection !== undefined
                         )),
                         collectionCheckVersion: 1,
-                        castSchemaVersion: MediaAggregatorService.CAST_SCHEMA_VERSION
+                        castSchemaVersion: MediaAggregatorService.CAST_SCHEMA_VERSION,
+                        mediaSchemaVersion: MediaAggregatorService.MEDIA_SCHEMA_VERSION
                     }
                 },
                 fieldSources
@@ -1494,6 +1501,13 @@ class MediaAggregatorService {
                             canHealFromTmdb &&
                             (Number(cached._meta?.providers?.tmdb?.castSchemaVersion) || 0) < MediaAggregatorService.CAST_SCHEMA_VERSION
                         );
+                        // A movie cached before every language's videos, TMDB's stills and
+                        // Kinopoisk's trailers were kept is rebuilt once.
+                        const needsMediaSchemaHeal = Boolean(
+                            cachedTmdbId &&
+                            canHealFromTmdb &&
+                            (Number(cached._meta?.providers?.tmdb?.mediaSchemaVersion) || 0) < MediaAggregatorService.MEDIA_SCHEMA_VERSION
+                        );
 
                         // KP-only cache records may be missing the IMDb/alternate
                         // title evidence required for reverse recovery. Resolve
@@ -1559,11 +1573,11 @@ class MediaAggregatorService {
                             needsIdentityMappingHeal ||
                             needsLogoSchemaHeal ||
                             needsCollectionSchemaHeal ||
-                            needsCastSchemaHeal || relationsRefreshRequired
+                            needsCastSchemaHeal || needsMediaSchemaHeal || relationsRefreshRequired
                         );
                         relationsOnlyRepair = relationsRefreshRequired && !isCorruptedCachedMovie
                             && !needsIdentityMappingHeal && !needsLogoSchemaHeal && !needsCollectionSchemaHeal
-                            && !needsCastSchemaHeal;
+                            && !needsCastSchemaHeal && !needsMediaSchemaHeal;
 
                         MediaAggregatorService.logFranchiseDebug('A_CACHE', {
                             kinopoiskId: numKpId,

@@ -341,19 +341,20 @@ console.log('\n--- 6. Testing Visual Design Tokens Audit ---');
 
 const cssContent = fs.readFileSync('src/pages/movie-details/movie-details.css', 'utf8');
 
-// Extract .movie-franchise-section portion
-const startIndex = cssContent.indexOf('Franchise / Collection Section');
-const endIndex = cssContent.indexOf('/* Videos / Trailers Section');
-assert(startIndex !== -1, 'Must find Franchise section in CSS');
-assert(endIndex !== -1, 'Must find Videos section in CSS');
+// The history block: «<Франшиза> — вся история» up to «Похожие»' switch.
+const startIndex = cssContent.indexOf('/* «<Франшиза> — вся история» */');
+const endIndex = cssContent.indexOf('/* «Похожие»: «Скрыть просмотренные».');
+assert(startIndex !== -1, 'Must find the history block in CSS');
+assert(endIndex > startIndex, 'Must find the «Похожие» switch after it');
 const franchiseCss = cssContent.substring(startIndex, endIndex);
 
-assert(!franchiseCss.includes('rgba(99, 102, 241'), 'Zero purple rgba(99, 102, 241) in franchise styles');
-assert(!franchiseCss.includes('#6366f1'), 'Zero purple #6366f1 in franchise styles');
-assert(!franchiseCss.includes('#a5b4fc'), 'Zero purple #a5b4fc in franchise styles');
-assert(franchiseCss.includes('.movie-franchise-label'), 'Uses .movie-franchise-label');
-assert(franchiseCss.includes('.franchise-card--current'), 'Preserves .franchise-card--current');
-assert(franchiseCss.includes('.franchise-card-badge--current'), 'Preserves .franchise-card-badge--current');
+assert(!franchiseCss.includes('rgba(99, 102, 241'), 'Zero purple rgba(99, 102, 241) in history styles');
+assert(!franchiseCss.includes('#6366f1'), 'Zero purple #6366f1 in history styles');
+assert(!franchiseCss.includes('#a5b4fc'), 'Zero purple #a5b4fc in history styles');
+assert(cssContent.includes('.md-section-label'), 'Uses the shared .md-section-label');
+assert(franchiseCss.includes('.md-history-card.is-current'), 'Styles the current title');
+assert(franchiseCss.includes('.md-history-badge--current'), 'Styles the «Сейчас» badge');
+assert(!cssContent.includes('.franchise-card') && !cssContent.includes('.sequel-card'), 'No styles of the old franchise and sequels sections');
 
 console.log('  ✅ 6.1 Verified zero purple/indigo accents in franchise CSS and complete Obsidian-Zinc integration');
 
@@ -366,14 +367,14 @@ const movieDetailsSource = readMovieDetailsFiles()
     .map(file => file.source.replace(/^import .*;\r?$/gm, ''))
     .join('\n');
 
-function createMovieDetailsHarness({ selectedMovie, franchiseParts, relations = [], deferredFranchise = null }) {
+function createMovieDetailsHarness({ selectedMovie: baseMovie, franchiseParts, relations = [], deferredFranchise = null }) {
+    const selectedMovie = {
+        ...baseMovie,
+        collection: baseMovie.collection ? { name: 'Fixture', ...baseMovie.collection } : baseMovie.collection,
+        sequelsAndPrequels: relations
+    };
     const dom = new JSDOM(`<!doctype html><body>
-        <div class="movie-franchise-section" id="movieFranchiseSection">
-            <div class="movie-franchise-title-group"></div>
-            <div id="movieFranchiseNav" style="display:none"></div>
-            <div id="movieFranchiseCarousel"><div class="franchise-skeleton-card"></div></div>
-        </div>
-        <div id="relationsMount"></div>
+        <div class="movie-detail-description"><div id="userRatingsSection"></div></div>
     </body>`);
     const document = dom.window.document;
     document.addEventListener = () => {};
@@ -385,7 +386,6 @@ function createMovieDetailsHarness({ selectedMovie, franchiseParts, relations = 
         i18n: {
             currentLocale: 'ru',
             get(key) {
-                if (key === 'movie_details.sequels') return 'Сиквелы и приквелы';
                 if (key === 'movie_card.unknown_movie') return 'Неизвестный фильм';
                 return key;
             }
@@ -420,8 +420,8 @@ function createMovieDetailsHarness({ selectedMovie, franchiseParts, relations = 
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
 
-    const relationsMount = document.getElementById('relationsMount');
-    relationsMount.innerHTML = manager.renderSequelsAndPrequels(relations, selectedMovie);
+    document.querySelector('.movie-detail-description')
+        .insertAdjacentHTML('afterbegin', manager.renderHistorySection(selectedMovie));
     return { manager, document, dom };
 }
 
@@ -455,31 +455,32 @@ const navigationHarness = createMovieDetailsHarness({
     franchiseParts: navigationParts,
     relations: []
 });
-await navigationHarness.manager.loadFranchiseAsync(currentMovie);
+await navigationHarness.manager.loadFranchiseAsync(navigationHarness.manager.selectedMovie);
 
-const mappedCard = navigationHarness.document.querySelector('.franchise-card[data-kinopoisk-id="690593"]');
+const mappedCard = navigationHarness.document.querySelector('.md-history-card[data-kinopoisk-id="690593"]');
 assert.strictEqual(mappedCard?.tagName, 'A', 'Mapped franchise card renders as <a>');
 assert(mappedCard.getAttribute('href').endsWith('movie-details.html?movieId=690593'), 'Mapped card href uses verified KP ID');
 
-const currentCard = navigationHarness.document.querySelector('.franchise-card[aria-current="true"]');
+const currentCard = navigationHarness.document.querySelector('.md-history-card[aria-current="true"]');
 assert.strictEqual(currentCard?.tagName, 'DIV', 'Current movie is inert');
 assert.strictEqual(currentCard?.hasAttribute('href'), false, 'Current movie has no href');
 
-const futureMapped = navigationHarness.document.querySelector('.franchise-card[data-tmdb-id="900001"]');
+const futureMapped = navigationHarness.document.querySelector('.md-history-card[data-tmdb-id="900001"]');
 assert.strictEqual(futureMapped?.tagName, 'A', 'Future mapped movie remains clickable');
-assert(futureMapped.classList.contains('franchise-card--upcoming'), 'Future mapped movie keeps upcoming visual state');
+assert(futureMapped.classList.contains('is-upcoming'), 'Future mapped movie keeps upcoming visual state');
 assert.strictEqual(futureMapped.getAttribute('href'), 'movie-details.html?movieId=900101');
 
-const futureUnmapped = navigationHarness.document.querySelector('.franchise-card[data-tmdb-id="900002"]');
+const futureUnmapped = navigationHarness.document.querySelector('.md-history-card[data-tmdb-id="900002"]');
 assert.strictEqual(futureUnmapped?.tagName, 'DIV', 'Future unmapped movie is inert');
-assert(futureUnmapped.classList.contains('franchise-card--inert'), 'Unmapped card uses semantic inert class');
+assert(futureUnmapped.classList.contains('is-inert'), 'Unmapped card uses semantic inert class');
 assert.strictEqual(futureUnmapped?.hasAttribute('href'), false, 'Unmapped card has no fake route');
 
-assert(franchiseCss.includes('.franchise-card[href]:hover'), 'Hover affordance targets clickable franchise links only');
-assert(franchiseCss.includes('.franchise-card[href]:focus-visible'), 'Focus-visible affordance targets clickable franchise links only');
-assert(cssContent.includes('.sequel-card[href]:hover'), 'Relation hover affordance targets clickable links only');
-assert(cssContent.includes('.sequel-card[href]:focus-visible'), 'Relation focus affordance targets clickable links only');
-assert(!franchiseCss.includes('.franchise-card--unreleased'), 'Upcoming is no longer conflated with unmapped/inert state');
+// Hover and focus live in the shared related-rails block, before the franchise section.
+assert(cssContent.includes('.md-history-card[href]:hover'), 'Hover affordance targets clickable history links only');
+assert(cssContent.includes('.md-history-card[href]:focus-visible'), 'Focus-visible affordance targets clickable history links only');
+assert(!franchiseCss.includes('--unreleased'), 'Upcoming is no longer conflated with unmapped/inert state');
+assert.strictEqual(futureMapped.querySelector('.md-history-badge--soon')?.textContent, 'Скоро', 'A future part carries «Скоро»');
+assert.strictEqual(currentCard.querySelector('.md-history-badge--current')?.textContent, 'Сейчас', 'The current part carries «Сейчас»');
 console.log('  ✅ 7.1-7.7 Verified mapped/current/upcoming/unmapped routing and affordance rules');
 
 // 7.8-7.10 + Spider-Man control: full overlap removes the relations section.
@@ -488,10 +489,15 @@ const spiderHarness = createMovieDetailsHarness({
     franchiseParts: spiderManFranchise,
     relations: spiderManRelations
 });
-assert.strictEqual(spiderHarness.document.querySelectorAll('.sequel-card').length, 3, 'Spider-Man relations initially render three cards');
-await spiderHarness.manager.loadFranchiseAsync(currentMovie);
-assert.strictEqual(spiderHarness.document.querySelector('.sequels-section'), null, 'Fully overlapping Spider-Man relations section is removed');
-console.log('  ✅ 7.8-7.10 Spider-Man full overlap is removed after lazy franchise resolution');
+assert(spiderHarness.document.querySelector('#movieHistoryRail .md-skeleton-card'), 'A collection waits on skeletons, relations included');
+await spiderHarness.manager.loadFranchiseAsync(spiderHarness.manager.selectedMovie);
+assert.deepStrictEqual(
+    Array.from(spiderHarness.document.querySelectorAll('.md-history-card')).map(card => Number(card.dataset.kinopoiskId)),
+    [690593, 1008445, 1309570, 5494049],
+    'Fully overlapping Spider-Man relations merge into the collection by year, no duplicates'
+);
+assert.strictEqual(spiderHarness.document.querySelectorAll('.md-history-card[data-source="relation"]').length, 0);
+console.log('  ✅ 7.8-7.10 Spider-Man full overlap merges into one history after lazy franchise resolution');
 
 // 7.9 + 7.11: partial overlap keeps only unique D/E relations.
 const partialMovie = { kinopoiskId: 100, tmdbId: 1000, collection: { tmdbId: 2, name: 'ABC' } };
@@ -511,9 +517,9 @@ const partialHarness = createMovieDetailsHarness({
     franchiseParts: partialFranchise,
     relations: partialRelations
 });
-await partialHarness.manager.loadFranchiseAsync(partialMovie);
+await partialHarness.manager.loadFranchiseAsync(partialHarness.manager.selectedMovie);
 assert.deepStrictEqual(
-    Array.from(partialHarness.document.querySelectorAll('.sequel-card')).map(card => Number(card.dataset.kinopoiskId)),
+    Array.from(partialHarness.document.querySelectorAll('.md-history-card[data-source="relation"]')).map(card => Number(card.dataset.kinopoiskId)),
     [104, 105],
     'Partial overlap preserves unique D/E relations in source order'
 );
@@ -530,11 +536,13 @@ const identityHarness = createMovieDetailsHarness({
         { id: 105, tmdbId: 1005, name: 'Same title' }
     ]
 });
+await identityHarness.manager.loadFranchiseAsync(identityHarness.manager.selectedMovie);
 assert.deepStrictEqual(
-    Array.from(identityHarness.document.querySelectorAll('.sequel-card')).map(card => Number(card.dataset.kinopoiskId)),
+    Array.from(identityHarness.document.querySelectorAll('.md-history-card[data-source="relation"]:not([aria-current="true"])')).map(card => Number(card.dataset.kinopoiskId)),
     [104, 105],
-    'Current movie is omitted, stable duplicate removed, same-title different-ID item retained'
+    'Current movie is not repeated, stable duplicate removed, same-title different-ID item retained'
 );
+assert.strictEqual(identityHarness.document.querySelectorAll('.md-history-card[aria-current="true"]').length, 1, 'The current title appears once');
 assert.strictEqual(
     FranchiseService.deduplicateByStableIdentity([...partialFranchise, partialFranchise[1]]).length,
     3,
@@ -548,9 +556,10 @@ const noFranchiseHarness = createMovieDetailsHarness({
     franchiseParts: [partialFranchise[0]],
     relations: partialRelations
 });
-const noFranchiseResult = noFranchiseHarness.manager.patchSequelsAgainstFranchise([partialFranchise[0]], '100');
-assert.strictEqual(noFranchiseResult.applied, false, 'Single-part/non-useful franchise does not patch relations');
-assert.strictEqual(noFranchiseHarness.document.querySelectorAll('.sequel-card').length, 4, 'Relations remain unchanged without useful franchise');
+await noFranchiseHarness.manager.loadFranchiseAsync(noFranchiseHarness.manager.selectedMovie);
+assert.strictEqual(noFranchiseHarness.manager.franchiseState.status, 'empty', 'A single-part collection is not a franchise of its own');
+assert.strictEqual(noFranchiseHarness.document.querySelectorAll('.md-history-card[data-source="relation"]').length, 4, 'All relations stay in the history');
+assert.notStrictEqual(noFranchiseHarness.document.getElementById('movieHistorySection').dataset.collapsed, 'true', 'The story is long enough to stay open');
 
 // 7.15: stale async response must not render or patch the new movie.
 let resolveDeferred;
@@ -563,12 +572,12 @@ const staleHarness = createMovieDetailsHarness({
     relations: partialRelations,
     deferredFranchise: deferred
 });
-const staleLoad = staleHarness.manager.loadFranchiseAsync(partialMovie);
+const staleLoad = staleHarness.manager.loadFranchiseAsync(staleHarness.manager.selectedMovie);
 staleHarness.manager.selectedMovie = { kinopoiskId: 999, tmdbId: 9999 };
 resolveDeferred({ id: 2, name: 'ABC', parts: partialFranchise });
 await staleLoad;
-assert.strictEqual(staleHarness.document.querySelectorAll('.sequel-card').length, 4, 'Stale response does not patch relations for a new active movie');
-assert(staleHarness.document.querySelector('.franchise-skeleton-card'), 'Stale response does not render old franchise cards');
+assert.strictEqual(staleHarness.document.querySelectorAll('.md-history-card').length, 0, 'Stale response does not render cards for a new active movie');
+assert(staleHarness.document.querySelector('.md-skeleton-card'), 'Stale response leaves the skeletons alone');
 console.log('  ✅ 7.14-7.15 No-franchise and stale-response safety verified');
 
 // =========================================================================
@@ -663,26 +672,26 @@ const spidermanHarness = createMovieDetailsHarness({
 });
 await spidermanHarness.manager.loadFranchiseAsync(spidermanHarness.manager.selectedMovie);
 
-const cardHomecoming = spidermanHarness.document.querySelector('.franchise-card[data-tmdb-id="315635"]');
+const cardHomecoming = spidermanHarness.document.querySelector('.md-history-card[data-tmdb-id="315635"]');
 assert.strictEqual(cardHomecoming?.tagName, 'A', 'Homecoming must render as <a>');
 assert.strictEqual(cardHomecoming.getAttribute('href'), 'movie-details.html?movieId=690593', 'Homecoming href points to KP 690593');
-assert.strictEqual(cardHomecoming.classList.contains('franchise-card--inert'), false, 'Homecoming must NOT be inert');
+assert.strictEqual(cardHomecoming.classList.contains('is-inert'), false, 'Homecoming must NOT be inert');
 
-const cardFarFromHome = spidermanHarness.document.querySelector('.franchise-card[data-tmdb-id="429617"]');
+const cardFarFromHome = spidermanHarness.document.querySelector('.md-history-card[data-tmdb-id="429617"]');
 assert.strictEqual(cardFarFromHome?.tagName, 'A', 'Far From Home must render as <a>');
 assert.strictEqual(cardFarFromHome.getAttribute('href'), 'movie-details.html?movieId=1008445', 'Far From Home href points to KP 1008445');
-assert.strictEqual(cardFarFromHome.classList.contains('franchise-card--inert'), false, 'Far From Home must NOT be inert');
+assert.strictEqual(cardFarFromHome.classList.contains('is-inert'), false, 'Far From Home must NOT be inert');
 
-const cardNoWayHome = spidermanHarness.document.querySelector('.franchise-card[data-tmdb-id="634649"]');
+const cardNoWayHome = spidermanHarness.document.querySelector('.md-history-card[data-tmdb-id="634649"]');
 assert.strictEqual(cardNoWayHome?.tagName, 'A', 'No Way Home must render as <a>');
 assert.strictEqual(cardNoWayHome.getAttribute('href'), 'movie-details.html?movieId=1309570', 'No Way Home href points to KP 1309570');
-assert.strictEqual(cardNoWayHome.classList.contains('franchise-card--inert'), false, 'No Way Home must NOT be inert');
+assert.strictEqual(cardNoWayHome.classList.contains('is-inert'), false, 'No Way Home must NOT be inert');
 
-const cardBrandNewDay = spidermanHarness.document.querySelector('.franchise-card[data-tmdb-id="969681"]');
+const cardBrandNewDay = spidermanHarness.document.querySelector('.md-history-card[data-tmdb-id="969681"]');
 assert.strictEqual(cardBrandNewDay?.tagName, 'DIV', 'Brand New Day (current movie) must render as <div>');
 assert.strictEqual(cardBrandNewDay.hasAttribute('href'), false, 'Brand New Day must NOT have href');
 assert.strictEqual(cardBrandNewDay.getAttribute('aria-current'), 'true', 'Brand New Day must have aria-current="true"');
-assert(cardBrandNewDay.classList.contains('franchise-card--current'), 'Brand New Day has franchise-card--current class');
+assert(cardBrandNewDay.classList.contains('is-current'), 'Brand New Day has the is-current class');
 
 console.log('  ✅ 8.1-8.2 Spider-Man collection cards render as semantic clickable <a> links with valid KP routes');
 
@@ -702,27 +711,27 @@ const toyStoryHarness = createMovieDetailsHarness({
 });
 await toyStoryHarness.manager.loadFranchiseAsync(toyStoryHarness.manager.selectedMovie);
 
-const cardToyStory1 = toyStoryHarness.document.querySelector('.franchise-card[data-tmdb-id="862"]');
+const cardToyStory1 = toyStoryHarness.document.querySelector('.md-history-card[data-tmdb-id="862"]');
 assert.strictEqual(cardToyStory1?.tagName, 'A', 'Toy Story 1 is clickable <a>');
 assert.strictEqual(cardToyStory1.getAttribute('href'), 'movie-details.html?movieId=482');
 
-const cardToyStory2 = toyStoryHarness.document.querySelector('.franchise-card[data-tmdb-id="863"]');
+const cardToyStory2 = toyStoryHarness.document.querySelector('.md-history-card[data-tmdb-id="863"]');
 assert.strictEqual(cardToyStory2?.tagName, 'A', 'Toy Story 2 is clickable <a>');
 assert.strictEqual(cardToyStory2.getAttribute('href'), `movie-details.html?movieId=${toyStoryProviderFixture[863]}`);
 
-const cardToyStory3 = toyStoryHarness.document.querySelector('.franchise-card[data-tmdb-id="10193"]');
+const cardToyStory3 = toyStoryHarness.document.querySelector('.md-history-card[data-tmdb-id="10193"]');
 assert.strictEqual(cardToyStory3?.tagName, 'A', 'Toy Story 3 is clickable <a>');
 assert.strictEqual(cardToyStory3.getAttribute('href'), `movie-details.html?movieId=${toyStoryProviderFixture[10193]}`);
 
-const cardToyStory4 = toyStoryHarness.document.querySelector('.franchise-card[data-tmdb-id="301528"]');
+const cardToyStory4 = toyStoryHarness.document.querySelector('.md-history-card[data-tmdb-id="301528"]');
 assert.strictEqual(cardToyStory4?.tagName, 'A', 'Toy Story 4 is clickable <a>');
 assert.strictEqual(cardToyStory4.getAttribute('href'), `movie-details.html?movieId=${toyStoryProviderFixture[301528]}`);
 
-const currentToyStory5 = toyStoryHarness.document.querySelector('.franchise-card[data-tmdb-id="1084244"]');
+const currentToyStory5 = toyStoryHarness.document.querySelector('.md-history-card[data-tmdb-id="1084244"]');
 assert.strictEqual(currentToyStory5?.tagName, 'DIV', 'Toy Story 5 current movie is non-clickable <div>');
 assert.strictEqual(currentToyStory5.hasAttribute('href'), false, 'Toy Story 5 current movie has no href');
 assert.strictEqual(currentToyStory5.getAttribute('aria-current'), 'true');
-assert(currentToyStory5.classList.contains('franchise-card--current'), 'Toy Story 5 is current');
+assert(currentToyStory5.classList.contains('is-current'), 'Toy Story 5 is current');
 
 console.log('  ✅ 8.3 Toy Story collection navigation contract verified');
 
@@ -746,17 +755,17 @@ staleToyStoryHarness.manager.franchiseService = {
 };
 await staleToyStoryHarness.manager.loadFranchiseAsync(staleToyStoryHarness.manager.selectedMovie);
 assert.strictEqual(staleStateServiceCalls, 1, 'Stale ready state must trigger a healing service read');
-assert.strictEqual(staleToyStoryHarness.document.querySelector('.franchise-card[data-tmdb-id="863"]')?.tagName, 'A');
-assert.strictEqual(staleToyStoryHarness.document.querySelector('.franchise-card[data-tmdb-id="863"]')?.getAttribute('href'), `movie-details.html?movieId=${toyStoryProviderFixture[863]}`);
-assert.strictEqual(staleToyStoryHarness.document.querySelector('.franchise-card[data-tmdb-id="10193"]')?.tagName, 'A');
-assert.strictEqual(staleToyStoryHarness.document.querySelector('.franchise-card[data-tmdb-id="301528"]')?.tagName, 'A');
+assert.strictEqual(staleToyStoryHarness.document.querySelector('.md-history-card[data-tmdb-id="863"]')?.tagName, 'A');
+assert.strictEqual(staleToyStoryHarness.document.querySelector('.md-history-card[data-tmdb-id="863"]')?.getAttribute('href'), `movie-details.html?movieId=${toyStoryProviderFixture[863]}`);
+assert.strictEqual(staleToyStoryHarness.document.querySelector('.md-history-card[data-tmdb-id="10193"]')?.tagName, 'A');
+assert.strictEqual(staleToyStoryHarness.document.querySelector('.md-history-card[data-tmdb-id="301528"]')?.tagName, 'A');
 
 // Same-movie rerender reuses only the now-complete retained state.
-staleToyStoryHarness.document.getElementById('movieFranchiseCarousel').innerHTML = '';
+staleToyStoryHarness.document.getElementById('movieHistoryRail').innerHTML = '';
 await staleToyStoryHarness.manager.loadFranchiseAsync(staleToyStoryHarness.manager.selectedMovie);
 assert.strictEqual(staleStateServiceCalls, 1, 'Complete same-movie state must reuse healed data');
-assert.strictEqual(staleToyStoryHarness.document.querySelector('.franchise-card[data-tmdb-id="863"]')?.tagName, 'A');
-assert.strictEqual(staleToyStoryHarness.document.querySelector('.franchise-card[data-tmdb-id="1084244"]')?.tagName, 'DIV');
+assert.strictEqual(staleToyStoryHarness.document.querySelector('.md-history-card[data-tmdb-id="863"]')?.tagName, 'A');
+assert.strictEqual(staleToyStoryHarness.document.querySelector('.md-history-card[data-tmdb-id="1084244"]')?.tagName, 'DIV');
 console.log('  ✅ 8.3b Same-cycle stale state healing and same-movie rerender verified');
 
 // Test 8.4: Direct Real ID Mapping for TMDB 634649 -> KP 1309570
@@ -886,10 +895,10 @@ const healedHarness = createMovieDetailsHarness({
 });
 await healedHarness.manager.loadFranchiseAsync(healedHarness.manager.selectedMovie);
 
-const healedNoWayHomeCard = healedHarness.document.querySelector('.franchise-card[data-tmdb-id="634649"]');
+const healedNoWayHomeCard = healedHarness.document.querySelector('.md-history-card[data-tmdb-id="634649"]');
 assert.strictEqual(healedNoWayHomeCard?.tagName, 'A', 'Healed No Way Home card renders as <a>');
 assert.strictEqual(healedNoWayHomeCard.getAttribute('href'), 'movie-details.html?movieId=1309570', 'Healed No Way Home routes to KP 1309570');
-assert.strictEqual(healedNoWayHomeCard.classList.contains('franchise-card--inert'), false, 'Healed No Way Home is clickable and NOT inert');
+assert.strictEqual(healedNoWayHomeCard.classList.contains('is-inert'), false, 'Healed No Way Home is clickable and NOT inert');
 console.log('  ✅ 8.6 Self-healing franchise cache on-read remapping verified');
 
 // Test 8.7: Reproduce the real provider anomaly and browser memory/storage timing.

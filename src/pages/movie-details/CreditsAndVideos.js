@@ -12,6 +12,10 @@
 // The page class, for its static members; set by the installer.
 let MovieDetailsManager = null;
 
+const MEDIA_PLAY_ICON = '<svg data-icon="PLAY" aria-hidden="true" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3.9C5 2.9 5.9 2.3 6.7 2.9L16.2 8.9C17 9.5 17 10.5 16.2 11.1L6.7 17.1C5.9 17.7 5 17.1 5 16.1Z"/></svg>';
+// «Видео и кадры»: videos listed beside the main trailer, and tiles in the stills mosaic.
+const MEDIA_MOSAIC_TILES = 5;
+
 class MovieDetailsCreditsAndVideosMethods {
     async loadSoundtrack(movie) {
         const movieId = movie?.kinopoiskId;
@@ -520,41 +524,404 @@ class MovieDetailsCreditsAndVideosMethods {
         return AwardsList.render(awards, { mode: 'film', i18n, idPrefix: 'movieAwards' });
     }
 
-    createMovieFramesSection(movie) {
-        const frameSource = Array.isArray(movie.frames) ? movie.frames :
-            (Array.isArray(movie.images) ? movie.images : []);
-        // TMDB contributes one backdrop URL, while this UI expects a frame array.
-        // Treat it as a single frame instead of calling Array.prototype.map on a string.
-        let frames = frameSource.length > 0 ? frameSource :
-            (typeof movie.backdrop === 'string' && movie.backdrop ? [{ url: movie.backdrop, type: 'backdrop' }] : []);
-        if (!frames.length && movie.posterUrl) {
-            frames = [{ url: movie.posterUrl, type: 'poster' }];
+    /**
+     * «Видео и кадры»: one section with the main trailer, the other videos and a mosaic
+     * of stills, switched by two tabs when both exist. Styles: media-block.css.
+     * @param {Object} movie
+     * @param {string|null} [excludeKey] - a video already shown elsewhere, left out of the list
+     * @returns {string} the section, or '' when there is neither a video nor a still
+     */
+    renderMediaSection(movie, excludeKey = null) {
+        if (!movie || typeof movie !== 'object') return '';
+        const primary = this.getMediaPrimaryTrailer(movie);
+        const videos = this.getMediaVideos(movie, primary, excludeKey);
+        const frames = this.getMovieFrames(movie);
+        // The lightbox walks every still, not only the tiles on screen. The list belongs to
+        // the section last rendered, not to the movie object: the object a later patch
+        // renders from can differ from selectedMovie, whose old list then opened the
+        // wrong picture (often the TMDB backdrop with its poster art).
+        movie.displayFrames = frames;
+        this.mediaFrameUrls = frames.map(frame => frame.url);
+
+        const videoCount = (primary ? 1 : 0) + videos.length;
+        if (videoCount === 0 && frames.length === 0) return '';
+
+        const tabs = [];
+        if (videoCount > 0) tabs.push({ id: 'videos', label: this.mediaText('tab_videos', 'Трейлеры'), count: videoCount });
+        if (frames.length > 0) tabs.push({ id: 'frames', label: this.mediaText('tab_frames', 'Кадры'), count: frames.length });
+        const remembered = this.mediaActiveTab && String(this.mediaActiveTab.movieId) === String(movie.kinopoiskId ?? '')
+            ? this.mediaActiveTab.tab
+            : null;
+        const active = tabs.some(tab => tab.id === remembered) ? remembered : tabs[0].id;
+        const withTabs = tabs.length > 1;
+        const title = this.mediaText('title', 'Видео и кадры');
+
+        const tablist = withTabs ? `
+                    <div class="md-media-tabs" role="tablist" aria-label="${this.escapeHtml(title)}">
+                        ${tabs.map(tab => `<button type="button" class="md-media-tab" role="tab" id="movieMediaTab-${tab.id}" data-media-tab="${tab.id}" aria-controls="movieMediaPanel-${tab.id}" aria-selected="${tab.id === active}" tabindex="${tab.id === active ? 0 : -1}">${this.escapeHtml(tab.label)} <span class="md-media-tab-count">${tab.count}</span></button>`).join('')}
+                    </div>` : '';
+        const panel = (id, content) => {
+            const roleAttrs = withTabs
+                ? ` role="tabpanel" aria-labelledby="movieMediaTab-${id}"${id === active ? '' : ' hidden'}`
+                : '';
+            return `<div class="md-media-panel md-media-panel--${id}" id="movieMediaPanel-${id}"${roleAttrs}>${content}</div>`;
+        };
+
+        return `
+            <section class="md-media-section md-rail-section" id="movieMediaSection" aria-labelledby="movieMediaTitle" data-media-key="${this.escapeHtml(this.getMediaSignature(primary, videos, frames))}">
+                <div class="md-media-header">
+                    <h3 class="md-section-title" id="movieMediaTitle">${this.escapeHtml(title)}</h3>${tablist}
+                </div>
+                <div class="md-media-stack">
+                    ${videoCount > 0 ? panel('videos', this.renderMediaVideos(primary, videos)) : ''}
+                    ${frames.length > 0 ? panel('frames', this.renderMediaFrames(frames)) : ''}
+                </div>
+            </section>`;
+    }
+
+    /** Text under movie_details.media.*, with {name} parameters; the Russian text when the key is missing. */
+    mediaText(key, fallback, params = null) {
+        const fullKey = `movie_details.media.${key}`;
+        const value = typeof i18n !== 'undefined' && typeof i18n?.get === 'function' ? i18n.get(fullKey) : '';
+        let text = typeof value === 'string' && value && value !== fullKey ? value : fallback;
+        if (params) {
+            Object.entries(params).forEach(([name, replacement]) => {
+                text = text.split(`{${name}}`).join(String(replacement));
+            });
         }
-        if (!frames.length) return '';
+        return text;
+    }
 
-        const displayFrames = frames.slice(0, 6);
-        movie.displayFrames = displayFrames;
+    /**
+     * Stills with a URL, originals in `url` and the tile size in `previewUrl`. TMDB's one
+     * backdrop counts as a still; the poster never does.
+     * @param {Object} movie
+     * @returns {Array<{url: string, previewUrl: string}>}
+     */
+    getMovieFrames(movie) {
+        // Kinopoisk's stills first, then TMDB's backdrops without lettering (`stills`).
+        const kinopoisk = [movie?.frames, movie?.images].find(list => Array.isArray(list) && list.length > 0) || [];
+        const tmdb = Array.isArray(movie?.stills) ? movie.stills : [];
+        const listed = [...kinopoisk, ...tmdb];
+        const source = listed.length > 0 ? listed
+            : (typeof movie?.backdrop === 'string' && movie.backdrop ? [{ url: movie.backdrop, type: 'backdrop' }] : []);
+        const seen = new Set();
+        return source.map(frame => {
+            const original = typeof frame === 'string' ? frame : (frame?.url || frame?.previewUrl || '');
+            if (!original || seen.has(original)) return null;
+            seen.add(original);
+            const preview = (typeof frame === 'object' && frame.previewUrl) || this.getFramePreviewUrl(original);
+            return typeof frame === 'object'
+                ? { ...frame, url: original, previewUrl: preview }
+                : { url: original, previewUrl: preview };
+        }).filter(Boolean);
+    }
 
-        const framesHTML = displayFrames.map((frame, index) => {
-            const frameUrl = typeof frame === 'string' ? frame : (frame.url || frame.previewUrl || '');
-            if (!frameUrl) return '';
-            return `<div class="movie-frame" data-frame-url="${this.escapeHtml(frameUrl)}" data-frame-index="${index}"><img src="${this.escapeHtml(frameUrl)}" alt="Кадр" class="movie-frame-image" loading="lazy" decoding="async" data-fallback="frame"></div>`;
+    /** The structured main trailer, or the parser's one that renderTrailerBlock received for this film. */
+    getMediaPrimaryTrailer(movie) {
+        const structured = this.resolvePrimaryTrailer(movie)?.trailer;
+        if (structured && this.getMediaVideoId(structured)) return structured;
+        const late = this.mediaLateTrailer;
+        return late && String(late.movieId) === String(movie?.kinopoiskId ?? '') && this.getMediaVideoId(late.trailer)
+            ? late.trailer
+            : null;
+    }
+
+    /** Every other playable video, best first, without repeats, the main trailer or excludeKey. */
+    getMediaVideos(movie, primary = null, excludeKey = null) {
+        // TMDB's videos (every language) and Kinopoisk's trailers together.
+        const pool = [movie?.videos, movie?.trailers].filter(Array.isArray).flat();
+        const seen = new Set([this.getMediaVideoId(primary), excludeKey ? String(excludeKey).trim() : ''].filter(Boolean));
+        return this.rankVideos(pool).filter(video => {
+            const id = this.getMediaVideoId(video);
+            if (!id || seen.has(id)) return false;
+            seen.add(id);
+            return true;
+        });
+    }
+
+    getMediaVideoId(video) {
+        return video ? String(video.key || video.videoUrl || '').trim() : '';
+    }
+
+    /** What the section shows, so a late trailer or the same stills again leave it alone. */
+    getMediaSignature(primary, videos, frames) {
+        const text = [
+            typeof i18n !== 'undefined' ? i18n.currentLocale : '',
+            this.getMediaVideoId(primary),
+            ...videos.map(video => this.getMediaVideoId(video)),
+            ...frames.map(frame => frame.url)
+        ].join('\n');
+        let hash = 5381;
+        for (let index = 0; index < text.length; index += 1) {
+            hash = ((hash * 33) ^ text.charCodeAt(index)) >>> 0;
+        }
+        return `${frames.length}-${videos.length}-${hash.toString(36)}`;
+    }
+
+    /**
+     * Thumbnails to try in order: the trailer's own poster, then YouTube's sizes.
+     * @param {Object} video
+     * @param {'feature'|'list'} size
+     * @returns {string[]}
+     */
+    getMediaVideoThumbs(video, size = 'list') {
+        const urls = [];
+        if (typeof video?.posterUrl === 'string') urls.push(video.posterUrl);
+        const isYouTube = (video?.provider || video?.site || '').toLowerCase() === 'youtube';
+        const parsed = video?.videoUrl && typeof Utils !== 'undefined' && typeof Utils.extractYouTubeVideoInfo === 'function'
+            ? Utils.extractYouTubeVideoInfo(video.videoUrl)
+            : null;
+        const key = (video?.key && (isYouTube || !video.videoUrl)) ? String(video.key).trim() : (parsed?.id || '');
+        if (key) {
+            const base = `https://i.ytimg.com/vi/${encodeURIComponent(key)}/`;
+            const files = size === 'feature' ? ['maxresdefault.jpg', 'hqdefault.jpg'] : ['mqdefault.jpg', 'hqdefault.jpg'];
+            files.forEach(file => urls.push(base + file));
+        }
+        return [...new Set(urls.filter(url => /^https?:\/\//i.test(url)))];
+    }
+
+    /** «Трейлер · Официальный · 2:58»: type, official mark and duration, whichever are known. */
+    getMediaVideoMeta(video) {
+        const parts = [this.translateVideoType(video?.type)];
+        if (video?.official) parts.push(this.mediaText('official', 'Официальный'));
+        if (video?.duration) parts.push(String(video.duration).trim());
+        return parts.filter(Boolean).join(' · ');
+    }
+
+    renderMediaThumbImage(urls, className) {
+        if (!urls.length) return '';
+        const [first, ...rest] = urls;
+        const fallbacks = rest.length ? ` data-media-fallbacks="${this.escapeHtml(rest.join(' '))}"` : '';
+        return `<img src="${this.escapeHtml(first)}" alt="" class="md-media-img md-rail-img ${className}" loading="lazy" decoding="async"${fallbacks}>`;
+    }
+
+    renderMediaVideoAttrs(video, name) {
+        const attrs = [
+            'data-media-video',
+            video.key ? `data-video-key="${this.escapeHtml(String(video.key).trim())}"` : '',
+            video.videoUrl ? `data-video-url="${this.escapeHtml(video.videoUrl)}"` : '',
+            (video.provider || video.site) ? `data-video-provider="${this.escapeHtml(video.provider || video.site)}"` : '',
+            `data-video-name="${this.escapeHtml(name)}"`,
+            `aria-label="${this.escapeHtml(this.mediaText('play', 'Смотреть: {title}', { title: name }))}"`
+        ];
+        return attrs.filter(Boolean).join(' ');
+    }
+
+    renderMediaVideos(primary, videos) {
+        const fallbackName = this.mediaText('video', 'Видео');
+        const nameOf = video => String(video?.name || video?.title || '').trim() || fallbackName;
+        const feature = primary ? (() => {
+            const name = nameOf(primary);
+            const meta = this.getMediaVideoMeta(primary);
+            return `
+                    <button type="button" class="md-media-feature" ${this.renderMediaVideoAttrs(primary, name)}>
+                        <span class="md-media-thumb">${this.renderMediaThumbImage(this.getMediaVideoThumbs(primary, 'feature'), 'md-media-img--feature')}</span>
+                        <span class="md-media-play" aria-hidden="true">${MEDIA_PLAY_ICON}</span>
+                        <span class="md-media-feature-caption">
+                            <span class="md-media-feature-title">${this.escapeHtml(name)}</span>
+                            ${meta ? `<span class="md-media-feature-meta">${this.escapeHtml(meta)}</span>` : ''}
+                        </span>
+                    </button>`;
+        })() : '';
+        // Every other video is listed beside the main one; the list scrolls inside the
+        // trailer's height, under a heading with the total, so none is out of reach.
+        const listed = videos;
+        const total = listed.length + (primary ? 1 : 0);
+        const allLabel = this.mediaText('all_videos', 'Все видео');
+        const list = listed.length ? `
+                    <div class="md-media-side">
+                        <div class="md-media-side-inner">
+                            <div class="md-media-side-head"><span>${this.escapeHtml(allLabel)}</span> <span class="md-media-side-count">${total}</span></div>
+                            <ul class="md-media-list" role="list" tabindex="-1" aria-label="${this.escapeHtml(`${allLabel}: ${total}`)}">
+                        ${listed.map(video => {
+                            const name = nameOf(video);
+                            const meta = this.getMediaVideoMeta(video);
+                            return `<li class="md-media-list-item"><button type="button" class="md-media-video" ${this.renderMediaVideoAttrs(video, name)}><span class="md-media-thumb md-media-thumb--video">${this.renderMediaThumbImage(this.getMediaVideoThumbs(video, 'list'), 'md-media-img--video')}<span class="md-media-play md-media-play--small" aria-hidden="true">${MEDIA_PLAY_ICON}</span></span><span class="md-media-video-text"><span class="md-media-video-title">${this.escapeHtml(name)}</span>${meta ? `<span class="md-media-video-meta">${this.escapeHtml(meta)}</span>` : ''}</span></button></li>`;
+                        }).join('')}
+                            </ul>
+                        </div>
+                    </div>` : '';
+        const layout = feature && list ? '' : ' md-media-videos--single';
+        return `<div class="md-media-videos${layout}">${feature || list}${feature ? list : ''}</div>`;
+    }
+
+    renderMediaFrames(frames) {
+        const shown = frames.slice(0, MEDIA_MOSAIC_TILES);
+        const more = frames.length - shown.length;
+        const tiles = shown.map((frame, index) => {
+            const isMore = more > 0 && index === shown.length - 1;
+            const label = isMore
+                ? this.mediaText('all_frames_label', 'Все кадры, {count}', { count: frames.length })
+                : this.mediaText('open_frame', 'Открыть кадр {n}', { n: index + 1 });
+            const urls = [frame.previewUrl, frame.url].filter(Boolean);
+            const overlay = isMore
+                ? `<span class="md-media-more" aria-hidden="true"><span class="md-media-more-count">+${more}</span><span class="md-media-more-label">${this.escapeHtml(this.mediaText('all_frames', 'все кадры'))}</span></span>`
+                : '';
+            return `<button type="button" class="md-media-frame" data-frame-url="${this.escapeHtml(frame.url)}" data-frame-index="${index}" aria-label="${this.escapeHtml(label)}"><span class="md-media-thumb">${this.renderMediaThumbImage([...new Set(urls)], 'md-media-img--frame')}</span>${overlay}</button>`;
         }).join('');
+        return `<div class="md-media-mosaic" data-count="${shown.length}">${tiles}</div>`;
+    }
 
-        return framesHTML ? `<div class="movie-frames-section"><h4>${i18n.get('movie_details.frames')}</h4><div class="movie-frames-grid">${framesHTML}</div></div>` : '';
+    /**
+     * Stills arrived after the first render (updateFramesSection on the page calls this):
+     * patch the section, or put it in front of the reviews when there was none.
+     * @param {Object} movie
+     */
+    updateMediaFrames(movie) {
+        if (!movie) return;
+        this.mountMediaSection(movie);
+    }
+
+    /** Replaces #movieMediaSection when what it shows changed, or inserts it before #userRatingsSection. */
+    mountMediaSection(movie) {
+        const container = this.elements?.movieDetailsContainer;
+        if (!container || typeof container.querySelector !== 'function') return;
+        const html = this.renderMediaSection(movie);
+        if (!html) return;
+        const doc = container.ownerDocument || document;
+        const holder = doc.createElement('div');
+        holder.innerHTML = html.trim();
+        const next = holder.firstElementChild;
+        if (!next) return;
+
+        const existing = container.querySelector('#movieMediaSection');
+        if (existing) {
+            if (existing.dataset.mediaKey === next.dataset.mediaKey) return;
+            const focusedId = existing.contains(doc.activeElement) ? doc.activeElement.id : '';
+            existing.replaceWith(next);
+            if (focusedId) doc.getElementById(focusedId)?.focus();
+        } else {
+            const description = container.querySelector('.movie-detail-description');
+            if (!description) return;
+            const reviews = description.querySelector('#userRatingsSection');
+            if (reviews) description.insertBefore(next, reviews);
+            else description.appendChild(next);
+        }
+        this.bindMovieFrameInteractions();
+        this.scheduleRailNavSync?.();
+    }
+
+    /** Shows one tab of the section and remembers it for this film's later re-renders. */
+    selectMediaTab(section, tabId, focus = false) {
+        const tabs = Array.from(section?.querySelectorAll('[role="tab"][data-media-tab]') || []);
+        const target = tabs.find(tab => tab.dataset.mediaTab === tabId);
+        if (!target) return;
+        tabs.forEach(tab => {
+            const selected = tab === target;
+            tab.setAttribute('aria-selected', String(selected));
+            tab.tabIndex = selected ? 0 : -1;
+            const panel = section.querySelector(`#${tab.getAttribute('aria-controls')}`);
+            if (panel) panel.hidden = !selected;
+        });
+        this.mediaActiveTab = { movieId: this.selectedMovie?.kinopoiskId ?? null, tab: tabId };
+        if (focus) target.focus();
+    }
+
+    /**
+     * A thumbnail that failed (or YouTube's 120px «no such size» picture) moves to the next
+     * size; with none left the image goes and the neutral surface stays, stills with the
+     * film icon on it.
+     */
+    handleMediaImageFailure(img) {
+        const fallbacks = (img.getAttribute('data-media-fallbacks') || '').split(' ').filter(Boolean);
+        if (fallbacks.length) {
+            const [next, ...rest] = fallbacks;
+            if (rest.length) img.setAttribute('data-media-fallbacks', rest.join(' '));
+            else img.removeAttribute('data-media-fallbacks');
+            img.src = next;
+            return;
+        }
+        const thumb = img.closest('.md-media-thumb');
+        const isFrame = Boolean(img.closest('.md-media-frame'));
+        img.remove();
+        if (thumb && isFrame && typeof this.renderRailPosterPlaceholder === 'function') {
+            thumb.insertAdjacentHTML('beforeend', this.renderRailPosterPlaceholder());
+        }
+    }
+
+    bindMediaSection(section) {
+        if (!section || section.dataset.mediaBound === 'true') return;
+        section.dataset.mediaBound = 'true';
+
+        section.addEventListener('click', (event) => {
+            const tab = event.target.closest('[role="tab"][data-media-tab]');
+            if (tab && section.contains(tab)) {
+                this.selectMediaTab(section, tab.dataset.mediaTab);
+                return;
+            }
+            const videoButton = event.target.closest('[data-media-video]');
+            if (videoButton && section.contains(videoButton)) {
+                event.preventDefault();
+                this.openVideoModal({
+                    key: videoButton.getAttribute('data-video-key'),
+                    videoUrl: videoButton.getAttribute('data-video-url'),
+                    provider: videoButton.getAttribute('data-video-provider'),
+                    name: videoButton.getAttribute('data-video-name')
+                }, videoButton);
+                return;
+            }
+            const frame = event.target.closest('.md-media-frame');
+            if (frame && section.contains(frame)) {
+                event.preventDefault();
+                const index = Number.parseInt(frame.getAttribute('data-frame-index') || '0', 10);
+                this.showFrameModal(frame.getAttribute('data-frame-url'), Number.isFinite(index) ? index : 0);
+            }
+        });
+
+        section.addEventListener('keydown', (event) => {
+            const tab = event.target.closest?.('[role="tab"][data-media-tab]');
+            if (!tab) return;
+            const tabs = Array.from(section.querySelectorAll('[role="tab"][data-media-tab]'));
+            const index = tabs.indexOf(tab);
+            const nextIndex = {
+                ArrowRight: (index + 1) % tabs.length,
+                ArrowLeft: (index - 1 + tabs.length) % tabs.length,
+                Home: 0,
+                End: tabs.length - 1
+            }[event.key];
+            if (nextIndex === undefined) return;
+            event.preventDefault();
+            this.selectMediaTab(section, tabs[nextIndex].dataset.mediaTab, true);
+        });
+
+        // Image errors do not bubble: listen in the capture phase.
+        section.addEventListener('error', (event) => {
+            if (event.target?.classList?.contains('md-media-img')) this.handleMediaImageFailure(event.target);
+        }, true);
+        // YouTube answers a size it lacks, or a removed video, with a 120px grey picture.
+        const isYouTubeStub = img => /^https:\/\/i\.ytimg\.com\//.test(img.currentSrc || img.src)
+            && img.naturalWidth > 0 && img.naturalWidth <= 120;
+        section.addEventListener('load', (event) => {
+            const img = event.target;
+            if (img?.classList?.contains('md-media-img') && isYouTubeStub(img)) this.handleMediaImageFailure(img);
+        }, true);
+        // Pictures that settled before this ran (from the cache) get the same checks.
+        section.querySelectorAll('img.md-media-img').forEach(img => {
+            if (!img.complete || !img.currentSrc) return;
+            if (img.naturalWidth === 0 || isYouTubeStub(img)) this.handleMediaImageFailure(img);
+        });
+    }
+
+    /** A TMDB original backdrop is shown in a tile at w780; other URLs stay as they are. */
+    getFramePreviewUrl(url) {
+        return typeof url === 'string'
+            ? url.replace(/^(https?:\/\/image\.tmdb\.org\/t\/p\/)original\//, '$1w780/')
+            : '';
     }
 
     translateVideoType(type) {
-        if (!type || typeof type !== 'string') return 'Видео';
+        if (!type || typeof type !== 'string') return this.mediaText('video', 'Видео');
         const map = {
-            'trailer': 'Трейлер',
-            'teaser': 'Тизер',
-            'clip': 'Клип',
-            'featurette': 'Фрагмент',
-            'behind the scenes': 'О съемках',
-            'bloopers': 'Неудачные дубли'
+            'trailer': ['trailer', 'Трейлер'],
+            'teaser': ['teaser', 'Тизер'],
+            'clip': ['clip', 'Клип'],
+            'featurette': ['featurette', 'Фрагмент'],
+            'behind the scenes': ['behind_the_scenes', 'О съёмках'],
+            'bloopers': ['bloopers', 'Неудачные дубли']
         };
-        return map[type.trim().toLowerCase()] || type;
+        const known = map[type.trim().toLowerCase()];
+        return known ? this.mediaText(`type.${known[0]}`, known[1]) : type;
     }
 
     /**
@@ -701,61 +1068,6 @@ class MovieDetailsCreditsAndVideosMethods {
         this.loadTrailerFallback(movie.kinopoiskId, isSeries, pageContext);
     }
 
-    renderVideosSection(videos, excludeKey = null) {
-        if (!Array.isArray(videos) || videos.length === 0) return '';
-        const rankedVideos = this.rankVideos(videos);
-        const youtubeVideos = rankedVideos.filter(v => v && (v.provider || v.site || '').toLowerCase() === 'youtube' && v.key && String(v.key).trim().length > 0);
-        if (youtubeVideos.length === 0) return '';
-        
-        // Deduplicate by key and filter out excludeKey if provided
-        const seenKeys = new Set();
-        const uniqueVideos = [];
-        const normalizedExclude = excludeKey ? String(excludeKey).trim() : null;
-
-        for (const v of youtubeVideos) {
-            const key = String(v.key).trim();
-            if (normalizedExclude && key === normalizedExclude) continue;
-            if (!seenKeys.has(key)) {
-                seenKeys.add(key);
-                uniqueVideos.push(v);
-            }
-        }
-
-        const displayVideos = uniqueVideos.slice(0, 6);
-        if (displayVideos.length === 0) return '';
-
-        return `
-            <div class="movie-videos-section">
-                <h4>Трейлеры и видео</h4>
-                <div class="movie-videos-grid">
-                    ${displayVideos.map(video => `
-                        <div class="movie-video-card" data-video-key="${this.escapeHtml(video.key)}" data-video-name="${this.escapeHtml(video.name || 'Видео')}">
-                            <div class="movie-video-thumb-container">
-                                <img src="https://i.ytimg.com/vi/${encodeURIComponent(video.key)}/hqdefault.jpg" 
-                                     alt="${this.escapeHtml(video.name || 'Видео')}" 
-                                     class="movie-video-thumb" 
-                                     loading="lazy" 
-                                     decoding="async" 
-                                     data-fallback="youtube-thumb" 
-                                     data-key="${encodeURIComponent(video.key)}">
-                                <div class="movie-video-play-badge" aria-hidden="true">
-                                    <svg data-icon="PLAY" aria-hidden="true" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3.9C5 2.9 5.9 2.3 6.7 2.9L16.2 8.9C17 9.5 17 10.5 16.2 11.1L6.7 17.1C5.9 17.7 5 17.1 5 16.1Z"/></svg>
-                                </div>
-                                <div class="movie-video-badges">
-                                    ${video.official ? '<span class="movie-video-badge badge-official">Официальный</span>' : ''}
-                                    <span class="movie-video-badge badge-type">${this.escapeHtml(this.translateVideoType(video.type))}</span>
-                                </div>
-                            </div>
-                            <div class="movie-video-info">
-                                <span class="movie-video-title" title="${this.escapeHtml(video.name || '')}">${this.escapeHtml(video.name || '')}</span>
-                            </div>
-                        </div>
-                    `).join('')}
-                </div>
-            </div>
-        `;
-    }
-
     /**
      * Brings the Actors tab in line with the complete movie when the cached first
      * paint listed other actors. A record kept before every season's cast and
@@ -846,57 +1158,36 @@ class MovieDetailsCreditsAndVideosMethods {
     }
 
     /**
-     * Opens the clicked movie frame in the shared ImageLightbox gallery.
-     * @param {string} frameUrl - URL of the clicked frame (used only for safety check)
-     * @param {number} frameIndex - Index in displayFrames to start from
+     * Opens a still in the shared ImageLightbox, which walks every still of the film.
+     * @param {string} frameUrl - URL of the clicked still (only checked to be present)
+     * @param {number} frameIndex - its index in displayFrames
      */
     showFrameModal(frameUrl, frameIndex) {
         const movie = this.selectedMovie;
-        if (!movie) return;
+        if (!movie || !frameUrl) return;
 
-        const frames = movie.displayFrames || movie.frames || [];
-        if (frames.length === 0) return;
-
-        const urls = frames.map(f =>
-            typeof f === 'string' ? f : (f.url || f.previewUrl || '')
-        ).filter(Boolean);
-
-        if (urls.length === 0) return;
+        // Originals of the section on screen, in tile order; the clicked tile is found by
+        // its own URL, so a list built from another object can never open another still.
+        const rendered = Array.isArray(this.mediaFrameUrls) && this.mediaFrameUrls.length > 0
+            ? this.mediaFrameUrls
+            : this.getMovieFrames(movie).map(frame => frame.url);
+        let urls = rendered.filter(Boolean);
+        let start = urls.indexOf(frameUrl);
+        if (start === -1) {
+            urls = [frameUrl, ...urls.filter(url => url !== frameUrl)];
+            start = 0;
+        }
 
         if (window.ImageLightbox) {
-            window.ImageLightbox.show(urls, Math.max(0, frameIndex));
+            window.ImageLightbox.show(urls, start);
         }
     }
 
+    /** Wires the «Видео и кадры» section once: tabs, videos, stills and image fallbacks. */
     bindMovieFrameInteractions() {
-        const container = this.elements.movieDetailsContainer;
-        if (!container || typeof container.querySelectorAll !== 'function') return;
-
-        container.querySelectorAll('.movie-frame').forEach((frame) => {
-            if (frame.dataset.frameInteractionBound === 'true') return;
-
-            frame.dataset.frameInteractionBound = 'true';
-            frame.setAttribute('role', 'button');
-            frame.setAttribute('tabindex', '0');
-            frame.setAttribute('aria-label', 'Открыть кадр фильма');
-
-            const openFrame = () => {
-                const url = frame.getAttribute('data-frame-url');
-                const index = Number.parseInt(frame.getAttribute('data-frame-index') || '0', 10);
-                if (url) this.showFrameModal(url, Number.isFinite(index) ? index : 0);
-            };
-
-            frame.addEventListener('click', (event) => {
-                event.preventDefault();
-                openFrame();
-            });
-            frame.addEventListener('keydown', (event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    openFrame();
-                }
-            });
-        });
+        const container = this.elements?.movieDetailsContainer;
+        if (!container || typeof container.querySelector !== 'function') return;
+        this.bindMediaSection(container.querySelector('#movieMediaSection'));
     }
 
     async loadTrailerFallback(movieId, isSeries = false, pageContext = this.capturePageContext()) {
@@ -920,52 +1211,20 @@ class MovieDetailsCreditsAndVideosMethods {
         }
     }
 
+    /**
+     * The main trailer goes first in «Видео и кадры». A structured trailer is usually there
+     * already; the parser's one arrives later and patches the section, or creates it.
+     * @param {Object} trailer
+     * @param {string} [source]
+     */
     renderTrailerBlock(trailer, source = 'TMDB_STRUCTURED') {
         if (!trailer) return;
-        const actionContainer = this.elements.movieDetailsContainer?.querySelector('.movie-actions-container');
-        if (!actionContainer) return;
-        
-        // Check if already exists
-        if (this.elements.movieDetailsContainer?.querySelector('.trailer-block-container')) return;
-
-        const container = document.createElement('div');
-        container.className = 'trailer-block-container';
-        
-        // Resolve poster: trailer poster, high-res YouTube thumb, or movie poster
-        let posterUrl = trailer.posterUrl;
-        if (!posterUrl && trailer.key) {
-            posterUrl = `https://i.ytimg.com/vi/${encodeURIComponent(trailer.key)}/hqdefault.jpg`;
-        }
-        if (!posterUrl) {
-            posterUrl = this.selectedMovie?.posterUrl || '/src/shared/assets/icons/app/icon48.png';
-        }
-
-        const title = trailer.name || trailer.title || 'Трейлер';
-        const duration = trailer.duration || '';
-        const keyAttr = trailer.key ? `data-fallback="youtube-thumb" data-key="${encodeURIComponent(trailer.key)}"` : '';
-        const videoKeyAttr = trailer.key ? `data-video-key="${this.escapeHtml(trailer.key)}"` : '';
-        const videoUrlAttr = trailer.videoUrl ? `data-video-url="${this.escapeHtml(trailer.videoUrl)}"` : '';
-        const providerAttr = trailer.provider ? `data-video-provider="${this.escapeHtml(trailer.provider)}"` : '';
-
-        container.innerHTML = `
-            <div class="trailer-block" role="button" tabindex="0" data-source="${this.escapeHtml(source)}" ${videoKeyAttr} ${videoUrlAttr} ${providerAttr} data-video-name="${this.escapeHtml(title)}">
-                <div class="trailer-poster-wrapper">
-                    <img src="${this.escapeHtml(posterUrl)}" alt="${this.escapeHtml(title)}" class="trailer-poster" loading="lazy" decoding="async" ${keyAttr}>
-                    <div class="trailer-play-icon" aria-hidden="true">
-                        <svg data-icon="PLAY" aria-hidden="true" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3.9C5 2.9 5.9 2.3 6.7 2.9L16.2 8.9C17 9.5 17 10.5 16.2 11.1L6.7 17.1C5.9 17.7 5 17.1 5 16.1Z"/></svg>
-                    </div>
-                    ${duration ? `<span class="trailer-duration">${this.escapeHtml(duration)}</span>` : ''}
-                </div>
-                <div class="trailer-info">
-                    <span class="trailer-title">${this.escapeHtml(title)}</span>
-                </div>
-            </div>
-        `;
-        
-        // Insert AFTER the action container (Rate/Watch buttons)
-        actionContainer.parentNode.insertBefore(container, actionContainer.nextSibling);
-        const snapshot = this.getRenderEnrichmentSnapshot();
+        const snapshot = this.getRenderEnrichmentSnapshot?.();
         if (snapshot) snapshot.trailer = { trailer, source };
+        const movie = this.selectedMovie;
+        if (!movie) return;
+        this.mediaLateTrailer = { movieId: movie.kinopoiskId ?? null, trailer, source };
+        this.mountMediaSection(movie);
     }
 
     openVideoModal(video, trigger = document.activeElement) {

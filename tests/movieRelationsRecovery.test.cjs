@@ -142,12 +142,14 @@ async function main() {
     const { manager, dom } = createHarness();
     dom.window.document.body.innerHTML = '<div class="movie-detail-description"><div id="userRatingsSection">Reviews</div></div>';
     manager.selectedMovie = warm;
-    manager.patchRelatedRelations(warm);
-    assert.equal(dom.window.document.querySelectorAll('.sequel-card').length, 2);
+    manager.patchHistorySection(warm);
+    const relationCards = dom.window.document.querySelectorAll('.md-history-card[data-source="relation"]');
+    assert.equal(relationCards.length, 2, 'both relations reach the history');
+    assert(dom.window.document.querySelector('.md-history-card[aria-current="true"]'), 'the history marks the current title');
     assert.equal(dom.window.document.querySelectorAll('[href*="movieId=999"]').length, 0, 'similar titles remain outside relations');
     assert(dom.window.document.querySelector('[href="movie-details.html?movieId=565035"]'));
-    manager.patchRelatedRelations(warm);
-    assert.equal(dom.window.document.querySelectorAll('.sequels-section').length, 1);
+    manager.patchHistorySection(warm);
+    assert.equal(dom.window.document.querySelectorAll('#movieHistorySection').length, 1);
     delete global.chrome;
     delete global.localStorage;
 

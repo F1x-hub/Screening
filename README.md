@@ -481,6 +481,18 @@ keeps npm-compatible three-component semver metadata.
 
 ### Features
 
+- Movie Details lower part redesigned: one «Видео и кадры» block (`media-block.css`) replaces
+  the trailer card by the hero buttons, the videos grid and the frames row — tabs «Трейлеры» /
+  «Кадры», the main trailer large with the other videos beside it, a frames mosaic with «+N все
+  кадры», and a lightbox over every frame; franchise and Kinopoisk relations merge into one
+  «… — вся история» row by year with «Сейчас», «Скоро» and «Смотрел · N» badges and a
+  «Вы посмотрели X из Y вышедших» line; «Похожие» shows the Kinopoisk rating and the user's own
+  mark («Ваша N», «В планах») with a remembered «Скрыть просмотренные» switch; skeletons match
+  their cards, failed sections keep a «Повторить» line and sparse ones collapse smoothly; the
+  order is description → media → history → «Похожие» → reviews. The block now gathers more:
+  TMDB videos in Russian, English and without a language (before, most films got one Russian
+  trailer), Kinopoisk's own YouTube trailers, up to 60 Kinopoisk stills instead of 10 and TMDB
+  backdrops without lettering; cached movies are rebuilt once to pick these up.
 - Android TV (`android-tv/`) sources parity with extension v1.6.0: added native direct-stream
   providers **KinoGo** (`kinogo.film` → Cinemar/Vibix 1080p adaptive HLS for films and series with
   multi-dub and subtitles), **Veoveo** by Kinopoisk ID (`player.shortener2.link` native 1080p
@@ -518,6 +530,25 @@ keeps npm-compatible three-component semver metadata.
 - Random Marathon wheel no longer spoils the rolled movie in the background while spinning: live
   Firestore snapshot updates are deferred while `rollAnimRunning` is active and flushed once the
   wheel modal closes, and the spinning backdrop deepens to keep focus on the wheel.
+- Movie Details lower sections: frame tiles load Kinopoisk's `previewUrl` (TMDB `/original/`
+  backdrops at `w780`) while the lightbox still opens the originals, so frames no longer download
+  multi-megabyte images for small tiles; the related rows share one `md-rail` layout (one card
+  width, gap, section heading and hover lift, prev/next buttons on every scrollable row, room so
+  the hover lift and focus ring are no longer clipped), the duplicate dead frames CSS is gone, and
+  posters and thumbnails fade in over a neutral background instead of popping in. Deferred
+  «Похожие» posters start loading earlier and, like every `MovieCard` poster, no longer show the
+  stretched app icon before the real image. Clicking a still opens that still: the lightbox
+  used to read an older list and could open the TMDB backdrop with its poster art instead.
+  The «Трейлеры» and «Кадры» tabs now take the same height, so switching them no longer moves
+  the page; the stills mosaic grows to the trailers' height. The trailers tab lists every
+  video instead of the first five: the column beside the main trailer is headed «Все видео N»
+  and scrolls within the trailer's height (before, a tab counting 20 showed 6 with no way to
+  reach the rest).
+- Image lightbox (shared by Movie Details, Random and Admin): every picture now sits in one
+  16:9 stage of a fixed size over a blurred copy of itself instead of resizing per picture.
+  A click on the stage's left or right half pages back or forward and never closes, so quick
+  clicks in one spot no longer close the viewer when the next picture is smaller; only the
+  dimmed area outside the stage, the close button and Esc close it.
 
 - Profile statistics («Киномарафоны») now falls back to the cached movie poster and Kinopoisk poster by ID (with `<img>` error failover) when a marathon item has no saved `poster`, and `functions/randomMarathon.js` now accepts `*.svc.cdn.yandex.net/get-kinopoisk-image/` poster URLs in step with `PosterUrl`.
 - In-player credits rating prompt (`.player-rating-prompt` in windowed mode and `.player-rating-inline` in fullscreen) now gives immediate visual feedback when submitting a score: highlights the chosen rating, shows a spinner on the clicked button and next to «Сохраняем…», locks duplicate clicks, keeps the prompt open until the save settles, and reports save failures back to the fullscreen overlay.

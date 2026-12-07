@@ -35,6 +35,8 @@ const migrationGuardFiles = {
     cursors: 'src/shared/styles/cursors.css',
     reportWidget: 'src/shared/styles/report-widget.css',
     movieDetails: 'src/pages/movie-details/movie-details.css',
+    // «Видео и кадры» on Movie Details (CreditsAndVideos.js): monochrome, colour only from pictures.
+    movieDetailsMedia: 'src/pages/movie-details/media-block.css',
     // The shared rating dialog (RatingDialog.js); its rules moved here from movie-details.css.
     ratingDialog: 'src/shared/styles/rating-dialog.css',
     personDetails: 'src/pages/person-details/person-details.css',
@@ -198,6 +200,8 @@ const migrationGuards = {
     reportWidget: ['#ff4757', '#ff6b81', '#22d3ee'],
     movieDetails: ['#6366f1', '#4f46e5', '#818cf8', '#3b82f6', '#60a5fa', '#c084fc', '#a5b4fc', '#86efac', '#9333ea', '#a855f7', '#93c5fd', '#6ee7b7', '#2aabee'],
     personDetails: ['#6366f1'],
+    // The old trailer cards' red play hover and green «Официальный» badge.
+    movieDetailsMedia: ['#e50914', '#10b981'],
 };
 
 for (const [name, colors] of Object.entries(migrationGuards)) {
@@ -218,6 +222,9 @@ const retiredIndigoRgba = /rgba\(\s*(?:99\s*,\s*102\s*,\s*241|79\s*,\s*70\s*,\s*
 for (const file of [migrationGuardFiles.player, migrationGuardFiles.movieDetails]) {
     assert.doesNotMatch(read(file), retiredIndigoRgba, `${file} regressed with the retired indigo palette`);
 }
+
+assert.doesNotMatch(read(migrationGuardFiles.movieDetailsMedia), /rgba\(\s*(?:229\s*,\s*9\s*,\s*20|16\s*,\s*185\s*,\s*129)/i,
+    'media-block.css stays monochrome');
 
 const movieDetails = read(migrationGuardFiles.movieDetails);
 const settingsStyles = read('src/pages/settings/settings.css');

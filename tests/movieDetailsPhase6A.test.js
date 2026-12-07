@@ -154,7 +154,7 @@ function managerFor(movieId) {
     assert(!source.includes('if (this.franchiseLoadedForMovieId === movieId) return;'), 'old franchise loaded marker must not block rerender');
     console.log('  ✅ same-movie related sections reuse ready data instead of hanging skeletons');
 
-    assert(source.includes("rootMargin: '0px 96px'"), 'deferred recommendation posters must preload only one narrow card-width ahead');
+    assert(source.includes("rootMargin: '0px 240px'"), 'deferred recommendation posters must preload about one and a half cards ahead');
     assert(!source.includes("rootMargin: '0px 320px'"), 'deferred recommendation posters must not activate the whole short carousel on first paint');
     console.log('  ✅ deferred recommendation posters stay outside the initial decode burst');
 

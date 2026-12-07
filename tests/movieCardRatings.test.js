@@ -77,10 +77,51 @@ try {
         deferPoster: true
     });
     assert(deferredPosterCard.innerHTML.includes('data-deferred-poster-url="https://avatars.mds.yandex.net/get-kinopoisk-image/abc/600x900"'));
-    assert(deferredPosterCard.innerHTML.includes('src="/src/shared/assets/icons/app/icon48.png"'));
+    // The deferred poster waits on a transparent placeholder over the muted
+    // container, never the stretched app icon, and never an empty src.
+    assert(deferredPosterCard.innerHTML.includes(`src="${MovieCard.DEFERRED_POSTER_PLACEHOLDER}"`));
+    assert.match(MovieCard.DEFERRED_POSTER_PLACEHOLDER, /^data:image\/gif;base64,/);
+    assert.doesNotMatch(deferredPosterCard.innerHTML, /icon48\.png/);
+    assert.doesNotMatch(deferredPosterCard.innerHTML, /src=""/);
     assert.match(deferredPosterCard.innerHTML, /loading="lazy" decoding="async"/);
 } finally {
     MovieCard.escapeHtml = originalEscapeHtml;
+}
+
+// A poster already decoded from the memory cache is shown at once; one still
+// loading keeps the pending fade-in state.
+{
+    const cachedPoster = { complete: true, naturalWidth: 300, dataset: { motionImage: 'pending' } };
+    const loadingPoster = { complete: false, naturalWidth: 0, dataset: { motionImage: 'pending' } };
+    const originalCreateElement = document.createElement;
+    document.createElement = () => {
+        const element = new MockElement();
+        element.querySelectorAll = selector => (selector.includes('.mc-poster') ? [cachedPoster, loadingPoster] : []);
+        return element;
+    };
+    try {
+        createSearchCard({ kinopoiskId: 202, name: 'Cached poster', posterUrl: 'https://example.com/p.jpg' });
+    } finally {
+        document.createElement = originalCreateElement;
+    }
+    assert.equal(cachedPoster.dataset.motionImage, 'ready');
+    assert.equal(loadingPoster.dataset.motionImage, 'pending');
+}
+
+// Every MovieCard variant keeps the opacity fade: zoom rules set only the
+// --mc-poster-zoom-transition variable, and the reveal rule outranks page rules.
+{
+    const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/shared/styles/movie-card.css'), 'utf8');
+    const revealRule = css.match(/\.movie-card-component \.mc-poster\.motion-image\[data-motion-image\]\s*\{([^}]*)\}/);
+    assert(revealRule, 'movie-card.css keeps the poster reveal rule');
+    assert.match(revealRule[1], /transition:\s*opacity var\(--motion-duration-base\) var\(--motion-ease-out\), var\(--mc-poster-zoom-transition\)/);
+    for (const selector of ['.anime-style .mc-poster', '.mc-variant-search .mc-poster']) {
+        const start = css.indexOf(`\n${selector} {`);
+        assert(start >= 0, `${selector} rule exists`);
+        const body = css.slice(css.indexOf('{', start) + 1, css.indexOf('}', start));
+        assert.match(body, /--mc-poster-zoom-transition:/, `${selector} sets only the zoom timing`);
+        assert.doesNotMatch(body, /(^|[\s;])transition:/, `${selector} must not reset the poster fade`);
+    }
 }
 
 const unavailableOverlay = { innerHTML: '', dataset: {} };

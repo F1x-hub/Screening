@@ -1539,6 +1539,8 @@ class TMDBService {
         if (!options.includeAllImageLanguages) {
             params.set('include_image_language', 'ru,en,null');
         }
+        // Without this TMDB returns only videos in `language`: one Russian trailer for most films.
+        params.set('include_video_language', TMDBService.videoLanguages(language));
         const response = await this._fetchWithRotation(
             `${this.baseUrl}/tv/${encodeURIComponent(tmdbId)}?${params}`,
             { method: 'GET' }
@@ -1740,6 +1742,8 @@ class TMDBService {
         if (!options.includeAllImageLanguages) {
             params.set('include_image_language', 'ru,en,null');
         }
+        // Without this TMDB returns only videos in `language`: one Russian trailer for most films.
+        params.set('include_video_language', TMDBService.videoLanguages(language));
         const response = await this._fetchWithRotation(
             `${this.baseUrl}/movie/${encodeURIComponent(tmdbId)}?${params}`,
             { method: 'GET' }
@@ -1844,6 +1848,7 @@ class TMDBService {
                 backdropUrl: this.buildImageUrl(movie.belongs_to_collection.backdrop_path, 'w1280')
             } : null,
             videos: this.normalizeVideos(movie.videos),
+            stills: this.normalizeStills(movie.images),
             credits: {
                 cast: (Array.isArray(movie.credits?.cast) ? movie.credits.cast : []).slice(0, TMDBService.MAX_CAST).map(p => ({
                     id: p.id,
@@ -2091,6 +2096,7 @@ class TMDBService {
                 : [],
             collection: null,
             videos: this.normalizeVideos(tv.videos),
+            stills: this.normalizeStills(tv.images),
             credits: {
                 cast: this.normalizeTvCast(tv),
                 crew: (Array.isArray(tv.credits?.crew) ? tv.credits.crew : []).slice(0, 30).map(p => ({
@@ -2143,6 +2149,36 @@ class TMDBService {
             photoUrl: this.buildImageUrl(p.profile_path, 'w185'),
             order: typeof p.order === 'number' ? p.order : null
         }));
+    }
+
+    /**
+     * `include_video_language` for a request in `language`: its own videos, the English
+     * ones (most official trailers) and those with no language.
+     * @param {string} language - e.g. 'ru-RU'
+     * @returns {string}
+     */
+    static videoLanguages(language) {
+        const own = String(language || '').split('-')[0].toLowerCase();
+        return [...new Set([own, 'en', 'null'].filter(Boolean))].join(',');
+    }
+
+    /**
+     * Backdrops without lettering are the film's stills; those with a language carry the
+     * title or poster art and are left out. Best rated first, at most 40.
+     * @param {Object} images - Raw TMDB `images` object
+     * @returns {Array<{url: string, previewUrl: string, source: string}>}
+     */
+    normalizeStills(images = {}) {
+        const backdrops = Array.isArray(images?.backdrops) ? images.backdrops : [];
+        return backdrops
+            .filter(image => image?.file_path && !image.iso_639_1)
+            .sort((a, b) => (Number(b.vote_average) || 0) - (Number(a.vote_average) || 0))
+            .slice(0, 40)
+            .map(image => ({
+                url: this.buildImageUrl(image.file_path, 'original'),
+                previewUrl: this.buildImageUrl(image.file_path, 'w780'),
+                source: 'tmdb'
+            }));
     }
 
     /**

@@ -66,6 +66,11 @@ class MovieCard {
     static ACTIVE_STATUS_BACKGROUND = '#c0c0c0';
     static ACTIVE_STATUS_COLOR = '#000';
 
+    // A deferred poster holds this transparent 1×1 GIF until its owner swaps in
+    // data-deferred-poster-url: the container's muted background shows meanwhile,
+    // with no request and no error event (an empty src would fire one).
+    static DEFERRED_POSTER_PLACEHOLDER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
     /** A status item or, for `favorite`, the heart item. */
     static menuItem(key) {
         return key === 'favorite' ? MovieCard.FAVORITE_MENU_ITEM : MovieCard.STATUS_MENU_ITEMS[key];
@@ -187,11 +192,20 @@ class MovieCard {
         imdbUnavailable = false,
         upcoming = null,
         kpForming = false,
-        kpVotes = 0
+        kpVotes = 0,
+        kpOnly = false
     } = {}) {
         const kp = this.normalizeRating(kpRating);
         const imdb = this.normalizeRating(imdbRating);
         const user = this.normalizeRating(userRating);
+        // A compact rail («Похожие» on Movie Details): the Kinopoisk score alone, and
+        // nothing when there is none; the personal mark is drawn by setPersonalMark().
+        if (kpOnly) {
+            return kp > 0 ? `
+                <span class="mc-badge mc-badge-kp" title="Оценка Кинопоиска">
+                    <span class="mc-badge-source">КП</span><span>${this.formatProviderRating(kp)}</span>
+                </span>` : '';
+        }
         // A title not out yet has no ratings to wait for: one «Скоро» badge stands in
         // for the two empty provider badges.
         if (upcoming && kp <= 0 && imdb <= 0 && !kpForming && !(showSkeleton || kpPending || imdbPending)) {
@@ -325,10 +339,37 @@ class MovieCard {
         else delete card.dataset.userRating;
         const overlay = card.querySelector?.('.mc-badges-overlay');
         if (!overlay) return false;
+        // A compact rail shows the score as its personal mark, not as a badge.
+        if (card.dataset.ratingBadges === 'kp') return true;
         const current = overlay.querySelector('.mc-badge-user');
         if (current && user > 0 && current.textContent.trim().endsWith(String(this.formatRating(user)))) return true;
         current?.remove();
         if (user > 0) overlay.insertAdjacentHTML('beforeend', this.renderUserRatingBadge(user));
+        return true;
+    }
+
+    /**
+     * The viewer's own mark on the poster's lower left corner («Ваша 8», «В планах»).
+     * The card stays as drawn otherwise; an empty label removes the mark.
+     * @param {HTMLElement} card
+     * @param {string} label
+     * @returns {boolean} whether the card has a poster to carry it
+     */
+    static setPersonalMark(card, label) {
+        const poster = card?.querySelector?.('.mc-poster-container');
+        if (!poster) return false;
+        const text = typeof label === 'string' ? label.trim() : '';
+        let mark = poster.querySelector('.mc-personal-mark');
+        if (!text) {
+            mark?.remove();
+            return true;
+        }
+        if (!mark) {
+            mark = document.createElement('span');
+            mark.className = 'mc-personal-mark';
+            poster.appendChild(mark);
+        }
+        if (mark.textContent !== text) mark.textContent = text;
         return true;
     }
 
@@ -363,7 +404,8 @@ class MovieCard {
             showUnavailable,
             upcoming: this.upcomingReleaseForCard(card),
             kpForming: ratings.kpState === 'forming',
-            kpVotes: Number(ratings.votes?.kp ?? ratings.kpVotes) || 0
+            kpVotes: Number(ratings.votes?.kp ?? ratings.kpVotes) || 0,
+            kpOnly: card.dataset.ratingBadges === 'kp'
         });
         overlay.dataset.ratingsLoaded = 'true';
         return true;
@@ -400,8 +442,13 @@ class MovieCard {
             movieCollections = [],     // New: List of collection IDs this movie is in
             showRatingSkeleton = false,
             lazyPoster = false,
-            deferPoster = false
+            deferPoster = false,
+            // 'kp': the Kinopoisk badge alone (a compact rail); 'all' is the default set.
+            ratingBadges = 'all',
+            // The viewer's own mark on the poster («Ваша 8», «В планах»); search variant only.
+            personalMark = ''
         } = options;
+        const kpOnlyBadges = ratingBadges === 'kp';
 
         const isSearchVariant = variant === 'search';
 
@@ -424,7 +471,7 @@ class MovieCard {
         const fallbackPosterUrl = '/src/shared/assets/icons/app/icon48.png';
         const sourcePosterUrl = movie.posterUrl || '';
         const isPosterDeferred = deferPoster && Boolean(sourcePosterUrl);
-        const posterUrl = isPosterDeferred ? fallbackPosterUrl : (sourcePosterUrl || fallbackPosterUrl);
+        const posterUrl = isPosterDeferred ? this.DEFERRED_POSTER_PLACEHOLDER : (sourcePosterUrl || fallbackPosterUrl);
         const posterLoadingAttributes = lazyPoster ? ' loading="lazy" decoding="async"' : '';
         const posterDeferredAttributes = isPosterDeferred
             ? ` data-deferred-poster-url="${this.escapeHtml(sourcePosterUrl)}"`
@@ -518,6 +565,7 @@ class MovieCard {
         if (movie.mediaType || movie.type) card.dataset.mediaType = String(movie.mediaType || movie.type);
         if (data.id) card.dataset.ratingId = data.id;
         if (hasReview) card.dataset.hasReview = 'true';
+        if (kpOnlyBadges) card.dataset.ratingBadges = 'kp';
 
         const detailsUrl = canonicalMovieId 
             ? chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?movieId=${canonicalMovieId}`)
@@ -534,7 +582,8 @@ class MovieCard {
                          class="mc-poster"${posterLoadingAttributes}${posterDeferredAttributes}>
                     <div class="mc-poster-overlay"></div>
                     
-                    <div class="mc-badges-overlay" aria-label="${this.escapeHtml(this.t('ratings_label', 'Рейтинги'))}">${this.renderCompactRatingBadges({ kpRating: kinopoiskRating, imdbRating, userRating: displayedUserRating, showSkeleton: showRatingSkeleton, upcoming: this.upcomingReleaseForCard(card) })}</div>
+                    <div class="mc-badges-overlay" aria-label="${this.escapeHtml(this.t('ratings_label', 'Рейтинги'))}">${this.renderCompactRatingBadges({ kpRating: kinopoiskRating, imdbRating, userRating: displayedUserRating, showSkeleton: showRatingSkeleton, upcoming: this.upcomingReleaseForCard(card), kpOnly: kpOnlyBadges })}</div>
+                    ${personalMark ? `<span class="mc-personal-mark">${this.escapeHtml(personalMark)}</span>` : ''}
                 </a>
                 
                 ${showThreeDotMenu ? `
@@ -852,6 +901,11 @@ class MovieCard {
         // CSP blocks inline onerror handlers, so image fallbacks are bound here
         this.bindImageFallbacks(card);
         if (typeof Utils !== 'undefined') Utils.bindImageReveal?.(card, '.mc-poster, .mc-user-avatar, .mc-rater-avatar');
+        // A poster already in the memory cache is shown at once instead of
+        // fading in from transparent on every re-render.
+        card.querySelectorAll('.mc-poster[data-motion-image="pending"]').forEach(img => {
+            if (img.complete && img.naturalWidth) img.dataset.motionImage = 'ready';
+        });
 
         return card;
     }

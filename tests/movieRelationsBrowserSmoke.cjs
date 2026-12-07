@@ -21,13 +21,13 @@ async function main() {
                     { id: 7267380, name: 'Аватар: Семь убежищ', year: 2026, poster: { url: poster } }
                 ] };
                 owner.selectedMovie = movie;
-                owner.patchRelatedRelations(movie);
-                owner.patchRelatedRelations(movie);
+                owner.patchHistorySection(movie);
+                owner.patchHistorySection(movie);
             });
-            assert.equal(await page.locator('.sequels-section').count(), 1);
-            assert.equal(await page.locator('.sequel-card').count(), 2);
-            assert.equal(await page.locator('.sequel-card').first().getAttribute('href'), 'movie-details.html?movieId=565035');
-            await page.locator('.sequel-card').first().focus();
+            assert.equal(await page.locator('.md-history-section').count(), 1);
+            assert.equal(await page.locator('.md-history-card').count(), 3, 'two relations and the current title');
+            assert.equal(await page.locator('a.md-history-card').first().getAttribute('href'), 'movie-details.html?movieId=565035');
+            await page.locator('a.md-history-card').first().focus();
             assert.equal(await page.evaluate(() => document.activeElement.tagName), 'A');
             await page.screenshot({ path: `artifacts/movie-relations/${theme}-${width}.png` });
             await page.close();

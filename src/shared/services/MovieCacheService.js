@@ -345,7 +345,7 @@ class MovieCacheService {
     static SLIM_MOVIE_DROPPED_FIELDS = [
         'credits', 'tmdbCredits', 'facts', 'frames', 'similarMovies', 'sequelsAndPrequels',
         'description', 'shortDescription', 'slogan', 'productionCompanies', 'distributors',
-        'fees', 'budget', 'premiere', 'audience', 'videos', 'networks', 'watchability', '_meta'
+        'fees', 'budget', 'premiere', 'audience', 'videos', 'stills', 'trailers', 'networks', 'watchability', '_meta'
     ];
 
     static slimMovie(movie) {

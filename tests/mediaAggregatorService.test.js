@@ -741,6 +741,36 @@ console.log('\n--- 6. Testing MediaAggregatorService async getMovieDetails flow 
     await oldCastAggregator.getMovieDetails(24683);
     assert.strictEqual(oldCastTmdbRequests, 1, 'A newer cast schema stays warm');
 
+    // 6.6b A movie cached before the media schema (all-language videos, TMDB stills,
+    // Kinopoisk trailers) is rebuilt once and then carries both lists.
+    cachedMovies[24683]._meta.providers.tmdb.castSchemaVersion = MediaAggregatorService.CAST_SCHEMA_VERSION;
+    delete cachedMovies[24683]._meta.providers.tmdb.mediaSchemaVersion;
+    const mediaKp = { ...oldCastKp, trailers: [{ provider: 'YouTube', key: 'kpTrailer01', name: 'Трейлер', type: 'Trailer', language: 'ru' }] };
+    let mediaTmdbRequests = 0;
+    const mediaAggregator = new MediaAggregatorService({
+        kinopoiskService: { async getMovieById() { return mediaKp; } },
+        tmdbService: {
+            isConfigured() { return true; },
+            async getMovieDetails(tmdbId) {
+                mediaTmdbRequests++;
+                return {
+                    tmdbId, name: 'Old Cast Series', type: 'tv', logoUrl: '', collection: null,
+                    credits: { cast: latestSeasonCast, crew: [] },
+                    stills: [{ url: 'https://image.tmdb.org/t/p/original/still.jpg', previewUrl: 'https://image.tmdb.org/t/p/w780/still.jpg', source: 'tmdb' }]
+                };
+            }
+        },
+        idMappingService: null,
+        movieCacheService: mockCacheService
+    });
+    const rebuiltMedia = await mediaAggregator.getMovieDetails(24683);
+    assert.strictEqual(mediaTmdbRequests, 1, 'A movie cached before the media schema is aggregated again once');
+    assert.strictEqual(rebuiltMedia.stills[0].url, 'https://image.tmdb.org/t/p/original/still.jpg');
+    assert.strictEqual(rebuiltMedia.trailers[0].key, 'kpTrailer01');
+    assert.strictEqual(rebuiltMedia._meta.providers.tmdb.mediaSchemaVersion, MediaAggregatorService.MEDIA_SCHEMA_VERSION);
+    await mediaAggregator.getMovieDetails(24683);
+    assert.strictEqual(mediaTmdbRequests, 1, 'The rebuilt media stays warm');
+
     // 6.7 Pre-collection-schema hybrid cache refreshes once, then retains franchise metadata.
     const staleCollectionKp = {
         id: 258328,

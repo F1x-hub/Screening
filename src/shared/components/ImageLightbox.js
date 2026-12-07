@@ -1,5 +1,11 @@
 /**
  * Shared component for displaying an enlarged image or gallery in a modal overlay (lightbox).
+ *
+ * Every picture sits in one stage of a fixed size, whatever its own proportions: the
+ * picture is contained in it over a blurred copy of itself. A click on the stage's left
+ * or right half goes back or forward and never closes, so quick clicks in one spot keep
+ * paging even when the next picture is smaller. Only the dimmed area outside the stage,
+ * the close button and Esc close the lightbox.
  */
 class ImageLightbox {
     static images = [];
@@ -48,9 +54,15 @@ class ImageLightbox {
             overlay.id = 'shared-image-lightbox-overlay';
             overlay.className = 'image-lightbox-overlay';
             
+            const stage = document.createElement('div');
+            stage.id = 'shared-image-lightbox-stage';
+            stage.className = 'image-lightbox-stage';
+
             const img = document.createElement('img');
             img.id = 'shared-image-lightbox-image';
             img.className = 'image-lightbox-image';
+            img.alt = '';
+            stage.appendChild(img);
 
             const counter = document.createElement('div');
             counter.id = 'shared-image-lightbox-counter';
@@ -73,7 +85,7 @@ class ImageLightbox {
             nextBtn.innerHTML = '<svg data-icon="CHEVRON_RIGHT" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 5L12.5 10L7.5 15"/></svg>';
             nextBtn.setAttribute('title', 'Следующее фото (→)');
             
-            overlay.appendChild(img);
+            overlay.appendChild(stage);
             overlay.appendChild(counter);
             overlay.appendChild(closeBtn);
             overlay.appendChild(prevBtn);
@@ -103,28 +115,24 @@ class ImageLightbox {
                 ImageLightbox.next();
             });
 
-            // Directional cursor and tooltip feedback on mouse movement over image
-            img.addEventListener('mousemove', (e) => {
+            // Directional cursor and tooltip over the stage's halves
+            stage.addEventListener('mousemove', (e) => {
                 if (ImageLightbox.images.length <= 1) {
-                    img.style.cursor = 'var(--cursor-default, default)';
-                    img.removeAttribute('title');
+                    stage.style.cursor = 'var(--cursor-default, default)';
+                    stage.removeAttribute('title');
                     return;
                 }
-                const rect = img.getBoundingClientRect();
-                const clickX = e.clientX - rect.left;
-                const isRight = clickX > (rect.width / 2);
-                img.style.cursor = isRight ? 'e-resize' : 'w-resize';
-                img.setAttribute('title', isRight ? 'Следующее фото (→)' : 'Предыдущее фото (←)');
+                const isRight = ImageLightbox.isRightHalf(stage, e.clientX);
+                stage.style.cursor = isRight ? 'e-resize' : 'w-resize';
+                stage.setAttribute('title', isRight ? 'Следующее фото (→)' : 'Предыдущее фото (←)');
             });
 
-            // Click left/right half of image to navigate
-            img.addEventListener('click', (e) => {
+            // A click on the stage's left/right half pages; the stage never closes the
+            // lightbox, so the area under the pointer is the same from photo to photo.
+            stage.addEventListener('click', (e) => {
                 e.stopPropagation();
                 if (ImageLightbox.images.length <= 1) return;
-
-                const rect = img.getBoundingClientRect();
-                const clickX = e.clientX - rect.left;
-                if (clickX > rect.width / 2) {
+                if (ImageLightbox.isRightHalf(stage, e.clientX)) {
                     ImageLightbox.next();
                 } else {
                     ImageLightbox.prev();
@@ -155,7 +163,7 @@ class ImageLightbox {
                 }
             }, { passive: true });
             
-            // Close when clicking outside the image
+            // Close when clicking the dimmed area outside the stage
             overlay.addEventListener('click', (e) => {
                 if (e.target === overlay) {
                     closeLightbox();
@@ -183,6 +191,19 @@ class ImageLightbox {
         overlay.classList.add('visible');
     }
 
+    static isRightHalf(stage, clientX) {
+        const rect = stage.getBoundingClientRect();
+        return clientX - rect.left > rect.width / 2;
+    }
+
+    /** The stage's blurred backdrop follows the picture shown in it. */
+    static setAmbient(src) {
+        const stage = document.getElementById('shared-image-lightbox-stage');
+        if (!stage) return;
+        if (src) stage.style.setProperty('--image-lightbox-ambient', `url(${JSON.stringify(String(src))})`);
+        else stage.style.removeProperty('--image-lightbox-ambient');
+    }
+
     static clearImageMotion() {
         this.imageAnimation?.cancel();
         this.imageAnimation = null;
@@ -208,24 +229,20 @@ class ImageLightbox {
                     if (settled) return;
                     settled = true;
                     if (generation !== this.imageGeneration || !img.isConnected) return;
-                    const overlay = img.parentElement;
-                    if (!overlay.classList.contains('visible')) return;
+                    const overlay = img.closest('.image-lightbox-overlay');
+                    if (!overlay?.classList.contains('visible')) return;
                     // Keep the old pixels while the new image decodes. The copy is
-                    // purely visual and cannot retain navigation or focus.
+                    // purely visual and cannot retain navigation or focus; it fills
+                    // the same stage, so it lines up with the new picture.
                     const old = img.cloneNode(false);
                     old.removeAttribute('id');
                     old.className = 'image-lightbox-crossfade';
                     old.setAttribute('aria-hidden', 'true');
-                    const rect = img.getBoundingClientRect();
-                    Object.assign(old.style, {
-                        position: 'fixed', left: `${rect.left}px`, top: `${rect.top}px`,
-                        width: `${rect.width}px`, height: `${rect.height}px`,
-                        pointerEvents: 'none', objectFit: 'contain'
-                    });
                     img.src = nextSrc;
+                    this.setAmbient(nextSrc);
                     if (typeof img.animate !== 'function'
                         || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-                    overlay.appendChild(old);
+                    img.parentElement.appendChild(old);
                     this.previousImage = old;
                     const styles = getComputedStyle(img);
                     const options = {
@@ -255,6 +272,7 @@ class ImageLightbox {
                 }
             } else {
                 img.src = nextSrc;
+                this.setAmbient(nextSrc);
             }
         }
 

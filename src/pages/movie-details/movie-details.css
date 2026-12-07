@@ -1365,62 +1365,6 @@
     margin: 0 0 32px 0;
 }
 
-/* Movie Frames Section */
-.movie-frames-section {
-    margin-top: 32px;
-}
-
-.movie-frames-section h4 {
-    font-family: var(--font-family);
-    font-size: var(--font-size-base);
-    font-weight: 700;
-    color: var(--theme-text-primary);
-    margin: 0 0 16px 0;
-    padding-bottom: 0;
-    border-bottom: none;
-    display: block;
-}
-
-.movie-frames-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 16px;
-    margin-top: 16px;
-}
-
-.movie-frame {
-    position: relative;
-    border-radius: var(--radius-md);
-    overflow: hidden;
-    background: rgba(255, 255, 255, 0.02);
-    border: 1px solid var(--theme-border);
-    transition: var(--transition);
-    cursor: zoom-in;
-}
-
-.light-theme .movie-frame {
-    background: rgba(9, 9, 11, 0.01);
-}
-
-.movie-frame:hover {
-    transform: translateY(-2px);
-    box-shadow: var(--elevation-2);
-    border-color: var(--theme-border-hover);
-}
-
-.movie-frame-image {
-    width: 100%;
-    height: 140px;
-    object-fit: cover;
-    display: block;
-    transition: transform var(--motion-duration-base) var(--motion-ease-out);
-    background: transparent;
-}
-
-.movie-frame:hover .movie-frame-image {
-    transform: scale(1.03);
-}
-
 /* User Ratings Section */
 .user-ratings-section {
     margin-top: 32px;
@@ -1885,171 +1829,490 @@
     background: rgba(9, 9, 11, 0.06);
 }
 
-/* Sequels Section */
-.sequels-section {
-    margin-top: 32px;
+/* ==========================================================================
+   Related rails: the history («<Франшиза> — вся история») and «Похожие»; the
+   «Видео и кадры» block (media-block.css) reuses the section, image and
+   placeholder parts. One system: section spacing, heading, gap, snap, hover
+   lift, shadow and focus ring. Poster cards share one width. The rail's padding
+   is room for the hover lift and the focus ring, so overflow never clips a
+   raised card; the negative margin keeps the cards aligned with the text column.
+   ========================================================================== */
+.movie-detail-description {
+    --md-section-gap: 32px;
+    --md-rail-gap: 14px;
+    --md-rail-poster-width: 150px;
+    --md-rail-lift: 3px;
+    --md-rail-zoom: 1.03;
+    --md-rail-room: 8px;
 }
 
-.sequels-section h3 {
+@media (max-width: 768px) {
+    .movie-detail-description {
+        --md-rail-poster-width: 135px;
+    }
+}
+
+.md-rail-section {
+    position: relative;
+    margin: var(--md-section-gap) 0 0;
+}
+
+.md-rail-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 32px;
+    margin-bottom: 12px;
+}
+
+.movie-detail-description .md-section-title {
     font-family: var(--font-family);
     font-size: var(--font-size-base);
     font-weight: 700;
+    line-height: 1.4;
+    letter-spacing: -0.01em;
     color: var(--theme-text-primary);
-    margin: 0 0 16px 0;
-    padding-bottom: 0;
-    border-bottom: none;
-    display: block;
+    margin: 0;
 }
 
-.sequels-container,
-.movie-frames-grid,
-.movie-frames-container {
+.md-rail-nav {
     display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.md-rail-nav[hidden] {
+    display: none;
+}
+
+.md-rail {
+    display: flex;
+    align-items: stretch;
+    gap: var(--md-rail-gap);
     overflow-x: auto;
     overflow-y: hidden;
-    gap: 12px;
-    padding-bottom: 10px;
+    padding: var(--md-rail-room) var(--md-rail-room) 16px;
+    margin: calc(-1 * var(--md-rail-room)) calc(-1 * var(--md-rail-room)) 0;
+    scroll-padding-inline: var(--md-rail-room);
+    scroll-snap-type: x mandatory;
     scroll-behavior: smooth;
+    overscroll-behavior-x: contain;
 }
 
-.sequel-card {
-    flex: 0 0 130px;
+.md-rail:focus-visible {
+    outline: 2px solid var(--theme-text-primary);
+    outline-offset: -2px;
+    border-radius: var(--radius-md);
+}
+
+.md-rail > * {
+    flex: 0 0 var(--md-rail-poster-width);
+    width: var(--md-rail-poster-width);
+    min-width: 0;
+    scroll-snap-align: start;
+}
+
+/* A status row (a failed load and its retry) spans the rail instead of a card slot. */
+.md-rail > [role="status"] {
+    flex: 1 0 100%;
+    width: auto;
+}
+
+.md-rail-status {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 14px 18px;
+    border: 1px solid var(--theme-border);
+    border-radius: var(--radius-lg);
+    background: var(--ui-color-surface-card);
+}
+
+.md-rail-status-text {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--font-size-sm);
+    line-height: 1.45;
+    color: var(--ui-color-content-muted);
+}
+
+.md-rail-status-btn {
+    flex-shrink: 0;
+}
+
+/* «Всё похожее вы уже посмотрели»: one line in place of a near-empty rail. */
+.md-rail-empty {
+    margin: 0;
+    padding: 4px 0 8px;
+    font-size: var(--font-size-sm);
+    line-height: 1.45;
+    color: var(--ui-color-content-muted);
+}
+
+.md-rail-empty[hidden],
+.md-rail[hidden] {
+    display: none;
+}
+
+.md-rail-card {
+    position: relative;
     display: flex;
     flex-direction: column;
-    text-decoration: none;
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    background: var(--ui-color-surface-card);
+    border: 1px solid var(--theme-border);
     color: inherit;
-    transition: var(--transition);
-    border-radius: var(--radius-md);
-    overflow: hidden;
-    background: rgba(255, 255, 255, 0.02);
-    border: 1px solid var(--theme-border);
-    -webkit-user-drag: none;
-    user-drag: none;
-    user-select: none;
-    -webkit-user-select: none;
-    cursor: var(--cursor-pointer, pointer);
-}
-
-.sequel-card--inert {
+    text-decoration: none;
     cursor: var(--cursor-default, default);
-}
-
-.sequel-card img,
-.sequel-poster,
-.sequels-container img,
-.movie-frames-grid img {
+    transition: transform var(--motion-duration-base) var(--motion-ease-out),
+        border-color var(--motion-duration-base) var(--motion-ease-out),
+        box-shadow var(--motion-duration-base) var(--motion-ease-out);
     -webkit-user-drag: none;
-    user-drag: none;
     user-select: none;
-    -webkit-user-select: none;
 }
 
-/* Movie Frames Section */
-.movie-frames-section {
-    margin-top: 24px;
-}
-
-.movie-frames-section h4 {
-    font-family: var(--font-family);
-    font-size: var(--font-size-base);
-    font-weight: 700;
-    color: var(--theme-text-primary);
-    margin: 0 0 14px 0;
-}
-
-.movie-frame {
-    flex: 0 0 220px;
-    height: 130px;
-    border-radius: var(--radius-md);
-    overflow: hidden;
-    background: rgba(255, 255, 255, 0.02);
-    border: 1px solid var(--theme-border);
+.md-rail-card[href] {
     cursor: var(--cursor-pointer, pointer);
-    transition: transform var(--transition-fast), box-shadow var(--transition-fast), border-color var(--transition-fast);
+}
+
+/* The surface under every image is the loading state: the picture fades in
+   over it after load (Utils.bindImageReveal), and a missing poster shows the
+   film icon on the same surface. */
+.md-rail-thumb {
     position: relative;
+    width: 100%;
+    aspect-ratio: 2 / 3;
+    overflow: hidden;
+    background: var(--ui-color-surface-muted);
 }
 
-.light-theme .movie-frame {
-    background: rgba(9, 9, 11, 0.01);
-}
-
-.movie-frame:hover {
-    transform: translateY(-3px) scale(1.02);
-    box-shadow: var(--elevation-2);
-    border-color: var(--theme-border-hover);
-}
-
-.movie-frame-image {
+.md-rail-img {
+    display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
-    display: block;
+    transition: transform var(--motion-duration-slow) var(--motion-ease-out);
     -webkit-user-drag: none;
-    user-drag: none;
     user-select: none;
-    -webkit-user-select: none;
 }
 
-.light-theme .sequel-card {
-    background: rgba(9, 9, 11, 0.01);
+.md-rail-placeholder {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--ui-color-surface-muted);
+    color: var(--theme-text-muted);
 }
 
-.sequel-card[href]:hover {
-    transform: translateY(-3px);
-    box-shadow: var(--elevation-2);
-    border-color: var(--theme-border-hover);
+.md-rail-placeholder svg {
+    width: 24px;
+    height: 24px;
 }
 
-.sequel-poster-container {
-    width: 100%;
-    aspect-ratio: 2/3;
-    background: rgba(255, 255, 255, 0.02);
-    position: relative;
+.md-rail-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 10px 10px;
+}
+
+.md-rail-meta {
+    font-family: var(--font-data);
+    font-size: var(--font-size-2xs);
+    font-weight: 500;
+    line-height: 1.4;
+    min-height: 1.4em;
+    color: var(--theme-text-muted);
+}
+
+/* Two lines are always reserved, so cards and skeletons share one height. */
+.md-rail-title {
+    font-family: var(--font-family);
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    line-height: 1.3;
+    min-height: 2.6em;
+    color: var(--theme-text-primary);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
     overflow: hidden;
 }
 
-.sequel-poster {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    transition: transform var(--motion-duration-base) var(--motion-ease-out);
+/* One hover for every card on these rails, MovieCard in «Похожие» included
+   (its own -6px lift would be clipped by the rail). */
+.md-history-card[href]:hover,
+.movie-recommendations-carousel .movie-card-component:hover {
+    border-color: var(--theme-border-hover);
+    box-shadow: var(--elevation-2);
 }
 
-.sequel-card[href]:hover .sequel-poster {
-    transform: scale(1.03);
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .md-history-card[href]:hover,
+    .movie-recommendations-carousel .movie-card-component:hover {
+        transform: translateY(calc(-1 * var(--md-rail-lift)));
+    }
+
+    .md-history-card[href]:hover .md-rail-img,
+    .movie-recommendations-carousel .movie-card-component:hover .mc-poster {
+        transform: scale(var(--md-rail-zoom));
+    }
 }
 
-.sequel-card[href]:focus-visible {
+@media (prefers-reduced-motion: reduce) {
+    .movie-recommendations-carousel .movie-card-component:hover,
+    .movie-recommendations-carousel .movie-card-component:hover .mc-poster {
+        transform: none;
+    }
+}
+
+.md-history-card[href]:focus-visible,
+.movie-recommendations-carousel .movie-card-component:focus-visible {
     outline: 2px solid var(--theme-text-primary);
     outline-offset: 3px;
 }
 
-.sequel-info {
-    padding: 8px;
+/* A section that has too little to show folds its height to zero instead of
+   vanishing in one frame (RelatedTitles.setRailSectionCollapsed); a late section
+   opens the same way. Reduced motion drops the animation. */
+.md-collapsible {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition: grid-template-rows var(--motion-duration-disclosure) var(--motion-ease-out),
+        margin-top var(--motion-duration-disclosure) var(--motion-ease-out),
+        opacity var(--motion-duration-disclosure) var(--motion-ease-out);
+}
+
+.md-collapsible > .md-collapsible-body {
+    min-width: 0;
+    min-height: 0;
+}
+
+.md-collapsible[data-collapsed="true"] {
+    grid-template-rows: 0fr;
+    margin-top: 0;
+    opacity: 0;
+}
+
+.md-collapsible[data-collapsed="true"] > .md-collapsible-body {
+    overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .md-collapsible {
+        transition: none;
+    }
+}
+
+/* Right side of a rail header: progress or a switch, then the arrows. */
+.md-rail-aside {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
+/* Skeletons repeat the real card: the same boxes, with calm bars in the text rows. */
+.md-skeleton {
+    background: linear-gradient(90deg, rgba(255, 255, 255, 0.04) 25%, rgba(255, 255, 255, 0.09) 50%, rgba(255, 255, 255, 0.04) 75%);
+    background-size: 200% 100%;
+    animation: mdSkeletonShimmer 1.6s infinite;
+}
+
+.light-theme .md-skeleton {
+    background-image: linear-gradient(90deg, rgba(9, 9, 11, 0.05) 25%, rgba(9, 9, 11, 0.1) 50%, rgba(9, 9, 11, 0.05) 75%);
+}
+
+.md-skeleton-bar {
+    display: block;
+    width: 80%;
+    height: 0.95em;
+    margin-top: 0.2em;
+    border-radius: var(--radius-sm);
+}
+
+.md-skeleton-bar--short {
+    width: 55%;
+}
+
+.md-skeleton-card {
+    border-color: var(--theme-border);
+}
+
+@keyframes mdSkeletonShimmer {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .md-skeleton {
+        animation: none;
+    }
+}
+
+/* «<Франшиза> — вся история» */
+.md-history-header {
+    align-items: flex-end;
+    flex-wrap: wrap;
+}
+
+.md-history-heading {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 4px;
+    min-width: 0;
 }
 
-.sequel-year {
-    font-family: var(--font-data);
-    font-size: var(--font-size-2xs);
-    color: var(--theme-text-muted);
+.md-section-label {
+    font-size: var(--font-size-sm);
     font-weight: 500;
+    line-height: 1.4;
+    color: var(--ui-color-content-subtle);
 }
 
-.sequel-title {
-    font-family: var(--font-family);
+.md-history-progress {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.md-history-progress[hidden] {
+    display: none;
+}
+
+.md-history-progress-text {
+    font-size: var(--font-size-sm);
+    color: var(--ui-color-content-muted);
+}
+
+.md-history-progress-track {
+    width: 120px;
+    height: 6px;
+    border-radius: var(--radius-pill);
+    background: var(--ui-color-surface-muted);
+    overflow: hidden;
+}
+
+.md-history-progress-fill {
+    display: block;
+    width: 0;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--ui-color-content);
+    transition: width var(--motion-duration-slow) var(--motion-ease-out);
+}
+
+.md-history-card.is-current {
+    border-color: color-mix(in srgb, var(--ui-color-content) 55%, transparent);
+}
+
+.md-history-card.is-inert {
+    opacity: 0.85;
+}
+
+/* Badges sit on the poster: a dark label readable over any picture, and the
+   current title inverted in the theme's own colours. */
+.md-history-badge {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    z-index: 2;
+    max-width: calc(100% - 16px);
+    padding: 3px 8px;
+    border-radius: var(--radius-sm);
     font-size: var(--font-size-2xs);
-    color: var(--theme-text-primary);
     font-weight: 600;
+    line-height: 1.3;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    line-height: 1.4;
+    background: rgba(9, 9, 11, 0.72);
+    color: #f4f4f5;
 }
 
-/* Similar Movies Section */
+.md-history-badge--current {
+    background: var(--ui-color-content);
+    color: var(--ui-color-page);
+}
+
+/* «Похожие»: «Скрыть просмотренные». A square knob on a square track. */
+.md-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 12px;
+    border: 1px solid var(--theme-border);
+    border-radius: var(--radius-md);
+    background: var(--ui-color-surface-card);
+    color: var(--ui-color-content);
+    font: inherit;
+    font-size: var(--font-size-xs);
+    font-weight: 500;
+    cursor: var(--cursor-pointer, pointer);
+    transition: border-color var(--motion-duration-base) var(--motion-ease-out),
+        background-color var(--motion-duration-base) var(--motion-ease-out);
+}
+
+.md-switch[hidden] {
+    display: none;
+}
+
+.md-switch:hover {
+    border-color: var(--theme-border-hover);
+}
+
+.md-switch:focus-visible {
+    outline: 2px solid var(--theme-text-primary);
+    outline-offset: 2px;
+}
+
+.md-switch-track {
+    position: relative;
+    display: block;
+    flex-shrink: 0;
+    width: 30px;
+    height: 18px;
+    border-radius: var(--radius-sm);
+    background: var(--ui-color-surface-muted);
+    box-shadow: inset 0 0 0 1px var(--theme-border);
+    transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.md-switch-knob {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 14px;
+    height: 14px;
+    border-radius: var(--radius-sm);
+    background: var(--ui-color-content-muted);
+    transition: transform var(--motion-duration-fast) var(--motion-ease-out),
+        background-color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.md-switch[aria-checked="true"] .md-switch-track {
+    background: var(--ui-color-content);
+    box-shadow: none;
+}
+
+.md-switch[aria-checked="true"] .md-switch-knob {
+    transform: translateX(12px);
+    background: var(--ui-color-page);
+}
+
+/* The thin line between the related rails and the reviews. */
+.md-section-divider {
+    margin: var(--md-section-gap) 0 0;
+    border: 0;
+    border-top: 1px solid var(--theme-border);
+}
+
 
 /* Soundtrack / Spotify Player */
 .soundtrack-container {
@@ -2077,127 +2340,6 @@
     height: 380px;
     border: none;
     background-color: transparent;
-}
-
-/* Trailer Block */
-.trailer-block-container {
-    margin-top: 14px;
-    width: 250px;
-}
-
-.trailer-block {
-    display: flex;
-    flex-direction: column;
-    width: 250px;
-    cursor: var(--cursor-pointer, pointer);
-    transition: var(--transition);
-    border-radius: var(--radius-md);
-}
-
-.trailer-block:hover {
-    transform: translateY(-2px);
-}
-
-.trailer-poster-wrapper {
-    position: relative;
-    width: 100%;
-    aspect-ratio: 16/9;
-    border-radius: var(--radius-md);
-    overflow: hidden;
-    background-color: #09090b;
-    border: 1px solid var(--theme-border);
-    transition: border-color var(--motion-duration-base) var(--motion-ease-out),
-        box-shadow var(--motion-duration-base) var(--motion-ease-out);
-}
-
-.trailer-block:hover .trailer-poster-wrapper {
-    border-color: var(--theme-border-hover);
-    box-shadow: var(--elevation-2);
-}
-
-.trailer-poster {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    opacity: 0.85;
-    transition: opacity var(--motion-duration-base) var(--motion-ease-out),
-        transform var(--motion-duration-base) var(--motion-ease-out);
-}
-
-.trailer-block:hover .trailer-poster {
-    opacity: 1;
-    transform: scale(1.03);
-}
-
-.trailer-play-icon {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 38px;
-    height: 38px;
-    background: rgba(0, 0, 0, 0.65);
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    border-radius: var(--radius-md);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #fff;
-    pointer-events: none;
-    transition: var(--transition);
-}
-
-.trailer-block:hover .trailer-play-icon {
-    background: #e50914;
-    border-color: #e50914;
-    transform: translate(-50%, -50%) scale(1.1);
-    box-shadow: 0 0 14px rgba(229, 9, 20, 0.5);
-}
-
-.trailer-play-icon svg {
-    width: 20px;
-    height: 20px;
-    margin-left: 2px;
-}
-
-.trailer-duration {
-    position: absolute;
-    bottom: 6px;
-    right: 6px;
-    background: rgba(0, 0, 0, 0.75);
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
-    color: #fff;
-    padding: 2px 6px;
-    border-radius: var(--radius-sm);
-    font-size: var(--font-size-2xs);
-    font-weight: 500;
-    pointer-events: none;
-    font-family: var(--font-data);
-}
-
-.trailer-info {
-    margin-top: 6px;
-}
-
-.trailer-title {
-    font-family: var(--font-family);
-    font-size: var(--font-size-xs);
-    font-weight: 500;
-    color: var(--theme-text-secondary);
-    line-height: 1.35;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-    transition: color var(--motion-duration-base) var(--motion-ease-out);
-}
-
-.trailer-block:hover .trailer-title {
-    color: var(--theme-text-primary);
 }
 
 /* Rating Modal Styles (Obsidian-Zinc Overlay) */
@@ -2687,432 +2829,6 @@
 .meta-item--critics .critic-votes {
     color: var(--theme-text-muted);
     font-size: var(--font-size-xs);
-}
-
-/* ==========================================================================
-   Franchise / Collection Section & Carousel (Interactive)
-   ========================================================================== */
-
-.movie-franchise-section {
-    margin-top: 28px;
-    margin-bottom: 32px;
-    position: relative;
-    width: 100%;
-    box-sizing: border-box;
-}
-
-.movie-franchise-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 14px;
-}
-
-.movie-franchise-title-group {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    flex-wrap: wrap;
-}
-
-.movie-franchise-label {
-    font-size: var(--font-size-sm);
-    font-weight: 500;
-    color: var(--theme-text-muted, #71717a);
-    line-height: 1.4;
-    user-select: none;
-}
-
-.movie-franchise-title {
-    font-size: var(--font-size-base);
-    font-weight: 700;
-    color: var(--theme-text-primary, #ffffff);
-    margin: 0;
-    line-height: 1.4;
-    letter-spacing: -0.01em;
-}
-
-.movie-franchise-count {
-    font-size: var(--font-size-sm);
-    font-weight: 500;
-    color: var(--theme-text-muted, #71717a);
-    line-height: 1.4;
-}
-
-.movie-franchise-nav {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.movie-franchise-carousel {
-    display: flex;
-    align-items: stretch;
-    overflow-x: auto;
-    overflow-y: hidden;
-    gap: 14px;
-    padding-bottom: 12px;
-    scroll-behavior: smooth;
-    scroll-snap-type: x mandatory;
-    -webkit-overflow-scrolling: touch;
-}
-
-.franchise-card {
-    flex: 0 0 145px;
-    width: 145px;
-    display: flex;
-    flex-direction: column;
-    text-decoration: none;
-    border-radius: var(--radius-md);
-    overflow: hidden;
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    transition: transform var(--motion-duration-base) var(--motion-ease-out), border-color var(--motion-duration-base) var(--motion-ease-out), box-shadow var(--motion-duration-base) var(--motion-ease-out);
-    cursor: var(--cursor-default, default);
-    scroll-snap-align: start;
-}
-
-.franchise-card[href] {
-    cursor: var(--cursor-pointer, pointer);
-}
-
-.franchise-card[href]:hover {
-    transform: translateY(-3px);
-    border-color: rgba(255, 255, 255, 0.22);
-    box-shadow: var(--elevation-2);
-}
-
-.franchise-card--current {
-    border-color: rgba(255, 255, 255, 0.25);
-    background: rgba(255, 255, 255, 0.06);
-    cursor: var(--cursor-default, default);
-}
-
-.franchise-card--current:hover {
-    transform: none;
-    border-color: rgba(255, 255, 255, 0.25);
-    box-shadow: none;
-}
-
-.franchise-card--inert {
-    opacity: 0.85;
-    cursor: var(--cursor-default, default);
-}
-
-.franchise-card--inert:hover {
-    transform: none;
-    border-color: rgba(255, 255, 255, 0.08);
-    box-shadow: none;
-}
-
-.franchise-poster-wrap {
-    position: relative;
-    width: 100%;
-    aspect-ratio: 2 / 3;
-    overflow: hidden;
-    background: rgba(0, 0, 0, 0.3);
-}
-
-.franchise-poster {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    display: block;
-    transition: transform var(--motion-duration-slow) var(--motion-ease-out);
-}
-
-.franchise-card[href]:hover .franchise-poster {
-    transform: scale(1.04);
-}
-
-.franchise-card--current:hover .franchise-poster,
-.franchise-card--inert:hover .franchise-poster {
-    transform: none;
-}
-
-.franchise-card[href]:focus-visible {
-    outline: 2px solid var(--theme-text-primary);
-    outline-offset: 3px;
-}
-
-.franchise-card-badge {
-    position: absolute;
-    top: 6px;
-    left: 6px;
-    font-size: var(--font-size-2xs);
-    font-weight: 600;
-    padding: 2px 6px;
-    border-radius: var(--radius-sm);
-    z-index: 2;
-    line-height: 1.3;
-}
-
-.franchise-card-badge--current {
-    background: #27272a;
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    color: #f4f4f5;
-    letter-spacing: 0.3px;
-}
-
-.franchise-card-badge--upcoming {
-    background: rgba(24, 24, 27, 0.85);
-    backdrop-filter: blur(4px);
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    color: #a1a1aa;
-}
-
-.franchise-info {
-    padding: 8px 10px 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-}
-
-.franchise-year {
-    font-size: var(--font-size-2xs);
-    font-weight: 500;
-    color: var(--theme-text-muted, #71717a);
-}
-
-.franchise-title {
-    font-size: var(--font-size-sm);
-    font-weight: 600;
-    color: var(--theme-text-primary, #ffffff);
-    line-height: 1.3;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-}
-
-/* Skeletons */
-.franchise-skeleton-card {
-    flex: 0 0 145px;
-    width: 145px;
-    height: 270px;
-    border-radius: var(--radius-md);
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba(255, 255, 255, 0.06);
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    padding: 8px;
-    gap: 8px;
-}
-
-.franchise-skeleton-poster {
-    width: 100%;
-    aspect-ratio: 2 / 3;
-    border-radius: var(--radius-sm);
-    background: linear-gradient(90deg, rgba(255, 255, 255, 0.04) 25%, rgba(255, 255, 255, 0.09) 50%, rgba(255, 255, 255, 0.04) 75%);
-    background-size: 200% 100%;
-    animation: franchiseShimmer 1.5s infinite;
-}
-
-.franchise-skeleton-title {
-    width: 85%;
-    height: 12px;
-    border-radius: var(--radius-sm);
-    background: linear-gradient(90deg, rgba(255, 255, 255, 0.04) 25%, rgba(255, 255, 255, 0.09) 50%, rgba(255, 255, 255, 0.04) 75%);
-    background-size: 200% 100%;
-    animation: franchiseShimmer 1.5s infinite;
-}
-
-.franchise-skeleton-meta {
-    width: 50%;
-    height: 10px;
-    border-radius: var(--radius-sm);
-    background: linear-gradient(90deg, rgba(255, 255, 255, 0.04) 25%, rgba(255, 255, 255, 0.09) 50%, rgba(255, 255, 255, 0.04) 75%);
-    background-size: 200% 100%;
-    animation: franchiseShimmer 1.5s infinite;
-}
-
-@keyframes franchiseShimmer {
-    0% { background-position: 200% 0; }
-    100% { background-position: -200% 0; }
-}
-
-/* White shimmer disappears on the light page; invert it like the rest of the chrome. */
-.light-theme .franchise-skeleton-poster,
-.light-theme .franchise-skeleton-title,
-.light-theme .franchise-skeleton-meta,
-.light-theme .movie-recommendations-skeleton-poster {
-    background-image: linear-gradient(90deg, rgba(9, 9, 11, 0.05) 25%, rgba(9, 9, 11, 0.1) 50%, rgba(9, 9, 11, 0.05) 75%);
-}
-
-.light-theme .movie-recommendations-skeleton-title {
-    background: rgba(9, 9, 11, 0.07);
-}
-
-.light-theme .movie-recommendations-skeleton-meta {
-    background: rgba(9, 9, 11, 0.05);
-}
-
-/* Light Theme */
-.light-theme .movie-franchise-label {
-    color: #71717a;
-}
-
-.light-theme .movie-franchise-count {
-    color: #71717a;
-}
-
-.light-theme .franchise-card {
-    background: #ffffff;
-    border-color: rgba(0, 0, 0, 0.08);
-}
-
-.light-theme .franchise-card[href]:hover {
-    border-color: rgba(0, 0, 0, 0.2);
-    box-shadow: var(--elevation-1);
-}
-
-.light-theme .franchise-card--current {
-    border-color: rgba(0, 0, 0, 0.28);
-    background: rgba(0, 0, 0, 0.03);
-}
-
-.light-theme .franchise-card-badge--current {
-    background: #e4e4e7;
-    border-color: rgba(0, 0, 0, 0.15);
-    color: #18181b;
-}
-
-.light-theme .franchise-card-badge--upcoming {
-    background: #f4f4f5;
-    border-color: rgba(0, 0, 0, 0.12);
-    color: #71717a;
-}
-
-/* Videos / Trailers Section */
-.movie-videos-section {
-    margin: 24px 0;
-}
-
-.movie-videos-section h4 {
-    font-size: var(--font-size-base);
-    font-weight: 600;
-    margin: 0 0 14px 0;
-    color: var(--theme-text-primary);
-}
-
-.movie-videos-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-    gap: 14px;
-}
-
-.movie-video-card {
-    background: var(--theme-bg-card, rgba(255, 255, 255, 0.02));
-    border: 1px solid var(--theme-border);
-    border-radius: var(--radius-md);
-    overflow: hidden;
-    cursor: var(--cursor-pointer, pointer);
-    transition: var(--transition);
-    display: flex;
-    flex-direction: column;
-}
-
-.movie-video-card:hover {
-    transform: translateY(-2px);
-    border-color: var(--theme-border-hover);
-    box-shadow: var(--elevation-2);
-}
-
-.movie-video-thumb-container {
-    position: relative;
-    width: 100%;
-    aspect-ratio: 16 / 9;
-    background: #09090b;
-    overflow: hidden;
-}
-
-.movie-video-thumb {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    transition: transform var(--motion-duration-slow) var(--ease-out);
-}
-
-.movie-video-card:hover .movie-video-thumb {
-    transform: scale(1.05);
-}
-
-.movie-video-play-badge {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 40px;
-    height: 40px;
-    border-radius: var(--radius-md);
-    background: rgba(0, 0, 0, 0.65);
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    color: #ffffff;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: var(--transition);
-}
-
-.movie-video-play-badge svg {
-    width: 20px;
-    height: 20px;
-    margin-left: 2px;
-}
-
-.movie-video-card:hover .movie-video-play-badge {
-    background: #e50914;
-    border-color: #e50914;
-    transform: translate(-50%, -50%) scale(1.1);
-    box-shadow: 0 0 16px rgba(229, 9, 20, 0.5);
-}
-
-.movie-video-badges {
-    position: absolute;
-    bottom: 8px;
-    left: 8px;
-    right: 8px;
-    display: flex;
-    gap: 6px;
-    flex-wrap: wrap;
-}
-
-.movie-video-badge {
-    font-size: var(--font-size-2xs);
-    font-weight: 600;
-    padding: 2px 6px;
-    border-radius: var(--radius-sm);
-    background: rgba(0, 0, 0, 0.75);
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
-    color: #ffffff;
-    border: 1px solid rgba(255, 255, 255, 0.15);
-}
-
-.movie-video-badge.badge-official {
-    background: rgba(16, 185, 129, 0.85);
-    border-color: rgba(16, 185, 129, 0.9);
-}
-
-.movie-video-info {
-    padding: 10px 12px;
-    flex: 1;
-    display: flex;
-    align-items: center;
-}
-
-.movie-video-title {
-    font-size: var(--font-size-sm);
-    font-weight: 500;
-    color: var(--theme-text-primary);
-    line-height: 1.35;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
 }
 
 /* Facts Tab */
@@ -5258,33 +4974,6 @@
     }
 }
 
-.movie-recommendations-section {
-    margin-top: 32px;
-    margin-bottom: 24px;
-    position: relative;
-}
-
-.movie-recommendations-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 16px;
-}
-
-.movie-recommendations-title {
-    font-size: var(--font-size-lg);
-    font-weight: 700;
-    color: var(--theme-text-primary, #ffffff);
-    margin: 0;
-    letter-spacing: -0.01em;
-}
-
-.movie-recommendations-nav {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
 .movie-carousel-btn {
     width: 32px;
     height: 32px;
@@ -5316,18 +5005,6 @@
     cursor: not-allowed;
 }
 
-.movie-recommendations-carousel {
-    display: flex;
-    align-items: stretch;
-    overflow-x: auto;
-    overflow-y: hidden;
-    gap: 14px;
-    padding-bottom: 12px;
-    scroll-behavior: smooth;
-    scroll-snap-type: x mandatory;
-    -webkit-overflow-scrolling: touch;
-}
-
 .light-theme .movie-carousel-btn {
     background: rgba(0, 0, 0, 0.04);
     border-color: rgba(0, 0, 0, 0.08);
@@ -5340,12 +5017,11 @@
     color: #18181b;
 }
 
-/* Card sizing inside recommendations carousel */
+/* MovieCard inside the recommendations rail: the shared poster width. */
 .movie-recommendations-carousel .movie-card-component {
-    flex: 0 0 155px;
-    width: 155px;
-    min-width: 155px;
-    scroll-snap-align: start;
+    flex: 0 0 var(--md-rail-poster-width);
+    width: var(--md-rail-poster-width);
+    min-width: 0;
     margin: 0;
     /* Recommendations can mount ten cards at once; avoid ten blur layers and
        entry animations competing with poster decoding during the first frame. */
@@ -5359,52 +5035,38 @@
     -webkit-backdrop-filter: none;
 }
 
-/* Skeleton Card */
-.movie-recommendations-skeleton-card {
-    flex: 0 0 155px;
-    width: 155px;
-    min-width: 155px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    scroll-snap-align: start;
+/* The rail shows only the Kinopoisk score, on the upper right; the card menu takes
+   that corner while the pointer or focus is on the card. */
+.movie-recommendations-carousel .mc-variant-search .mc-badges-overlay {
+    left: auto;
+    right: 8px;
+    transition: opacity var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.movie-recommendations-skeleton-poster {
-    width: 100%;
-    aspect-ratio: 2 / 3;
-    border-radius: var(--radius-md);
-    background: linear-gradient(90deg, rgba(255, 255, 255, 0.03) 25%, rgba(255, 255, 255, 0.08) 50%, rgba(255, 255, 255, 0.03) 75%);
-    background-size: 200% 100%;
-    animation: mc-shimmer 1.5s infinite;
-}
-
-.movie-recommendations-skeleton-title {
-    width: 80%;
-    height: 32px;
-    border-radius: var(--radius-sm);
-    background: rgba(255, 255, 255, 0.06);
-}
-
-.movie-recommendations-skeleton-meta {
-    width: 50%;
-    height: 11px;
-    border-radius: var(--radius-sm);
-    background: rgba(255, 255, 255, 0.04);
-}
-
-@keyframes mc-shimmer {
-    0% { background-position: 200% 0; }
-    100% { background-position: -200% 0; }
-}
-
-@media (max-width: 768px) {
-    .movie-recommendations-carousel .movie-card-component,
-    .movie-recommendations-skeleton-card {
-        flex: 0 0 135px;
-        width: 135px;
-        min-width: 135px;
+@media (hover: hover) {
+    .movie-recommendations-carousel .mc-variant-search .mc-menu-btn {
+        opacity: 0;
     }
+
+    .movie-recommendations-carousel .mc-variant-search:is(:hover, :focus-within) .mc-menu-btn {
+        opacity: 1;
+    }
+
+    .movie-recommendations-carousel .mc-variant-search:is(:hover, :focus-within) .mc-badges-overlay {
+        opacity: 0;
+    }
+}
+
+/* A skeleton is MovieCard's own frame, so the cards that replace it do not move. */
+.movie-recommendations-carousel .md-similar-skeleton,
+.movie-recommendations-carousel .md-similar-skeleton:hover {
+    transform: none;
+    box-shadow: none;
+    border-color: var(--theme-border);
+}
+
+.movie-recommendations-carousel .movie-card-component[hidden] {
+    display: none;
 }
 
 @media (max-width: 480px) {

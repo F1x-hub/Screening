@@ -1,6 +1,7 @@
 /**
- * Related titles on Movie Details: sequels and prequels, recommendations and the
- * franchise section, with their placeholders, lazy loading and late patches.
+ * Related titles on Movie Details: the history section («<Франшиза> — вся история»:
+ * the TMDB collection merged with Kinopoisk sequels and prequels) and «Похожие», with
+ * their placeholders, personal marks, lazy loading, late patches and folded states.
  *
  * Strangler step: methods moved verbatim from movie-details.js and installed onto
  * MovieDetailsManager.prototype by installMovieDetailsRelatedTitles(); they reach page state
@@ -9,7 +10,87 @@
 (function (global) {
 'use strict';
 
+const RAIL_FILM_ICON = '<svg data-icon="FILM" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3H15A3 3 0 0 1 18 6V14A3 3 0 0 1 15 17H5A3 3 0 0 1 2 14V6A3 3 0 0 1 5 3ZM7.5 5H12.5A0.5 0.5 0 0 1 13 5.5V8.5A0.5 0.5 0 0 1 12.5 9H7.5A0.5 0.5 0 0 1 7 8.5V5.5A0.5 0.5 0 0 1 7.5 5ZM7.5 11H12.5A0.5 0.5 0 0 1 13 11.5V14.5A0.5 0.5 0 0 1 12.5 15H7.5A0.5 0.5 0 0 1 7 14.5V11.5A0.5 0.5 0 0 1 7.5 11ZM4 5H5A0.5 0.5 0 0 1 5.5 5.5V6.5A0.5 0.5 0 0 1 5 7H4A0.5 0.5 0 0 1 3.5 6.5V5.5A0.5 0.5 0 0 1 4 5ZM4 9H5A0.5 0.5 0 0 1 5.5 9.5V10.5A0.5 0.5 0 0 1 5 11H4A0.5 0.5 0 0 1 3.5 10.5V9.5A0.5 0.5 0 0 1 4 9ZM4 13H5A0.5 0.5 0 0 1 5.5 13.5V14.5A0.5 0.5 0 0 1 5 15H4A0.5 0.5 0 0 1 3.5 14.5V13.5A0.5 0.5 0 0 1 4 13ZM15 5H16A0.5 0.5 0 0 1 16.5 5.5V6.5A0.5 0.5 0 0 1 16 7H15A0.5 0.5 0 0 1 14.5 6.5V5.5A0.5 0.5 0 0 1 15 5ZM15 9H16A0.5 0.5 0 0 1 16.5 9.5V10.5A0.5 0.5 0 0 1 16 11H15A0.5 0.5 0 0 1 14.5 10.5V9.5A0.5 0.5 0 0 1 15 9ZM15 13H16A0.5 0.5 0 0 1 16.5 13.5V14.5A0.5 0.5 0 0 1 16 15H15A0.5 0.5 0 0 1 14.5 14.5V13.5A0.5 0.5 0 0 1 15 13Z"/></svg>';
+// Images that fade in through Utils.bindImageReveal once loaded (one document observer).
+const RAIL_REVEAL_SELECTOR = '.md-rail-img';
+// Fewer titles than this fold their section away instead of showing a near-empty rail.
+const MIN_HISTORY_ITEMS = 2;
+const MIN_SIMILAR_CARDS = 4;
+// «Скрыть просмотренные» in «Похожие»: '1' while on.
+const HIDE_WATCHED_SIMILAR_KEY = 'movie_details_hide_watched_similar';
+
 class MovieDetailsRelatedTitlesMethods {
+    /**
+     * Prev/next buttons of a rail. They stay hidden until syncRailNavs() sees overflow.
+     * @param {string} railId - id of the scrolling element the buttons control
+     * @param {string} [navId]
+     */
+    renderRailNav(railId, navId = '') {
+        const idAttr = navId ? ` id="${navId}"` : '';
+        return `
+                    <div class="md-rail-nav"${idAttr} data-rail-nav="${railId}" hidden>
+                        <button type="button" class="movie-carousel-btn movie-carousel-btn--prev" data-action="scroll-rail" data-direction="prev" aria-controls="${railId}" aria-label="Предыдущие">
+                            <svg data-icon="CHEVRON_LEFT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12.5 5L7.5 10L12.5 15"/></svg>
+                        </button>
+                        <button type="button" class="movie-carousel-btn movie-carousel-btn--next" data-action="scroll-rail" data-direction="next" aria-controls="${railId}" aria-label="Следующие">
+                            <svg data-icon="CHEVRON_RIGHT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 5L12.5 10L7.5 15"/></svg>
+                        </button>
+                    </div>`;
+    }
+
+    /** Neutral poster stand-in: theme surface with the film icon in the middle. */
+    renderRailPosterPlaceholder() {
+        return `<div class="md-rail-placeholder" aria-hidden="true">${RAIL_FILM_ICON}</div>`;
+    }
+
+    /** Scrolls the rail a `scroll-rail` button controls by three quarters of its width. */
+    scrollRail(button) {
+        const rail = button ? document.getElementById(button.getAttribute('aria-controls') || '') : null;
+        if (!rail || typeof rail.scrollBy !== 'function') return;
+        const direction = button.dataset.direction === 'prev' ? -1 : 1;
+        const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        rail.scrollBy({ left: direction * rail.clientWidth * 0.75, behavior: reduceMotion ? 'auto' : 'smooth' });
+    }
+
+    /** Shows each rail's buttons only while the rail overflows. Reads first, then writes. */
+    syncRailNavs() {
+        if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
+        const navs = Array.from(document.querySelectorAll('[data-rail-nav]'));
+        const overflows = navs.map(nav => {
+            const rail = document.getElementById(nav.dataset.railNav);
+            return Boolean(rail && rail.scrollWidth > rail.clientWidth + 1);
+        });
+        navs.forEach((nav, index) => {
+            if (nav.hidden === overflows[index]) nav.hidden = !overflows[index];
+        });
+    }
+
+    /** Coalesces rail checks after renders and patches into one frame. */
+    scheduleRailNavSync() {
+        if (this.railNavSyncPending) return;
+        this.railNavSyncPending = true;
+        const run = () => {
+            this.railNavSyncPending = false;
+            this.syncRailNavs();
+        };
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+        else setTimeout(run, 0);
+    }
+
+    /**
+     * Once per page: rail images fade in after load (cached ones at once) and
+     * rail buttons follow the container's width.
+     */
+    setupRelatedRails(container) {
+        if (!container) return;
+        if (typeof Utils !== 'undefined') Utils.bindImageReveal?.(container, RAIL_REVEAL_SELECTOR);
+        if (!this.railResizeObserver && typeof ResizeObserver === 'function') {
+            this.railResizeObserver = new ResizeObserver(() => this.scheduleRailNavSync());
+            this.railResizeObserver.observe(container);
+        }
+        this.scheduleRailNavSync();
+    }
+
     getRelatedContentIdentity(item, { allowGenericKinopoiskId = false } = {}) {
         if (typeof FranchiseService !== 'undefined' && typeof FranchiseService.getStableIdentity === 'function') {
             return FranchiseService.getStableIdentity(item, { allowGenericKinopoiskId });
@@ -57,60 +138,537 @@ class MovieDetailsRelatedTitlesMethods {
         });
     }
 
-    renderSequelsAndPrequels(sequels, currentMovie = this.selectedMovie) {
-        const uniqueSequels = this.deduplicateRelatedContent(sequels, { allowGenericKinopoiskId: true })
-            .filter(item => !this.relatedContentItemsMatch(
-                item,
-                currentMovie,
-                { allowGenericKinopoiskId: true },
-                { allowGenericKinopoiskId: true }
-            ));
-        if (uniqueSequels.length === 0) return '';
-        
+
+    /** Short stable key of rendered relation cards (djb2). */
+    hashRelationsMarkup(markup) {
+        let hash = 5381;
+        for (let index = 0; index < markup.length; index++) {
+            hash = ((hash << 5) + hash + markup.charCodeAt(index)) | 0;
+        }
+        return (hash >>> 0).toString(36);
+    }
+
+    /** A localized string with `{name}` placeholders; the fallback covers a missing key. */
+    relatedText(key, fallback, params = null) {
+        let text = typeof i18n !== 'undefined' && typeof i18n?.get === 'function' ? i18n.get(key) : '';
+        if (!text || text === key || typeof text !== 'string') text = fallback;
+        if (params) text = text.replace(/\{(\w+)\}/g, (match, name) => (name in params ? String(params[name]) : match));
+        return text;
+    }
+
+    /** A score as people write it: 8, 7.5. */
+    formatPersonalScore(value) {
+        const score = Number(value);
+        if (!Number.isFinite(score) || score <= 0) return '';
+        return Number.isInteger(score) ? String(score) : score.toFixed(1);
+    }
+
+    // ------------------------------------------------------------------
+    // Collapsing sections and status rows (shared by history and «Похожие»)
+    // ------------------------------------------------------------------
+
+    /**
+     * Folds a section away (its height animates to zero) or opens it again. The
+     * section stays in the DOM, so a later patch can open it without a jump.
+     */
+    setRailSectionCollapsed(section, collapsed) {
+        if (!section) return;
+        const isCollapsed = section.dataset.collapsed === 'true';
+        if (collapsed !== isCollapsed) {
+            if (collapsed) section.dataset.collapsed = 'true';
+            else delete section.dataset.collapsed;
+            section.toggleAttribute?.('inert', collapsed);
+            if (collapsed) section.setAttribute('aria-hidden', 'true');
+            else section.removeAttribute('aria-hidden');
+        }
+        this.scheduleRailNavSync();
+    }
+
+    /** Opens a section inserted after the first paint from zero height, not in one frame. */
+    revealRailSection(section) {
+        if (!section) return;
+        this.setRailSectionCollapsed(section, true);
+        const open = () => this.setRailSectionCollapsed(section, false);
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => requestAnimationFrame(open));
+        else setTimeout(open, 0);
+    }
+
+    /** One line in place of a rail: what happened and, when it helps, a retry button. */
+    renderRailStatus(message, { action = '', label = '' } = {}) {
+        const button = action
+            ? `<button type="button" class="btn btn-secondary md-rail-status-btn" data-action="${action}">${this.escapeHtml(label)}</button>`
+            : '';
+        return `<div class="md-rail-status" role="status"><span class="md-rail-status-text">${this.escapeHtml(message)}</span>${button}</div>`;
+    }
+
+    /** Placeholder cards of the history rail: the real card's poster and two text rows. */
+    renderHistorySkeletons(count = 4) {
+        let html = '';
+        for (let index = 0; index < count; index++) {
+            html += `
+                <div class="md-skeleton-card md-rail-card" aria-hidden="true">
+                    <div class="md-rail-thumb md-skeleton"></div>
+                    <div class="md-rail-info">
+                        <span class="md-rail-meta"><span class="md-skeleton md-skeleton-bar md-skeleton-bar--short"></span></span>
+                        <span class="md-rail-title"><span class="md-skeleton md-skeleton-bar"></span></span>
+                    </div>
+                </div>`;
+        }
+        return html;
+    }
+
+    // ------------------------------------------------------------------
+    // Personal marks: bookmarks and own scores, one batch per section
+    // ------------------------------------------------------------------
+
+    getRelatedFirebaseManager() {
+        if (typeof firebaseManager !== 'undefined' && firebaseManager) return firebaseManager;
+        return typeof window !== 'undefined' && window.firebaseManager ? window.firebaseManager : null;
+    }
+
+    /**
+     * The signed-in viewer's bookmarks and scores for these Kinopoisk IDs, read in one
+     * batch each. Null when nobody is signed in. A failed read leaves its part empty:
+     * a mark is drawn only from data that was actually read.
+     * @param {Array<number|string>} ids
+     * @returns {Promise<{bookmarks: Object, marks: Map<string, {rating: number, status: string, watched: boolean, plan: boolean}>}|null>}
+     */
+    async readPersonalMarks(ids) {
+        const fbMgr = this.getRelatedFirebaseManager();
+        const user = this.currentUser || fbMgr?.auth?.currentUser || null;
+        if (!user?.uid) return null;
+        const movieIds = [...new Set((ids || []).map(Number).filter(id => Number.isInteger(id) && id > 0))];
+        const result = { bookmarks: {}, marks: new Map() };
+        if (movieIds.length === 0) return result;
+
+        const favoriteService = fbMgr?.getFavoriteService?.() || null;
+        const ratingService = fbMgr?.getRatingService?.() || null;
+        const [bookmarksRead, ratingsRead] = await Promise.allSettled([
+            typeof favoriteService?.getBookmarksBatch === 'function' ? favoriteService.getBookmarksBatch(user.uid, movieIds) : {},
+            typeof ratingService?.getUserRatingsForMovies === 'function' ? ratingService.getUserRatingsForMovies(user.uid, movieIds) : new Map()
+        ]);
+        if (bookmarksRead.status === 'rejected') console.warn('[MovieDetails] Bookmarks batch for related titles failed:', bookmarksRead.reason);
+        if (ratingsRead.status === 'rejected') console.warn('[MovieDetails] Ratings batch for related titles failed:', ratingsRead.reason);
+        const bookmarks = bookmarksRead.status === 'fulfilled' && bookmarksRead.value ? bookmarksRead.value : {};
+        const ratings = ratingsRead.status === 'fulfilled' && ratingsRead.value instanceof Map ? ratingsRead.value : new Map();
+        result.bookmarks = bookmarks;
+
+        movieIds.forEach(id => {
+            const bookmark = bookmarks[id] || bookmarks[String(id)] || null;
+            // The legacy «favorite» status is «watched» with a heart.
+            const status = bookmark?.status === 'favorite' ? 'watched' : (bookmark?.status || '');
+            const rating = Number(ratings.get(String(id))?.rating) || 0;
+            if (!status && rating <= 0) return;
+            result.marks.set(String(id), {
+                rating: rating > 0 ? rating : 0,
+                status,
+                watched: status === 'watched' || rating > 0,
+                plan: status === 'plan_to_watch'
+            });
+        });
+        return result;
+    }
+
+    // ------------------------------------------------------------------
+    // «<Франшиза> — вся история»: the TMDB collection and Kinopoisk relations
+    // ------------------------------------------------------------------
+
+    /** The collection's display name, or null when the movie has none. */
+    getHistoryCollection(movie) {
+        const collectionId = Number(movie?.collection?.tmdbId) || null;
+        const rawName = typeof movie?.collection?.name === 'string' ? movie.collection.name.trim() : '';
+        if (!collectionId || !rawName) return null;
+        return { id: collectionId, name: this.cleanFranchiseName(rawName) || rawName };
+    }
+
+    historyKindOf(type, isSeries = false) {
+        if (isSeries === true) return 'series';
+        const value = String(type || '').toLowerCase();
+        return ['tv-series', 'mini-series', 'animated-series', 'cartoon-series', 'tv', 'series'].includes(value) ? 'series' : 'film';
+    }
+
+    historyRelationOf(relationType) {
+        const value = String(relationType || '').toUpperCase().replace(/[\s-]/g, '_');
+        if (value === 'PREQUEL') return 'prequel';
+        if (value === 'SEQUEL') return 'sequel';
+        if (value === 'SPIN_OFF' || value === 'SPINOFF') return 'spinoff';
+        return '';
+    }
+
+    /** A Kinopoisk relation in the history's shape. */
+    normalizeHistoryRelation(relation) {
+        const identity = this.getRelatedContentIdentity(relation, { allowGenericKinopoiskId: true });
+        const name = (i18n?.currentLocale === 'en' && relation?.enName)
+            ? relation.enName
+            : (relation?.name || relation?.alternativeName || relation?.enName || relation?.title || '');
+        const year = relation?.year || (Array.isArray(relation?.releaseYears) && relation.releaseYears.length > 0 ? relation.releaseYears[0].start : '') || '';
+        return {
+            kinopoiskId: identity.kinopoiskId,
+            tmdbId: identity.tmdbId,
+            title: name || this.relatedText('movie_card.unknown_movie', 'Без названия'),
+            posterUrl: relation?.poster?.previewUrl || relation?.poster?.url || relation?.posterUrl || '',
+            year: Number(year) || null,
+            releaseDate: '',
+            kind: this.historyKindOf(relation?.type, relation?.isSeries),
+            relation: this.historyRelationOf(relation?.relationType || relation?.relation),
+            source: 'relation',
+            unknownDateIsUpcoming: false
+        };
+    }
+
+    /** A TMDB collection part in the history's shape. */
+    normalizeHistoryPart(part) {
+        const kinopoiskId = Number(part?.kinopoiskId) > 0 ? Number(part.kinopoiskId) : null;
+        const year = Number(part?.year) || Number(String(part?.releaseDate || '').slice(0, 4)) || null;
+        return {
+            kinopoiskId,
+            tmdbId: Number(part?.tmdbId) > 0 ? Number(part.tmdbId) : null,
+            title: part?.title || part?.originalTitle || this.relatedText('movie_card.unknown_movie', 'Без названия'),
+            posterUrl: part?.posterUrl || '',
+            year,
+            releaseDate: part?.releaseDate || '',
+            kind: 'film',
+            relation: '',
+            source: 'collection',
+            // A collection lists announced parts without a date; they are still to come.
+            unknownDateIsUpcoming: true
+        };
+    }
+
+    /** The page's own title in the history's shape. */
+    normalizeHistoryCurrent(movie) {
+        const name = (i18n?.currentLocale === 'en' && movie?.alternativeName) ? movie.alternativeName : (movie?.name || movie?.alternativeName || '');
+        return {
+            kinopoiskId: Number(movie?.kinopoiskId) > 0 ? Number(movie.kinopoiskId) : null,
+            tmdbId: Number(movie?.tmdbId) > 0 ? Number(movie.tmdbId) : null,
+            title: name || this.relatedText('movie_card.unknown_movie', 'Без названия'),
+            posterUrl: /^https?:/.test(String(movie?.posterUrl || '')) ? movie.posterUrl : '',
+            year: Number(movie?.year) || null,
+            releaseDate: '',
+            kind: this.historyKindOf(movie?.type, movie?.isSeries),
+            relation: '',
+            source: 'current',
+            unknownDateIsUpcoming: false
+        };
+    }
+
+    isHistoryItemCurrent(item, movie) {
+        if (!item || !movie) return false;
+        const movieKp = Number(movie.kinopoiskId) || null;
+        const movieTmdb = Number(movie.tmdbId) || null;
+        return Boolean((movieTmdb && item.tmdbId === movieTmdb) || (movieKp && item.kinopoiskId === movieKp));
+    }
+
+    isHistoryItemUpcoming(item, now = new Date()) {
+        if (item.releaseDate) {
+            const date = new Date(item.releaseDate);
+            if (!Number.isNaN(date.getTime())) return date > now;
+        }
+        if (item.year) return item.year > now.getFullYear();
+        return item.unknownDateIsUpcoming === true;
+    }
+
+    /**
+     * One list for the whole story: collection parts, the Kinopoisk relations they do
+     * not already cover (stable IDs only, never titles) and the page's own title,
+     * ordered by year. Titles without a year go last in their source order.
+     */
+    buildHistoryItems(movie, franchiseParts = []) {
+        const items = [];
+        const add = item => {
+            if (!item) return;
+            const hasIdentity = Boolean(item.kinopoiskId || item.tmdbId);
+            if (hasIdentity && items.some(existing => this.relatedContentItemsMatch(existing, item))) return;
+            items.push(item);
+        };
+        this.deduplicateRelatedContent(franchiseParts).forEach(part => add(this.normalizeHistoryPart(part)));
+        this.deduplicateRelatedContent(movie?.sequelsAndPrequels, { allowGenericKinopoiskId: true })
+            .forEach(relation => add(this.normalizeHistoryRelation(relation)));
+        if (movie && !items.some(item => this.isHistoryItemCurrent(item, movie))) add(this.normalizeHistoryCurrent(movie));
+
+        const now = new Date();
+        return items
+            .map((item, order) => ({ ...item, order, current: this.isHistoryItemCurrent(item, movie), upcoming: false }))
+            .map(item => ({ ...item, upcoming: !item.current && this.isHistoryItemUpcoming(item, now) }))
+            .sort((left, right) => {
+                const leftYear = left.year || Number.POSITIVE_INFINITY;
+                const rightYear = right.year || Number.POSITIVE_INFINITY;
+                if (leftYear !== rightYear) return leftYear - rightYear;
+                const leftDate = String(left.releaseDate || '');
+                const rightDate = String(right.releaseDate || '');
+                if (leftDate && rightDate && leftDate !== rightDate) return leftDate < rightDate ? -1 : 1;
+                return left.order - right.order;
+            });
+    }
+
+    /** «2021 · фильм», «2024 · сериал, приквел». */
+    getHistoryMeta(item) {
+        const kind = item.kind === 'series'
+            ? this.relatedText('movie_details.history.kind_series', 'сериал')
+            : this.relatedText('movie_details.history.kind_film', 'фильм');
+        const relationLabels = {
+            prequel: this.relatedText('movie_details.history.relation_prequel', 'приквел'),
+            sequel: this.relatedText('movie_details.history.relation_sequel', 'сиквел'),
+            spinoff: this.relatedText('movie_details.history.relation_spinoff', 'спин-офф')
+        };
+        const type = item.relation && relationLabels[item.relation] ? `${kind}, ${relationLabels[item.relation]}` : kind;
+        return [item.year || '', type].filter(Boolean).join(' · ');
+    }
+
+    /**
+     * The poster badge: «Сейчас» for this page's title, «Смотрел · 8» for a title the
+     * viewer watched or scored, «Скоро» for one still to come, nothing otherwise.
+     */
+    getHistoryBadge({ current = false, upcoming = false } = {}, mark = null) {
+        if (current) return { kind: 'current', text: this.relatedText('movie_details.history.badge_current', 'Сейчас') };
+        if (mark?.watched) {
+            const score = this.formatPersonalScore(mark.rating);
+            return {
+                kind: 'watched',
+                text: score
+                    ? this.relatedText('movie_details.history.badge_watched_rated', 'Смотрел · {rating}', { rating: score })
+                    : this.relatedText('movie_details.history.badge_watched', 'Смотрел')
+            };
+        }
+        if (upcoming) return { kind: 'soon', text: this.relatedText('movie_details.history.badge_soon', 'Скоро') };
+        return null;
+    }
+
+    renderHistoryBadge(badge) {
+        return badge ? `<span class="md-history-badge md-history-badge--${badge.kind}">${this.escapeHtml(badge.text)}</span>` : '';
+    }
+
+    renderHistoryCard(item) {
+        const kpId = item.kinopoiskId;
+        const linked = Boolean(kpId) && !item.current;
+        const tag = linked ? 'a' : 'div';
+        const classes = ['md-history-card', 'md-rail-card'];
+        if (item.current) classes.push('is-current');
+        if (item.upcoming) classes.push('is-upcoming');
+        if (!kpId && !item.current) classes.push('is-inert');
+        const attributes = [
+            linked ? `href="movie-details.html?movieId=${kpId}"` : '',
+            kpId ? `data-kinopoisk-id="${kpId}"` : '',
+            item.tmdbId ? `data-tmdb-id="${item.tmdbId}"` : '',
+            item.current ? 'aria-current="true" data-current="true"' : '',
+            item.upcoming ? 'data-upcoming="true"' : '',
+            `data-source="${item.source}"`
+        ].filter(Boolean).join(' ');
+        // Kinopoisk posters can be rescued by the sequel scrape; TMDB ones fall back at once.
+        const fallback = item.source === 'relation' ? 'sequel-poster' : 'franchise-poster';
+        const poster = item.posterUrl
+            ? `<img src="${this.escapeHtml(item.posterUrl)}" alt="${this.escapeHtml(item.title)}" class="md-rail-img" loading="lazy" decoding="async" data-fallback="${fallback}"${fallback === 'sequel-poster' ? ` data-sequel-id="${kpId || ''}" data-year="${this.escapeHtml(item.year || '')}"` : ''}>`
+            : this.renderRailPosterPlaceholder();
         return `
-            <div class="sequels-section" data-relation-count="${uniqueSequels.length}">
-                <h3>${i18n.get('movie_details.sequels') || 'Сиквелы и приквелы'}</h3>
-                <div class="sequels-container">
-                    ${uniqueSequels.map(movie => {
-                        const posterUrl = movie.poster?.previewUrl || movie.poster?.url || '/src/shared/assets/icons/app/icon48.png';
-                        let name = (i18n.currentLocale === 'en' && movie.enName) ? movie.enName : (movie.name || movie.alternativeName || i18n.get('movie_card.unknown_movie'));
-                        
-                        // Fallback logic for name if it's missing (rare but possible)
-                        if (!name && movie.alternativeName) name = movie.alternativeName;
-                        if (!name && movie.enName) name = movie.enName;
-                        
-                        // Year handling - sometimes it's missing in the simplified object
-                        const year = movie.year || (movie.releaseYears && movie.releaseYears.length > 0 ? movie.releaseYears[0].start : '') || '';
-                        const identity = this.getRelatedContentIdentity(movie, { allowGenericKinopoiskId: true });
-                        const movieId = identity.kinopoiskId;
-                        const identityAttributes = `${movieId ? ` data-kinopoisk-id="${movieId}"` : ''}${identity.tmdbId ? ` data-tmdb-id="${identity.tmdbId}"` : ''}`;
-                        const tagName = movieId ? 'a' : 'div';
-                        const href = movieId ? ` href="movie-details.html?movieId=${movieId}"` : '';
-                        const inertClass = movieId ? '' : ' sequel-card--inert';
-                        
-                        return `
-                        <${tagName}${href} class="sequel-card${inertClass}"${identityAttributes}>
-                            <div class="sequel-poster-container">
-                                <img src="${this.escapeHtml(posterUrl)}"
-                                     alt="${this.escapeHtml(name)}" 
-                                     class="sequel-poster" 
-                                     loading="lazy" 
-                                     decoding="async"
-                                     data-fallback="sequel-poster"
-                                     data-sequel-id="${movieId || ''}"
-                                     data-year="${this.escapeHtml(year)}">
+                    <${tag} class="${classes.join(' ')}" ${attributes}>
+                        <div class="md-rail-thumb">
+                            ${poster}
+                            ${this.renderHistoryBadge(this.getHistoryBadge(item))}
+                        </div>
+                        <div class="md-rail-info">
+                            <span class="md-rail-meta">${this.escapeHtml(this.getHistoryMeta(item))}</span>
+                            <span class="md-rail-title" title="${this.escapeHtml(item.title)}">${this.escapeHtml(item.title)}</span>
+                        </div>
+                    </${tag}>`;
+    }
+
+    /**
+     * The history section. With a collection whose parts are not loaded yet
+     * (`franchiseParts` undefined) its rail holds skeletons; otherwise it holds the
+     * merged cards. Nothing when there is no story of at least two titles.
+     */
+    renderHistorySection(movie, franchiseParts = undefined) {
+        if (!movie) return '';
+        const collection = this.getHistoryCollection(movie);
+        const relations = this.deduplicateRelatedContent(movie.sequelsAndPrequels, { allowGenericKinopoiskId: true })
+            .filter(item => !this.relatedContentItemsMatch(item, movie, { allowGenericKinopoiskId: true }, { allowGenericKinopoiskId: true }));
+        if (!collection && relations.length === 0) {
+            this.logFranchiseDebug('F_PLACEHOLDER', { decision: 'skip-no-history', kinopoiskId: movie.kinopoiskId || movie.id || null });
+            return '';
+        }
+
+        let railHtml;
+        let key = '';
+        let count = 0;
+        if (collection && !Array.isArray(franchiseParts)) {
+            railHtml = this.renderHistorySkeletons(4);
+        } else {
+            const items = this.buildHistoryItems(movie, franchiseParts || []);
+            if (items.length < MIN_HISTORY_ITEMS) return '';
+            railHtml = items.map(item => this.renderHistoryCard(item)).join('');
+            key = this.hashRelationsMarkup(railHtml);
+            count = items.length;
+        }
+
+        const title = collection
+            ? this.relatedText('movie_details.history.title', '{name} — вся история', { name: collection.name })
+            : this.relatedText('movie_details.history.title_related', 'Связанные фильмы и сериалы');
+        const label = this.relatedText('movie_details.history.label', 'Франшиза и связанное');
+        // Patches compare data-history-key, not live markup: the image reveal and the
+        // rail buttons change attributes after mount.
+        return `
+            <section class="md-history-section md-rail-section md-collapsible" id="movieHistorySection" aria-labelledby="movieHistoryTitle"${collection ? ` data-collection-id="${collection.id}"` : ''} data-history-key="${key}" data-history-count="${count}">
+                <div class="md-collapsible-body">
+                    <div class="md-rail-header md-history-header">
+                        <div class="md-history-heading">
+                            <span class="md-section-label">${this.escapeHtml(label)}</span>
+                            <h3 class="md-section-title" id="movieHistoryTitle">${this.escapeHtml(title)}</h3>
+                        </div>
+                        <div class="md-rail-aside">
+                            <div class="md-history-progress" hidden>
+                                <span class="md-history-progress-text"></span>
+                                <span class="md-history-progress-track" aria-hidden="true"><span class="md-history-progress-fill"></span></span>
                             </div>
-                            <div class="sequel-info">
-                                <span class="sequel-year">${this.escapeHtml(year)}</span>
-                                <span class="sequel-title" title="${this.escapeHtml(name)}">${this.escapeHtml(name)}</span>
-                            </div>
-                        </${tagName}>
-                        `;
-                    }).join('')}
+                            ${this.renderRailNav('movieHistoryRail', 'movieHistoryNav')}
+                        </div>
+                    </div>
+                    <div class="md-rail md-history-rail" id="movieHistoryRail" tabindex="0" role="region" aria-label="${this.escapeHtml(title)}">
+                        ${railHtml}
+                    </div>
                 </div>
-            </div>
+            </section>
         `;
     }
+
+    /** What makes two renders of the section the same: collection, title and cards. */
+    getHistorySignature(section) {
+        if (!section) return '';
+        return [
+            section.dataset.collectionId || '',
+            section.querySelector('#movieHistoryTitle')?.textContent || '',
+            section.dataset.historyKey || ''
+        ].join('|');
+    }
+
+    /**
+     * Brings the mounted history in line with the movie (a late collection, changed
+     * relations, a same-movie rerender). Same content keeps the mounted section; no
+     * story folds it away instead of removing it in one frame.
+     */
+    patchHistorySection(movie) {
+        const parent = typeof document !== 'undefined' ? document.querySelector?.('.movie-detail-description') : null;
+        if (!parent || !movie) return;
+        const movieId = String(movie.kinopoiskId || movie.id || '');
+        const collectionId = Number(movie.collection?.tmdbId) || null;
+        if (this.franchiseState && this.franchiseState.collectionId !== collectionId) this.franchiseState = null;
+        const state = this.franchiseState;
+        const settled = collectionId && state?.movieId === movieId && (state.status === 'ready' || state.status === 'empty');
+        const html = this.renderHistorySection(movie, settled ? (state.data || []) : undefined);
+        const holder = document.createElement('div');
+        holder.innerHTML = html;
+        const next = holder.querySelector('#movieHistorySection');
+        const current = document.getElementById('movieHistorySection');
+
+        if (current) {
+            if (!next) {
+                this.setRailSectionCollapsed(current, true);
+            } else if (this.getHistorySignature(current) !== this.getHistorySignature(next)) {
+                const wasCollapsed = current.dataset.collapsed === 'true';
+                current.replaceWith(next);
+                if (wasCollapsed) this.revealRailSection(next);
+            } else if (current.dataset.collapsed === 'true') {
+                this.setRailSectionCollapsed(current, false);
+            }
+        } else if (next) {
+            const anchor = parent.querySelector('#movieRecommendationsSection, .md-section-divider, #userRatingsSection');
+            if (anchor) anchor.before(next);
+            else parent.appendChild(next);
+            this.revealRailSection(next);
+        }
+
+        const mounted = document.getElementById('movieHistorySection');
+        if (mounted?.querySelector('.md-history-card')) void this.loadHistoryMarks(movie);
+        this.scheduleRailNavSync();
+    }
+
+    /** Puts the merged cards into the mounted rail, or folds the section when the story is too short. */
+    renderHistoryInto(movie, franchiseParts) {
+        const section = document.getElementById('movieHistorySection');
+        const rail = document.getElementById('movieHistoryRail');
+        if (!section || !rail) return 0;
+        const items = this.buildHistoryItems(movie, franchiseParts || []);
+        if (items.length < MIN_HISTORY_ITEMS) {
+            this.setRailSectionCollapsed(section, true);
+            return items.length;
+        }
+        const cardsHtml = items.map(item => this.renderHistoryCard(item)).join('');
+        const key = this.hashRelationsMarkup(cardsHtml);
+        if (section.dataset.historyKey !== key || !rail.querySelector('.md-history-card')) {
+            rail.innerHTML = cardsHtml;
+            section.dataset.historyKey = key;
+        }
+        section.dataset.historyCount = String(items.length);
+        this.setRailSectionCollapsed(section, false);
+        void this.loadHistoryMarks(movie);
+        this.scheduleRailNavSync();
+        return items.length;
+    }
+
+    /**
+     * Reads the viewer's marks for the history cards once per title and patches
+     * the badges and the progress. The section is drawn before, without them.
+     */
+    async loadHistoryMarks(movie = this.selectedMovie) {
+        const section = document.getElementById('movieHistorySection');
+        if (!section || !movie) return;
+        const pageContext = this.capturePageContext(movie);
+        const movieId = String(movie.kinopoiskId || movie.id || '');
+        if (this.historyMarks?.movieId !== movieId) this.historyMarks = { movieId, marks: new Map(), signedIn: false };
+        const cache = this.historyMarks;
+        const ids = [...new Set(Array.from(section.querySelectorAll('.md-history-card[data-kinopoisk-id]'))
+            .map(card => card.dataset.kinopoiskId))];
+        const missing = ids.filter(id => !cache.marks.has(id));
+        if (missing.length > 0) {
+            const result = await this.readPersonalMarks(missing);
+            if (!this.isPageContextCurrent(pageContext) || this.historyMarks !== cache) return;
+            if (result) {
+                cache.signedIn = true;
+                missing.forEach(id => cache.marks.set(id, result.marks.get(id) || null));
+            }
+        }
+        this.applyHistoryMarks();
+    }
+
+    /** Badges and «Вы посмотрели X из Y вышедших» from the cached marks. */
+    applyHistoryMarks() {
+        const section = typeof document !== 'undefined' ? document.getElementById('movieHistorySection') : null;
+        if (!section) return;
+        const movieId = String(this.selectedMovie?.kinopoiskId || this.selectedMovie?.id || '');
+        const cache = this.historyMarks?.movieId === movieId ? this.historyMarks : null;
+        const cards = Array.from(section.querySelectorAll('.md-history-card'));
+        let released = 0;
+        let watched = 0;
+        cards.forEach(card => {
+            const mark = cache?.marks.get(card.dataset.kinopoiskId || '') || null;
+            const flags = { current: card.dataset.current === 'true', upcoming: card.dataset.upcoming === 'true' };
+            if (!flags.upcoming) {
+                released += 1;
+                if (mark?.watched) watched += 1;
+            }
+            const badge = this.getHistoryBadge(flags, mark);
+            const thumb = card.querySelector('.md-rail-thumb');
+            const currentBadge = thumb?.querySelector('.md-history-badge');
+            const nextHtml = this.renderHistoryBadge(badge);
+            if (!thumb || (currentBadge?.outerHTML || '') === nextHtml) return;
+            currentBadge?.remove();
+            if (nextHtml) thumb.insertAdjacentHTML('beforeend', nextHtml);
+        });
+
+        const progress = section.querySelector('.md-history-progress');
+        if (!progress) return;
+        const show = Boolean(cache?.signedIn) && released >= MIN_HISTORY_ITEMS;
+        progress.hidden = !show;
+        if (!show) return;
+        const text = this.relatedText('movie_details.history.progress', 'Вы посмотрели {watched} из {total} вышедших', { watched, total: released });
+        const textEl = progress.querySelector('.md-history-progress-text');
+        if (textEl && textEl.textContent !== text) textEl.textContent = text;
+        const fill = progress.querySelector('.md-history-progress-fill');
+        if (fill) fill.style.width = `${Math.round((watched / released) * 100)}%`;
+    }
+
+    // ------------------------------------------------------------------
+    // «Похожие»
+    // ------------------------------------------------------------------
 
     /**
      * Resolve localized recommendations section title based on media classification.
@@ -136,6 +694,15 @@ class MovieDetailsRelatedTitlesMethods {
         return i18n.get('movie_details.similar_movies') || 'Похожие фильмы';
     }
 
+    isHideWatchedSimilar() {
+        if (typeof this.hideWatchedSimilarOverride === 'boolean') return this.hideWatchedSimilarOverride;
+        try {
+            return globalThis.localStorage?.getItem(HIDE_WATCHED_SIMILAR_KEY) === '1';
+        } catch {
+            return false;
+        }
+    }
+
     /**
      * Render lightweight placeholder with skeleton cards for recommendations.
      * @param {Object} movie
@@ -144,29 +711,33 @@ class MovieDetailsRelatedTitlesMethods {
     renderRecommendationsSectionPlaceholder(movie) {
         if (!movie) return '';
         const sectionTitle = this.getRecommendationsSectionTitle(movie);
+        const hideWatched = this.isHideWatchedSimilar();
 
         return `
-            <div class="movie-recommendations-section" id="movieRecommendationsSection" data-movie-id="${movie.kinopoiskId}">
-                <div class="movie-recommendations-header">
-                    <h3 class="movie-recommendations-title">${sectionTitle}</h3>
-                    <div class="movie-recommendations-nav" id="movieRecommendationsNav" style="display: none;">
-                        <button type="button" class="movie-carousel-btn movie-carousel-btn--prev" data-action="scroll-recommendations-prev" aria-label="Предыдущие">
-                            <svg data-icon="CHEVRON_LEFT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12.5 5L7.5 10L12.5 15"/></svg>
-                        </button>
-                        <button type="button" class="movie-carousel-btn movie-carousel-btn--next" data-action="scroll-recommendations-next" aria-label="Следующие">
-                            <svg data-icon="CHEVRON_RIGHT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 5L12.5 10L7.5 15"/></svg>
-                        </button>
+            <section class="movie-recommendations-section md-rail-section md-collapsible" id="movieRecommendationsSection" data-movie-id="${movie.kinopoiskId}" aria-labelledby="movieRecommendationsTitle">
+                <div class="md-collapsible-body">
+                    <div class="movie-recommendations-header md-rail-header">
+                        <h3 class="movie-recommendations-title md-section-title" id="movieRecommendationsTitle">${this.escapeHtml(sectionTitle)}</h3>
+                        <div class="md-rail-aside">
+                            <button type="button" class="md-switch" id="movieSimilarHideWatched" role="switch" aria-checked="${hideWatched}" data-action="toggle-hide-watched-similar" hidden>
+                                <span class="md-switch-track" aria-hidden="true"><span class="md-switch-knob"></span></span>
+                                <span class="md-switch-label">${this.escapeHtml(this.relatedText('movie_details.similar.hide_watched', 'Скрыть просмотренные'))}</span>
+                            </button>
+                            ${this.renderRailNav('movieRecommendationsCarousel', 'movieRecommendationsNav')}
+                        </div>
                     </div>
+                    <div class="movie-recommendations-carousel md-rail" id="movieRecommendationsCarousel" tabindex="0" role="region" aria-label="${this.escapeHtml(sectionTitle)}">
+                        ${this.renderRecommendationSkeletons(5)}
+                    </div>
+                    <p class="md-rail-empty" id="movieSimilarAllWatched" role="status" hidden>${this.escapeHtml(this.relatedText('movie_details.similar.all_watched', 'Всё похожее вы уже посмотрели'))}</p>
                 </div>
-                <div class="movie-recommendations-carousel" id="movieRecommendationsCarousel" tabindex="0" role="region" aria-label="${sectionTitle}">
-                    ${this.renderRecommendationSkeletons(5)}
-                </div>
-            </div>
+            </section>
         `;
     }
 
     /**
-     * Render compact skeleton cards.
+     * Placeholder cards with MovieCard's own structure and classes, so the cards
+     * that replace them take exactly the same room.
      * @param {number} [count=5]
      * @returns {string}
      */
@@ -174,14 +745,86 @@ class MovieDetailsRelatedTitlesMethods {
         let html = '';
         for (let i = 0; i < count; i++) {
             html += `
-                <div class="movie-recommendations-skeleton-card" aria-hidden="true">
-                    <div class="movie-recommendations-skeleton-poster"></div>
-                    <div class="movie-recommendations-skeleton-title"></div>
-                    <div class="movie-recommendations-skeleton-meta"></div>
+                <div class="movie-card-component mc-variant-search md-similar-skeleton" aria-hidden="true">
+                    <div class="mc-poster-container md-skeleton"></div>
+                    <div class="mc-content">
+                        <div class="mc-title-row"><span class="mc-title"><span class="md-skeleton md-skeleton-bar"></span></span></div>
+                        <div class="mc-meta-subtitle"><span class="md-skeleton md-skeleton-bar md-skeleton-bar--short"></span></div>
+                    </div>
                 </div>
             `;
         }
         return html;
+    }
+
+    /** «Похожие» could not load: the section keeps its place with a retry row. */
+    showSimilarError() {
+        const carousel = document.getElementById('movieRecommendationsCarousel');
+        if (!carousel) return;
+        carousel.innerHTML = this.renderRailStatus(
+            this.relatedText('movie_details.similar.error', 'Похожие не загрузились.'),
+            { action: 'retry-similar', label: this.relatedText('movie_details.similar.retry', 'Повторить') }
+        );
+        document.getElementById('movieSimilarAllWatched')?.setAttribute('hidden', '');
+        const toggle = document.getElementById('movieSimilarHideWatched');
+        if (toggle) toggle.hidden = true;
+        this.scheduleRailNavSync();
+    }
+
+    /** The «Повторить» button of «Похожие»: skeletons again, then a fresh request. */
+    retrySimilar() {
+        const movie = this.selectedMovie;
+        if (!movie) return;
+        const movieId = String(movie.kinopoiskId || movie.id);
+        const state = this.recommendationsState;
+        if (state?.movieId === movieId && state.status === 'failed') state.status = 'idle';
+        const carousel = document.getElementById('movieRecommendationsCarousel');
+        if (carousel) carousel.innerHTML = this.renderRecommendationSkeletons(5);
+        void this.loadRecommendationsAsync(movie);
+    }
+
+    /**
+     * «Скрыть просмотренные»: hides watched or scored cards; with fewer than four
+     * left the rail gives way to one line instead of an almost empty strip.
+     */
+    applyHideWatchedSimilar() {
+        const carousel = document.getElementById('movieRecommendationsCarousel');
+        if (!carousel) return;
+        const hide = this.isHideWatchedSimilar();
+        const toggle = document.getElementById('movieSimilarHideWatched');
+        if (toggle) toggle.setAttribute('aria-checked', String(hide));
+        const cards = Array.from(carousel.querySelectorAll('.movie-card-component:not(.md-similar-skeleton)'));
+        let visible = 0;
+        cards.forEach(card => {
+            const hidden = hide && card.dataset.personalWatched === 'true';
+            if (card.hidden !== hidden) card.hidden = hidden;
+            if (!hidden) visible += 1;
+        });
+        const empty = document.getElementById('movieSimilarAllWatched');
+        const showEmpty = hide && cards.length > 0 && visible < MIN_SIMILAR_CARDS;
+        if (carousel.hidden !== showEmpty) carousel.hidden = showEmpty;
+        if (empty && empty.hidden !== !showEmpty) empty.hidden = !showEmpty;
+        this.scheduleRailNavSync();
+    }
+
+    toggleHideWatchedSimilar() {
+        const next = !this.isHideWatchedSimilar();
+        try {
+            if (next) globalThis.localStorage?.setItem(HIDE_WATCHED_SIMILAR_KEY, '1');
+            else globalThis.localStorage?.removeItem(HIDE_WATCHED_SIMILAR_KEY);
+        } catch {
+            // Without storage the switch still works for this page.
+        }
+        this.hideWatchedSimilarOverride = next;
+        this.applyHideWatchedSimilar();
+    }
+
+    /** The poster label of «Похожие»: «Ваша 8» for a scored title, «В планах» for the watchlist. */
+    getSimilarPersonalMark(mark) {
+        const score = this.formatPersonalScore(mark?.rating);
+        if (score) return this.relatedText('movie_details.similar.mark_rated', 'Ваша {rating}', { rating: score });
+        if (mark?.plan) return this.relatedText('movie_details.similar.mark_plan', 'В планах');
+        return '';
     }
 
     /**
@@ -235,7 +878,11 @@ class MovieDetailsRelatedTitlesMethods {
         const pageContext = this.capturePageContext(movie);
         const state = this.recommendationsState || (this.recommendationsState = { movieId: null, status: 'idle', data: null });
         if (state.movieId === movieId && state.status === 'failed') {
-            document.getElementById('movieRecommendationsSection')?.remove();
+            this.showSimilarError();
+            return;
+        }
+        if (state.movieId === movieId && state.status === 'empty') {
+            this.setRailSectionCollapsed(document.getElementById('movieRecommendationsSection'), true);
             return;
         }
         if (state.movieId === movieId && state.status === 'loading') return;
@@ -262,7 +909,7 @@ class MovieDetailsRelatedTitlesMethods {
         }
 
         try {
-            const fbMgr = (typeof firebaseManager !== 'undefined' && firebaseManager) ? firebaseManager : (typeof window !== 'undefined' && window.firebaseManager ? window.firebaseManager : null);
+            const fbMgr = this.getRelatedFirebaseManager();
             if (!filteredRecs) {
                 const recService = (fbMgr && typeof fbMgr.getRecommendationService === 'function')
                     ? fbMgr.getRecommendationService()
@@ -274,7 +921,7 @@ class MovieDetailsRelatedTitlesMethods {
                 if (!recService) {
                     state.movieId = movieId;
                     state.status = 'failed';
-                    document.getElementById('movieRecommendationsSection')?.remove();
+                    this.showSimilarError();
                     return;
                 }
 
@@ -292,8 +939,11 @@ class MovieDetailsRelatedTitlesMethods {
                     return;
                 }
 
+                // The whole story already sits in the history section above.
                 const excludedKpIds = new Set([Number(movie.kinopoiskId), Number(movie.id)]);
                 (movie.sequelsAndPrequels || []).forEach(seq => excludedKpIds.add(Number(seq.id || seq.filmId || seq.kinopoiskId)));
+                (this.franchiseState?.movieId === movieId ? this.franchiseState.data || [] : [])
+                    .forEach(part => { if (Number(part?.kinopoiskId) > 0) excludedKpIds.add(Number(part.kinopoiskId)); });
                 filteredRecs = Array.isArray(rawRecs)
                     ? rawRecs.filter(r => Number(r.kinopoiskId) > 0 && !excludedKpIds.has(Number(r.kinopoiskId)))
                     : [];
@@ -304,12 +954,11 @@ class MovieDetailsRelatedTitlesMethods {
             if (!this.isPageContextCurrent(pageContext)) return;
             const sectionEl = document.getElementById('movieRecommendationsSection');
             const carouselEl = document.getElementById('movieRecommendationsCarousel');
-            const navEl = document.getElementById('movieRecommendationsNav');
 
-            // UI minimum viable count: 4
-            if (filteredRecs.length < 4) {
-                state.status = 'failed';
-                if (sectionEl) sectionEl.remove();
+            // UI minimum viable count: 4. Too few folds the section away smoothly.
+            if (filteredRecs.length < MIN_SIMILAR_CARDS) {
+                state.status = 'empty';
+                this.setRailSectionCollapsed(sectionEl, true);
                 return;
             }
 
@@ -318,25 +967,19 @@ class MovieDetailsRelatedTitlesMethods {
                     this.recommendationPosterObserver.disconnect();
                     this.recommendationPosterObserver = null;
                 }
-                carouselEl.replaceChildren();
-                const favService = (typeof FavoriteService !== 'undefined' && fbMgr?.getFavoriteService)
-                    ? fbMgr.getFavoriteService()
-                    : null;
-                const currentUser = this.currentUser || fbMgr?.auth?.currentUser || null;
 
-                let bookmarksMap = {};
-                if (favService && currentUser?.uid) {
-                    try {
-                        const recKpIds = filteredRecs.map(r => Number(r.kinopoiskId)).filter(id => id > 0);
-                        if (recKpIds.length > 0 && typeof favService.getBookmarksBatch === 'function') {
-                            bookmarksMap = (await favService.getBookmarksBatch(currentUser.uid, recKpIds)) || {};
-                            if (!this.isPageContextCurrent(pageContext)) return;
-                        }
-                    } catch (bErr) {
-                        console.warn('[MovieDetails] Failed to load bookmarks batch for recommendations:', bErr);
-                        bookmarksMap = {};
-                    }
+                // Bookmarks (the card menu) and own scores (the poster mark) in one
+                // batch each, before the cards replace the skeletons.
+                let personal = null;
+                try {
+                    personal = await this.readPersonalMarks(filteredRecs.map(r => Number(r.kinopoiskId)));
+                    if (!this.isPageContextCurrent(pageContext)) return;
+                } catch (bErr) {
+                    console.warn('[MovieDetails] Failed to load personal marks for recommendations:', bErr);
+                    personal = null;
                 }
+                const bookmarksMap = personal?.bookmarks || {};
+                carouselEl.replaceChildren();
 
                 const renderStartedAt = typeof performance !== 'undefined' && typeof performance.now === 'function'
                     ? performance.now()
@@ -353,6 +996,7 @@ class MovieDetailsRelatedTitlesMethods {
                     const isWatch = bookmark?.status === 'watching';
                     const isPlan = bookmark?.status === 'plan_to_watch';
                     const isDone = bookmark?.status === 'watched' || bookmark?.status === 'favorite';
+                    const mark = personal?.marks.get(String(kpId)) || null;
 
                     const card = MovieCard.create({
                         movie: {
@@ -383,8 +1027,11 @@ class MovieDetailsRelatedTitlesMethods {
                         showAddToCollection: true,
                         availableCollections: this.availableCollections,
                         lazyPoster: true,
-                        deferPoster
+                        deferPoster,
+                        ratingBadges: 'kp',
+                        personalMark: this.getSimilarPersonalMark(mark)
                     });
+                    if (mark?.watched) card.dataset.personalWatched = 'true';
 
                     cardFragment.appendChild(card);
 
@@ -444,6 +1091,11 @@ class MovieDetailsRelatedTitlesMethods {
                     ? performance.now()
                     : Date.now()) - appendStartedAt;
 
+                // The switch matters only to a signed-in viewer with marks to read.
+                const toggle = document.getElementById('movieSimilarHideWatched');
+                if (toggle) toggle.hidden = !personal;
+                this.applyHideWatchedSimilar();
+
                 // This read intentionally happens once, after the batch append,
                 // so layout is not forced for every individual recommendation.
                 const layoutStartedAt = typeof performance !== 'undefined' && typeof performance.now === 'function'
@@ -488,10 +1140,10 @@ class MovieDetailsRelatedTitlesMethods {
                                 activateDeferredPoster(entry.target);
                                 this.recommendationPosterObserver?.unobserve(entry.target);
                             });
-                        // Keep the preload window smaller than a card. A broad margin
-                        // made every deferred large Kinopoisk poster decode during
-                        // initial paint on short carousels.
-                        }, { root: carouselEl, rootMargin: '0px 96px', threshold: 0.01 });
+                        // About one and a half cards ahead, so a poster is decoded
+                        // before it scrolls in. Wider margins made every deferred
+                        // Kinopoisk poster decode during initial paint on short carousels.
+                        }, { root: carouselEl, rootMargin: '0px 240px', threshold: 0.01 });
                         deferredPosterImages.forEach(posterImage => this.recommendationPosterObserver.observe(posterImage));
                     } else {
                         deferredPosterImages.forEach((posterImage, index) => {
@@ -500,10 +1152,7 @@ class MovieDetailsRelatedTitlesMethods {
                     }
                 }
 
-                // Show navigation buttons if carousel has horizontal overflow
-                if (navEl && hasOverflow) {
-                    navEl.style.display = 'flex';
-                }
+                this.scheduleRailNavSync();
 
             }
         } catch (err) {
@@ -511,7 +1160,7 @@ class MovieDetailsRelatedTitlesMethods {
             state.movieId = movieId;
             state.status = 'failed';
             console.warn('[MovieDetails] Failed to load recommendations asynchronously:', err);
-            document.getElementById('movieRecommendationsSection')?.remove();
+            this.showSimilarError();
         } finally {
             recommendationLongTaskObserver?.disconnect();
             const traceNow = typeof performance !== 'undefined' && typeof performance.now === 'function'
@@ -526,6 +1175,7 @@ class MovieDetailsRelatedTitlesMethods {
             });
         }
     }
+
 
     /**
      * Returns a display label and CSS class for the hero media-type badge.
@@ -566,60 +1216,6 @@ class MovieDetailsRelatedTitlesMethods {
         return rawName.replace(/\s*[([]?(?:Коллекция|коллекция|КОЛЛЕКЦИЯ|Collection|collection|COLLECTION)[)\]]?\s*$/i, '').trim();
     }
 
-    /**
-     * Render initial skeleton placeholder for Franchise section.
-     * @param {Object} movie
-     * @returns {string}
-     */
-    renderFranchiseSectionPlaceholder(movie) {
-        if (!movie?.collection || !movie.collection.tmdbId) {
-            this.logFranchiseDebug('F_PLACEHOLDER', {
-                decision: 'skip-no-collection',
-                kinopoiskId: movie?.kinopoiskId || movie?.id || null,
-                tmdbId: movie?.tmdbId || movie?.identity?.tmdbId || movie?.externalId?.tmdb || null,
-                collection: movie?.collection || null
-            });
-            return '';
-        }
-        const collection = movie.collection;
-        const rawName = typeof collection.name === 'string' ? collection.name.trim() : '';
-        if (!rawName) {
-            this.logFranchiseDebug('F_PLACEHOLDER', {
-                decision: 'skip-empty-collection-name',
-                collection
-            });
-            return '';
-        }
-
-        const cleanTitle = this.cleanFranchiseName(rawName) || rawName;
-        this.logFranchiseDebug('F_PLACEHOLDER', {
-            decision: 'render',
-            collectionId: collection.tmdbId,
-            collectionName: rawName
-        });
-
-        return `
-            <div class="movie-franchise-section" id="movieFranchiseSection" data-collection-id="${collection.tmdbId}">
-                <div class="movie-franchise-header">
-                    <div class="movie-franchise-title-group">
-                        <span class="movie-franchise-label">Франшиза</span>
-                        <h3 class="movie-franchise-title">${this.escapeHtml(cleanTitle)}</h3>
-                    </div>
-                    <div class="movie-franchise-nav" id="movieFranchiseNav" style="display: none;">
-                        <button type="button" class="movie-carousel-btn movie-carousel-btn--prev" data-action="scroll-franchise-prev" aria-label="Предыдущие">
-                            <svg data-icon="CHEVRON_LEFT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12.5 5L7.5 10L12.5 15"/></svg>
-                        </button>
-                        <button type="button" class="movie-carousel-btn movie-carousel-btn--next" data-action="scroll-franchise-next" aria-label="Следующие">
-                            <svg data-icon="CHEVRON_RIGHT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 5L12.5 10L7.5 15"/></svg>
-                        </button>
-                    </div>
-                </div>
-                <div class="movie-franchise-carousel" id="movieFranchiseCarousel" tabindex="0" role="region" aria-label="Франшиза ${this.escapeHtml(cleanTitle)}">
-                    ${this.renderFranchiseSkeletons(4)}
-                </div>
-            </div>
-        `;
-    }
 
     isFranchiseDebugEnabled() {
         if (typeof window === 'undefined' || !window.location || typeof URLSearchParams === 'undefined') return false;
@@ -633,35 +1229,18 @@ class MovieDetailsRelatedTitlesMethods {
     }
 
     /**
-     * Render compact skeleton cards for franchise carousel.
-     * @param {number} [count=4]
-     * @returns {string}
-     */
-    renderFranchiseSkeletons(count = 4) {
-        let html = '';
-        for (let i = 0; i < count; i++) {
-            html += `
-                <div class="franchise-skeleton-card" aria-hidden="true">
-                    <div class="franchise-skeleton-poster"></div>
-                    <div class="franchise-skeleton-title"></div>
-                    <div class="franchise-skeleton-meta"></div>
-                </div>
-            `;
-        }
-        return html;
-    }
-
-    /**
-     * Observe franchise section or trigger deferred async load.
+     * Mounts or updates the history section, then loads the collection's parts
+     * when the section comes near the viewport. Without a collection the story is
+     * the Kinopoisk relations alone and only the personal marks are left to read.
      * @param {Object} movie
      */
     observeOrLoadFranchise(movie) {
-        this.patchFranchiseSection(movie);
+        this.patchHistorySection(movie);
         if (!movie?.collection?.tmdbId) {
             this.logFranchiseDebug('G_OBSERVE', { decision: 'skip-no-collection' });
             return;
         }
-        const sectionEl = document.getElementById('movieFranchiseSection');
+        const sectionEl = document.getElementById('movieHistorySection');
         if (!sectionEl) {
             this.logFranchiseDebug('G_OBSERVE', {
                 decision: 'skip-section-missing',
@@ -695,7 +1274,9 @@ class MovieDetailsRelatedTitlesMethods {
     }
 
     /**
-     * Asynchronously fetch and render franchise collection in MovieDetails.
+     * Fetches the TMDB collection and renders the merged history in place of the
+     * skeletons. A failure leaves a retry row; a story under two titles folds the
+     * section away.
      * @param {Object} movie
      */
     async loadFranchiseAsync(movie) {
@@ -719,7 +1300,11 @@ class MovieDetailsRelatedTitlesMethods {
         if (state.movieId === movieId && state.status === 'failed') {
             if (state.attempts >= 3 || Date.now() < state.retryAfter) return;
         }
-        if (state.status === 'empty') return;
+        if (state.status === 'empty') {
+            // A same-movie rerender brings the skeletons back; the known parts replace them.
+            this.renderHistoryInto(movie, state.data || []);
+            return;
+        }
         if (state.movieId === movieId && state.status === 'loading') return;
 
         const retainedParts = state.movieId === movieId && state.status === 'ready'
@@ -737,7 +1322,7 @@ class MovieDetailsRelatedTitlesMethods {
         }
 
         try {
-            const fbMgr = (typeof firebaseManager !== 'undefined' && firebaseManager) ? firebaseManager : (typeof window !== 'undefined' && window.firebaseManager ? window.firebaseManager : null);
+            const fbMgr = this.getRelatedFirebaseManager();
             if (!franchiseParts) {
                 const franchiseService = (fbMgr && typeof fbMgr.getFranchiseService === 'function')
                     ? fbMgr.getFranchiseService()
@@ -752,6 +1337,9 @@ class MovieDetailsRelatedTitlesMethods {
                 state.movieId = movieId;
                 state.status = 'loading';
                 state.attempts = (state.attempts || 0) + 1;
+                // A retry puts the skeletons back in place of the error row.
+                const rail = document.getElementById('movieHistoryRail');
+                if (rail?.querySelector('.md-rail-status')) rail.innerHTML = this.renderHistorySkeletons(4);
                 this.perf?.mark('md:franchise-start');
                 const franchiseRequest = this.perf?.requestStart('FRANCHISE', { purpose: 'franchise' });
                 const franchise = await franchiseService.getFranchise(collectionId);
@@ -762,190 +1350,39 @@ class MovieDetailsRelatedTitlesMethods {
                 }
                 franchiseParts = this.deduplicateRelatedContent(franchise?.parts);
                 state.data = franchiseParts;
-                state.status = 'ready';
+                state.status = franchiseParts.length < 2 ? 'empty' : 'ready';
             }
 
             if (!this.isPageContextCurrent(pageContext)) return;
-            const sectionEl = document.getElementById('movieFranchiseSection');
-            const carouselEl = document.getElementById('movieFranchiseCarousel');
-            const navEl = document.getElementById('movieFranchiseNav');
-            if (franchiseParts.length < 2) {
-                state.status = 'empty';
-                // Remove section if empty or only 1 single part
-                if (sectionEl) sectionEl.remove();
-                return;
-            }
-
-            if (carouselEl) {
-                carouselEl.innerHTML = '';
-
-                // Update section header movie count if available
-                const titleGroup = sectionEl.querySelector('.movie-franchise-title-group');
-                if (titleGroup && !titleGroup.querySelector('.movie-franchise-count')) {
-                    const countSpan = document.createElement('span');
-                    countSpan.className = 'movie-franchise-count';
-                    countSpan.textContent = `· ${franchiseParts.length} фильмов`;
-                    titleGroup.appendChild(countSpan);
-                }
-
-                franchiseParts.forEach(part => {
-                    const isCurrentMovie = (movie.tmdbId && Number(part.tmdbId) === Number(movie.tmdbId)) ||
-                        (movie.kinopoiskId && part.kinopoiskId && Number(part.kinopoiskId) === Number(movie.kinopoiskId));
-                    const hasKpId = Boolean(part.kinopoiskId && Number(part.kinopoiskId) > 0);
-                    const posterUrl = part.posterUrl || '/src/shared/assets/icons/app/icon48.png';
-                    const yearDisplay = part.year || (part.releaseDate ? String(part.releaseDate).slice(0, 4) : '');
-                    const isUpcoming = Boolean(part.releaseDate && new Date(part.releaseDate) > new Date()) || (!part.releaseDate && !yearDisplay);
-                    const titleText = part.title || part.originalTitle || 'Фильм';
-
-                    const cardEl = document.createElement(isCurrentMovie || !hasKpId ? 'div' : 'a');
-                    cardEl.className = `franchise-card${isCurrentMovie ? ' franchise-card--current' : ''}${!hasKpId && !isCurrentMovie ? ' franchise-card--inert' : ''}${isUpcoming ? ' franchise-card--upcoming' : ''}`;
-                    cardEl.dataset.tmdbId = String(part.tmdbId || '');
-                    if (hasKpId) cardEl.dataset.kinopoiskId = String(part.kinopoiskId);
-                    if (isCurrentMovie) {
-                        cardEl.setAttribute('aria-current', 'true');
-                    } else if (hasKpId) {
-                        cardEl.href = `movie-details.html?movieId=${part.kinopoiskId}`;
-                    }
-
-                    const badgeHtml = isCurrentMovie
-                        ? '<span class="franchise-card-badge franchise-card-badge--current">Сейчас</span>'
-                        : (isUpcoming ? '<span class="franchise-card-badge franchise-card-badge--upcoming">Скоро</span>' : '');
-                    cardEl.innerHTML = `
-                        <div class="franchise-poster-wrap">
-                            <img src="${this.escapeHtml(posterUrl)}"
-                                 alt="${this.escapeHtml(titleText)}"
-                                 class="franchise-poster"
-                                 loading="lazy"
-                                 decoding="async"
-                                 data-fallback="franchise-poster"
-                                 data-tmdb-id="${part.tmdbId}">
-                            ${badgeHtml}
-                        </div>
-                        <div class="franchise-info">
-                            ${yearDisplay ? `<span class="franchise-year">${yearDisplay}</span>` : ''}
-                            <span class="franchise-title" title="${this.escapeHtml(titleText)}">${this.escapeHtml(titleText)}</span>
-                        </div>
-                    `;
-
-                    carouselEl.appendChild(cardEl);
-                });
-
-                this.patchSequelsAgainstFranchise(franchiseParts, movieId);
-
-                // Show navigation buttons if carousel has horizontal overflow
-                if (navEl && carouselEl.scrollWidth > carouselEl.clientWidth + 10) {
-                    navEl.style.display = 'flex';
-                }
-            }
+            this.renderHistoryInto(this.selectedMovie || movie, franchiseParts);
         } catch (err) {
             if (!this.isPageContextCurrent(pageContext) || Number(this.selectedMovie?.collection?.tmdbId) !== collectionId || state.collectionId !== collectionId) return;
             state.movieId = movieId;
             state.status = 'failed';
             state.retryAfter = Date.now() + 30000;
             console.warn(`[MovieDetails] Failed to load franchise collection ${collectionId}:`, err);
-            const carousel = document.getElementById('movieFranchiseCarousel');
-            if (carousel) carousel.innerHTML = `<div role="status"><p>${this.escapeHtml(i18n.get('movie_details.franchise_retry_hint'))}</p>${state.attempts < 3 ? `<button type="button" class="btn btn-secondary" data-action="retry-franchise">${this.escapeHtml(i18n.get('movie_details.franchise_retry'))}</button>` : ''}</div>`;
-        }
-    }
-
-    patchFranchiseSection(movie) {
-        const current = document.getElementById('movieFranchiseSection');
-        const collectionId = Number(movie?.collection?.tmdbId) || null;
-        if (!current && !collectionId) return;
-        const state = this.franchiseState;
-        if (state?.movieId === String(movie?.kinopoiskId || movie?.id) && state.collectionId === collectionId && state.status === 'empty') return;
-        const title = this.cleanFranchiseName(movie?.collection?.name || '');
-        if (current && Number(current.dataset?.collectionId) === collectionId && current.querySelector('.movie-franchise-title')?.textContent === title) return;
-        const parent = document.querySelector('.movie-detail-description');
-        if (!parent) return;
-        const html = this.renderFranchiseSectionPlaceholder(movie);
-        const holder = document.createElement('div');
-        holder.innerHTML = html;
-        if (current) {
-            if (holder.firstElementChild) current.replaceWith(holder.firstElementChild);
-            else current.remove();
-        } else if (holder.firstElementChild) {
-            const anchor = parent.querySelector('.sequels-section, .movie-recommendations-section, #userRatingsSection');
-            if (anchor) anchor.before(holder.firstElementChild);
-            else parent.appendChild(holder.firstElementChild);
-        }
-        // A changed collection must restore relations removed against the old parts.
-        const relations = parent.querySelector('.sequels-section');
-        const relationsHolder = document.createElement('div');
-        relationsHolder.innerHTML = this.renderSequelsAndPrequels(movie?.sequelsAndPrequels, movie);
-        if (relations) {
-            if (relationsHolder.firstElementChild) relations.replaceWith(relationsHolder.firstElementChild);
-            else relations.remove();
-        } else if (relationsHolder.firstElementChild) parent.appendChild(relationsHolder.firstElementChild);
-        if (state?.collectionId !== collectionId) this.franchiseState = null;
-    }
-
-    patchRelatedRelations(movie) {
-        const parent = document.querySelector?.('.movie-detail-description');
-        if (!parent) return;
-        const current = parent.querySelector('.sequels-section');
-        const holder = document.createElement('div');
-        holder.innerHTML = this.renderSequelsAndPrequels(movie?.sequelsAndPrequels, movie);
-        if (current) {
-            if (holder.firstElementChild && current.outerHTML !== holder.firstElementChild.outerHTML) current.replaceWith(holder.firstElementChild);
-            else if (!holder.firstElementChild) current.remove();
-        } else if (holder.firstElementChild) {
-            const anchor = parent.querySelector('.movie-recommendations-section, #userRatingsSection');
-            if (anchor) anchor.before(holder.firstElementChild);
-            else parent.appendChild(holder.firstElementChild);
-        }
-        const state = this.franchiseState;
-        if (state?.movieId === String(movie?.kinopoiskId) && state.status === 'ready') this.patchSequelsAgainstFranchise(state.data, state.movieId);
-    }
-
-    patchSequelsAgainstFranchise(franchiseParts, expectedMovieId) {
-        const activeMovieId = String(this.selectedMovie?.kinopoiskId || this.selectedMovie?.id || '');
-        if (!expectedMovieId || activeMovieId !== String(expectedMovieId)) {
-            return { applied: false, removed: 0, remaining: null };
-        }
-
-        const uniqueFranchiseParts = this.deduplicateRelatedContent(franchiseParts);
-        if (uniqueFranchiseParts.length < 2) {
-            return { applied: false, removed: 0, remaining: null };
-        }
-
-        const sectionEl = document.querySelector('.sequels-section');
-        if (!sectionEl) return { applied: true, removed: 0, remaining: 0 };
-
-        const cards = Array.from(sectionEl.querySelectorAll('.sequel-card'));
-        let removed = 0;
-        cards.forEach(card => {
-            const relationIdentity = {
-                kinopoiskId: card.dataset.kinopoiskId || null,
-                tmdbId: card.dataset.tmdbId || null
-            };
-            const overlaps = uniqueFranchiseParts.some(part => this.relatedContentItemsMatch(relationIdentity, part));
-            if (overlaps) {
-                card.remove();
-                removed++;
+            const rail = document.getElementById('movieHistoryRail');
+            if (rail) {
+                rail.innerHTML = this.renderRailStatus(
+                    i18n.get('movie_details.franchise_retry_hint'),
+                    state.attempts < 3 ? { action: 'retry-franchise', label: i18n.get('movie_details.franchise_retry') } : {}
+                );
+                this.scheduleRailNavSync();
             }
-        });
-
-        const remaining = sectionEl.querySelectorAll('.sequel-card').length;
-        if (remaining === 0) {
-            sectionEl.remove();
-        } else {
-            sectionEl.dataset.relationCount = String(remaining);
         }
-
-        return { applied: true, removed, remaining };
     }
+
 
     showSequelPlaceholder(img) {
-        img.style.display = 'none';
-        const container = img.parentElement;
-        if (container) {
-            container.style.backgroundColor = '#2a2a2a';
-            container.style.display = 'flex';
-            container.style.alignItems = 'center';
-            container.style.justifyContent = 'center';
-            container.innerHTML = '<div style="color: #64748b;"><svg data-icon="FILM" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3H15A3 3 0 0 1 18 6V14A3 3 0 0 1 15 17H5A3 3 0 0 1 2 14V6A3 3 0 0 1 5 3ZM7.5 5H12.5A0.5 0.5 0 0 1 13 5.5V8.5A0.5 0.5 0 0 1 12.5 9H7.5A0.5 0.5 0 0 1 7 8.5V5.5A0.5 0.5 0 0 1 7.5 5ZM7.5 11H12.5A0.5 0.5 0 0 1 13 11.5V14.5A0.5 0.5 0 0 1 12.5 15H7.5A0.5 0.5 0 0 1 7 14.5V11.5A0.5 0.5 0 0 1 7.5 11ZM4 5H5A0.5 0.5 0 0 1 5.5 5.5V6.5A0.5 0.5 0 0 1 5 7H4A0.5 0.5 0 0 1 3.5 6.5V5.5A0.5 0.5 0 0 1 4 5ZM4 9H5A0.5 0.5 0 0 1 5.5 9.5V10.5A0.5 0.5 0 0 1 5 11H4A0.5 0.5 0 0 1 3.5 10.5V9.5A0.5 0.5 0 0 1 4 9ZM4 13H5A0.5 0.5 0 0 1 5.5 13.5V14.5A0.5 0.5 0 0 1 5 15H4A0.5 0.5 0 0 1 3.5 14.5V13.5A0.5 0.5 0 0 1 4 13ZM15 5H16A0.5 0.5 0 0 1 16.5 5.5V6.5A0.5 0.5 0 0 1 16 7H15A0.5 0.5 0 0 1 14.5 6.5V5.5A0.5 0.5 0 0 1 15 5ZM15 9H16A0.5 0.5 0 0 1 16.5 9.5V10.5A0.5 0.5 0 0 1 16 11H15A0.5 0.5 0 0 1 14.5 10.5V9.5A0.5 0.5 0 0 1 15 9ZM15 13H16A0.5 0.5 0 0 1 16.5 13.5V14.5A0.5 0.5 0 0 1 16 15H15A0.5 0.5 0 0 1 14.5 14.5V13.5A0.5 0.5 0 0 1 15 13Z"/></svg></div>';
+        const container = img?.parentElement;
+        if (!container) return;
+        if (container.querySelector('.md-rail-placeholder')) {
+            img.remove();
+            return;
         }
+        const holder = document.createElement('div');
+        holder.innerHTML = this.renderRailPosterPlaceholder();
+        img.replaceWith(holder.firstElementChild);
     }
 
     async handleSequelPosterError(img) {

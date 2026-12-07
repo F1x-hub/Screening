@@ -232,9 +232,12 @@ manager.dynamicRefreshRequests = new Map();
 manager.renderCollectionsMenu = () => '';
 manager.renderActorsTab = () => '';
 manager.renderAwardsTab = () => '';
-manager.renderSequelsAndPrequels = () => '';
 manager.renderSimilarMovies = () => '';
-manager.createMovieFramesSection = () => '';
+manager.renderMediaSection = MovieDetailsManager.prototype.renderMediaSection;
+
+// «Видео и кадры»: the main trailer button and the list beside it.
+const mediaFeatureKey = html => (html.match(/class="md-media-feature" data-media-video data-video-key="([^"]+)"/) || [])[1] || null;
+const mediaListKeys = html => [...html.matchAll(/class="md-media-video" data-media-video data-video-key="([^"]+)"/g)].map(match => match[1]);
 
 // =========================================================================
 // 1. CSP & Backdrop Hardening Tests
@@ -726,11 +729,16 @@ const movieWithCollection = {
     }
 };
 const htmlWithCollection = manager.createDetailedMovieCard(movieWithCollection);
-assert(htmlWithCollection.includes('class="movie-franchise-section"'), 'Must render franchise section placeholder');
-assert(htmlWithCollection.includes('id="movieFranchiseSection"'), 'Must render #movieFranchiseSection');
-assert(htmlWithCollection.includes('class="movie-franchise-label">Франшиза</span>'), 'Must render franchise label');
-assert(htmlWithCollection.includes('Трилогия «Тёмный рыцарь»'), 'Must render franchise name');
+assert(htmlWithCollection.includes('class="md-history-section md-rail-section md-collapsible"'), 'Must render the history section placeholder');
+assert(htmlWithCollection.includes('id="movieHistorySection"'), 'Must render #movieHistorySection');
+assert(htmlWithCollection.includes('class="md-section-label">Франшиза и связанное</span>'), 'Must render the history label');
+assert(htmlWithCollection.includes('Трилогия «Тёмный рыцарь» — вся история'), 'Must render «<collection> — вся история»');
+assert(htmlWithCollection.includes('md-skeleton-card'), 'A collection waits on skeleton cards');
 assert(!htmlWithCollection.includes('movie-collection-banner'), 'Old static banner must be removed');
+assert(!htmlWithCollection.includes('movieFranchiseSection') && !htmlWithCollection.includes('sequels-section'), 'No separate franchise or sequels sections');
+const relatedOrder = ['id="movieHistorySection"', 'id="movieRecommendationsSection"', 'class="md-section-divider"', 'id="userRatingsSection"']
+    .map(marker => htmlWithCollection.indexOf(marker));
+assert(relatedOrder.every((index, i) => index > 0 && (i === 0 || index > relatedOrder[i - 1])), 'history → «Похожие» → divider → reviews');
 
 const movieWithoutCollection = {
     kinopoiskId: 3008,
@@ -738,7 +746,7 @@ const movieWithoutCollection = {
     collection: null
 };
 const htmlWithoutCollection = manager.createDetailedMovieCard(movieWithoutCollection);
-assert(!htmlWithoutCollection.includes('movie-franchise-section'), 'Must NOT render franchise section when null');
+assert(!htmlWithoutCollection.includes('movieHistorySection'), 'Must NOT render the history without a collection or relations');
 assert(!htmlWithoutCollection.includes('movie-collection-banner'), 'Must NOT render old banner when null');
 console.log('  ✅ 12.1 Franchise section placeholder rendered cleanly without old static banner');
 
@@ -760,17 +768,19 @@ const movieWithVideos = {
         { id: 'v7', key: 'OVERFLOW123', name: 'Overflow Video', site: 'YouTube', type: 'Bloopers', official: false, priority: 10 }
     ]
 };
-const htmlWithVideos = manager.createDetailedMovieCard(movieWithVideos);
-assert(htmlWithVideos.includes('class="movie-videos-section"'), 'Must render videos section');
-assert(htmlWithVideos.includes('class="movie-videos-grid"'), 'Must render videos grid');
-assert(!htmlWithVideos.includes('data-video-key="dQw4w9WgXcQ"'), 'Primary trailer must be excluded from gallery');
-assert(htmlWithVideos.includes('data-video-key="kJQP7kiw5Fk"'), 'Must contain secondary video key data attribute');
-assert(htmlWithVideos.includes('https://i.ytimg.com/vi/kJQP7kiw5Fk/hqdefault.jpg'), 'Must inject YouTube thumbnail URL');
-assert(htmlWithVideos.includes('data-fallback="youtube-thumb"'), 'Must have data-fallback="youtube-thumb" on thumbnail img');
-assert(htmlWithVideos.includes('badge-official">Официальный</span>'), 'Must render official badge');
-assert(htmlWithVideos.includes('badge-type">Тизер</span>'), 'Must render translated video type badge');
+const htmlWithVideos = manager.renderMediaSection(movieWithVideos);
+assert(htmlWithVideos.includes('class="md-media-section md-rail-section" id="movieMediaSection"'), 'Must render the «Видео и кадры» section');
+assert.strictEqual(mediaFeatureKey(htmlWithVideos), 'dQw4w9WgXcQ', 'Primary trailer is the large one');
+assert(!mediaListKeys(htmlWithVideos).includes('dQw4w9WgXcQ'), 'Primary trailer must be excluded from the list');
+assert(mediaListKeys(htmlWithVideos).includes('kJQP7kiw5Fk'), 'Must contain secondary video key data attribute');
+assert(htmlWithVideos.includes('https://i.ytimg.com/vi/kJQP7kiw5Fk/mqdefault.jpg'), 'Must inject YouTube thumbnail URL');
+assert(htmlWithVideos.includes('data-media-fallbacks="https://i.ytimg.com/vi/kJQP7kiw5Fk/hqdefault.jpg"'), 'Thumbnail falls back to another YouTube size');
+assert(htmlWithVideos.includes('class="md-media-video-meta">Тизер · Официальный</span>'), 'Official is a word in the meta line');
+assert(!htmlWithVideos.includes('badge-official'), 'No green official badge');
 assert(!htmlWithVideos.includes('<iframe'), 'Must NOT embed any <iframe> on page load (lazy on-click only)');
-assert.strictEqual((htmlWithVideos.match(/class="movie-video-card"/g) || []).length, 6, 'Must bound rendered videos to maximum 6 items');
+assert.strictEqual(mediaListKeys(htmlWithVideos).length, 6, 'Every other video is listed beside the main one');
+assert(htmlWithVideos.includes('<span class="md-media-side-count">7</span>'), 'The list heading counts every video');
+assert(htmlWithVideos.includes('Трейлеры <span class="md-media-tab-count">7</span>') === false, 'No tabs without stills');
 
 // Modal embed test
 const trailerModalStub = new MockElement();
@@ -787,7 +797,7 @@ assert(trailerContainerStub.innerHTML.includes('https://www.youtube-nocookie.com
        trailerContainerStub.innerHTML.includes('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&rel=0'),
        'Trailer container must receive youtube-nocookie embed iframe');
 assert.strictEqual(trailerTitleStub.textContent, 'Official Trailer', 'Trailer modal title must match');
-console.log('  ✅ 13.1 Videos prioritized, bounded to 6, 0 upfront iframes, and lazy modal opened on click');
+console.log('  ✅ 13.1 Videos prioritized, main trailer plus 5, 0 upfront iframes, and lazy modal opened on click');
 
 // =========================================================================
 // 14. Phase 1C: Facts Tab & Spoiler Safety Tests
@@ -915,8 +925,9 @@ assert(htmlFullBackrooms.includes('backrooms_logo.png'), 'Backrooms must render 
 assert(htmlFullBackrooms.includes('В производстве'), 'Backrooms must render translated status');
 assert(htmlFullBackrooms.includes('Universal Pictures'), 'Backrooms must render Universal Pictures studio');
 assert(htmlFullBackrooms.includes('The Backrooms Universe'), 'Backrooms must render franchise banner');
-assert(!htmlFullBackrooms.includes('data-video-key="H4g2ln6k4kY"'), 'Backrooms primary teaser must be excluded from gallery');
-assert(htmlFullBackrooms.includes('data-video-key="BR_CLIP_123"'), 'Backrooms must render secondary clip in gallery');
+assert.strictEqual(mediaFeatureKey(htmlFullBackrooms), 'H4g2ln6k4kY', 'Backrooms primary teaser is the large trailer');
+assert(!mediaListKeys(htmlFullBackrooms).includes('H4g2ln6k4kY'), 'Backrooms primary teaser must be excluded from the list');
+assert(mediaListKeys(htmlFullBackrooms).includes('BR_CLIP_123'), 'Backrooms must render secondary clip in the list');
 assert(htmlFullBackrooms.includes('Кейна Парсонса'), 'Backrooms must render facts tab content');
 assert(!htmlFullBackrooms.includes('onerror='), 'Zero inline onerror in entire rendered output');
 
@@ -981,7 +992,7 @@ const duplicateVideos = [
     { provider: 'YouTube', key: 'dup_key', name: 'Trailer 1 Duplicate', type: 'Trailer', official: true },
     { provider: 'YouTube', key: 'unique_key', name: 'Teaser 1', type: 'Teaser', official: true }
 ];
-const galleryHtml = manager.renderVideosSection(duplicateVideos);
+const galleryHtml = manager.renderMediaSection({ kinopoiskId: 1801, videos: duplicateVideos });
 const countMatches = (galleryHtml.match(/data-video-key="dup_key"/g) || []).length;
 assert.strictEqual(countMatches, 1, 'Duplicate video keys must be eliminated in gallery');
 assert(galleryHtml.includes('data-video-key="unique_key"'), 'Unique video must be preserved');
@@ -994,10 +1005,9 @@ const testVideosOrder = [
     { provider: 'YouTube', key: 'teaser_b', name: 'Teaser B', type: 'Teaser', official: true, language: 'ru' }
 ];
 const chosenPrimary = manager.selectPrimaryTrailer(testVideosOrder, 'ru');
-const galleryRendered = manager.renderVideosSection(testVideosOrder);
-const firstCardMatch = galleryRendered.match(/data-video-key="([^"]+)"/);
-assert(firstCardMatch, 'Gallery must render video cards');
-assert.strictEqual(firstCardMatch[1], chosenPrimary.key, 'Gallery card #1 must match selectPrimaryTrailer result');
+const galleryRendered = manager.renderMediaSection({ kinopoiskId: 1802, videos: testVideosOrder });
+assert.strictEqual(mediaFeatureKey(galleryRendered), chosenPrimary.key, 'The large trailer must match selectPrimaryTrailer result');
+assert.deepStrictEqual(mediaListKeys(galleryRendered), ['teaser_b', 'clip_a'], 'The list follows the same ranking');
 console.log('  ✅ 18.2 Shared ranking guarantees consistency between primary trailer card and video gallery');
 
 // =========================================================================
@@ -1622,10 +1632,11 @@ const videosWithTrailer = [
 ];
 
 const dedupPrimaryTrailer = manager.selectPrimaryTrailer(videosWithTrailer);
-const dedupGalleryHtml = manager.renderVideosSection(videosWithTrailer, dedupPrimaryTrailer?.key);
-assert(!dedupGalleryHtml.includes('TRAILER_KEY_1'), 'Primary trailer key excluded from secondary video gallery');
-assert(dedupGalleryHtml.includes('TEASER_KEY_2'), 'Secondary teaser retained in video gallery');
-assert(dedupGalleryHtml.includes('CLIP_KEY_3'), 'Secondary clip retained in video gallery');
+const dedupGalleryHtml = manager.renderMediaSection({ kinopoiskId: 3201, videos: videosWithTrailer }, dedupPrimaryTrailer?.key);
+assert.strictEqual(mediaFeatureKey(dedupGalleryHtml), 'TRAILER_KEY_1', 'Primary trailer shown as the large one');
+assert(!mediaListKeys(dedupGalleryHtml).includes('TRAILER_KEY_1'), 'Primary trailer key excluded from secondary video list');
+assert(mediaListKeys(dedupGalleryHtml).includes('TEASER_KEY_2'), 'Secondary teaser retained in video list');
+assert(mediaListKeys(dedupGalleryHtml).includes('CLIP_KEY_3'), 'Secondary clip retained in video list');
 console.log('  ✅ 32.1 Primary trailer is cleanly excluded from secondary video gallery to eliminate duplication');
 
 // =========================================================================
@@ -1714,25 +1725,27 @@ console.log('\n--- 34. Testing DEF-02: Status badge meta-item-status + SWR patch
 }
 
 // =========================================================================
-// 35. DEF-03: renderVideosSection excludeKey forwarded at call site
+// 35. DEF-03: renderMediaSection excludeKey forwarded at call site
 // =========================================================================
-console.log('\n--- 35. Testing DEF-03: renderVideosSection excludeKey at call site ---');
+console.log('\n--- 35. Testing DEF-03: renderMediaSection excludeKey at call site ---');
 
 {
-    // Verify renderVideosSection correctly excludes when key is provided
+    // Verify renderMediaSection leaves the excluded key out of the list
     const allVideos = [
         { key: 'PRIMARY_KEY', type: 'Trailer', official: true, name: 'Главный трейлер', site: 'YouTube' },
         { key: 'SECONDARY_KEY', type: 'Teaser', official: true, name: 'Тизер', site: 'YouTube' },
+        { key: 'THIRD_KEY', type: 'Clip', official: false, name: 'Клип', site: 'YouTube' },
     ];
 
-    const htmlWithExclude = manager.renderVideosSection(allVideos, 'PRIMARY_KEY');
-    assert(!htmlWithExclude.includes('PRIMARY_KEY'), 'excludeKey correctly excluded from gallery');
-    assert(htmlWithExclude.includes('SECONDARY_KEY'), 'Non-excluded videos remain in gallery');
+    const htmlWithExclude = manager.renderMediaSection({ kinopoiskId: 3501, videos: allVideos }, 'SECONDARY_KEY');
+    assert(!htmlWithExclude.includes('SECONDARY_KEY'), 'excludeKey correctly excluded from the list');
+    assert.deepStrictEqual(mediaListKeys(htmlWithExclude), ['THIRD_KEY'], 'Non-excluded videos remain in the list');
+    assert.strictEqual(mediaFeatureKey(htmlWithExclude), 'PRIMARY_KEY');
 
-    const htmlWithoutExclude = manager.renderVideosSection(allVideos, null);
-    assert(htmlWithoutExclude.includes('PRIMARY_KEY'), 'null excludeKey includes all videos');
+    const htmlWithoutExclude = manager.renderMediaSection({ kinopoiskId: 3501, videos: allVideos }, null);
+    assert.deepStrictEqual(mediaListKeys(htmlWithoutExclude), ['SECONDARY_KEY', 'THIRD_KEY'], 'null excludeKey lists every other video');
 
-    console.log('  ✅ 35.1 renderVideosSection excludeKey correctly filters primary trailer from gallery');
+    console.log('  ✅ 35.1 renderMediaSection excludeKey correctly filters a video from the list');
 }
 
 // =========================================================================
@@ -1775,9 +1788,11 @@ console.log('\n--- 36. Testing Primary Trailer Single Source of Truth & Control 
     assert.strictEqual(cc1Resolved.source, 'TMDB_STRUCTURED', 'CC1: Source must be TMDB_STRUCTURED');
     assert.strictEqual(cc1Resolved.trailer.key, 'TMDB_OFFICIAL', 'CC1: Primary trailer must be TMDB_OFFICIAL');
 
-    const cc1Html = manager.createDetailedMovieCard(cc1Movie, null, null);
-    assert(!cc1Html.includes('data-video-key="TMDB_OFFICIAL"'), 'CC1: TMDB_OFFICIAL must be excluded from gallery');
-    assert(cc1Html.includes('data-video-key="TMDB_TEASER"'), 'CC1: TMDB_TEASER must be present in gallery');
+    const cc1Html = manager.renderMediaSection(cc1Movie);
+    assert.strictEqual(mediaFeatureKey(cc1Html), 'TMDB_OFFICIAL', 'CC1: TMDB_OFFICIAL is the large trailer');
+    assert(!mediaListKeys(cc1Html).includes('TMDB_OFFICIAL'), 'CC1: TMDB_OFFICIAL must be excluded from the list');
+    assert(mediaListKeys(cc1Html).includes('TMDB_TEASER'), 'CC1: TMDB_TEASER must be present in the list');
+    assert(!cc1Html.includes('KP_OLD'), 'CC1: the legacy KP trailer is not shown');
     console.log('  ✅ 36.1 Control Case 1: TMDB structured primary drives exclusion; KP_OLD cannot cause TMDB_OFFICIAL duplication');
 
     // Control Case 2: Structured Only
@@ -1794,10 +1809,11 @@ console.log('\n--- 36. Testing Primary Trailer Single Source of Truth & Control 
 
     const cc2Resolved = manager.resolvePrimaryTrailer(cc2Movie);
     assert.strictEqual(cc2Resolved.trailer.key, 'OFFICIAL_TRAILER', 'CC2: Official Trailer selected as primary');
-    const cc2Html = manager.createDetailedMovieCard(cc2Movie, null, null);
-    assert(!cc2Html.includes('data-video-key="OFFICIAL_TRAILER"'), 'CC2: Primary trailer absent from gallery');
-    assert(cc2Html.includes('data-video-key="OFFICIAL_TEASER"'), 'CC2: Teaser present in gallery');
-    assert(cc2Html.includes('data-video-key="MOVIE_CLIP"'), 'CC2: Clip present in gallery');
+    const cc2Html = manager.renderMediaSection(cc2Movie);
+    assert.strictEqual(mediaFeatureKey(cc2Html), 'OFFICIAL_TRAILER', 'CC2: Primary trailer is the large one');
+    assert(!mediaListKeys(cc2Html).includes('OFFICIAL_TRAILER'), 'CC2: Primary trailer absent from the list');
+    assert(mediaListKeys(cc2Html).includes('OFFICIAL_TEASER'), 'CC2: Teaser present in the list');
+    assert(mediaListKeys(cc2Html).includes('MOVIE_CLIP'), 'CC2: Clip present in the list');
     console.log('  ✅ 36.2 Control Case 2: Structured-only movie cleanly excludes primary trailer from gallery');
 
     // Control Case 3: KP Only
@@ -1816,8 +1832,9 @@ console.log('\n--- 36. Testing Primary Trailer Single Source of Truth & Control 
     const cc3Resolved = manager.resolvePrimaryTrailer(cc3Movie);
     assert.strictEqual(cc3Resolved.source, 'KP_STRUCTURED', 'CC3: Source must be KP_STRUCTURED');
     assert.strictEqual(cc3Resolved.trailer.key, 'KP_VALID_TRAILER', 'CC3: Primary trailer is KP trailer');
-    const cc3Html = manager.createDetailedMovieCard(cc3Movie, null, null);
-    assert(!cc3Html.includes('movie-videos-section'), 'CC3: Empty videos array renders no gallery section');
+    const cc3Html = manager.renderMediaSection(cc3Movie);
+    assert.strictEqual(mediaFeatureKey(cc3Html), 'KP_VALID_TRAILER', 'CC3: the KP trailer is the large one');
+    assert(!cc3Html.includes('md-media-list'), 'CC3: Empty videos array renders no list');
     console.log('  ✅ 36.3 Control Case 3: KP structured trailer remains primary fallback without scraper regression');
 
     // Control Case 4: Scraper Only
@@ -1844,11 +1861,12 @@ console.log('\n--- 36. Testing Primary Trailer Single Source of Truth & Control 
         ]
     };
 
-    const cc5Html = manager.createDetailedMovieCard(cc5Movie, null, null);
-    const primaryKeyMatches = (cc5Html.match(/data-video-key="PRIMARY_DUP"/g) || []).length;
-    const extraKeyMatches = (cc5Html.match(/data-video-key="EXTRA_DUP"/g) || []).length;
-    assert.strictEqual(primaryKeyMatches, 0, 'CC5: Primary key appears 0 times in gallery');
-    assert.strictEqual(extraKeyMatches, 1, 'CC5: Non-primary duplicate key appears exactly 1 time in gallery');
+    const cc5Html = manager.renderMediaSection(cc5Movie);
+    const primaryKeyMatches = mediaListKeys(cc5Html).filter(key => key === 'PRIMARY_DUP').length;
+    const extraKeyMatches = mediaListKeys(cc5Html).filter(key => key === 'EXTRA_DUP').length;
+    assert.strictEqual(mediaFeatureKey(cc5Html), 'PRIMARY_DUP', 'CC5: Primary is the large trailer');
+    assert.strictEqual(primaryKeyMatches, 0, 'CC5: Primary key appears 0 times in the list');
+    assert.strictEqual(extraKeyMatches, 1, 'CC5: Non-primary duplicate key appears exactly 1 time in the list');
     console.log('  ✅ 36.5 Control Case 5: Primary excluded 0 times and secondary duplicates collapsed to 1');
 }
 

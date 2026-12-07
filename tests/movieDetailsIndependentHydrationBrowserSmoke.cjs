@@ -58,7 +58,7 @@ const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
                         preloadSources() {}, logFranchiseDebug() {}, patchFranchiseSection() {}, patchRelatedRelations() {},
                         updateSeriesEpisodeRatingUI() {}, renderCollectionsMenu: () => '',
                         renderActorsTab: () => '', renderAwardsTab: () => '', renderSequelsAndPrequels: () => '',
-                        renderSimilarMovies: () => '', createMovieFramesSection: () => ''
+                        renderSimilarMovies: () => '', renderMediaSection: () => ''
                     });
                     window.clicks = 0;
                     document.addEventListener('click', e => { if (e.target.closest('.rate-movie-btn')) clicks++; });

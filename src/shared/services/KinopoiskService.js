@@ -1609,7 +1609,9 @@ class KinopoiskService {
     async getMovieImages(movieId, options = {}) {
         try {
             // Try the images endpoint if it exists
-            const url = `${this.baseUrl}/image?movieId=${movieId}&type=still`;
+            // The API's default page is 10 stills; callers that show a gallery ask for more.
+            const limit = Number.isInteger(options.limit) && options.limit > 0 ? Math.min(options.limit, 250) : 10;
+            const url = `${this.baseUrl}/image?movieId=${movieId}&type=still&limit=${limit}`;
             
             const response = await this._fetchWithRotation(url, {
                 method: 'GET',
@@ -1784,6 +1786,32 @@ class KinopoiskService {
      * @param {Object} movie - Raw movie data from API
      * @returns {Object} - Normalized movie data
      */
+    /**
+     * Kinopoisk `videos.trailers` as page videos: YouTube links only (the page plays them in
+     * its own YouTube player), in Russian, without repeats.
+     * @param {Array<Object>} trailers
+     * @returns {Array<Object>}
+     */
+    static normalizeTrailers(trailers) {
+        if (!Array.isArray(trailers)) return [];
+        const seen = new Set();
+        return trailers.map(trailer => {
+            const url = typeof trailer?.url === 'string' ? trailer.url.trim() : '';
+            const match = url.match(/(?:youtube(?:-nocookie)?\.com\/(?:embed\/|watch\?(?:.*&)?v=|v\/)|youtu\.be\/)([\w-]{11})/i);
+            if (!match || seen.has(match[1])) return null;
+            seen.add(match[1]);
+            return {
+                provider: 'YouTube',
+                key: match[1],
+                name: String(trailer.name || '').trim() || 'Трейлер',
+                type: 'Trailer',
+                official: false,
+                language: 'ru',
+                source: 'kinopoisk'
+            };
+        }).filter(Boolean).slice(0, 10);
+    }
+
     normalizeMovieData(movie) {
         // Process poster URL to ensure it's valid
         let posterUrl = movie.poster?.url || movie.posterUrl || '';
@@ -1867,6 +1895,9 @@ class KinopoiskService {
             
             // Similar Movies
             similarMovies: Array.isArray(movie.similarMovies) ? movie.similarMovies : [],
+
+            // Kinopoisk's own trailers (YouTube only), shown beside TMDB's videos
+            trailers: Array.isArray(movie.trailers) ? movie.trailers : KinopoiskService.normalizeTrailers(movie.videos?.trailers),
             
             // Additional fields for caching
             lastUpdated: new Date().toISOString(),

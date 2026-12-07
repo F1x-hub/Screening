@@ -40,10 +40,10 @@ async function main() {
                 owner.page = { hideLoader() {}, showError(error) { throw error; } };
                 await owner.loadMovieById(838, false, true);
             });
-            await page.waitForFunction(() => document.querySelectorAll('.franchise-card').length === 3);
+            await page.waitForFunction(() => document.querySelectorAll('.md-history-card').length === 3);
             assert.equal(await page.evaluate(() => fullRenders), 0, 'late collection does not rerender the page');
-            assert.equal(await page.locator('.franchise-card--current').getAttribute('aria-current'), 'true');
-            assert.equal(await page.locator('a.franchise-card').first().getAttribute('href'), 'movie-details.html?movieId=2898');
+            assert.equal(await page.locator('.md-history-card.is-current').getAttribute('aria-current'), 'true');
+            assert.equal(await page.locator('a.md-history-card').first().getAttribute('href'), 'movie-details.html?movieId=2898');
             if (reducedMotion === 'no-preference') await page.screenshot({ path: `artifacts/franchise-recovery/${theme}-${width}.png` });
             await page.evaluate(async () => {
                 failCollection = true;
@@ -58,7 +58,7 @@ async function main() {
             await retry.focus();
             await page.evaluate(() => { owner.franchiseState.retryAfter = 0; failCollection = false; });
             await page.keyboard.press('Enter');
-            await page.waitForFunction(() => document.querySelectorAll('.franchise-card').length === 3);
+            await page.waitForFunction(() => document.querySelectorAll('.md-history-card').length === 3);
             assert.equal(await page.locator('[data-action="retry-franchise"]').count(), 0);
             await page.close();
         }
