@@ -1585,8 +1585,9 @@ class MovieDetailsTorrentPanelMethods {
     }
 
     /**
-     * «Скачать в 4K» beside «Смотреть» on a film's page, once MediaPlayer is ready: it names the
-     * best picture a search found for this film («Скачать в 1080p»), or just «Скачать» before one.
+     * «Скачать» joined to «Смотреть» on a film's page, once MediaPlayer is ready: a square that
+     * names the best picture a search found for this film («4K», «1080p»), or only its icon before
+     * one. The full «Скачать в 4K» stays in its accessible name and tooltip.
      */
     syncHeroDownloadButton() {
         const root = this.elements?.movieDetailsContainer || (typeof document !== 'undefined' ? document : null);
@@ -1607,8 +1608,9 @@ class MovieDetailsTorrentPanelMethods {
         const names = { 4: '4K', 3: '2K', 2: '1080p', 1: '720p' };
         const label = names[best] ? `Скачать в ${names[best]}` : 'Скачать';
         const text = button.querySelector('.hero-download-label');
-        if (text) text.textContent = label;
+        if (text) text.textContent = names[best] || '';
         button.setAttribute('aria-label', `${label}: выбрать торрент-раздачу`);
+        button.title = label;
         button.dataset.quality = names[best] || '';
     }
 

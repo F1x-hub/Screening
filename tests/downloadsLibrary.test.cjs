@@ -280,7 +280,7 @@ const Manager = context.__MovieDetailsManager;
     await harness.manager.openTorrentDownloadRoute({ downloadId: id });
     assert.deepEqual({ ...pickerArgs }, { playDownloadId: null }, 'an episode-less series copy only opens the panel');
 
-    // ---------- Hero «Скачать в 4K» ----------
+    // ---------- Hero «Скачать» square («4K») joined to «Смотреть» ----------
 
     function heroHarness() {
         const manager = Object.create(Manager.prototype);
@@ -313,10 +313,13 @@ const Manager = context.__MovieDetailsManager;
     let hero = heroHarness();
     hero.manager.syncHeroDownloadButton();
     assert.equal(hero.button.hidden, false, 'shown once MediaPlayer is ready for this film');
-    assert.equal(hero.label.textContent, 'Скачать', 'just «Скачать» while releases are being looked for');
+    assert.equal(hero.label.textContent, '', 'only the icon while releases are being looked for');
+    assert.equal(hero.button.title, 'Скачать');
     assert.equal(await hero.manager.prefetchHeroTorrentQuality(hero.manager.selectedMovie), true);
     assert.equal(hero.searches.length, 1);
-    assert.equal(hero.label.textContent, 'Скачать в 4K', 'names the best picture with enough seeders');
+    assert.equal(hero.label.textContent, '4K', 'names the best picture with enough seeders');
+    assert.equal(hero.button.title, 'Скачать в 4K', 'the full words stay in the tooltip');
+    assert.equal(hero.button.attributes['aria-label'], 'Скачать в 4K: выбрать торрент-раздачу');
     assert.equal(await hero.manager.prefetchHeroTorrentQuality(hero.manager.selectedMovie), false, 'one quiet search per film');
     clearTimeout(hero.manager.heroTorrentPreviewTimer?.id);
 
@@ -324,7 +327,7 @@ const Manager = context.__MovieDetailsManager;
     hero.manager.torrentSearchKey = hero.manager.getTorrentSearchKey(hero.manager.selectedMovie);
     hero.manager.torrentSources = [{ title: 'The Matrix 1999 1080p', quality: '1080p', seeders: 30 }];
     hero.manager.syncHeroDownloadButton();
-    assert.equal(hero.label.textContent, 'Скачать в 1080p', 'the own results of the picker name it when they exist');
+    assert.equal(hero.label.textContent, '1080p', 'the own results of the picker name it when they exist');
     assert.equal(hero.manager.heroTorrentPreviewTimer, undefined, 'and no quiet search starts then');
 
     hero = heroHarness();

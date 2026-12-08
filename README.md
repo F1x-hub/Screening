@@ -493,6 +493,10 @@ keeps npm-compatible three-component semver metadata.
   TMDB videos in Russian, English and without a language (before, most films got one Russian
   trailer), Kinopoisk's own YouTube trailers, up to 60 Kinopoisk stills instead of 10 and TMDB
   backdrops without lettering; cached movies are rebuilt once to pick these up.
+- Movie Details hero actions take at most two rows instead of a stack of four equal buttons:
+  «Скачать» is a square joined to «Смотреть» that names the best quality («4K», «1080p»; the
+  full «Скачать в 4K» is its tooltip), the admin «Анонсировать» is an icon square beside
+  «Оценить», and «Продолжить» shows how far the title got as a thin line along its bottom.
 - Android TV (`android-tv/`) sources parity with extension v1.6.0: added native direct-stream
   providers **KinoGo** (`kinogo.film` → Cinemar/Vibix 1080p adaptive HLS for films and series with
   multi-dub and subtitles), **Veoveo** by Kinopoisk ID (`player.shortener2.link` native 1080p
@@ -901,8 +905,8 @@ keeps npm-compatible three-component semver metadata.
   previous view. While a torrent plays, the
   source pill reads «Торрент · 2160p» and «Скачано N%» with the speed opens a small window:
   title, quality and size, progress, time left, «Пауза», «Удалить» and «Все загрузки ›», which
-  opens Downloads in a new tab. The film page gets «Скачать в 4K» (the best quality with at
-  least three seeders, found by one background search once MediaPlayer is ready) that opens
+  opens Downloads in a new tab. The film page gets a «Скачать» square naming the best quality
+  («4K»; the best with at least three seeders, found by one background search once MediaPlayer is ready) that opens
   the player straight on the releases.
 - Downloads page redesigned: a heading with a summary line (count, size on disk, active
   downloads, speed) and a storage bar (ready, downloading, still to download) with the folder

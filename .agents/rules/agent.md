@@ -1080,8 +1080,8 @@ checklist; `npm run test:visual-design` enforces much of it.
   screen, then «Все раздачи» with filters). `closeTorrentPicker` cancels the request and
   monitoring, so once the video plays the panel only gets `.is-collapsed`; the torrent button
   expands it again. «Скачано N%» (`#torrentDownloadPillGroup`, `syncTorrentDownloadPill`) shows
-  only while `torrentPlaybackVideo` is connected. The hero «Скачать в …»
-  (`syncHeroDownloadButton`) runs one background search after MediaPlayer readiness that never
+  only while `torrentPlaybackVideo` is connected. The hero «Скачать» square (`syncHeroDownloadButton`;
+  its text is only the quality, «4K», and «Скачать в 4K» lives in its title and aria-label) runs one background search after MediaPlayer readiness that never
   touches the picker's state and is dropped for another film or a picker search.
   Disk size and free space come only from MediaPlayer 0.1.9+ (`/api/settings`
   `storage.totalBytes`/`freeBytes`; `chrome.system.storage` free space is dev-channel only);
@@ -1109,6 +1109,12 @@ checklist; `npm run test:visual-design` enforces much of it.
   load), `PlayerHost.js` (modal, frame messages, skip segments, registry, mount). Companions:
   `TorrentSourcePanel.js`, `WatchRoomPanel.js`, `WatchEntryPage.js`, `MetaRenderer.js`,
   `UserRatingsPanel.js`.
+- Hero actions under the poster are at most two rows in a 250px column: `.hero-watch-split`
+  («Смотреть» and the joined «Скачать» square, one primary surface that does not lift on hover)
+  with «С начала» under it, then `.hero-secondary-actions` («Оценить» and the admin-only
+  icon square «Анонсировать», which `patchAdminControl` inserts there). A resume label beside
+  the square drops its ▶ (CSS `:has`), since «Продолжить с 1:12:30» needs the whole width;
+  `.watch-movie-progress` draws the position along the button. Check new labels at 250px.
 - Installer rule: a classic `<script defer>` before the `movie-details.js` module, an IIFE with
   `class MovieDetails<Name>Methods` and `installMovieDetails<Name>(targetClass, getDeps)` that
   copies descriptors and throws on a name clash. Module bindings reach it only through the

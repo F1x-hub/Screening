@@ -1312,28 +1312,102 @@
     display: none;
 }
 
-/* «Скачать в 4K»: a full companion of «Смотреть», naming the best picture found. */
+/* «Смотреть» + «Скачать»: one split control. The halves share the primary surface and one
+   shadow; a hairline divides them, and neither lifts on hover on its own. */
+.movie-actions-container .hero-watch-split {
+    display: flex;
+    border-radius: var(--ui-control-radius);
+    box-shadow: var(--elevation-1);
+    overflow: hidden;
+}
+
+.movie-actions-container .hero-watch-split > .btn {
+    border-radius: 0;
+    box-shadow: none;
+    border-color: transparent;
+}
+
+.movie-actions-container .hero-watch-split > .btn:hover:not(:disabled) {
+    transform: none;
+    box-shadow: none;
+}
+
+.movie-actions-container .hero-watch-split > .btn:focus-visible {
+    outline: 2px solid var(--ui-button-primary-content);
+    outline-offset: -5px;
+}
+
+/* Narrower sides than a lone .btn-lg: «Продолжить с 1:12:30» and «Пересмотреть · S2E13»
+   (about 150px in Outfit) must fit beside the square in the 250px column. */
+.movie-actions-container .watch-movie-btn {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-inline: calc(var(--space-sm) + var(--space-xs));
+}
+
+/* Beside the «Скачать» square a resume label («Продолжить с 1:12:30», about 160px) has no
+   room for ▶ too: the progress line already says it continues, so the icon steps aside. */
+.movie-actions-container .hero-watch-split:has(.hero-download-btn:not([hidden])) .watch-movie-btn:not([data-watch-kind="watch"]) > .btn-icon {
+    display: none;
+}
+
+/* How far a started title got: a thin line along the bottom of «Продолжить». */
+.movie-actions-container .watch-movie-progress {
+    position: absolute;
+    inset-inline-start: 0;
+    bottom: 0;
+    width: var(--watch-progress, 0%);
+    height: 3px;
+    background: color-mix(in srgb, var(--ui-button-primary-content) 55%, transparent);
+    pointer-events: none;
+}
+
+.movie-actions-container .watch-movie-progress[hidden] {
+    display: none;
+}
+
+/* «Скачать»: a square on the watch button's right edge naming the best picture («4K»);
+   «Скачать в 4K» is its tooltip and accessible name. */
 .movie-actions-container .hero-download-btn {
+    flex: 0 0 auto;
+    width: auto;
+    min-width: 48px;
+    flex-direction: column;
+    gap: 0;
+    padding: var(--space-xs) var(--space-sm);
+    border-inline-start: 1px solid color-mix(in srgb, var(--ui-button-primary-content) 18%, transparent);
+    font-size: var(--font-size-2xs);
+    font-weight: 700;
+    line-height: 1.1;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+}
+
+.movie-actions-container .hero-download-label:empty {
+    display: none;
 }
 
 .movie-actions-container .hero-download-btn[hidden] {
     display: none;
 }
 
-/* Telegram Announce Button */
-.movie-actions-container .announce-movie-btn {
-    background: var(--theme-hover-bg) !important;
-    border: 1px solid var(--theme-border) !important;
-    color: var(--ui-color-content) !important;
-    box-shadow: none !important;
+/* «Оценить» and, for an admin, the «Анонсировать» square: one row under the watch control. */
+.movie-actions-container .hero-secondary-actions {
+    display: flex;
+    gap: var(--space-sm);
 }
 
-.movie-actions-container .announce-movie-btn:hover {
-    background: var(--theme-active-bg) !important;
-    border-color: var(--ui-color-interactive) !important;
-    transform: none;
+.movie-actions-container .rate-movie-btn {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* A square as tall as the .btn-lg beside it. */
+.movie-actions-container .announce-movie-btn {
+    flex: 0 0 auto;
+    width: 3.5rem;
+    padding: 0;
 }
 
 /* Description Section */

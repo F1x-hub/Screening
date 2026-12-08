@@ -726,7 +726,9 @@ class MovieDetailsWatchActionsMethods {
                 episodeNumber: action.episodeNumber,
                 episodeTitle: action.episodeTitle || null,
                 upcoming: action.upcoming || null,
-                timestamp: action.kind === 'resume' ? action.timestamp : 0
+                timestamp: action.kind === 'resume' ? action.timestamp : 0,
+                fraction: action.kind === 'resume' && Number(progress.duration) > 0
+                    ? Math.min(1, action.timestamp / Number(progress.duration)) : 0
             };
         }
         if (progress.completed || progress.season != null || progress.episode != null) return watch;
@@ -738,11 +740,16 @@ class MovieDetailsWatchActionsMethods {
             kind: 'resume-film',
             label: i18n.get('movie_details.continue_from').replace('{time}', this.formatResumeTime(timestamp)),
             restart: true,
-            timestamp
+            timestamp,
+            fraction: duration > 0 ? Math.min(1, timestamp / duration) : 0
         };
     }
 
-    /** The hero's main watch button and, with a position to leave, «С начала» under it. */
+    /**
+     * The hero's main watch button with «Скачать» joined to its right edge (one split control,
+     * the square names the best quality: «4K»), and, with a position to leave, «С начала» under it.
+     * A started title shows how far it got as a thin line along the button's bottom.
+     */
     renderHeroWatchButtons(movie) {
         const state = this.getHeroWatchState(movie);
         const title = movie?.nameRu || movie?.name || '';
@@ -753,17 +760,21 @@ class MovieDetailsWatchActionsMethods {
         const restartLabel = state.kind === 'resume-episode'
             ? i18n.get('movie_details.episode_from_start')
             : i18n.get('movie_details.watch_from_start');
-        return `<button class="btn btn-primary btn-lg watch-movie-btn" data-movie-id="${movie?.kinopoiskId ?? ''}" data-watch-kind="${state.kind}"${mainAria ? ` aria-label="${this.escapeHtml(mainAria)}"` : ''}>
+        const percent = Math.round((state.fraction || 0) * 1000) / 10;
+        return `<div class="hero-watch-split">
+                            <button class="btn btn-primary btn-lg watch-movie-btn" data-movie-id="${movie?.kinopoiskId ?? ''}" data-watch-kind="${state.kind}"${mainAria ? ` aria-label="${this.escapeHtml(mainAria)}"` : ''}>
                                 <span class="btn-icon"><svg data-icon="PLAY" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3.9C5 2.9 5.9 2.3 6.7 2.9L16.2 8.9C17 9.5 17 10.5 16.2 11.1L6.7 17.1C5.9 17.7 5 17.1 5 16.1Z"/></svg></span>
                                 <span class="watch-movie-label">${this.escapeHtml(state.label)}</span>
+                                <span class="watch-movie-progress" style="--watch-progress: ${percent}%" aria-hidden="true"${percent > 0 ? '' : ' hidden'}></span>
                             </button>
+                            <button type="button" class="btn btn-primary btn-lg hero-download-btn" data-action="hero-torrent" aria-label="Скачать: выбрать торрент-раздачу" title="Скачать" hidden>
+                                <span class="btn-icon"><svg data-icon="DOWNLOADS" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 13V15A2 2 0 0 0 5 17H15A2 2 0 0 0 17 15V13"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 2H11V7H13.6C14.4 7 14.8 7.9 14.2 8.5L10.7 12.2C10.3 12.6 9.7 12.6 9.3 12.2L5.8 8.5C5.2 7.9 5.6 7 6.4 7H9Z"/></svg></span>
+                                <span class="hero-download-label"></span>
+                            </button>
+                        </div>
                             <button type="button" class="btn btn-ghost watch-restart-btn" data-action="watch-from-start" aria-label="${this.escapeHtml(i18n.get('movie_details.watch_from_start_aria').replace('{title}', title))}"${state.restart ? '' : ' hidden'}>
                                 <span class="btn-icon"><svg data-icon="RESET" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.2 11.6A7 7 0 1 0 5 5.1L3 7M3 3V7H7"/></svg></span>
                                 <span class="watch-restart-label">${this.escapeHtml(restartLabel)}</span>
-                            </button>
-                            <button type="button" class="btn btn-secondary btn-lg hero-download-btn" data-action="hero-torrent" hidden>
-                                <span class="btn-icon"><svg data-icon="DOWNLOADS" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 13V15A2 2 0 0 0 5 17H15A2 2 0 0 0 17 15V13"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 2H11V7H13.6C14.4 7 14.8 7.9 14.2 8.5L10.7 12.2C10.3 12.6 9.7 12.6 9.3 12.2L5.8 8.5C5.2 7.9 5.6 7 6.4 7H9Z"/></svg></span>
-                                <span class="hero-download-label">Скачать</span>
                             </button>`;
     }
 
@@ -774,12 +785,19 @@ class MovieDetailsWatchActionsMethods {
         if (!main || !movie) return;
         const template = document.createElement('div');
         template.innerHTML = this.renderHeroWatchButtons(movie);
-        const [nextMain, nextRestart] = template.querySelectorAll('button');
+        const nextMain = template.querySelector('.watch-movie-btn');
+        const nextRestart = template.querySelector('.watch-restart-btn');
         const label = main.querySelector('.watch-movie-label');
         if (label) label.textContent = nextMain.querySelector('.watch-movie-label').textContent;
         main.dataset.watchKind = nextMain.dataset.watchKind;
         if (nextMain.hasAttribute('aria-label')) main.setAttribute('aria-label', nextMain.getAttribute('aria-label'));
         else main.removeAttribute('aria-label');
+        const bar = main.querySelector('.watch-movie-progress');
+        const nextBar = nextMain.querySelector('.watch-movie-progress');
+        if (bar && nextBar) {
+            bar.hidden = nextBar.hidden;
+            bar.style.setProperty('--watch-progress', nextBar.style.getPropertyValue('--watch-progress'));
+        }
         const restart = root.querySelector?.('.watch-restart-btn');
         if (restart) {
             restart.hidden = nextRestart.hidden;

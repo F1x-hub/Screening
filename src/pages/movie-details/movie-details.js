@@ -2355,12 +2355,13 @@ class MovieDetailsManager {
 
     renderAnnounceButton(movieId) {
         const id = this.escapeHtml ? this.escapeHtml(String(movieId ?? '')) : String(movieId ?? '');
-        return `<button class="btn btn-lg announce-movie-btn" type="button" data-movie-id="${id}"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm5.562 8.248l-2.04 9.613c-.147.658-.537.818-1.084.508l-3-2.21-1.447 1.394c-.16.16-.295.295-.605.295l.213-3.053 5.56-5.023c.242-.213-.054-.333-.373-.12l-6.871 4.326-2.962-.924c-.643-.204-.657-.643.136-.953l11.566-4.46c.537-.194 1.006.131.907.607z"/></svg> Анонсировать</button>`;
+        // Admin-only, so a quiet square beside «Оценить»; the words live in its name and tooltip.
+        return `<button class="btn btn-secondary btn-lg announce-movie-btn" type="button" data-movie-id="${id}" aria-label="Анонсировать в Telegram" title="Анонсировать в Telegram"><span class="btn-icon"><svg data-icon="SEND" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 3L11.4 17L9 11L3 8.6Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M17 3L11.4 17L9 11Z"/></svg></span></button>`;
     }
 
     patchAdminControl(isAdmin, pageContext) {
         if (!this.isPageContextCurrent(pageContext) || !this.authVerified) return;
-        const actions = this.elements.movieDetailsContainer?.querySelector('.movie-actions-container');
+        const actions = this.elements.movieDetailsContainer?.querySelector('.hero-secondary-actions');
         if (!actions) return;
         const existing = actions.querySelector('.announce-movie-btn');
         if (isAdmin && !existing) {
@@ -3351,11 +3352,13 @@ class MovieDetailsManager {
                         
                         <div class="movie-actions-container">
                             ${this.renderHeroWatchButtons(movie)}
+                            <div class="hero-secondary-actions">
                             <button class="btn btn-secondary btn-lg rate-movie-btn" data-movie-id="${movie.kinopoiskId}"${typeof isSeriesMedia === 'function' && isSeriesMedia(movie) && !(Number(movie.kinopoiskId) > 0) ? ` disabled aria-disabled="true" title="${this.escapeHtml(i18n.get('movie_details.series_rating_disabled_hint'))}"` : ''}>
                                 <span class="btn-icon"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg></span>
                                 <span class="rate-movie-label">${i18n.get('movie_details.rate_title')}</span>
                             </button>
                             ${this.isAdmin && this.authVerified ? this.renderAnnounceButton(movie.kinopoiskId) : ''}
+                            </div>
                         </div>
                     </div>
                     
