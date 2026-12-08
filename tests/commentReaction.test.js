@@ -169,6 +169,26 @@ const serviceContract = (async () => {
         type: 'custom_1'
     });
     assert.deepEqual(reactionDocuments.get('custom-rating_user-456').types, ['custom_1']);
+
+    // Nobody reacts to their own review: the user's canonical rating ID or a known author is refused.
+    assert.equal(CommentReactionService.isOwnRating({ userId: 'user-456', ratingId: 'user-456_101', movieId: 101 }), true);
+    assert.equal(CommentReactionService.isOwnRating({ userId: 'user-456', ratingId: 'user-456_101', movieId: '101' }), true);
+    assert.equal(CommentReactionService.isOwnRating({ userId: 'user-456', ratingId: 'legacy-own', movieId: 101, ratingAuthorId: 'user-456' }), true);
+    assert.equal(CommentReactionService.isOwnRating({ userId: 'user-456', ratingId: 'other_101', movieId: 101, ratingAuthorId: 'other' }), false);
+    assert.equal(CommentReactionService.isOwnRating({ userId: 'user-456', ratingId: 'user-456_102', movieId: 101 }), false);
+    assert.equal(CommentReactionService.isOwnRating({ userId: '', ratingId: '_101', movieId: 101, ratingAuthorId: '' }), false);
+    await assert.rejects(
+        reactionService.toggleReaction({ userId: 'user-456', ratingId: 'user-456_101', movieId: 101, type: 'like' }),
+        (error) => error.code === 'OWN_COMMENT_REACTION'
+    );
+    await assert.rejects(
+        reactionService.toggleReaction({ userId: 'user-456', ratingId: 'legacy-own', movieId: 101, type: 'like', ratingAuthorId: 'user-456' }),
+        (error) => error.code === 'OWN_COMMENT_REACTION'
+    );
+    assert.equal(reactionDocuments.has('user-456_101_user-456'), false);
+    assert.equal(reactionDocuments.has('legacy-own_user-456'), false);
+    await reactionService.toggleReaction({ userId: 'user-456', ratingId: 'friend_101', movieId: 101, type: 'like', ratingAuthorId: 'friend' });
+    assert.deepEqual(reactionDocuments.get('friend_101_user-456').types, ['like']);
 })();
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>');
@@ -278,6 +298,39 @@ assert.equal(orderBar.getAttribute('data-pending'), 'true');
 
 CommentReactionBar.update(orderBar, { counts: { like: 1, fire: 1 } }, ['like', 'fire'], { isPending: false });
 assert.equal(orderBar.hasAttribute('data-pending'), false);
+
+// The viewer's own review: other people's counts only, nothing to press, hidden until someone reacts.
+const ownWrapper = document.createElement('div');
+document.body.appendChild(ownWrapper);
+ownWrapper.innerHTML = CommentReactionBar.render({
+    ratingId: 'user-456_101',
+    movieId: 101,
+    summary: {},
+    userReaction: ['like'],
+    readOnly: true
+});
+const ownBar = ownWrapper.firstElementChild;
+assert.equal(ownBar.dataset.reactionsReadonly, 'true');
+assert.equal(ownBar.getAttribute('data-rating-id'), 'user-456_101');
+assert.equal(ownBar.hidden, true);
+assert.equal(ownBar.querySelectorAll('button, [data-action], [data-comment-reaction-picker]').length, 0);
+CommentReactionBar.update(ownBar, { counts: { fire: 2, like: 1 }, order: ['fire', 'like'] }, ['like'], { isPending: true });
+assert.equal(ownBar.hidden, false);
+assert.deepEqual([...ownBar.querySelectorAll('[data-reaction-type]')].map((tally) => tally.dataset.reactionType), ['fire', 'like']);
+assert.equal(ownBar.querySelector('[data-reaction-type="fire"] .comment-reaction-count').textContent, '2');
+assert.equal(ownBar.querySelector('[data-reaction-type="fire"]').getAttribute('aria-label'), 'Fire: 2');
+assert.equal(ownBar.querySelector('[data-reaction-type="like"]').classList.contains('is-active'), false);
+assert.equal(ownBar.querySelectorAll('button, [data-action]').length, 0);
+CommentReactionBar.update(ownBar, { counts: { like: 3, wow: 1 } }, null);
+assert.deepEqual([...ownBar.querySelectorAll('[data-reaction-type]')].map((tally) => tally.dataset.reactionType), ['like', 'wow'],
+    'the counts keep their place on screen');
+CommentReactionBar.update(ownBar, { counts: {} }, null);
+assert.equal(ownBar.hidden, true);
+const shownOwnWrapper = document.createElement('div');
+shownOwnWrapper.innerHTML = CommentReactionBar.render({ ratingId: 'user-456_102', movieId: 102, summary: { counts: { love: 1 } }, readOnly: true });
+assert.equal(shownOwnWrapper.firstElementChild.hidden, false);
+assert.equal(shownOwnWrapper.querySelectorAll('.comment-reaction-tally').length, 1);
+assert.equal(shownOwnWrapper.querySelector('.comment-reaction-trigger'), null);
 
 global.CommentReactionTypes = ['custom_1'];
 global.CommentReactionMeta = { custom_1: { emoji: '🎬', label: 'Кино' } };

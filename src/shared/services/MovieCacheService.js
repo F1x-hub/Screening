@@ -303,9 +303,14 @@ class MovieCacheService {
                 chunks.push(remoteIds.slice(i, i + CHUNK_SIZE));
             }
 
-            const snapshots = await Promise.all(chunks.map(chunk => this.db.collection(this.collection)
+            // One failed chunk loses only its own films: the others, and this browser's copies
+            // of the missing ones, still come back.
+            const settled = await Promise.allSettled(chunks.map(chunk => this.db.collection(this.collection)
                 .where(firebase.firestore.FieldPath.documentId(), 'in', chunk)
                 .get()));
+            const failed = settled.filter(result => result.status === 'rejected');
+            if (failed.length) console.warn(`[MovieCache] ${failed.length} of ${chunks.length} batch reads failed:`, failed[0].reason?.code || failed[0].reason?.message || failed[0].reason);
+            const snapshots = settled.filter(result => result.status === 'fulfilled').map(result => result.value);
 
             const slimCopies = {};
             snapshots.forEach(querySnapshot => querySnapshot.forEach(doc => {

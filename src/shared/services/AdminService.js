@@ -3,6 +3,7 @@
  */
 const FIRESTORE_USAGE_URL = 'https://us-central1-movielistdb-13208.cloudfunctions.net/firestoreUsage';
 const PROVIDER_KEYS_URL = 'https://us-central1-movielistdb-13208.cloudfunctions.net/providerKeysAdmin';
+const ACHIEVEMENT_STATS_REBUILD_URL = 'https://us-central1-movielistdb-13208.cloudfunctions.net/rebuildAchievementStats';
 
 class AdminService {
     constructor(firebaseManager) {
@@ -45,6 +46,39 @@ class AdminService {
             throw new Error('Firestore usage response is incomplete');
         }
 
+        return payload;
+    }
+
+    /**
+     * Rebuilds the «Есть у N%» counters (achievementStats/global) from every profile through
+     * the admin-only rebuildAchievementStats function: one read per user document.
+     * @returns {Promise<{users: number, participants: number, achievements: number}>}
+     */
+    async rebuildAchievementStats() {
+        const currentUser = this.firebaseManager.getCurrentUser?.()
+            || (typeof firebase !== 'undefined' ? firebase.auth?.().currentUser : null);
+        if (!currentUser || typeof currentUser.getIdToken !== 'function') {
+            throw new Error('Authentication is required to rebuild achievement stats');
+        }
+
+        const idToken = await currentUser.getIdToken();
+        const response = await fetch(ACHIEVEMENT_STATS_REBUILD_URL, {
+            method: 'POST',
+            headers: {
+                Accept: 'application/json',
+                Authorization: `Bearer ${idToken}`
+            }
+        });
+
+        let payload = null;
+        try {
+            payload = await response.json();
+        } catch {
+            // A non-JSON error page leaves the payload empty.
+        }
+        if (!response.ok || payload?.success !== true) {
+            throw new Error(payload?.error || `Achievement stats rebuild failed (${response.status})`);
+        }
         return payload;
     }
 

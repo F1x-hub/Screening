@@ -228,12 +228,14 @@
             </div>
 
             <div class="profile-tab-panel" id="profileTabAchievements" role="tabpanel" aria-labelledby="profileTabAchievementsBtn" hidden>
+                <!-- Own profile: where points come from and what a rank gives -->
+                <p class="ach-intro" id="achIntro" data-i18n="achievements.subtitle_own" hidden>Достижения дают очки, очки поднимают ранг, а каждый ранг открывает рамку для фото профиля.</p>
                 <div class="ach-hero__stats">
                     <div class="ach-stat ach-stat--rank">
                         <div class="ach-frame-picker">
-                            <button type="button" class="ach-frame-picker__nav" id="achFramePrev" data-i18n="[aria-label]achievements.frame_prev" aria-label="Предыдущая рамка" hidden>‹</button>
+                            <button type="button" class="ach-frame-picker__nav" id="achFramePrev" data-i18n="[aria-label]achievements.frame_prev" aria-label="Предыдущая рамка" hidden><svg data-icon="CHEVRON_LEFT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12.5 5L7.5 10L12.5 15"/></svg></button>
                             <span class="ach-stat__frame" id="achRankFrame" aria-hidden="true"></span>
-                            <button type="button" class="ach-frame-picker__nav" id="achFrameNext" data-i18n="[aria-label]achievements.frame_next" aria-label="Следующая рамка" hidden>›</button>
+                            <button type="button" class="ach-frame-picker__nav" id="achFrameNext" data-i18n="[aria-label]achievements.frame_next" aria-label="Следующая рамка" hidden><svg data-icon="CHEVRON_RIGHT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 5L12.5 10L7.5 15"/></svg></button>
                             <span class="ach-frame-picker__name" id="achFrameName" aria-live="polite"></span>
                         </div>
                         <span class="ach-stat__label" data-i18n="achievements.rank">Ранг профиля</span>
@@ -254,15 +256,19 @@
                 <div class="ach-filters" id="achFilters" role="toolbar">
                     <button type="button" class="ach-filter is-active" data-filter="all" aria-pressed="true" data-i18n="achievements.filter_all">Все</button>
                     <button type="button" class="ach-filter" data-filter="earned" aria-pressed="false" data-i18n="achievements.filter_earned">Получены</button>
-                    <button type="button" class="ach-filter" data-filter="progress" aria-pressed="false" data-i18n="achievements.filter_progress">В процессе</button>
+                    <button type="button" class="ach-filter" data-filter="progress" id="achFilterProgress" aria-pressed="false" data-i18n="achievements.filter_progress">В процессе</button>
                     <button type="button" class="ach-filter" data-filter="locked" aria-pressed="false" data-i18n="achievements.filter_locked">Не начаты</button>
                 </div>
                 <p class="ach-note" id="achNote" hidden></p>
                 <div id="achSections"></div>
+                <p class="ach-empty" id="achEmpty" hidden></p>
                 <div class="app-loader app-loader--inline app-loader--compact" id="achLoader" role="status">
                     <div class="app-loader__indicator" aria-hidden="true"></div>
                 </div>
-                <p class="ach-message" id="achMessage" hidden></p>
+                <div class="ach-message" id="achMessage" role="status" hidden>
+                    <span id="achMessageText"></span>
+                    <button type="button" class="ach-filter" id="achRetry" data-i18n="achievements.retry">Повторить</button>
+                </div>
             </div>
             </div>
 
@@ -476,23 +482,22 @@
     </div>
 
     <!-- Main Script -->
-    <div class="ach-modal" id="achModal" hidden>
-        <div class="ach-dialog" role="dialog" aria-modal="true" aria-labelledby="achDialogTitle">
-            <button type="button" class="ach-dialog__close" id="achClose" data-i18n="[aria-label]achievements.close" aria-label="Закрыть">×</button>
-            <div class="ach-dialog__tags" id="achDialogTags"></div>
-            <div class="ach-dialog__stage">
-                <button type="button" class="ach-dialog__nav" id="achPrev" data-i18n="[aria-label]achievements.prev" aria-label="Предыдущая ступень">‹</button>
-                <div class="ach-dialog__badge" id="achDialogBadge"></div>
-                <button type="button" class="ach-dialog__nav" id="achNext" data-i18n="[aria-label]achievements.next" aria-label="Следующая ступень">›</button>
-            </div>
-            <h2 class="ach-dialog__title" id="achDialogTitle"></h2>
-            <p class="ach-dialog__condition" id="achDialogCondition"></p>
-            <span class="ach-chip" id="achDialogLevel"></span>
-            <p class="ach-dialog__text" id="achDialogText"></p>
-            <p class="ach-dialog__progress" id="achDialogProgress"></p>
-            <div class="ach-bar ach-bar--wide" aria-hidden="true"><span id="achDialogBar"></span></div>
+    <!-- One achievement, tier by tier: a modal <dialog>, so focus and scrolling stay inside it -->
+    <dialog class="ach-dialog" id="achModal" closedby="any" aria-labelledby="achDialogTitle">
+        <button type="button" class="ach-dialog__close" id="achClose" data-i18n="[aria-label]achievements.close" aria-label="Закрыть"><svg data-icon="CLOSE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg></button>
+        <div class="ach-dialog__tags" id="achDialogTags"></div>
+        <div class="ach-dialog__stage">
+            <button type="button" class="ach-dialog__nav" id="achPrev" data-i18n="[aria-label]achievements.prev" aria-label="Предыдущая ступень"><svg data-icon="CHEVRON_LEFT" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12.5 5L7.5 10L12.5 15"/></svg></button>
+            <div class="ach-dialog__badge" id="achDialogBadge"></div>
+            <button type="button" class="ach-dialog__nav" id="achNext" data-i18n="[aria-label]achievements.next" aria-label="Следующая ступень"><svg data-icon="CHEVRON_RIGHT" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 5L12.5 10L7.5 15"/></svg></button>
         </div>
-    </div>
+        <h2 class="ach-dialog__title" id="achDialogTitle"></h2>
+        <p class="ach-dialog__condition" id="achDialogCondition"></p>
+        <span class="ach-chip" id="achDialogLevel"></span>
+        <p class="ach-dialog__text" id="achDialogText"></p>
+        <p class="ach-dialog__progress" id="achDialogProgress"></p>
+        <div class="ach-bar ach-bar--wide" aria-hidden="true"><span id="achDialogBar"></span></div>
+    </dialog>
 
     <script defer src="../../shared/components/SortControl.js"></script>
     <script src="profile.js" type="module"></script>

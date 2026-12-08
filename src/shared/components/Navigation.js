@@ -196,7 +196,8 @@ class Navigation {
         }
         try {
             const { renderAvatarFrame } = await import('../achievements/AchievementBadge.js');
-            frame.innerHTML = renderAvatarFrame(level, { label: false });
+            // The navbar avatar is small: rays and wings would only blur into it.
+            frame.innerHTML = renderAvatarFrame(level, { label: false, compact: true });
             frame.hidden = false;
         } catch (error) {
             console.warn('Navigation: rank frame unavailable', error);
@@ -446,6 +447,15 @@ class Navigation {
                         </div>
                     </div>
 
+                    <!-- «Итоги YYYY»: the year in review, from 24 December to 31 January, until it is
+                         opened or its profile banner hidden (refreshYearReviewCue, yearReviewCue.js) -->
+                    <div class="nav-group nav-group--year" id="navYearCue" hidden>
+                        <a href="${this.getPageUrl('profile')}?yearReview=open" class="nav-year-cue" id="navYearCueLink">
+                            <span class="nav-icon">${this.icon('MOVIE_CLAPPER')}</span>
+                            <span class="nav-year-cue__label" id="navYearCueLabel"></span>
+                        </a>
+                    </div>
+
                     <!-- User Section -->
                     <div class="nav-user" id="navUser">
                         <!-- User Profile Dropdown -->
@@ -462,9 +472,13 @@ class Navigation {
                                     <span class="nav-dropdown-icon">${this.icon('USER')}</span>
                                     <span data-i18n="navbar.view_profile">View Profile</span>
                                 </a>
+                                <a href="${this.getPageUrl('profile')}?tab=achievements" class="nav-dropdown-item" id="navDropdownAchievements">
+                                    <span class="nav-dropdown-icon">${this.icon('TROPHY')}</span>
+                                    <span data-i18n="navbar.achievements">Достижения</span>
+                                </a>
                                 <!-- «Итоги года»: from 24 December to 31 January (yearReviewWindow.js) -->
                                 <a href="${this.getPageUrl('profile')}?yearReview=open" class="nav-dropdown-item" id="navDropdownYearReview" style="display: none;">
-                                    <span class="nav-dropdown-icon">${this.icon('FILM')}</span>
+                                    <span class="nav-dropdown-icon">${this.icon('MOVIE_CLAPPER')}</span>
                                     <span id="navYearReviewLabel"></span>
                                 </a>
                                 <a href="${this.getPageUrl('settings')}" class="nav-dropdown-item" id="navDropdownSettingsPage">
@@ -548,6 +562,20 @@ class Navigation {
                 if (!page) return;
                 e.preventDefault();
                 this.navigateToPage(page);
+            });
+        });
+
+        // «Итоги YYYY», the bar's and the account menu's: on one's own profile the page opens
+        // the story in place (YearReviewView takes the event); elsewhere the link is followed.
+        [['navYearCueLink', null], ['navDropdownYearReview', 'navUserTrigger']].forEach(([id, openerId]) => {
+            const link = document.getElementById(id);
+            link?.addEventListener('click', (e) => {
+                if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                const opener = openerId ? document.getElementById(openerId) : link;
+                const request = new CustomEvent('yearreview:open', { cancelable: true, detail: { opener } });
+                if (window.dispatchEvent(request)) return;
+                e.preventDefault();
+                this.closeAllDropdowns();
             });
         });
 
@@ -658,7 +686,68 @@ class Navigation {
             if (changes.mediaPlayerEnabled || changes[Navigation.MEDIA_PLAYER_SETUP_KEY]) {
                 void this.refreshDownloadsEntry();
             }
+            // The story opened, its banner hidden or the year's answer learnt on another page.
+            if (Object.keys(changes).some(key => key.startsWith('yearReview'))) {
+                void this.refreshYearReviewCue();
+            }
         });
+    }
+
+    /**
+     * «Итоги YYYY» in the bar while the year in review is offered to this account and not yet
+     * opened (yearReviewCue.js decides; this only draws it). Hidden for guests.
+     */
+    async refreshYearReviewCue(user = this.user) {
+        const cue = document.getElementById('navYearCue');
+        if (!cue) return;
+        const token = (this._yearCueToken || 0) + 1;
+        this._yearCueToken = token;
+        let year = null;
+        if (user?.uid) {
+            try {
+                const { cueYear } = await import('../utils/yearReviewCue.js');
+                year = await cueYear({ uid: user.uid, count: (uid, reviewYear) => this.countYearRatings(uid, reviewYear) });
+            } catch (error) {
+                console.warn('Navigation: year in review cue unavailable', error);
+            }
+        }
+        if (token !== this._yearCueToken) return;
+        if (year === null) {
+            cue.hidden = true;
+            return;
+        }
+        const label = this.i18n?.get('navbar.year_review');
+        const hint = this.i18n?.get('navbar.year_review_hint');
+        const text = (label && label !== 'navbar.year_review' ? label : 'Итоги {year}').replace('{year}', year);
+        document.getElementById('navYearCueLabel').textContent = text;
+        const link = document.getElementById('navYearCueLink');
+        link?.setAttribute('title', (hint && hint !== 'navbar.year_review_hint' ? hint : 'Ваш {year} в кино готов: посмотреть итоги').replace('{year}', year));
+        link?.setAttribute('aria-label', text);
+        cue.hidden = false;
+    }
+
+    /**
+     * Ratings the account first gave in the year, up to MIN_YEAR_RATINGS of them: enough to
+     * know whether the year has a review. Ratings are public; null when Firestore is not here.
+     */
+    async countYearRatings(uid, year) {
+        const manager = typeof firebaseManager !== 'undefined' ? firebaseManager : null;
+        await manager?.waitForAuthReady?.(10000);
+        const db = manager?.db;
+        if (!db) return null;
+        const [{ yearBounds }, { MIN_YEAR_RATINGS }] = await Promise.all([
+            import('../utils/yearReviewWindow.js'),
+            import('../utils/yearReviewCue.js')
+        ]);
+        const { from, to } = yearBounds(year);
+        const snapshot = await db.collection('ratings')
+            .where('userId', '==', uid)
+            .where('createdAt', '>=', new Date(from))
+            .where('createdAt', '<', new Date(to))
+            .orderBy('createdAt', 'desc')
+            .limit(MIN_YEAR_RATINGS)
+            .get();
+        return snapshot.size;
     }
 
     /** «Итоги YYYY» in the account menu while the year in review is offered. */
@@ -1404,6 +1493,29 @@ class Navigation {
     }
 
     /**
+     * Achievements earned on this page (a rating, a bookmark, a game) are recomputed and
+     * announced here, a few seconds later (`src/shared/achievements/pendingSync.js`). The
+     * profile recomputes on its own; the popup and the admin page stay out of it.
+     * @param {Object|null} user - Firebase user; null stops watching
+     */
+    async watchAchievements(user) {
+        const uid = user?.uid || null;
+        if ((this._achievementsWatch?.uid ?? null) === uid) return;
+        this._achievementsWatch?.stop();
+        this._achievementsWatch = null;
+        if (!uid || this.currentPage === 'admin' || /\/src\/(?:pages\/(?:profile|admin)|popup)\//.test(window.location.pathname)) return;
+        const watch = { uid, stop: () => {} };
+        this._achievementsWatch = watch;
+        try {
+            const { watchPendingAchievements } = await import('../achievements/pendingSync.js');
+            if (this._achievementsWatch !== watch) return;
+            watch.stop = watchPendingAchievements({ uid, i18n: this.i18n, profileUrl: this.getPageUrl('profile') });
+        } catch (error) {
+            console.warn('Navigation: achievements watch unavailable', error);
+        }
+    }
+
+    /**
      * News from the networked games (Battleship, chess) on every page but the
      * game's own. Only with mini-games switched on: each holds one listener on
      * the player's own document, so nobody who never plays pays for it.
@@ -1492,6 +1604,7 @@ class Navigation {
                 // Non-blocking: unread reactions on the user's ratings.
                 this.checkReactionNotifications(user);
                 this.startGameNotifiers(user);
+                this.watchAchievements(user);
 
                 // Get display name based on user preference
                 let displayText = Navigation.displayTextFor(null, user);
@@ -1602,8 +1715,11 @@ class Navigation {
                 // Update watchlist and favorites counts when user is logged in
                 this.updateWatchlistCount();
                 this.updateFavoritesCount();
+                void this.refreshYearReviewCue(user);
             } else {
                 this.stopGameNotifiers();
+                this.watchAchievements(null);
+                void this.refreshYearReviewCue(null);
                 // Hide user profile, show sign in button
                 if (userProfile) userProfile.style.display = 'none';
                 if (signInBtn) signInBtn.style.display = 'flex';

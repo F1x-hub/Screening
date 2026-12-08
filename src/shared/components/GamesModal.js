@@ -6,7 +6,7 @@ import { SnakeGame } from '../games/SnakeGame.js';
 import { Game2048 } from '../games/Game2048.js';
 import { MovieQuizGame } from '../games/MovieQuizGame.js';
 import { escapeHtml, getGamesLocale, plural, setupHiDpiCanvas, t } from '../games/gamesI18n.js';
-import { SNAKE_FEAT_APPLES, TETRIS_FEAT_LEVEL, recordGameResult } from '../games/gameResults.js';
+import { MIN_COUNTED_RUN_MS, SNAKE_FEAT_APPLES, TETRIS_FEAT_LEVEL, recordGameResult } from '../games/gameResults.js';
 
 // Re-exported so existing callers and tests keep importing games from here.
 export { TetrisGame, SnakeGame, Game2048, MovieQuizGame, AudioFx };
@@ -72,6 +72,8 @@ export class GamesModal {
         this.game = null;
         // Game instances whose single result is already reported (2048 counts its win, not its end too).
         this.reportedGames = new WeakSet();
+        // When each game instance started, so a run dropped at once is not counted as played.
+        this.gameStarts = new WeakMap();
         this.audio = new AudioFx();
         this.keyHandler = this.handleKeyDown.bind(this);
         this.keyUpHandler = this.handleKeyUp.bind(this);
@@ -1028,6 +1030,7 @@ ${this.confirmHTML()}
             this.game = new Game2048(canvas, callbacks, this.audio);
         }
 
+        this.gameStarts.set(this.game, Date.now());
         this.game.start();
         this.game.render();
     }
@@ -1040,7 +1043,8 @@ ${this.confirmHTML()}
 
     /**
      * Reports the end of an arcade run once per game instance. Tetris and Snake cannot be
-     * lost into a win, so their mastery goal is a level or an apple count.
+     * lost into a win, so their mastery goal is a level or an apple count. A run lost within
+     * MIN_COUNTED_RUN_MS is not reported at all.
      */
     reportEnd({ won = false }) {
         const game = this.game;
@@ -1049,6 +1053,8 @@ ${this.confirmHTML()}
         let feat = won;
         if (this.activeGame === 'tetris') feat = Number(game.level) >= TETRIS_FEAT_LEVEL;
         if (this.activeGame === 'snake') feat = won || Number(game.applesEaten) >= SNAKE_FEAT_APPLES;
+        const startedAt = this.gameStarts.get(game) ?? 0;
+        if (!won && !feat && Date.now() - startedAt < MIN_COUNTED_RUN_MS) return;
         this.report({ won, feat });
     }
 

@@ -326,8 +326,9 @@
     display: block;
 }
 
-/* Nothing rated yet: the start step replaces every section that would be empty. */
-.profile-tab-panel.is-empty > :is(.profile-favorites, .profile-activity, .profile-achievements),
+/* Nothing rated yet: the start step replaces every section that would be empty. Achievements
+   earned before the ratings were deleted still show: tiers never go down. */
+.profile-tab-panel.is-empty > :is(.profile-favorites, .profile-activity, .profile-achievements:not(:has(.profile-achievements__item))),
 .profile-tab-panel.is-empty > .continue-watching:has(.dashboard-empty-state) {
     display: none;
 }
@@ -1960,7 +1961,7 @@ a.continue-watching-item:hover {
 
 /* Reordering: drag a poster onto another to swap them */
 .favorite-slot--movable .favorite-slot__link {
-    cursor: grab;
+    cursor: var(--cursor-grab, grab);
     -webkit-touch-callout: none;
     user-select: none;
 }
@@ -1971,7 +1972,7 @@ a.continue-watching-item:hover {
 }
 
 .favorite-slot.is-dragging .favorite-slot__link {
-    cursor: grabbing;
+    cursor: var(--cursor-grabbing, grabbing);
     opacity: 0.85;
     transform: scale(1.04);
     box-shadow: var(--elevation-3);
@@ -1985,7 +1986,7 @@ a.continue-watching-item:hover {
 }
 
 .profile-favorites__list.is-reordering {
-    cursor: grabbing;
+    cursor: var(--cursor-grabbing, grabbing);
     user-select: none;
 }
 
@@ -3505,11 +3506,20 @@ a.continue-watching-item:hover {
     height: auto;
 }
 
-.profile-achievements__item span {
+.profile-achievements__name {
+    display: -webkit-box;
     max-width: 100%;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow-wrap: anywhere;
+}
+
+.profile-achievements__tier {
+    color: var(--theme-text-muted);
+    font-size: var(--font-size-xs);
+    font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 640px) {

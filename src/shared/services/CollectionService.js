@@ -277,6 +277,8 @@ class CollectionService {
                     movieIds: firebase.firestore.FieldValue.arrayUnion(movieId),
                     updatedAt: firebase.firestore.FieldValue.serverTimestamp()
                 });
+                // «Куратор» and «Архивариус» count the films in collections.
+                window.firebaseManager.markAchievementsPending?.(user.uid);
 
                 // Return updated collection (simulated or fetched)
                 // For performance, we can just return what we know

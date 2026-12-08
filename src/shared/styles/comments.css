@@ -11,6 +11,11 @@
     border-top: 1px solid var(--theme-border);
 }
 
+/* The viewer's own review shows no bar until someone else reacts to it. */
+.comment-reaction-bar[hidden] {
+    display: none;
+}
+
 .comment-reaction-caption {
     color: var(--theme-text-muted);
     font-size: var(--font-size-xs);
@@ -51,6 +56,23 @@
     font: inherit;
     line-height: 1;
     transition: transform var(--motion-duration-fast) var(--motion-ease-out), background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+/* Counts on the viewer's own review: the button's chip, with nothing to press. */
+.comment-reaction-tally {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0 8px;
+    border: 1px solid var(--theme-border);
+    border-radius: var(--radius-md);
+    background: var(--theme-bg-secondary);
+    color: var(--theme-text-muted);
+    white-space: nowrap;
+    line-height: 1;
 }
 
 .comment-reaction-trigger {

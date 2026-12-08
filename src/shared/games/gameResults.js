@@ -13,6 +13,12 @@ export const GAME_IDS = Object.freeze(['tetris', 'snake', 'g2048', 'quiz', 'word
 export const TETRIS_FEAT_LEVEL = 10;
 export const SNAKE_FEAT_APPLES = 50;
 
+/**
+ * An arcade run lost sooner than this is not a game played: starting and dropping a game
+ * would otherwise open «Игрок» and «Знаток игр» in a minute.
+ */
+export const MIN_COUNTED_RUN_MS = 15000;
+
 const count = value => Math.max(0, Math.floor(Number(value) || 0));
 
 /**
@@ -49,6 +55,7 @@ export async function recordGameResult(game, { won = false, feat = won } = {}) {
     if (feat) update[`gameStats.feats.${game}`] = true;
     try {
         await manager.db.collection('users').doc(uid).update(update);
+        manager.markAchievementsPending?.(uid);
         return true;
     } catch (error) {
         console.warn('[Games] result not saved:', error?.code || error?.message || error);

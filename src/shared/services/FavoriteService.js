@@ -105,6 +105,8 @@ class FavoriteService {
                 });
                 console.log('FavoriteService: Bookmarks cache invalidated for', userId);
             }
+            // «Буду смотреть» and «Смотрю» count for achievements.
+            globalThis.firebaseManager?.markAchievementsPending?.(userId);
         } catch (error) {
             console.warn('FavoriteService: Failed to invalidate cache', error);
         }

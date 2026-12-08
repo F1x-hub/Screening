@@ -4,6 +4,7 @@ import { YearReviewView } from './YearReviewView.js';
 import { renderShowcase, SYNC_INTERVAL_MS } from '../../shared/achievements/AchievementShowcase.js';
 import { AchievementService } from '../../shared/achievements/AchievementService.js';
 import { AchievementsView } from '../../shared/achievements/AchievementsView.js';
+import { announceAchievements } from '../../shared/achievements/AchievementNotice.js';
 import { frameLevel, rankFor, totalPoints } from '../../shared/achievements/AchievementEngine.js';
 import { catFrameUnlocked } from '../../shared/achievements/catTrail.js';
 import { renderAvatarFrame } from '../../shared/achievements/AchievementBadge.js';
@@ -543,10 +544,12 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
         firebaseManager.initializeServices();
         this.userService = firebaseManager.getUserService();
         this.profileService = new ProfileService(firebaseManager);
+        this.achievementService = new AchievementService({ db: firebaseManager.db, profileService: this.profileService });
         this.achievementsView = new AchievementsView({
             i18n,
             db: firebaseManager.db,
-            profileService: this.profileService,
+            service: this.achievementService,
+            recompute: uid => this.recomputeAchievements(uid),
             onSynced: ({ stored, points, persist }) => this.applyAchievements(stored, points, persist),
             onFrameChange: (level, options) => this.saveRankFrameLevel(level, options)
         });
@@ -663,7 +666,7 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
                     userService: this.userService,
                     onAchievements: () => this.renderAchievements()
                 }),
-                this.viewingOtherUser ? Promise.resolve() : this.syncAchievements(targetUserId, loadId)
+                this.viewingOtherUser ? Promise.resolve() : this.syncAchievements(targetUserId)
             ]);
             if (loadId !== this.profileLoadId) return;
 
@@ -1593,33 +1596,77 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
     }
 
     /**
-     * Refreshes the owner's achievements in the background, at most once per
-     * SYNC_INTERVAL_MS; the «Достижения» tab always recomputes.
+     * Refreshes the owner's achievements in the background: at once when something they
+     * count has changed (a rating, a bookmark, a game: FirebaseManager.markAchievementsPending),
+     * otherwise at most once per SYNC_INTERVAL_MS. The «Достижения» tab always recomputes.
      */
-    async syncAchievements(uid, loadId) {
-        if (!uid || !this.profileService || typeof firebaseManager === 'undefined') return;
+    async syncAchievements(uid) {
+        if (!uid || !this.achievementService || typeof firebaseManager === 'undefined') return;
         if (this.activeTab === 'achievements') return;
-        const key = `achievementsSyncedAt_${uid}`;
+        const pending = await firebaseManager.achievementsPendingSince?.(uid);
         try {
-            if (Date.now() - Number(localStorage.getItem(key) || 0) < SYNC_INTERVAL_MS) return;
+            // A recompute that failed (offline, refused by the rules) is not repeated on every visit.
+            if (Date.now() - Number(localStorage.getItem(`achievementsSyncFailedAt_${uid}`) || 0) < ProfilePageManager.ACHIEVEMENTS_RETRY_MS) return;
+            if (!pending && Date.now() - Number(localStorage.getItem(`achievementsSyncedAt_${uid}`) || 0) < SYNC_INTERVAL_MS) return;
         } catch { /* storage unavailable: sync anyway */ }
-        try {
-            const service = new AchievementService({ db: firebaseManager.db, profileService: this.profileService });
-            const hadRecord = Object.keys(this.userProfile?.achievements || {}).length > 0;
-            const synced = await service.sync(uid, this.userProfile);
-            try { localStorage.setItem(key, String(Date.now())); } catch { /* optional throttle */ }
-            if (loadId !== this.profileLoadId || !this.userProfile) return;
-            this.userProfile.achievements = synced.stored;
-            this.userProfile.achievementPoints = synced.points;
-            this.renderAchievements();
-            if (synced.trailStep && typeof Utils !== 'undefined') Utils.showToast(i18n.get(`achievements.cat.toast_${synced.trailStep}`), 'info');
-            if (hadRecord && synced.unlocked.length && typeof Utils !== 'undefined') {
-                const ids = new Set(synced.unlocked.map(item => item.id));
-                Utils.showToast(i18n.get('achievements.unlocked_many').replace('{n}', ids.size), 'success');
+        await this.recomputeAchievements(uid).catch(() => {});
+    }
+
+    static ACHIEVEMENTS_RETRY_MS = 30 * 60 * 1000;
+    static INSIGHTS_WAIT_MS = 15000;
+
+    /** Movie metadata the statistics already read for this user, so the recompute does not read it again. */
+    async knownMovies(uid) {
+        const ready = this.insightsView?.ready?.promise;
+        if (!ready) return null;
+        const data = await Promise.race([
+            ready.catch(() => null),
+            new Promise(resolve => setTimeout(() => resolve(null), ProfilePageManager.INSIGHTS_WAIT_MS))
+        ]);
+        return data && data.targetUid === uid && data.movies ? data.movies : null;
+    }
+
+    /**
+     * The owner's one recompute, shared by the background refresh and the «Достижения» tab:
+     * it stores the result, clears the pending mark and announces new tiers once.
+     */
+    recomputeAchievements(uid) {
+        if (this.achievementSync?.uid === uid) return this.achievementSync.promise;
+        const promise = (async () => {
+            const startedAt = Date.now();
+            const movies = await this.knownMovies(uid);
+            const synced = await this.achievementService.sync(uid, this.userProfile || {}, { movies });
+            await firebaseManager.clearAchievementsPending?.(uid, startedAt);
+            try {
+                localStorage.setItem(`achievementsSyncedAt_${uid}`, String(Date.now()));
+                localStorage.removeItem(`achievementsSyncFailedAt_${uid}`);
+            } catch { /* optional throttle */ }
+            if (this.userProfile && (this.userProfile.uid || this.currentUser?.uid) === uid && !this.viewingOtherUser) {
+                this.applyAchievements(synced.stored, synced.points);
+                // The open den plays the cat's step itself instead of a toast under its backdrop.
+                const denPlayed = synced.trailStep && this.achievementsView?.advanceDen(synced.trailStep);
+                announceAchievements(denPlayed ? { ...synced, trailStep: 0 } : synced, {
+                    i18n,
+                    onOpen: this.activeTab === 'achievements' ? null : () => this.openAchievementsTab()
+                });
             }
-        } catch (error) {
+            return synced;
+        })();
+        this.achievementSync = { uid, promise };
+        promise.catch(error => {
             console.warn('ProfilePage: achievements sync failed', error);
-        }
+            try { localStorage.setItem(`achievementsSyncFailedAt_${uid}`, String(Date.now())); } catch { /* optional */ }
+        }).finally(() => {
+            if (this.achievementSync?.promise === promise) this.achievementSync = null;
+        });
+        return promise;
+    }
+
+    /** «Открыть» on the achievements toast. */
+    openAchievementsTab() {
+        this.setTab('achievements');
+        const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        document.getElementById('profileTabs')?.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
     }
 
     /** Stores the pinned top-5 on the user's profile and refreshes the profile cache. */

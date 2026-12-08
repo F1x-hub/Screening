@@ -32,7 +32,7 @@
     const encodeColor = color => color.replace('#', '%23');
 
     /*
-     * A variant draws the three cursors in a 24-unit box. Each cursor is a thin skeleton
+     * A variant draws the five cursors in a 24-unit box. Each cursor is a thin skeleton
      * under a thick round stroke, so softness is one radius for every edge. Hotspots are
      * in the same 24-unit box and are scaled with the size.
      */
@@ -45,6 +45,29 @@
             + `<path d='${TEXT_BAR}' fill='none' stroke='${fill}' stroke-width='${round2(bar)}' stroke-linecap='round'/>`;
     }
 
+    const fingerWidth = softness => 2.9 * Math.min(1, 0.55 + softness * 0.18) + 0.6;
+
+    /*
+     * The hands for something that can be dragged: open over it (grab), closed while it is
+     * held (grabbing). The same fingers and palm as the pointing hand, with creases between
+     * the fingers. Both variants draw them, in their own ink.
+     */
+    const OPEN_HAND = { fingers: 'M9.4 6.2V12M12.2 4.8V12M15 5.4V12M17.6 7.4V12.6', thumb: 'M8.4 15.6L5.4 12.2', palm: [7.6, 10.6, 10.8, 8.4], creases: 'M10.8 7.6V11M13.6 6.8V11M16.3 8.6V11.4' };
+    const CLOSED_HAND = { fingers: 'M9.4 9.8V11.6M12.2 9.2V11.6M15 9.4V11.6M17.6 10.4V12', thumb: 'M8.6 15L6.6 13.2', palm: [7.6, 10.6, 10.8, 8], creases: 'M10.8 10.2V12.2M13.6 10V12.2M16.3 10.6V12.6' };
+
+    function hand({ fingers, thumb, palm: [x, y, width, height], creases }, softness, { fill, edge }) {
+        const finger = fingerWidth(softness);
+        const layer = (color, extra) => `<g fill='${color}' stroke='${color}' stroke-linecap='round' stroke-linejoin='round'>`
+            + `<path d='${fingers}' stroke-width='${round2(finger + extra)}' fill='none'/>`
+            + `<path d='${thumb}' stroke-width='${round2(finger - 0.3 + extra)}' fill='none'/>`
+            + `<rect x='${x}' y='${y}' width='${width}' height='${height}' rx='${round2(1.5 + softness)}' stroke-width='${round2(extra)}'/></g>`;
+        return layer(edge, 2 * OUTLINE) + layer(fill, 0)
+            + `<path d='${creases}' stroke='${edge}' stroke-width='0.9' stroke-linecap='round' opacity='0.55'/>`;
+    }
+
+    const hands = (softness, ink) => ({ grab: hand(OPEN_HAND, softness, ink), grabbing: hand(CLOSED_HAND, softness, ink) });
+    const HAND_HOTSPOTS = { grab: [12.4, 12], grabbing: [12.4, 13] };
+
     /*
      * Pixel-art pictures, 64×64 PNG (2× of the 32px maximum, sharp on HiDPI), shrunk from
      * the owner's 256px .cur files. A picture is one <image> in the 24-unit box, so size
@@ -56,13 +79,13 @@
 
     const VARIANTS = Object.freeze({
         soft: {
-            hotspots: { default: [5.2, 4.6], pointer: [10.2, 3.2], text: [12, 12] },
+            hotspots: { default: [5.2, 4.6], pointer: [10.2, 3.2], text: [12, 12], ...HAND_HOTSPOTS },
             draw(softness, { fill, edge }) {
                 const r = softness;
                 const arrow = `<path d='${ARROW}' fill='${edge}' stroke='${edge}' stroke-width='${round2(2 * r + 2 * OUTLINE)}' stroke-linejoin='round'/>`
                     + `<path d='${ARROW}' fill='${fill}' stroke='${fill}' stroke-width='${round2(2 * r)}' stroke-linejoin='round'/>`;
 
-                const finger = 2.9 * Math.min(1, 0.55 + r * 0.18) + 0.6;
+                const finger = fingerWidth(r);
                 const handLayer = (color, extra) => `<g fill='${color}' stroke='${color}' stroke-linecap='round' stroke-linejoin='round'>`
                     + `<path d='M10.2 4.4V13' stroke-width='${round2(finger + extra)}' fill='none'/>`
                     + `<path d='M13.3 10.6V13M16 11.2V13.4M18.4 12.4V14' stroke-width='${round2(finger - 0.2 + extra)}' fill='none'/>`
@@ -71,15 +94,15 @@
                 const pointer = handLayer(edge, 2 * OUTLINE) + handLayer(fill, 0)
                     + `<path d='M11.8 12.6V14M14.6 12.9V14.4M17.2 13.4V14.8' stroke='${edge}' stroke-width='0.9' stroke-linecap='round' opacity='0.55'/>`;
 
-                return { default: arrow, pointer, text: textBar(r, { fill, edge }) };
+                return { default: arrow, pointer, text: textBar(r, { fill, edge }), ...hands(r, { fill, edge }) };
             },
         },
-        // A kitten with a heart, and a hand over a sakura blossom; the bar in their colours.
+        // A kitten with a heart, and a hand over a sakura blossom; the bar and the grabbing hands in their colours.
         kitty: {
             ink: { fill: '#ffffff', edge: '#4678d5' },
-            hotspots: { default: [0.8, 0.8], pointer: [2.6, 0.4], text: [12, 12] },
+            hotspots: { default: [0.8, 0.8], pointer: [2.6, 0.4], text: [12, 12], ...HAND_HOTSPOTS },
             draw(softness, ink) {
-                return { default: kittyImage(KITTY_ARROW), pointer: kittyImage(KITTY_HAND), text: textBar(softness, ink) };
+                return { default: kittyImage(KITTY_ARROW), pointer: kittyImage(KITTY_HAND), text: textBar(softness, ink), ...hands(softness, ink) };
             },
         },
     });
@@ -87,7 +110,7 @@
     const inkOf = (variant, inkName) => variant.ink || INKS[inkName] || INKS.dark;
 
     const DEFAULTS = Object.freeze({ enabled: true, variant: 'soft', size: 28, softness: 2.2 });
-    const FALLBACKS = Object.freeze({ default: 'default', pointer: 'pointer', text: 'text' });
+    const FALLBACKS = Object.freeze({ default: 'default', pointer: 'pointer', text: 'text', grab: 'grab', grabbing: 'grabbing' });
 
     const listeners = new Set();
 
@@ -132,7 +155,7 @@
         return `<svg xmlns='http://www.w3.org/2000/svg' width='${size}' height='${size}' viewBox='0 0 24 24'>${body}</svg>`;
     }
 
-    /** The three cursor images of one ink as `data:` URIs, for previews. */
+    /** The cursor images of one ink as `data:` URIs, for previews. */
     function images(settings, inkName = 'dark') {
         const chosen = normalize(settings);
         const variant = VARIANTS[chosen.variant];
@@ -142,7 +165,7 @@
         ]));
     }
 
-    /** The values of --cursor-default, --cursor-pointer and --cursor-text for one ink. */
+    /** The values of --cursor-default, --cursor-pointer, --cursor-text, --cursor-grab and --cursor-grabbing for one ink. */
     function variables(settings, inkName = 'dark') {
         const chosen = normalize(settings);
         if (!chosen.enabled) return { ...FALLBACKS };
@@ -171,7 +194,7 @@
                 + `.light-theme { ${block('light')} }\n`
                 + `${PLAYER_SURFACES} { ${block('dark')} }\n`;
         return inks
-            + `@media (forced-colors: active), (prefers-contrast: more) { :root, .dark-theme, .light-theme, ${PLAYER_SURFACES} { --cursor-default: default; --cursor-pointer: pointer; --cursor-text: text; } }\n`;
+            + `@media (forced-colors: active), (prefers-contrast: more) { :root, .dark-theme, .light-theme, ${PLAYER_SURFACES} { --cursor-default: default; --cursor-pointer: pointer; --cursor-text: text; --cursor-grab: grab; --cursor-grabbing: grabbing; } }\n`;
     }
 
     function applyStyle(settings) {

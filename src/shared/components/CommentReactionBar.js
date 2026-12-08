@@ -121,6 +121,18 @@ function renderReactionButton(type, count, isActive, className, showCount = true
     `;
 }
 
+/** A count on one's own review: the same chip as a reaction button, with nothing to press. */
+function renderReactionTally(type, count) {
+    return `
+        <span class="comment-reaction-tally" role="listitem" data-reaction-type="${reactionBarEscapeHtml(type)}"
+            aria-label="${reactionBarEscapeHtml(getReactionAriaLabel(type, count))}"
+            title="${reactionBarEscapeHtml(getReactionLabel(type))}" data-count="${count}">
+            ${renderReactionVisual(type)}
+            <span class="comment-reaction-count">${count}</span>
+        </span>
+    `;
+}
+
 function getVisibleReactionTypes(types, counts, userReactionTypes, existingOrder = []) {
     const activeTypes = new Set(
         types.filter((type) => counts[type] > 0 || userReactionTypes.includes(type))
@@ -153,21 +165,48 @@ function getVisibleReactionTypes(types, counts, userReactionTypes, existingOrder
     return result;
 }
 
+function getSummaryOrder(summary) {
+    return Array.isArray(summary?.order)
+        ? summary.order
+        : Object.keys(summary?.counts || {}).filter((type) => Number(summary.counts[type]) > 0);
+}
+
+function getTranslated(key, fallback) {
+    const translated = globalThis.i18n?.get?.(key);
+    return translated && translated !== key ? translated : fallback;
+}
+
 class CommentReactionBar {
-    static render({ ratingId, movieId, summary = {}, userReaction = null } = {}) {
+    /**
+     * @param {Object} options
+     * @param {boolean} [options.readOnly] - the viewer's own review: other people's reactions
+     *   are shown as counts only, because nobody reacts to their own review (the rules refuse it).
+     *   The bar stays hidden until there is a count to show.
+     */
+    static render({ ratingId, movieId, summary = {}, userReaction = null, readOnly = false } = {}) {
         const safeRatingId = reactionBarEscapeHtml(ratingId);
         const safeMovieId = reactionBarEscapeHtml(movieId);
         const normalizedSummary = getReactionSummary(summary);
         const userReactionTypes = getUserReactionTypes(userReaction);
         const types = getReactionTypes();
         const reactionLabel = globalThis.i18n?.get?.('movie_details.reactions') || 'Reactions';
+        if (readOnly) {
+            const tallyTypes = getVisibleReactionTypes(types, normalizedSummary.counts, [], getSummaryOrder(summary));
+            const ownLabel = getTranslated('movie_details.own_review_reactions', 'Reactions to your review');
+            return `
+                <div class="comment-reaction-bar" data-comment-reactions="true" data-reactions-readonly="true"
+                    data-rating-id="${safeRatingId}" data-movie-id="${safeMovieId}"${tallyTypes.length ? '' : ' hidden'}>
+                    <span class="comment-reaction-caption" aria-hidden="true">${reactionBarEscapeHtml(reactionLabel)}</span>
+                    <div class="comment-reaction-list" data-comment-reaction-selected-list role="list" aria-label="${reactionBarEscapeHtml(ownLabel)}">
+                        ${tallyTypes.map((type) => renderReactionTally(type, normalizedSummary.counts[type])).join('')}
+                    </div>
+                </div>
+            `;
+        }
         const addReactionLabel = globalThis.i18n?.get?.('movie_details.add_reaction') || 'Add reaction';
         const chooseReactionLabel = globalThis.i18n?.get?.('movie_details.choose_reaction') || 'Choose a reaction';
         const pickerId = `comment-reaction-picker-${++reactionBarInstance}`;
-        const baseOrder = Array.isArray(summary?.order)
-            ? summary.order
-            : Object.keys(summary?.counts || {}).filter((type) => Number(summary.counts[type]) > 0);
-        const visibleTypes = getVisibleReactionTypes(types, normalizedSummary.counts, userReactionTypes, baseOrder);
+        const visibleTypes = getVisibleReactionTypes(types, normalizedSummary.counts, userReactionTypes, getSummaryOrder(summary));
 
         return `
             <div class="comment-reaction-bar" data-comment-reactions="true" data-rating-id="${safeRatingId}" data-movie-id="${safeMovieId}">
@@ -209,6 +248,24 @@ class CommentReactionBar {
         const userReactionTypes = getUserReactionTypes(userReaction);
         const types = getReactionTypes();
         const selectedList = element.querySelector('[data-comment-reaction-selected-list]');
+
+        if (element.dataset.reactionsReadonly === 'true') {
+            const currentOrder = Array.from(selectedList?.querySelectorAll('[data-reaction-type]') || [])
+                .map((tally) => tally.dataset.reactionType)
+                .filter(Boolean);
+            const tallyTypes = getVisibleReactionTypes(
+                types,
+                normalizedSummary.counts,
+                [],
+                currentOrder.length > 0 ? currentOrder : getSummaryOrder(summary)
+            );
+            if (selectedList) {
+                selectedList.innerHTML = tallyTypes.map((type) => renderReactionTally(type, normalizedSummary.counts[type])).join('');
+            }
+            element.hidden = tallyTypes.length === 0;
+            bindReactionImageFallback(element);
+            return;
+        }
         const picker = element.querySelector('[data-comment-reaction-picker]');
         const trigger = element.querySelector('[data-action="toggle-comment-reaction-picker"]');
 

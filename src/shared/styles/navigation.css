@@ -1009,6 +1009,59 @@ button.nav-dropdown-item {
     display: none;
 }
 
+/* ===== «Итоги YYYY»: the year in review, in the profile banner's reversed colours, so it
+   reads as an offer rather than one more section (Navigation.refreshYearReviewCue) ===== */
+.nav-group--year[hidden] {
+    display: none;
+}
+
+.nav-year-cue {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px 0 10px;
+    border-radius: var(--radius-md);
+    background: var(--ui-color-content);
+    color: var(--theme-bg-primary);
+    font-family: var(--font-family);
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    text-decoration: none;
+    cursor: var(--cursor-pointer, pointer);
+    transition: opacity var(--motion-duration-base) var(--ease-out);
+}
+
+.nav-year-cue:hover {
+    opacity: 0.88;
+}
+
+.nav-year-cue:focus-visible {
+    outline: 2px solid var(--theme-text-primary, currentColor);
+    outline-offset: 2px;
+}
+
+.nav-year-cue .nav-icon svg {
+    width: 16px;
+    height: 16px;
+}
+
+/* Narrow bars keep the mark and lose the words; the title and the label still name it. */
+@media (width < 1100px) {
+    .nav-year-cue {
+        justify-content: center;
+        width: 32px;
+        padding: 0;
+    }
+
+    .nav-year-cue__label {
+        display: none;
+    }
+}
+
 /* The account name shows when there is room for it. */
 @media (width < 1280px) {
     .nav-user-name {

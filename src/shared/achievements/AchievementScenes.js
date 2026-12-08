@@ -631,7 +631,9 @@ function redPen(x, y, angle, len = 30) {
 
 function poster(x, y, w, h, c) {
     return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="1" fill="#F1E9D8"/><rect x="${x + 2}" y="${y + 2}" width="${w - 4}" height="${h * 0.62}" fill="${c}"/>`
-        + `<circle cx="${x + w * 0.5}" cy="${y + h * 0.34}" r="${w * 0.17}" fill="#000" opacity=".2"/><rect x="${x + 3}" y="${y + h * 0.74}" width="${w - 6}" height="1.6" fill="#8A7A64"/><rect x="${x + 5}" y="${y + h * 0.84}" width="${w - 10}" height="1.2" fill="#B5A88E"/>`;
+        + `<circle cx="${x + w * 0.5}" cy="${y + h * 0.34}" r="${w * 0.17}" fill="#000" opacity=".2"/><rect x="${x + 3}" y="${y + h * 0.74}" width="${w - 6}" height="1.6" fill="#8A7A64"/>`
+        // A poster narrower than 10 units has no room for the second caption line.
+        + (w > 10 ? `<rect x="${x + 5}" y="${y + h * 0.84}" width="${w - 10}" height="1.2" fill="#B5A88E"/>` : '');
 }
 
 function splat(x, y, r) {

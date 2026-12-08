@@ -20,9 +20,10 @@ import {
 } from './ProfileInsights.js';
 import { describeRound, listRounds, participation } from '../../shared/utils/marathonHistory.js';
 import { yearBounds } from '../../shared/utils/yearReviewWindow.js';
+import { MIN_YEAR_RATINGS } from '../../shared/utils/yearReviewCue.js';
 
-/** Fewer ratings than this in a year make no story. */
-export const MIN_YEAR_RATINGS = 5;
+/** Fewer ratings than this in a year make no story (the bar counts the same, yearReviewCue.js). */
+export { MIN_YEAR_RATINGS };
 /** Other viewers a title needs before its room average means anything. */
 export const MIN_ROOM_OTHERS = 5;
 /** Titles with a room average needed for the guess, «вы против зала» and the temper. */

@@ -174,13 +174,19 @@ export function describeRound(round, ratings, names) {
 /**
  * Which rounds a person took part in: by bringing a film or by rating one while it was on.
  * @param {Array} ownRatings - the person's own ratings
+ * @param {Object|null} [current] - the current round document; when given, bringing a film
+ *   counts only for finished rounds (null: there is no current round)
  */
-export function participation(items, uid, ownRatings) {
+export function participation(items, uid, ownRatings, current = undefined) {
     const own = groupByMovie(ownRatings);
     const rounds = new Set();
     let brought = 0;
     let broughtWatched = 0;
     let watched = 0;
+    // With the current round document given, a film brought to a round still being
+    // gathered does not make it a round taken part in yet; seeing a film always does.
+    const currentId = current === undefined ? Infinity : Number(current?.roundId) || Infinity;
+    const finished = id => id < currentId || (id === currentId && current?.status === 'completed');
     for (const item of kept(items)) {
         const mine = Boolean(uid) && item.addedBy === uid;
         if (mine) {
@@ -189,7 +195,7 @@ export function participation(items, uid, ownRatings) {
         }
         const saw = (own.get(Number(item.kpId)) || []).some(rating => ratedWhileOn(item, rating));
         if (saw) watched++;
-        if (mine || saw) rounds.add(Number(item.roundId));
+        if (saw || (mine && finished(Number(item.roundId)))) rounds.add(Number(item.roundId));
     }
     return { rounds: rounds.size, brought, broughtWatched, watched };
 }

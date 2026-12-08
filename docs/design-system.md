@@ -99,6 +99,16 @@ Color is allowed only when it carries content or an unavoidable semantic:
    its buttons and the menu paint over it and stay neutral, it carries no meaning, and
    «Подсветка» in the player menu turns it off. The same in both themes, since the
    scrim is dark in both.
+11. achievement badges and rank frames (`AchievementBadge.js`): metal from bronze to
+   the full parade with a small scene inside, the same in both themes. The metal is
+   never the only sign of a tier: the shape changes with it (round, eight-sided,
+   shield, laurel, wings, crown, rays), the ribbon carries the tier numeral, and the
+   card and the dialog say «Ступень N из M». A locked badge is grayscale and faded
+   in both themes, a secret one a single steel «?» medal. Everything around them on
+   the achievements tab stays neutral: `.ach-chip` is a neutral label; `--ok` (all
+   tiers earned) is the only coloured one, the success colour with its word;
+   `--rare` and `--new` are a stronger neutral fill with heavier text, and `--live`
+   (a season running now) is an outline, never a new hue.
 
 Exceptions must remain local, documented, and visually subordinate to the
 neutral interface. Semantic states require a label, icon, shape, border style, or
@@ -324,9 +334,11 @@ load there; `npm run test:visual-design` keeps the copy identical.
 ### Cursors
 
 The extension draws its own cursors in the standard shapes people know: an arrow, a
-pointing hand over anything clickable, and a text bar. Each is a thin skeleton under a
+pointing hand over anything clickable, a text bar, and an open and a closed hand for
+dragging. Each is a thin skeleton under a
 thick round stroke, so no edge is sharp, at 28px (Chrome hides cursors over 32px near its
-own interface). The hotspot is the arrow's tip, the fingertip and the bar's middle.
+own interface). The hotspot is the arrow's tip, the fingertip, the bar's middle and the
+palm's centre.
 High-contrast modes (`forced-colors`, `prefers-contrast: more`) get the system cursors
 back. Settings → General → «Курсор» turns them off and sets the variant, size (24–32px)
 and roundness; `src/shared/services/CursorService.js` draws the images from those choices
@@ -336,15 +348,17 @@ variant is one more entry in the service's `VARIANTS` and one more card in Setti
 A variant with its own `ink` (the pixel-art «Китти»: a 64px PNG per picture, inlined as
 base64 inside the SVG) looks the same in both themes and on the player; size still
 applies, roundness only to its text bar. The default images live only in
-`src/shared/styles/cursors.css`, as `--cursor-default`, `--cursor-pointer` and
-`--cursor-text`; pages get them through `common.css`, and a page without `common.css`
-links the file. Elsewhere write `cursor: var(--cursor-pointer, pointer)` (or the
-`default`/`text` pair), never the bare keyword; the keyword stays the fallback where
+`src/shared/styles/cursors.css`, as `--cursor-default`, `--cursor-pointer`,
+`--cursor-text`, `--cursor-grab` and `--cursor-grabbing`; pages get them through
+`common.css`, and a page without `common.css` links the file. Elsewhere write
+`cursor: var(--cursor-pointer, pointer)` (or the `default`/`text`/`grab`/`grabbing`
+pair), never the bare keyword; the keyword stays the fallback where
 the file is not loaded, such as inside provider frames. Each theme has its own ink:
 light arrow with a dark edge in `.dark-theme`, the reverse in `.light-theme`; player
-surfaces keep the dark-theme ink in both themes. Other system cursors (grab,
-not-allowed, wait, resize, zoom) stay as they are. `npm run test:visual-design` checks
-the rule.
+surfaces keep the dark-theme ink in both themes. Other system cursors (not-allowed,
+wait, resize, zoom) stay as they are. `npm run test:visual-design` checks the rule; a few
+pages still write a bare `grab` and are listed in its `BARE_GRAB_PENDING` until they move
+over.
 
 ### Type scale
 

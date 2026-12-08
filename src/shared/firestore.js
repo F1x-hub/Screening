@@ -869,6 +869,43 @@ class FirebaseManager {
         return this.user || (this.auth ? this.auth.currentUser : null);
     }
 
+    /**
+     * Achievements wait for a recompute: something they count changed for this user (a rating
+     * or review, a bookmark, a film added to a collection, a finished game). The profile then
+     * recomputes at once instead of every six hours, and Navigation recomputes in the
+     * background on the pages that can (`src/shared/achievements/pendingSync.js`). The key
+     * holds the time of the latest change, so a change made during a recompute survives it.
+     */
+    static achievementsPendingKey(uid) {
+        return `achievementsPending_${uid}`;
+    }
+
+    markAchievementsPending(uid = this.getCurrentUser()?.uid) {
+        if (!uid || typeof chrome === 'undefined' || !chrome.storage?.local) return;
+        chrome.storage.local.set({ [FirebaseManager.achievementsPendingKey(uid)]: Date.now() }).catch?.(() => {});
+    }
+
+    /** Time of the latest change waiting for a recompute, or 0. */
+    async achievementsPendingSince(uid) {
+        if (!uid || typeof chrome === 'undefined' || !chrome.storage?.local) return 0;
+        const key = FirebaseManager.achievementsPendingKey(uid);
+        try {
+            return Number((await chrome.storage.local.get(key))?.[key]) || 0;
+        } catch {
+            return 0;
+        }
+    }
+
+    /** Clears the mark after a recompute that started once `since` was stored; a later change keeps it. */
+    async clearAchievementsPending(uid, since) {
+        if (!uid || typeof chrome === 'undefined' || !chrome.storage?.local) return;
+        const key = FirebaseManager.achievementsPendingKey(uid);
+        try {
+            const current = Number((await chrome.storage.local.get(key))?.[key]) || 0;
+            if (current && current <= since) await chrome.storage.local.remove(key);
+        } catch { /* the next recompute clears it */ }
+    }
+
     async waitForAuthReady(timeoutMs = 1000) {
         if (this.isAuthReady) {
             return this.getCurrentUser();

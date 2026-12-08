@@ -34,7 +34,7 @@ const {
 } = require("./ratingAggregation");
 const { scanRatingProjectionIntegrity } = require("./ratingIntegrityService");
 const { createReactionNotifier } = require("./reactionNotifications");
-const { achievementStatsDelta, statsUpdate } = require("./achievementStats");
+const { achievementStatsDelta, rebuildStats, statsUpdate } = require("./achievementStats");
 const { runNewsCollector } = require("./newsCollector");
 const { createTmdbClient } = require("./newsTmdb");
 const { runYearAudience } = require("./yearReviewAudience");
@@ -816,8 +816,9 @@ exports.cleanupUnratedMovies = onRequest(
 
 /**
  * Keeps achievementStats/global in step with users/{uid}.achievements so the
- * client can show the share of users who reached each tier. Writes that do
- * not change achievements return before touching the stats document.
+ * client can show the share of users who reached each tier. Only approved users
+ * and catalog achievements count (achievementStats.js); writes that change
+ * neither return before touching the stats document.
  */
 exports.aggregateAchievementStats = onDocumentWritten("users/{userId}", async (event) => {
   const before = event.data?.before?.exists ? event.data.before.data() : null;
@@ -827,3 +828,56 @@ exports.aggregateAchievementStats = onDocumentWritten("users/{userId}", async (e
   await db.collection("achievementStats").doc("global").set(statsUpdate(delta, FieldValue), { merge: true });
   return null;
 });
+
+/**
+ * Admin-only rebuild of achievementStats/global from every users document, with
+ * the trigger's rules and no zero keys. It repairs what increments cannot: lost
+ * or repeated events, users counted before the approval and catalog checks, and
+ * zero or unknown keys. One read per user document; POST only. A user write in
+ * the same moment may be counted twice, so a second run settles it.
+ */
+exports.rebuildAchievementStats = onRequest(
+  { region: "us-central1", timeoutSeconds: 120, memory: "256MiB", maxInstances: 1 },
+  async (req, res) => {
+    try {
+      if (!setAdminCors(req, res)) {
+        res.status(403).json({ success: false, error: "Origin is not allowed" });
+        return;
+      }
+      if (req.method === "OPTIONS") {
+        res.status(204).send("");
+        return;
+      }
+      if (req.method !== "POST") {
+        res.status(405).json({ success: false, error: "Only POST is supported" });
+        return;
+      }
+      await verifyAdminRequest(req);
+
+      const snapshot = await db.collection("users").select("achievements", "approvalStatus").get();
+      const stats = rebuildStats(snapshot.docs.map((doc) => doc.data()));
+      await db.collection("achievementStats").doc("global").set({
+        participants: stats.participants,
+        tiers: stats.tiers,
+        updatedAt: FieldValue.serverTimestamp(),
+        rebuiltAt: FieldValue.serverTimestamp(),
+      });
+
+      const response = {
+        success: true,
+        users: snapshot.size,
+        participants: stats.participants,
+        achievements: Object.keys(stats.tiers).length,
+      };
+      console.log("[rebuildAchievementStats]", response);
+      res.status(200).json(response);
+    } catch (error) {
+      const statusCode = Number.isInteger(error.statusCode) ? error.statusCode : 500;
+      if (statusCode >= 500) console.error("[rebuildAchievementStats] Error:", error);
+      res.status(statusCode).json({
+        success: false,
+        error: statusCode === 500 ? "Achievement stats rebuild failed" : error.message,
+      });
+    }
+  }
+);

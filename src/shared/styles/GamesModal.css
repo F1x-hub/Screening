@@ -881,12 +881,12 @@ a.game-menu-card {
     width: 100%;
     height: 100%;
     display: block;
-    cursor: grab;
+    cursor: var(--cursor-grab, grab);
     touch-action: none;
 }
 
 .rubiks-canvas.is-dragging {
-    cursor: grabbing;
+    cursor: var(--cursor-grabbing, grabbing);
 }
 
 .has-3d .rubiks-net {

@@ -6,8 +6,8 @@
 import { HEAD, renderCat } from './CatDenArt.js';
 import { EYES, HIDDEN, REST, pair } from './CatPoses.js';
 import { CatPuppet } from './CatPuppet.js';
+import { clamp } from './catMath.js';
 
-const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 /** In the box only the eyes are over the rim until somebody comes near. */
 const LOW = { ...REST[2], ...pair('paw', 0), drop: EYES, pupil: 0.6 };
 

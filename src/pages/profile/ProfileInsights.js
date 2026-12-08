@@ -10,7 +10,7 @@ import { countryCode, filmCountries, isHistoricalCountry } from '../../shared/da
 export const PINNED_LIMIT = 5;
 export const LIKED_RATING = 8;
 export const MIN_MATCH_COMMON = 3;
-const SERIES_TYPES = new Set(['tv-series', 'mini-series', 'animated-series', 'tv']);
+const SERIES_TYPES = new Set(['tv-series', 'tv-show', 'mini-series', 'animated-series', 'tv']);
 
 /** Rounded 1-10 score, or null for legacy/invalid values. */
 export function scoreOf(rating) {

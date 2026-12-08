@@ -194,6 +194,14 @@ class MovieDetailsUserRatingsMethods {
         const reactionService = firebaseManager.getCommentReactionService?.();
         if (!reactionService) return;
 
+        // Own reviews render a read-only bar; this guards a bar drawn before sign-in changed.
+        const ratingAuthorId = this.latestRatingsSnapshot?.find(item => String(item.id) === String(ratingId))?.userId ?? null;
+        if (typeof CommentReactionService !== 'undefined'
+            && CommentReactionService.isOwnRating({ userId: currentUser.uid, ratingId, movieId, ratingAuthorId })) {
+            Utils.showToast(i18n.get('movie_details.own_review_reaction'), 'warning');
+            return;
+        }
+
         const storedTypes = this.commentUserReactions.get(ratingId);
         const previousTypes = Array.isArray(storedTypes) ? [...storedTypes] : (storedTypes ? [storedTypes] : []);
         const hasReaction = previousTypes.includes(type);
@@ -249,7 +257,8 @@ class MovieDetailsUserRatingsMethods {
                 userId: currentUser.uid,
                 ratingId,
                 movieId,
-                type
+                type,
+                ratingAuthorId
             });
             this.commentReactionSummaries.set(ratingId, optimisticSummary);
             this.commentUserReactions.set(ratingId, nextTypes);
@@ -265,7 +274,9 @@ class MovieDetailsUserRatingsMethods {
             console.error('[CommentReactions] Failed to toggle reaction:', error);
             const message = error?.code === 'MAX_COMMENT_REACTIONS'
                 ? i18n.get('movie_details.max_reactions')
-                : i18n.get('movie_details.error_loading_reviews');
+                : error?.code === 'OWN_COMMENT_REACTION'
+                    ? i18n.get('movie_details.own_review_reaction')
+                    : i18n.get('movie_details.error_loading_reviews');
             Utils.showToast(message, 'error');
         } finally {
             this.commentReactionPending.delete(ratingId);
@@ -567,7 +578,9 @@ class MovieDetailsUserRatingsMethods {
                 ratingId: rating.id,
                 movieId: rating.movieId || rating.kinopoiskId || this.selectedMovie?.kinopoiskId || this._currentMovieId,
                 summary: reactionSummary,
-                userReaction
+                userReaction,
+                // Nobody reacts to their own review: its bar shows the counts only.
+                readOnly: isCurrentUser
             })
             : '';
 
@@ -713,7 +726,8 @@ class MovieDetailsUserRatingsMethods {
                 ratingId: rating.id,
                 movieId: rating.movieId || rating.kinopoiskId || this.selectedMovie?.kinopoiskId || this._currentMovieId,
                 summary: this.commentReactionSummaries.get(rating.id),
-                userReaction: this.commentUserReactions.get(rating.id) || null
+                userReaction: this.commentUserReactions.get(rating.id) || null,
+                readOnly: Boolean(currentUserId && rating.userId === currentUserId)
             }));
         }
 

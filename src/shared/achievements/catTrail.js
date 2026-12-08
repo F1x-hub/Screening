@@ -12,8 +12,10 @@ export const CAT_FRAME = -1;
 export const TRAIL_ID = 'cat_trail';
 export const TRAIL_STEPS = 3;
 
-const MEOW = /(?<!\p{L})(?:м+я+у+|m+e+o+w+|m+i+a+o+w*)(?!\p{L})/iu;
-const BOX = /(?<!\p{L})(?:короб(?:к[аиуео]|кой|ок|очк[аиуео]|очкой)|box)(?!\p{L})/iu;
+/** A meow as a word of its own: «мяу», «м-я-у», «мяв», meow, miao(w), miau, mew. */
+const MEOW = /(?<!\p{L})(?:м+-?я+-?у+|м+я+в+|m+e+o+w+|m+i+a+o+w*|m+i+a+u+|m+e+w+)(?!\p{L})/iu;
+/** A box as a word of its own, in any case form: «короб», «коробка», «коробок», «коробочка», box(es), or 📦. */
+const BOX = /(?<!\p{L})(?:короб(?:к\p{L}*|о[кч]\p{L}*)?|box(?:es)?)(?!\p{L})|📦/iu;
 
 export const saysMeow = text => typeof text === 'string' && MEOW.test(text);
 export const isBox = collection => BOX.test(String(collection?.name ?? ''))

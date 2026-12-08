@@ -1,3 +1,7 @@
+/** A rank frame is 120 units across; the photo inside it, 78 (AchievementBadge; cat-den.css sizes the frame 120/78 of the photo). */
+export const FRAME_UNITS = 120;
+export const PHOTO_UNITS = 78;
+
 /**
  * The cat's frame taken apart, bottom to top, for the scene where it is put
  * together around the viewer's photo. Boxes are [x, y, width, height] in the 120

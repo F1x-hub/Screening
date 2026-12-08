@@ -1,7 +1,9 @@
 /**
  * Entry points of the year in review on the user's own profile: the banner on «Обзор»
  * (24 December – 31 January, closable until next year), a link in «Статистика» (the last
- * reviewable year, all year round) and `?yearReview=open|card` from the account menu.
+ * reviewable year, all year round) and `?yearReview=open|card` from the account menu and
+ * the bar's «Итоги YYYY» (yearReviewCue.js), which on this page open the story in place
+ * through the `yearreview:open` event.
  * The story is built from the ratings and movie documents the profile already loaded;
  * opening it adds a few bounded reads: one `ratings` query for the title the user and the
  * room parted on most, the marathon items with their films' ratings, and the yearly
@@ -11,12 +13,13 @@
 import { buildYearReview, marathonYear, percentileOf, roomSpread, MIN_YEAR_RATINGS } from './YearReview.js';
 import { YearReviewStory } from './YearReviewStory.js';
 import { latestReviewYear, reviewNow, windowYear } from '../../shared/utils/yearReviewWindow.js';
+import { HIDDEN_KEY, recordAvailability, recordOpened } from '../../shared/utils/yearReviewCue.js';
 import { listRounds, loadMarathonItems } from '../../shared/utils/marathonHistory.js';
 import { AchievementService } from '../../shared/achievements/AchievementService.js';
-import { ACHIEVEMENTS_BY_ID, textKey, yearLabel } from '../../shared/achievements/AchievementCatalog.js';
+import { ACHIEVEMENTS_BY_ID } from '../../shared/achievements/AchievementCatalog.js';
+import { announceAchievements } from '../../shared/achievements/AchievementNotice.js';
 import { migrateLegacy } from '../../shared/achievements/AchievementEngine.js';
 
-const HIDDEN_KEY = 'yearReviewBannerHiddenYear';
 const EXTRA_TIMEOUT_MS = 5000;
 
 function withTimeout(promise, ms = EXTRA_TIMEOUT_MS) {
@@ -39,6 +42,12 @@ export class YearReviewView {
             banner: document.getElementById('yearReviewBanner'),
             link: document.getElementById('yearReviewLink')
         };
+        // The bar's entry and the account menu item: open here instead of reloading the page.
+        window.addEventListener('yearreview:open', event => {
+            if (!this.context?.isOwn || !this.review) return;
+            event.preventDefault();
+            this.open({ opener: event.detail?.opener || null });
+        });
     }
 
     t(key, params = {}) {
@@ -71,6 +80,7 @@ export class YearReviewView {
         const year = latestReviewYear(now);
         this.data = data;
         this.review = buildYearReview({ year, ratings: data.ratings, movies: data.movies });
+        if (windowYear(now) === year) void recordAvailability(context.uid, year, Boolean(this.review));
         if (!this.review) return;
         this.renderLink();
         if (windowYear(now) === year && !(await this.isBannerHidden(year)) && loadId === this.loadId) this.renderBanner();
@@ -187,6 +197,7 @@ export class YearReviewView {
                 opener,
                 atCard
             });
+            if (windowYear(reviewNow()) === review.year) void recordOpened(this.context.uid, review.year);
         } finally {
             this.opening = false;
             opener?.classList.remove('btn--pending');
@@ -212,9 +223,8 @@ export class YearReviewView {
             profile.achievements = result.stored;
             profile.achievementPoints = result.points;
             onAchievements?.();
-            const name = this.i18n.get(`achievements.items.${textKey(def)}.name`).replace('{year}', yearLabel(def));
             // The same notice as the achievements page gives a one-off.
-            globalThis.Utils?.showToast?.(this.i18n.get('achievements.unlocked_toast').replace('{name}', name).replace('{tier}', 'I'), 'success');
+            announceAchievements({ unlocked: [{ id: def.id, tier: 1 }] }, { i18n: this.i18n });
         } catch (error) {
             console.warn('YearReview: achievement not saved', error?.code || error);
         } finally {

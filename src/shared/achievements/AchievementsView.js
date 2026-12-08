@@ -1,23 +1,30 @@
 /**
- * The achievements tab of the profile: points and overall progress, filters,
+ * The achievements tab of the profile: rank and overall progress, filters,
  * every achievement grouped by category, and a dialog that pages through all
  * tiers of one achievement with its unlock date and the share of users who
  * reached that tier.
  *
  * Progress to the next tier is known only for the signed-in owner (it is
  * recomputed here); other users see the tiers stored on their user document.
+ * Cards are built when the data changes; a filter only hides and shows them.
  */
-import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID, CATEGORIES, textKey, yearLabel } from './AchievementCatalog.js';
+import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID, CATEGORIES, clampTier, textKey, yearLabel } from './AchievementCatalog.js';
 import { frameChoices, frameLevel, inSeason, migrateLegacy, rankFor, totalPoints, upcomingSeasonYear } from './AchievementEngine.js';
 import { renderAvatarFrame, renderBadge } from './AchievementBadge.js';
 import { AchievementService } from './AchievementService.js';
+import { announceAchievements } from './AchievementNotice.js';
 import { CatPeek } from './CatPeek.js';
 import { CAT_FRAME, TRAIL_ID, TRAIL_STEPS, catFrameUnlocked, trailSteps } from './catTrail.js';
 
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
-const ELEMENT_IDS = ['achFramePrev', 'achFrameNext', 'achFrameName', 'achRankFrame', 'achRankName', 'achRankNext', 'achRankBar', 'achEarned', 'achTiers', 'achTiersBar', 'achFilters', 'achNote', 'achSections', 'achLoader',
-    'achMessage', 'achModal', 'achClose', 'achPrev', 'achNext', 'achDialogTags', 'achDialogBadge', 'achDialogTitle',
-    'achDialogCondition', 'achDialogLevel', 'achDialogText', 'achDialogProgress', 'achDialogBar'];
+const ELEMENT_IDS = ['achIntro', 'achFramePrev', 'achFrameNext', 'achFrameName', 'achRankFrame', 'achRankName', 'achRankNext', 'achRankBar',
+    'achEarned', 'achTiers', 'achTiersBar', 'achFilters', 'achFilterProgress', 'achNote', 'achSections', 'achEmpty', 'achLoader',
+    'achMessage', 'achMessageText', 'achRetry', 'achModal', 'achClose', 'achPrev', 'achNext', 'achDialogTags', 'achDialogBadge',
+    'achDialogTitle', 'achDialogCondition', 'achDialogLevel', 'achDialogText', 'achDialogProgress', 'achDialogBar'];
+/** A tier earned this recently is marked «Новое». */
+const NEW_FOR_MS = 7 * 24 * 60 * 60 * 1000;
+/** At most this share of users makes a tier rare. */
+const RARE_SHARE = 10;
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export class AchievementsView {
@@ -25,13 +32,21 @@ export class AchievementsView {
      * @param {Object} options
      * @param {Object} options.i18n
      * @param {Object} options.db - Firestore (compat)
-     * @param {Object} options.profileService
-     * @param {Function} [options.onSynced] - receives {stored, points} after the owner's recompute
+     * @param {Object} [options.profileService] - for a service of its own when none is given
+     * @param {AchievementService} [options.service] - the page's one service
+     * @param {Function} [options.recompute] - uid → the page's one recompute promise; the page
+     *   stores and announces its result
+     * @param {Function} [options.onSynced] - receives {stored, points, persist} after a write made here
+     * @param {Function} [options.onFrameChange]
      */
-    constructor({ i18n, db, profileService, onSynced = null, onFrameChange = null }) {
+    constructor({ i18n, db, profileService = null, service = null, recompute = null, onSynced = null, onFrameChange = null }) {
         this.i18n = i18n;
         this.db = db;
-        this.service = new AchievementService({ db, profileService });
+        this.service = service || new AchievementService({ db, profileService });
+        this.recompute = recompute || (uid => this.service.sync(uid, this.profile).then(result => {
+            announceAchievements(result, { i18n });
+            return result;
+        }));
         this.onSynced = onSynced;
         this.onFrameChange = onFrameChange;
         this.filter = 'all';
@@ -40,6 +55,8 @@ export class AchievementsView {
         this.stats = null;
         this.isOwn = false;
         this.loadedUid = null;
+        this.loading = false;
+        this.failed = false;
         // The locked cat frame is looked at in the picker without being chosen.
         this.peeking = false;
         this.dialog = null;
@@ -59,8 +76,26 @@ export class AchievementsView {
         return this.t(`items.${textKey(def) ?? id}.${field}`, { year: yearLabel(def), ...params });
     }
 
+    /** An optional text, or '' when the locale has none. */
+    optional(key) {
+        const full = `achievements.${key}`;
+        const text = this.i18n.get(full);
+        return text && text !== full ? text : '';
+    }
+
     get locale() {
         return this.i18n.currentLocale === 'ru' ? 'ru-RU' : 'en-US';
+    }
+
+    number(value) {
+        return Number(value).toLocaleString(this.locale);
+    }
+
+    /** «1 240 очков» with the plural the number takes. */
+    points(value) {
+        const rule = new Intl.PluralRules(this.locale).select(value);
+        const text = this.optional(`points_${rule}`) || this.t('points_other');
+        return text.replace('{n}', this.number(value));
     }
 
     /** Forget the shown profile (another user was opened). */
@@ -69,6 +104,7 @@ export class AchievementsView {
         this.results = null;
         this.stored = {};
         this.peeking = false;
+        this.failed = false;
         this.closeDialog();
     }
 
@@ -86,27 +122,40 @@ export class AchievementsView {
         }
         this.loadedUid = uid;
         this.results = null;
+        this.failed = false;
         // Another user's record may still hold a yearly series under its old id.
         this.stored = migrateLegacy(profile.achievements).stored;
+        this.el.achIntro.hidden = !this.isOwn;
         this.el.achNote.hidden = this.isOwn;
         this.el.achNote.textContent = this.isOwn ? '' : this.t('other_note');
+        // Progress is known only for the owner: another profile has no «В процессе».
+        this.el.achFilterProgress.hidden = !this.isOwn;
+        if (!this.isOwn && this.filter === 'progress') this.setFilter('all');
+        this.loading = this.isOwn;
         this.render();
         this.loadStats().then(() => this.loadedUid === uid && this.render());
-        if (!this.isOwn) return;
+        if (this.isOwn) await this.runRecompute(uid);
+    }
 
+    async runRecompute(uid) {
+        this.loading = true;
+        this.failed = false;
+        this.renderStatus();
         try {
-            const hadRecord = Object.keys(this.stored).length > 0;
-            this.syncing = this.service.sync(uid, profile);
+            this.syncing = this.recompute(uid);
             const synced = await this.syncing;
             if (this.loadedUid !== uid) return;
             this.stored = synced.stored;
             this.results = Object.fromEntries(synced.results.map(result => [result.id, result]));
-            this.render();
-            this.onSynced?.({ stored: synced.stored, points: synced.points });
-            this.announce(synced.unlocked, hadRecord);
-            if (synced.trailStep && typeof Utils !== 'undefined') Utils.showToast(this.t(`cat.toast_${synced.trailStep}`), 'info');
         } catch (error) {
+            if (this.loadedUid !== uid) return;
             console.warn('[Achievements] Recompute failed:', error);
+            this.failed = true;
+        } finally {
+            if (this.loadedUid === uid) {
+                this.loading = false;
+                this.render();
+            }
         }
     }
 
@@ -122,28 +171,39 @@ export class AchievementsView {
         }
     }
 
-    /** Percent of users who reached a tier, or null when unknown. */
+    /**
+     * Who else has a tier: {percent, rare, only} or null when unknown. A zero count means
+     * the statistics have not counted the tier yet.
+     */
     shareOf(id, tier) {
         const participants = Number(this.stats?.participants) || 0;
         const count = Number(this.stats?.tiers?.[id]?.[tier]) || 0;
-        // A zero count means the stats function has not counted this tier yet.
         if (participants <= 0 || count <= 0) return null;
         const percent = Math.min(100, (count / participants) * 100);
-        return percent.toLocaleString(this.locale, { maximumFractionDigits: percent < 10 ? 1 : 0 });
+        return {
+            percent: percent.toLocaleString(this.locale, { maximumFractionDigits: percent < 10 ? 1 : 0 }),
+            rare: percent <= RARE_SHARE,
+            // Only the owner has it so far.
+            only: count === 1 && this.isOwn && this.tierOf(id) >= tier
+        };
     }
 
-    announce(unlocked, hadRecord) {
-        if (!unlocked.length || typeof Utils === 'undefined') return;
-        // The first recompute turns an existing history into tiers at once: one summary instead of a toast storm.
-        if (!hadRecord || unlocked.length > 3) {
-            Utils.showToast(this.t('unlocked_many', { n: new Set(unlocked.map(item => item.id)).size }), 'success');
-            return;
-        }
-        unlocked.forEach(({ id, tier }) => Utils.showToast(this.t('unlocked_toast', { name: this.item(id, 'name'), tier: ROMAN[tier - 1] }), 'success'));
+    shareChip(id, tier) {
+        const share = this.shareOf(id, tier);
+        if (!share) return '';
+        if (share.only) return `<span class="ach-chip ach-chip--rare">${escape(this.t('share_only'))}</span>`;
+        return share.rare
+            ? `<span class="ach-chip ach-chip--rare">${escape(this.t('share_rare', { n: share.percent }))}</span>`
+            : `<span class="ach-chip">${escape(this.t('share', { n: share.percent }))}</span>`;
+    }
+
+    /** The open den plays a step the recompute found; false when it is closed. */
+    advanceDen(step) {
+        return Boolean(this.den?.advance?.(step));
     }
 
     tierOf(id) {
-        return Math.max(0, Number(this.stored[id]?.tier) || 0);
+        return clampTier(ACHIEVEMENTS_BY_ID[id], this.stored[id]?.tier);
     }
 
     stateOf(def) {
@@ -154,8 +214,7 @@ export class AchievementsView {
         return progress && progress.value > 0 ? 'progress' : 'locked';
     }
 
-    matchesFilter(def) {
-        const state = this.stateOf(def);
+    matchesFilter(state) {
         if (this.filter === 'earned') return state === 'earned' || state === 'done';
         if (this.filter === 'progress') return state === 'progress' || state === 'earned';
         if (this.filter === 'locked') return state === 'locked';
@@ -164,6 +223,13 @@ export class AchievementsView {
 
     isSecret(def) {
         return def.hidden && this.tierOf(def.id) === 0;
+    }
+
+    /** Earned within the last week: the card says «Новое». */
+    isNew(def, now = Date.now()) {
+        const tier = this.tierOf(def.id);
+        const at = Date.parse(this.stored[def.id]?.at?.[tier] ?? '');
+        return tier > 0 && Number.isFinite(at) && now - at < NEW_FOR_MS;
     }
 
     /**
@@ -186,43 +252,91 @@ export class AchievementsView {
         return def.season ? { start: this.seasonDay(def.season.start), end: this.seasonDay(def.season.end) } : {};
     }
 
-    /** When a seasonal achievement not earned yet can be earned: until its last day while the season runs, otherwise from its first. */
+    /**
+     * When a seasonal achievement not earned yet can be earned: until its last day while the
+     * season runs (marked), otherwise from its first. A secret one shows it too, so nobody
+     * misses its season for a year.
+     */
     seasonChip(def, now = Date.now()) {
-        if (!def.season || this.tierOf(def.id) > 0 || this.isSecret(def)) return '';
-        const text = inSeason(def.season, now)
-            ? this.t('season_until', { date: this.seasonDay(def.season.end) })
-            : this.t('season_from', { date: this.seasonDay(def.season.start) });
-        return `<span class="ach-chip">${escape(text)}</span>`;
+        if (!def.season || this.tierOf(def.id) > 0) return '';
+        return inSeason(def.season, now)
+            ? `<span class="ach-chip ach-chip--live">${escape(this.t('season_until', { date: this.seasonDay(def.season.end) }))}</span>`
+            : `<span class="ach-chip">${escape(this.t('season_from', { date: this.seasonDay(def.season.start) }))}</span>`;
+    }
+
+    /** «Ступень II из V»; a one-off has none. */
+    tierLabel(def, tier) {
+        return def.oneOff ? '' : this.t('tier_of', { n: ROMAN[tier - 1] ?? tier, m: ROMAN[def.tiers.length - 1] ?? def.tiers.length });
+    }
+
+    /** What a secret achievement says before it is earned: its hint, or nothing at all. */
+    secretText(def) {
+        if (def.trail && this.isOwn) return this.t(`cat.title_${trailSteps(this.stored)}`);
+        return this.optional(`items.${textKey(def) ?? def.id}.hint`) || this.t('hidden_text');
     }
 
     render() {
-        this.el.achLoader.hidden = true;
         const visible = this.visibleDefs();
         const totalTiers = visible.reduce((sum, def) => sum + def.tiers.length, 0);
-        const reachedTiers = visible.reduce((sum, def) => sum + Math.min(def.tiers.length, this.tierOf(def.id)), 0);
+        const reachedTiers = visible.reduce((sum, def) => sum + this.tierOf(def.id), 0);
         const earned = visible.filter(def => this.tierOf(def.id) > 0).length;
         const rank = rankFor(totalPoints(this.stored));
-        const points = this.t('rank_points', { n: rank.points.toLocaleString(this.locale) });
+        const points = this.points(rank.points);
         this.renderFramePicker(rank.level);
         this.el.achRankName.textContent = rank.level ? this.t('rank_' + rank.level) : this.t('rank_none');
         this.el.achRankNext.textContent = rank.next === null
-            ? points + ' · ' + this.t('rank_max')
-            : points + ' · ' + this.t('rank_next', { name: this.t('rank_' + (rank.level + 1)), next: rank.next.toLocaleString(this.locale) });
+            ? `${points} · ${this.t('rank_max')}`
+            : `${points} · ${this.t('rank_next', { name: this.t('rank_' + (rank.level + 1)), left: this.points(rank.next - rank.points) })}`;
         this.el.achRankBar.style.width = Math.round(rank.progress * 100) + '%';
         this.el.achEarned.textContent = this.t('earned_count', { n: earned, m: visible.length });
         this.el.achTiers.textContent = this.t('tiers_progress', { n: reachedTiers, m: totalTiers });
         this.el.achTiersBar.style.width = `${Math.round((reachedTiers / totalTiers) * 100)}%`;
         this.el.achSections.innerHTML = CATEGORIES.map(category => {
-            const defs = visible.filter(def => def.category === category && this.matchesFilter(def));
-            if (!defs.length) return '';
             const all = visible.filter(def => def.category === category);
+            if (!all.length) return '';
             const got = all.filter(def => this.tierOf(def.id) > 0).length;
-            return `<section class="ach-section">
+            return `<section class="ach-section" data-category="${category}">
                 <h2 class="ach-section__title">${escape(this.t(`cat_${category}`))} <span>${got} / ${all.length}</span></h2>
-                <div class="ach-grid">${defs.map(def => this.cardHTML(def)).join('')}</div>
+                <div class="ach-grid">${all.map(def => this.cardHTML(def)).join('')}</div>
             </section>`;
         }).join('');
+        this.applyFilter();
+        this.renderStatus();
         if (this.dialog) this.renderDialog();
+    }
+
+    /** Shows the cards the filter keeps; a filter that keeps none says so. */
+    applyFilter() {
+        let shown = 0;
+        this.el.achSections.querySelectorAll('.ach-section').forEach(section => {
+            let inSection = 0;
+            section.querySelectorAll('.ach-card').forEach(card => {
+                const keep = this.matchesFilter(card.dataset.state);
+                card.hidden = !keep;
+                if (keep) inSection++;
+            });
+            section.hidden = inSection === 0;
+            shown += inSection;
+        });
+        this.el.achEmpty.hidden = shown > 0;
+        this.el.achEmpty.textContent = shown > 0 ? '' : this.t(`empty_${this.filter}`);
+    }
+
+    setFilter(filter) {
+        this.filter = filter;
+        this.el.achFilters?.querySelectorAll('[data-filter]').forEach(item => {
+            const active = item.dataset.filter === filter;
+            item.classList.toggle('is-active', active);
+            item.setAttribute('aria-pressed', String(active));
+        });
+        this.applyFilter();
+    }
+
+    /** The loader while the owner's recompute runs, and a failed one with a retry. */
+    renderStatus() {
+        this.el.achLoader.hidden = !this.loading;
+        this.el.achMessage.hidden = !this.failed;
+        this.el.achMessageText.textContent = this.failed ? this.t('load_failed') : '';
     }
 
     /**
@@ -290,25 +404,31 @@ export class AchievementsView {
         if (this.loadedUid !== uid || !this.isOwn) return;
         this.den ??= new CatDen({
             t: (key, params) => this.t(key, params),
-            onPetted: () => this.finishTrail(),
+            onPetted: save => this.finishTrail(save),
             onWear: () => this.wearCatFrame()
         });
-        this.den.open(Math.min(trailSteps(this.stored), TRAIL_STEPS - 1), uid);
+        this.den.open(Math.min(trailSteps(this.stored), TRAIL_STEPS - 1), uid, {
+            // The card or the silhouette that opened it may have been drawn anew meanwhile.
+            restoreFocus: () => this.el.achRankFrame.querySelector('.cat-peek')
+                || this.el.achSections.querySelector(`[data-id="${TRAIL_ID}"]`)
+        });
     }
 
-    async finishTrail() {
+    /** @param {{writing?: () => void}} [save] - the den's save timeout counts from `writing()`. */
+    async finishTrail(save) {
         const uid = this.loadedUid;
         // The recompute in flight must not answer after this write with what it read before it.
         await this.syncing?.catch(() => {});
+        save?.writing?.();
         const { stored, points } = await this.service.completeTrail(uid, this.stored);
         if (this.loadedUid !== uid) return;
         this.stored = stored;
         this.profile.achievements = stored;
-        if (this.results?.[TRAIL_ID]) Object.assign(this.results[TRAIL_ID], { value: TRAIL_STEPS, tier: 1, next: null, progress: 1 });
+        if (this.results?.[TRAIL_ID]) Object.assign(this.results[TRAIL_ID], { value: TRAIL_STEPS, tier: 1, held: 1, next: null, progress: 1 });
         this.render();
         this.onSynced?.({ stored, points, persist: true });
         // Closed before the cat could show it: say it in words.
-        if (!this.den?.dialog) this.announce([{ id: TRAIL_ID, tier: 1 }], true);
+        if (!this.den?.dialog) announceAchievements({ unlocked: [{ id: TRAIL_ID, tier: 1 }] }, { i18n: this.i18n });
     }
 
     wearCatFrame() {
@@ -338,21 +458,26 @@ export class AchievementsView {
         let progressText = '';
         let width = tier >= def.tiers.length ? 100 : 0;
         if (tier >= def.tiers.length) {
-            progressText = this.t('maxed');
-        } else if (result && !secret) {
-            progressText = this.t('progress', { value: result.value.toLocaleString(this.locale), next: result.next.toLocaleString(this.locale) });
-            width = Math.round(result.progress * 100);
+            progressText = this.t(def.oneOff ? 'obtained_short' : 'maxed');
         } else if (secret) {
-            progressText = def.trail && this.isOwn ? this.t(`cat.title_${trailSteps(this.stored)}`) : this.t('hidden_text');
+            progressText = this.secretText(def);
+        } else if (result && result.next !== null) {
+            progressText = this.t('progress', { value: this.number(Math.min(result.value, result.next)), next: this.number(result.next) });
+            width = Math.round(result.progress * 100);
         }
-        const share = tier > 0 ? this.shareOf(def.id, tier) : null;
-        const level = def.oneOff ? '' : `<span class="ach-chip">${escape(this.t('level', { n: tier, m: def.tiers.length }))}</span>`;
-        const shareChip = share === null ? '' : `<span class="ach-chip">${escape(this.t('share', { n: share }))}</span>`;
+        const fresh = this.isNew(def);
+        const chips = [
+            fresh ? `<span class="ach-chip ach-chip--new">${escape(this.t('new'))}</span>` : '',
+            tier > 0 && !def.oneOff ? `<span class="ach-chip">${escape(this.tierLabel(def, tier))}</span>` : '',
+            tier > 0 ? this.shareChip(def.id, tier) : '',
+            this.seasonChip(def)
+        ].join('');
         // Once the cat has answered, its eyes shine through the locked badge.
         const trail = def.trail && secret && this.isOwn ? trailSteps(this.stored) : 0;
-        return `<button type="button" class="ach-card ach-card--${state}${secret ? ' ach-card--secret' : ''}" data-id="${def.id}"${trail ? ` data-trail="${trail}"` : ''}>
-            <span class="ach-card__badge${tier === 0 ? ' is-locked' : ''}">${renderBadge(def, Math.max(1, tier))}${trail ? '<span class="ach-card__eyes" aria-hidden="true"><i></i><i></i></span>' : ''}</span>
-            <span class="ach-card__chips">${level}${shareChip}${this.seasonChip(def)}</span>
+        const badge = renderBadge(def, Math.max(1, tier), { secret });
+        return `<button type="button" class="ach-card ach-card--${state}${secret ? ' ach-card--secret' : ''}${fresh ? ' ach-card--new' : ''}" data-id="${def.id}" data-state="${state}"${trail ? ` data-trail="${trail}"` : ''}>
+            <span class="ach-card__badge${tier === 0 ? ' is-locked' : ''}">${badge}${trail ? '<span class="ach-card__eyes" aria-hidden="true"><i></i><i></i></span>' : ''}</span>
+            <span class="ach-card__chips">${chips}</span>
             <span class="ach-card__name">${escape(name)}</span>
             <span class="ach-card__progress">${escape(progressText)}</span>
             <span class="ach-bar" aria-hidden="true"><span style="width:${width}%"></span></span>
@@ -362,13 +487,7 @@ export class AchievementsView {
     bindEvents() {
         this.el.achFilters?.addEventListener('click', event => {
             const button = event.target.closest('[data-filter]');
-            if (!button) return;
-            this.filter = button.dataset.filter;
-            this.el.achFilters.querySelectorAll('[data-filter]').forEach(item => {
-                item.classList.toggle('is-active', item === button);
-                item.setAttribute('aria-pressed', String(item === button));
-            });
-            this.render();
+            if (button) this.setFilter(button.dataset.filter);
         });
         this.el.achSections?.addEventListener('click', event => {
             const card = event.target.closest('.ach-card');
@@ -376,16 +495,16 @@ export class AchievementsView {
             if (card.dataset.id === TRAIL_ID && this.isOwn && this.tierOf(TRAIL_ID) === 0) this.openDen();
             else this.openDialog(card.dataset.id, card);
         });
+        this.el.achRetry?.addEventListener('click', () => this.loadedUid && this.isOwn && this.runRecompute(this.loadedUid));
         this.el.achRankFrame?.addEventListener('click', event => event.target.closest('.cat-peek') && this.openDen());
         this.el.achFramePrev?.addEventListener('click', () => this.stepFrame(-1));
         this.el.achFrameNext?.addEventListener('click', () => this.stepFrame(1));
         this.el.achClose?.addEventListener('click', () => this.closeDialog());
-        this.el.achModal?.addEventListener('click', event => { if (event.target === this.el.achModal) this.closeDialog(); });
         this.el.achPrev?.addEventListener('click', () => this.stepDialog(-1));
         this.el.achNext?.addEventListener('click', () => this.stepDialog(1));
-        document.addEventListener('keydown', event => {
-            if (!this.dialog) return;
-            if (event.key === 'Escape') this.closeDialog();
+        // Escape and a click outside close the native dialog (closedby="any"); either way lands here.
+        this.el.achModal?.addEventListener('close', () => this.afterClose());
+        this.el.achModal?.addEventListener('keydown', event => {
             if (event.key === 'ArrowLeft') this.stepDialog(-1);
             if (event.key === 'ArrowRight') this.stepDialog(1);
         });
@@ -393,19 +512,27 @@ export class AchievementsView {
 
     openDialog(id, trigger) {
         const def = ACHIEVEMENTS_BY_ID[id];
-        if (!def) return;
-        this.dialog = { def, index: Math.min(def.tiers.length, Math.max(1, this.tierOf(id))), trigger };
-        this.el.achModal.hidden = false;
+        if (!def || !this.el.achModal) return;
+        this.dialog = { def, index: Math.min(def.tiers.length, Math.max(1, this.tierOf(id))) };
         this.renderDialog();
+        if (!this.el.achModal.open) this.el.achModal.showModal();
         this.el.achClose.focus();
+        this.dialogTrigger = trigger;
     }
 
     closeDialog() {
-        if (!this.dialog) return;
-        const trigger = this.dialog.trigger;
+        if (this.el.achModal?.open) this.el.achModal.close();
+        else this.afterClose();
+    }
+
+    /** Focus goes back to the card, found again when the cards were drawn anew meanwhile. */
+    afterClose() {
+        const id = this.dialog?.def.id;
         this.dialog = null;
-        this.el.achModal.hidden = true;
-        trigger?.focus?.();
+        const trigger = this.dialogTrigger?.isConnected ? this.dialogTrigger
+            : id ? this.el.achSections.querySelector(`.ach-card[data-id="${id}"]`) : null;
+        this.dialogTrigger = null;
+        trigger?.focus?.({ preventScroll: true });
     }
 
     stepDialog(delta) {
@@ -422,30 +549,30 @@ export class AchievementsView {
         const secret = this.isSecret(def);
         const earned = index <= reached;
         const date = this.stored[def.id]?.at?.[index];
-        const share = this.shareOf(def.id, index);
+        const name = secret ? this.t('hidden_name') : this.item(def.id, 'name');
         this.el.achDialogTags.innerHTML = [
-            share === null ? '' : `<span class="ach-chip">${escape(this.t('share', { n: share }))}</span>`,
+            earned ? this.shareChip(def.id, index) : '',
             earned && date
                 ? `<span class="ach-chip ach-chip--ok">${escape(this.t('obtained', { date: new Date(date).toLocaleDateString(this.locale) }))}</span>`
                 : `<span class="ach-chip">${escape(this.t('not_obtained'))}</span>`,
             this.seasonChip(def)
         ].join('');
         this.el.achDialogBadge.className = `ach-dialog__badge${earned ? '' : ' is-locked'}`;
-        this.el.achDialogBadge.innerHTML = renderBadge(def, index, { title: this.item(def.id, 'name') });
-        const name = secret ? this.t('hidden_name') : this.item(def.id, 'name');
-        this.el.achDialogTitle.textContent = def.oneOff ? name : `${name} · ${ROMAN[index - 1]}`;
-        this.el.achDialogCondition.textContent = secret ? this.t('hidden_text') : this.item(def.id, 'condition', { n: def.tiers[index - 1].toLocaleString(this.locale), ...this.seasonDates(def) });
+        // A secret one is drawn as the common «?» medal and named only «Секретное».
+        this.el.achDialogBadge.innerHTML = renderBadge(def, index, { title: name, secret });
+        this.el.achDialogTitle.textContent = name;
+        this.el.achDialogCondition.textContent = secret ? this.secretText(def) : this.item(def.id, 'condition', { n: this.number(def.tiers[index - 1]), ...this.seasonDates(def) });
         this.el.achDialogLevel.hidden = def.oneOff;
-        this.el.achDialogLevel.textContent = this.t('tier', { n: `${index} / ${def.tiers.length}` });
+        this.el.achDialogLevel.textContent = this.tierLabel(def, index);
         this.el.achDialogText.textContent = secret ? '' : this.item(def.id, 'text');
         // Progress is known only on the owner's profile; other users see reached tiers.
         const value = this.results?.[def.id]?.value ?? null;
         const threshold = def.tiers[index - 1];
         if (earned) {
-            this.el.achDialogProgress.textContent = this.t('progress', { value: threshold.toLocaleString(this.locale), next: threshold.toLocaleString(this.locale) });
+            this.el.achDialogProgress.textContent = this.t('progress', { value: this.number(threshold), next: this.number(threshold) });
             this.el.achDialogBar.style.width = '100%';
         } else if (value !== null && !secret) {
-            this.el.achDialogProgress.textContent = this.t('progress', { value: Math.min(value, threshold).toLocaleString(this.locale), next: threshold.toLocaleString(this.locale) });
+            this.el.achDialogProgress.textContent = this.t('progress', { value: this.number(Math.min(value, threshold)), next: this.number(threshold) });
             this.el.achDialogBar.style.width = `${Math.round(Math.min(1, value / threshold) * 100)}%`;
         } else {
             this.el.achDialogProgress.textContent = '';

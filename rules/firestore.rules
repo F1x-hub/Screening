@@ -52,7 +52,8 @@ service cloud.firestore {
           && data.gameStats.get('feats', {}) is map && data.gameStats.get('feats', {}).size() <= 16))
         && (!keys.hasAny(['showRankFrame']) || data.showRankFrame is bool)
         && (!keys.hasAny(['rankFrameLevel']) || !('rankFrameLevel' in data)
-          // -1 is the frame open to everyone; 1-7 are the rank frames.
+          // -1 is the cat's frame (CAT_FRAME): clients draw it only for a user whose stored cat
+          // trail is complete, whatever is stored here. 1-7 are the rank frames.
           || (data.rankFrameLevel is int && data.rankFrameLevel in [-1, 1, 2, 3, 4, 5, 6, 7]));
     }
 
@@ -120,6 +121,15 @@ service cloud.firestore {
         && (!('movieTitle' in data) || data.movieTitle is string && data.movieTitle.size() <= 300)
         && (!('posterPath' in data) || data.posterPath is string && data.posterPath.size() <= 2048)
         && (!('isFavorite' in data) || data.isFavorite is bool);
+    }
+
+    // A rating's `createdAt` is the server time of its first save and never moves afterwards:
+    // streaks, «Сова» and the seasonal achievements count ratings by it. A legacy rating
+    // without one may gain it once, also as the server time (RatingService does both).
+    function keepsRatingCreatedAt() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['createdAt'])
+        || (resource.data.get('createdAt', null) == null
+          && request.resource.data.createdAt == request.time);
     }
 
     function isTextOnlyRatingUpdate() {
@@ -257,6 +267,14 @@ service cloud.firestore {
         && string(get(ratingPath).data.movieId) == string(movieId);
     }
 
+    // Nobody reacts to their own review: such reactions would count towards the author's
+    // «Голос сообщества» and «Щедрый на эмоции». Call after ratingHasMovie, whose get() of the
+    // same document this one shares (billed once per request).
+    function isOthersRating(ratingId) {
+      return get(/databases/$(database)/documents/ratings/$(ratingId)).data.get('userId', null)
+        != request.auth.uid;
+    }
+
     function isValidCommentReactionSelection(data) {
       return (('types' in data
         && data.types is list
@@ -386,7 +404,8 @@ service cloud.firestore {
       allow create: if isApprovedUser()
         && request.resource.data.userId == request.auth.uid
         && isValidRatingData(request.resource.data)
-        && hasCanonicalRatingId(ratingId, request.resource.data);
+        && hasCanonicalRatingId(ratingId, request.resource.data)
+        && request.resource.data.createdAt == request.time;
       // Pre-existing random-ID ratings remain editable by their owner until a
       // separately approved data migration removes or canonicalizes them.
       allow update: if (isApprovedUser() || isAdmin())
@@ -394,6 +413,7 @@ service cloud.firestore {
         && request.resource.data.userId == resource.data.userId
         && request.resource.data.movieId == resource.data.movieId
         && isValidRatingData(request.resource.data)
+        && keepsRatingCreatedAt()
         && (!isTextOnlyRatingUpdate() || (
           request.resource.data.rating == resource.data.rating
           && request.resource.data.movieId == resource.data.movieId
@@ -459,7 +479,8 @@ service cloud.firestore {
     }
 
     // One deterministic document per user and comment may contain up to three
-    // reaction types. Counts are server-derived and never client-writable.
+    // reaction types. Counts are server-derived and never client-writable. The author
+    // of a rating cannot react to it; an older reaction to one's own rating can only be deleted.
     match /commentReactions/{reactionId} {
       // Transactions must read a missing deterministic document before they can
       // create the user's first reaction. A missing document exposes no data;
@@ -473,7 +494,8 @@ service cloud.firestore {
         && isValidCommentReactionMovieId(request.resource.data.movieId)
         && isValidCommentReactionSelection(request.resource.data)
         && reactionId == request.resource.data.ratingId + '_' + request.auth.uid
-        && ratingHasMovie(request.resource.data.ratingId, request.resource.data.movieId);
+        && ratingHasMovie(request.resource.data.ratingId, request.resource.data.movieId)
+        && isOthersRating(request.resource.data.ratingId);
       allow update: if isApprovedUser()
         && resource.data.userId == request.auth.uid
         && request.resource.data.userId == resource.data.userId
@@ -482,11 +504,14 @@ service cloud.firestore {
         && isValidCommentReactionMovieId(request.resource.data.movieId)
         && isValidCommentReactionSelection(request.resource.data)
         && reactionId == request.resource.data.ratingId + '_' + request.auth.uid
-        && ratingHasMovie(request.resource.data.ratingId, request.resource.data.movieId);
+        && ratingHasMovie(request.resource.data.ratingId, request.resource.data.movieId)
+        && isOthersRating(request.resource.data.ratingId);
       allow delete: if isAdmin() || (isApprovedUser() && resource.data.userId == request.auth.uid);
     }
 
-    // Server-maintained counts of users per achievement tier («Есть у N%»).
+    // Server-maintained counts of users per achievement tier («Есть у N%»): approved users and
+    // catalog achievements only (functions/achievementStats.js); admins rebuild them with
+    // the rebuildAchievementStats function.
     match /achievementStats/{statsId} {
       allow read: if isAuthenticated();
       allow write: if false;

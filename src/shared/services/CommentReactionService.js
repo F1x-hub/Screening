@@ -409,7 +409,19 @@ class CommentReactionService {
         return map;
     }
 
-    async toggleReaction({ userId, ratingId, movieId, type }) {
+    /**
+     * Whether a rating is the user's own: its author is known and is the user, or its
+     * ID is the user's canonical `{uid}_{movieId}`. The rules refuse reactions to it.
+     */
+    static isOwnRating({ userId, ratingId, movieId, ratingAuthorId = null }) {
+        const normalizedUserId = String(userId ?? '').trim();
+        if (!normalizedUserId) return false;
+        if (String(ratingAuthorId ?? '').trim() === normalizedUserId) return true;
+        const normalizedMovieId = normalizeMovieId(movieId);
+        return Boolean(normalizedMovieId) && normalizeReactionId(ratingId) === `${normalizedUserId}_${normalizedMovieId}`;
+    }
+
+    async toggleReaction({ userId, ratingId, movieId, type, ratingAuthorId = null }) {
         await this.loadConfig();
         const normalizedUserId = String(userId ?? '').trim();
         const normalizedRatingId = normalizeReactionId(ratingId);
@@ -419,6 +431,12 @@ class CommentReactionService {
 
         if (!normalizedUserId || !normalizedRatingId || !normalizedMovieId || !normalizedType || !reactionId) {
             throw new Error('Invalid comment reaction payload');
+        }
+
+        if (CommentReactionService.isOwnRating({ userId: normalizedUserId, ratingId: normalizedRatingId, movieId: normalizedMovieId, ratingAuthorId })) {
+            const error = new Error('Reactions to your own review are not allowed');
+            error.code = 'OWN_COMMENT_REACTION';
+            throw error;
         }
 
         const currentUser = this.firebaseManager?.getCurrentUser?.() || this.firebaseManager?.auth?.currentUser;

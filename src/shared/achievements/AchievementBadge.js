@@ -1,8 +1,14 @@
 /**
- * Achievement badge artwork: the approved medal-and-shield frames for tiers
- * I–VII (faceted metal rim, laurels, wings, gem, crown, ribbon) with the
- * achievement's icon inside. Badges are self-contained content art, so their
- * metal colors are fixed and do not follow the interface theme.
+ * Achievement badge artwork: medal-and-shield frames in seven looks (faceted
+ * metal rim, rivets, laurels, wings, gem, crown, rays, ribbon) with the
+ * achievement's illustrated scene inside. The look follows the share of the
+ * achievement's tiers reached (badgeLevel): its first tier is always the plain
+ * bronze medal and its last one always the full parade of rays, wings and
+ * crown, whatever the tier count. The ribbon keeps the real tier number and
+ * the scene its real tier. A one-off achievement wears a rosette with no
+ * number, and a secret one not yet earned a plain medal with «?». Badges are
+ * self-contained content art, so their metal colors are fixed and do not
+ * follow the interface theme.
  */
 
 import { renderScene } from './AchievementScenes.js';
@@ -17,65 +23,138 @@ const PALETTES = [
     ['#FFD6E8', '#F27BAE', '#BE3B78', '#5E1636'],
     ['#FFE6BF', '#FFA23F', '#DA5616', '#6E2105']
 ];
+// One-off rosettes: crimson pleats around a gold rim. Secret medals: plain steel.
+const CRIMSON = ['#FFD0D4', '#EE5A66', '#B02638', '#4C0C16'];
+const GOLD = PALETTES[2];
+const STEEL = ['#E2E6EB', '#A3ABB5', '#646C77', '#262A31'];
 const RUBY = ['#FFB3B8', '#E5484D', '#9E2329'];
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
 const CX = 60;
 const CY = 60;
 const LIGHT = [-0.55, -0.83];
 const SHIELD = [[-30, -34], [0, -38], [30, -34], [33, -8], [27, 14], [15, 30], [0, 38], [-15, 30], [-27, 14], [-33, -8]];
+// Scenes are drawn around (60,54); round faces sit lower and are smaller than shields.
+const ROUND_FIT = 'translate(60 61) scale(0.86) translate(-60 -54)';
+const SHIELD_FIT = 'translate(60 58) scale(0.9) translate(-60 -54)';
+const ROSETTE_Y = 56;
+const ROSETTE_FIT = `translate(60 ${ROSETTE_Y + 1}) scale(0.86) translate(-60 -54)`;
 // Scene gradient and clip ids must be unique per badge on the page.
 let sceneSeq = 0;
 
 const f = n => n.toFixed(1);
 const P = list => list.map(q => `${f(q[0])},${f(q[1])}`).join(' ');
-const poly = (pts, fill, extra = '') => `<polygon points="${P(pts)}" fill="${fill}" ${extra}/>`;
+const fill = color => `fill="${color}"`;
+const line = (color, width, extra = '') => `fill="none" stroke="${color}" stroke-width="${width}"${extra && ' ' + extra}`;
+const clampTier = tier => Math.max(1, Math.min(7, Math.round(Number(tier)) || 1));
 const offset = (rel, scale = 1, dy = 0) => rel.map(q => [CX + q[0] * scale, CY + dy + q[1] * scale]);
-function tone(x, y, p) {
-    const dx = x - CX, dy = y - CY, m = Math.hypot(dx, dy) || 1;
-    const k = (dx * LIGHT[0] + dy * LIGHT[1]) / m;
-    return k > 0.35 ? p[0] : k > -0.25 ? p[1] : p[2];
-}
-const circlePts = (r, n = 28) => Array.from({ length: n }, (_, i) => {
-    const a = -Math.PI / 2 + i * 2 * Math.PI / n;
-    return [CX + r * Math.cos(a), CY + r * Math.sin(a)];
+const scaled = (pts, k, cx = CX, cy = CY) => pts.map(q => [cx + (q[0] - cx) * k, cy + (q[1] - cy) * k]);
+const ringPts = (r, n, turn = 0, cx = CX, cy = CY) => Array.from({ length: n }, (_, i) => {
+    const a = -Math.PI / 2 + turn + i * 2 * Math.PI / n;
+    return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
 });
 const starPts = (cx, cy, R, r) => Array.from({ length: 10 }, (_, i) => {
     const a = -Math.PI / 2 + i * Math.PI / 5, k = i % 2 ? r : R;
     return [cx + k * Math.cos(a), cy + k * Math.sin(a)];
 });
 
-function bevel(outer, k, p, face) {
-    let s = '';
-    const inner = outer.map(q => [CX + (q[0] - CX) * k, CY + (q[1] - CY) * k]);
-    for (let i = 0; i < outer.length; i++) {
-        const j = (i + 1) % outer.length, a = outer[i], b = outer[j];
-        s += poly([a, b, inner[j], inner[i]], tone((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, p));
+/**
+ * Collects shapes in paint order. Consecutive shapes of one style share a
+ * single <path>, so a frame is a few dozen nodes instead of a few hundred;
+ * callers order their loops so that shapes of one style follow each other
+ * wherever the overlap allows.
+ */
+class Ink {
+    constructor() {
+        this.parts = [];
+        this.style = '';
+        this.d = '';
     }
-    s += poly(inner, face);
-    const edge = outer.map(q => [CX + (q[0] - CX) * (k - 0.05), CY + (q[1] - CY) * (k - 0.05)]);
-    return s + poly(edge, 'none', `stroke="${p[2]}" stroke-width="0.8"`);
+
+    path(d, style) {
+        if (style !== this.style) this.flush();
+        this.style = style;
+        this.d += d;
+        return this;
+    }
+
+    poly(pts, style) {
+        return this.path(`M${P(pts)}Z`, style);
+    }
+
+    circle(cx, cy, r, style) {
+        return this.path(`M${f(cx - r)} ${f(cy)}a${f(r)} ${f(r)} 0 1 0 ${f(2 * r)} 0a${f(r)} ${f(r)} 0 1 0 ${f(-2 * r)} 0Z`, style);
+    }
+
+    raw(markup) {
+        this.flush();
+        if (markup) this.parts.push(markup);
+        return this;
+    }
+
+    flush() {
+        if (this.d) this.parts.push(`<path d="${this.d}" ${this.style}/>`);
+        this.d = '';
+        this.style = '';
+    }
+
+    toString() {
+        this.flush();
+        return this.parts.join('');
+    }
 }
 
-function gem(cx, cy, r, c = RUBY) {
-    return poly([[cx, cy - r], [cx + r * 0.8, cy], [cx, cy]], c[0])
-        + poly([[cx - r * 0.8, cy], [cx, cy - r], [cx, cy]], c[1])
-        + poly([[cx - r * 0.8, cy], [cx, cy + r], [cx, cy]], c[1])
-        + poly([[cx + r * 0.8, cy], [cx, cy + r], [cx, cy]], c[2]);
+function toneIndex(dx, dy) {
+    const k = (dx * LIGHT[0] + dy * LIGHT[1]) / (Math.hypot(dx, dy) || 1);
+    return k > 0.35 ? 0 : k > -0.25 ? 1 : 2;
 }
 
-function ribbon(p, level, label, y = CY + 37) {
-    const w = level >= 6 ? 32 : 28;
-    let s = '';
+/** A faceted rim lit from the top left; returns the face inside it. */
+function bevel(ink, outer, k, p, face, cx = CX, cy = CY) {
+    const inner = scaled(outer, k, cx, cy);
+    const facets = [[], [], []];
+    outer.forEach((a, i) => {
+        const j = (i + 1) % outer.length, b = outer[j];
+        facets[toneIndex((a[0] + b[0]) / 2 - cx, (a[1] + b[1]) / 2 - cy)].push([a, b, inner[j], inner[i]]);
+    });
+    facets.forEach((list, tone) => list.forEach(quad => ink.poly(quad, fill(p[tone]))));
+    if (face) ink.poly(inner, fill(face));
+    ink.poly(scaled(outer, k - 0.05, cx, cy), line(p[2], 0.8));
+    return inner;
+}
+
+function gem(ink, cx, cy, r, c = RUBY) {
+    ink.poly([[cx, cy - r], [cx + r * 0.8, cy], [cx, cy]], fill(c[0]));
+    ink.poly([[cx - r * 0.8, cy], [cx, cy - r], [cx, cy]], fill(c[1]));
+    ink.poly([[cx - r * 0.8, cy], [cx, cy + r], [cx, cy]], fill(c[1]));
+    ink.poly([[cx + r * 0.8, cy], [cx, cy + r], [cx, cy]], fill(c[2]));
+}
+
+/** The badge ribbon: tall enough for a 15-unit numeral, 12 px on a 96 px badge. */
+function badgeRibbon(ink, p, text, last) {
+    const y = 101, w = last ? 34 : 30;
     for (const d of [-1, 1]) {
-        s += poly([[CX + d * w, y - 3], [CX + d * (w + 10), y - 3], [CX + d * (w + 5), y + 3], [CX + d * (w + 10), y + 9], [CX + d * w, y + 9]], p[2]);
+        ink.poly([[CX + d * w, y - 3], [CX + d * (w + 11), y - 3], [CX + d * (w + 6), y + 5], [CX + d * (w + 11), y + 13], [CX + d * w, y + 13]], fill(p[2]));
     }
-    s += poly([[CX - w, y - 7], [CX + w, y - 7], [CX + w, y + 6], [CX - w, y + 6]], p[1]);
-    s += poly([[CX - w, y - 7], [CX + w, y - 7], [CX + w, y - 4], [CX - w, y - 4]], p[0]);
-    return s + `<text x="${CX}" y="${y + 3.5}" text-anchor="middle" font-family="Outfit, system-ui, sans-serif" font-size="10" font-weight="600" fill="${p[3]}">${label}</text>`;
+    ink.poly([[CX - w, y - 9], [CX + w, y - 9], [CX + w, y + 9], [CX - w, y + 9]], fill(p[1]));
+    ink.poly([[CX - w, y - 9], [CX + w, y - 9], [CX + w, y - 5.5], [CX - w, y - 5.5]], fill(p[0]));
+    // The last tier's ribbon carries a star at each end, around the numeral rather than in its place.
+    if (last) for (const d of [-1, 1]) ink.poly(starPts(CX + d * (w - 8), y + 0.5, 4.8, 2), fill(p[3]));
+    if (text) ink.raw(`<text x="${CX}" y="${f(y + 5.3)}" text-anchor="middle" font-family="Outfit, system-ui, sans-serif" font-size="15" font-weight="700" fill="${p[3]}">${text}</text>`);
 }
 
-function laurel(p) {
-    let s = '';
+/** The avatar frame's ribbon, sized to sit under the photo. */
+function frameRibbon(ink, p, level, label, y) {
+    const w = level >= 6 ? 32 : 28;
+    for (const d of [-1, 1]) {
+        ink.poly([[CX + d * w, y - 3], [CX + d * (w + 10), y - 3], [CX + d * (w + 5), y + 3], [CX + d * (w + 10), y + 9], [CX + d * w, y + 9]], fill(p[2]));
+    }
+    ink.poly([[CX - w, y - 7], [CX + w, y - 7], [CX + w, y + 6], [CX - w, y + 6]], fill(p[1]));
+    ink.poly([[CX - w, y - 7], [CX + w, y - 7], [CX + w, y - 4], [CX - w, y - 4]], fill(p[0]));
+    if (label) ink.raw(`<text x="${CX}" y="${y + 3.5}" text-anchor="middle" font-family="Outfit, system-ui, sans-serif" font-size="10" font-weight="600" fill="${p[3]}">${label}</text>`);
+}
+
+function laurel(ink, p) {
+    const stems = [], leaves = [[], [], []], veins = [];
     for (const d of [-1, 1]) {
         const P0 = [CX + d * 8, CY + 40], P1 = [CX + d * 50, CY + 30], P2 = [CX + d * 42, CY - 26];
         const at = t => [(1 - t) ** 2 * P0[0] + 2 * (1 - t) * t * P1[0] + t * t * P2[0], (1 - t) ** 2 * P0[1] + 2 * (1 - t) * t * P1[1] + t * t * P2[1]];
@@ -85,87 +164,80 @@ function laurel(p) {
             const m = Math.hypot(x, y);
             return [x / m, y / m];
         };
-        s += `<path d="M${f(P0[0])} ${f(P0[1])} Q${f(P1[0])} ${f(P1[1])} ${f(P2[0])} ${f(P2[1])}" fill="none" stroke="${p[2]}" stroke-width="2.2" stroke-linecap="round"/>`;
-        const leaf = (t, side, len, color) => {
+        stems.push(`M${f(P0[0])} ${f(P0[1])}Q${f(P1[0])} ${f(P1[1])} ${f(P2[0])} ${f(P2[1])}`);
+        const leaf = (t, side, len, tone) => {
             const b = at(t), g = tangent(t), n = [-g[1] * side * d, g[0] * side * d];
             const dir = [g[0] * Math.cos(0.55) + n[0] * Math.sin(0.55), g[1] * Math.cos(0.55) + n[1] * Math.sin(0.55)];
             const tip = [b[0] + dir[0] * len, b[1] + dir[1] * len];
             const perp = [-dir[1], dir[0]], width = len * 0.32, mid = [(b[0] + tip[0]) / 2, (b[1] + tip[1]) / 2];
-            return `<path d="M${f(b[0])} ${f(b[1])} Q${f(mid[0] + perp[0] * width)} ${f(mid[1] + perp[1] * width)} ${f(tip[0])} ${f(tip[1])} Q${f(mid[0] - perp[0] * width)} ${f(mid[1] - perp[1] * width)} ${f(b[0])} ${f(b[1])} Z" fill="${color}"/>`
-                + `<path d="M${f(b[0])} ${f(b[1])} L${f(mid[0])} ${f(mid[1])}" stroke="${p[3]}" stroke-width="0.6" opacity=".5"/>`;
+            leaves[tone].push(`M${f(b[0])} ${f(b[1])}Q${f(mid[0] + perp[0] * width)} ${f(mid[1] + perp[1] * width)} ${f(tip[0])} ${f(tip[1])}Q${f(mid[0] - perp[0] * width)} ${f(mid[1] - perp[1] * width)} ${f(b[0])} ${f(b[1])}Z`);
+            veins.push(`M${f(b[0])} ${f(b[1])}L${f(mid[0])} ${f(mid[1])}`);
         };
         for (let i = 0; i < 6; i++) {
             const t = 0.14 + i * 0.15;
-            s += leaf(t, 1, 11 - i * 0.6, p[1]) + leaf(t + 0.06, -1, 10 - i * 0.6, p[2]);
+            leaf(t, 1, 11 - i * 0.6, 1);
+            leaf(t + 0.06, -1, 10 - i * 0.6, 2);
         }
-        s += leaf(1, 1, 9, p[0]);
-        const knot = at(0.08);
-        s += `<circle cx="${f(knot[0])}" cy="${f(knot[1])}" r="2.2" fill="${p[0]}"/>`;
+        leaf(1, 1, 9, 0);
     }
-    return s + `<circle cx="${CX}" cy="${CY + 41}" r="3.2" fill="${p[2]}"/>`;
-}
-
-function wings(p, big) {
-    let s = '';
-    const n = big ? 5 : 4;
+    ink.path(stems.join(''), line(p[2], 2.2, 'stroke-linecap="round"'));
+    for (const tone of [2, 1, 0]) ink.path(leaves[tone].join(''), fill(p[tone]));
+    ink.path(veins.join(''), line(p[3], 0.6, 'opacity=".5"'));
     for (const d of [-1, 1]) {
-        for (let j = n - 1; j >= 0; j--) {
-            const bx = CX + d * 26, by = CY - 14 + j * 7, len = (big ? 30 : 24) - j * 3.2;
-            const tx = CX + d * (26 + len), ty = by - 14 + j * 3;
-            s += poly([[bx, by - 3.5], [tx, ty], [tx - d * 4, ty + 5], [bx, by + 3.5]], j % 2 ? p[2] : p[1]);
-            s += poly([[bx, by - 3.5], [tx, ty], [bx + d * len * 0.5, by - 1]], p[0]);
+        const t = 0.08, x = (1 - t) ** 2 * (CX + d * 8) + 2 * (1 - t) * t * (CX + d * 50) + t * t * (CX + d * 42);
+        const y = (1 - t) ** 2 * (CY + 40) + 2 * (1 - t) * t * (CY + 30) + t * t * (CY - 26);
+        ink.circle(x, y, 2.2, fill(p[0]));
+    }
+    ink.circle(CX, CY + 41, 3.2, fill(p[2]));
+}
+
+/** Badge wings, lowest feather first; each feather's left and right halves share a path. */
+function wings(ink, p, big) {
+    const n = big ? 5 : 4;
+    for (let j = n - 1; j >= 0; j--) {
+        const by = CY - 14 + j * 7, len = (big ? 30 : 24) - j * 3.2, ty = by - 14 + j * 3;
+        for (const d of [-1, 1]) {
+            const bx = CX + d * 26, tx = CX + d * (26 + len);
+            ink.poly([[bx, by - 3.5], [tx, ty], [tx - d * 4, ty + 5], [bx, by + 3.5]], fill(j % 2 ? p[2] : p[1]));
+        }
+        for (const d of [-1, 1]) {
+            const bx = CX + d * 26, tx = CX + d * (26 + len);
+            ink.poly([[bx, by - 3.5], [tx, ty], [bx + d * len * 0.5, by - 1]], fill(p[0]));
         }
     }
-    return s;
 }
 
-function rays(p, inner = 20) {
-    let s = '';
-    for (let i = 0; i < 16; i++) {
-        const a = i * Math.PI / 8, w = inner > 20 ? 0.05 : 0.12, b = a + w, c = a - w;
-        s += poly([[CX + inner * Math.cos(c), CY + inner * Math.sin(c)], [CX + 58 * Math.cos(a), CY + 58 * Math.sin(a)], [CX + inner * Math.cos(b), CY + inner * Math.sin(b)]], i % 2 ? p[1] : p[0], 'fill-opacity="0.55"');
+/** Wings for the avatar frame: rooted at the ring so the feathers stay outside the photo. */
+function frameWings(ink, p, big) {
+    const n = big ? 5 : 4;
+    for (let j = n - 1; j >= 0; j--) {
+        const by = CY - 22 + j * 8, len = (big ? 19 : 15) - j * 2.2, ty = by - 9 + j * 2;
+        for (const d of [-1, 1]) {
+            const bx = CX + d * 40, tx = CX + d * (40 + len);
+            ink.poly([[bx, by - 3.2], [tx, ty], [tx - d * 3, ty + 4.5], [bx, by + 3.2]], `${fill(j % 2 ? p[2] : p[1])} stroke="${p[3]}" stroke-width="0.4" stroke-opacity=".5"`);
+        }
+        for (const d of [-1, 1]) {
+            const bx = CX + d * 40, tx = CX + d * (40 + len);
+            ink.poly([[bx, by - 3.2], [tx, ty], [bx + d * len * 0.5, by - 0.8]], fill(p[0]));
+        }
     }
-    return s;
 }
 
-function crown(p, sideGems, y = CY - 41) {
-    let s = poly([[CX - 15, y], [CX - 17, y - 13], [CX - 8, y - 6], [CX, y - 17], [CX + 8, y - 6], [CX + 17, y - 13], [CX + 15, y]], p[1], `stroke="${p[2]}" stroke-width="0.8" stroke-linejoin="round"`);
-    s += poly([[CX - 15, y], [CX + 15, y], [CX + 15, y - 3], [CX - 15, y - 3]], p[2]);
-    s += gem(CX, y - 17, 4);
-    if (sideGems) s += `<circle cx="${CX - 17}" cy="${y - 13}" r="2.3" fill="${RUBY[1]}"/><circle cx="${CX + 17}" cy="${y - 13}" r="2.3" fill="${RUBY[1]}"/>`;
-    return s;
+function rays(ink, p, inner = 20) {
+    const w = inner > 20 ? 0.05 : 0.12;
+    for (const tone of [0, 1]) {
+        for (let i = tone; i < 16; i += 2) {
+            const a = i * Math.PI / 8;
+            ink.poly([[CX + inner * Math.cos(a - w), CY + inner * Math.sin(a - w)], [CX + 58 * Math.cos(a), CY + 58 * Math.sin(a)], [CX + inner * Math.cos(a + w), CY + inner * Math.sin(a + w)]], `${fill(p[tone])} fill-opacity="0.55"`);
+        }
+    }
 }
 
-/** The rater's clapperboard, which gains stripes, a star and size with the tier. */
-function clapper(level, p, cy) {
-    const w = level >= 3 ? 17 : 15, x0 = CX - w, x1 = CX + w, top = cy - 2, bottom = cy + 17;
-    let s = '';
-    if (level === 1) {
-        s += `<rect x="${f(x0)}" y="${f(top)}" width="${f(2 * w)}" height="${f(bottom - top)}" rx="2.5" fill="${p[1]}" stroke="${p[0]}" stroke-width="1"/>`;
-        return s + poly([[x0, top - 1], [x1 - 1, top - 10], [x1 - 2.5, top - 15], [x0 - 1.5, top - 6]], p[1], `stroke="${p[0]}" stroke-width="1" stroke-linejoin="round"`);
-    }
-    s += `<rect x="${f(x0)}" y="${f(top)}" width="${f(2 * w)}" height="${f(bottom - top)}" rx="2.5" fill="${p[1]}"/>`;
-    s += `<rect x="${f(x0)}" y="${f(top)}" width="${f(2 * w)}" height="${f((bottom - top) / 2)}" rx="2.5" fill="${p[0]}" opacity=".55"/>`;
-    s += `<rect x="${f(x0)}" y="${f(bottom - 4)}" width="${f(2 * w)}" height="4" rx="1.5" fill="${p[2]}"/>`;
-    s += `<rect x="${f(x0)}" y="${f(top)}" width="${f(2 * w)}" height="5" fill="${p[0]}"/>`;
-    for (let k = 0; k < 4; k++) {
-        const x = x0 + 3 + k * (2 * w - 4) / 4;
-        s += poly([[x, top], [x + 4, top], [x + 2.2, top + 5], [x - 1.8, top + 5]], p[3]);
-    }
-    const A = [x0, top - 1], B = [x1 - 1, top - 11], C = [x1 - 2.6, top - 16.5], D = [x0 - 1.6, top - 6.5];
-    s += poly([A, B, C, D], p[0]) + poly([A, B, [(B[0] + C[0]) / 2, (B[1] + C[1]) / 2], [(A[0] + D[0]) / 2, (A[1] + D[1]) / 2]], p[1]);
-    const lower = t => [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t];
-    const upper = t => [D[0] + (C[0] - D[0]) * t, D[1] + (C[1] - D[1]) * t];
-    for (let k = 0; k < 4; k++) {
-        const t0 = 0.12 + k * 0.22, t1 = t0 + 0.11;
-        s += poly([lower(t0), lower(t1), upper(t1 + 0.06), upper(t0 + 0.06)], p[3]);
-    }
-    if (level >= 3) {
-        const big = level >= 6;
-        s += poly(starPts(CX, cy + 9, big ? 6.8 : 5.6, big ? 2.9 : 2.4), p[3]);
-        s += poly(starPts(CX, cy + 9, big ? 4.4 : 3.4, big ? 1.9 : 1.5), p[0]);
-    }
-    return s;
+function crown(ink, p, sideGems, y = CY - 41) {
+    ink.poly([[CX - 15, y], [CX - 17, y - 13], [CX - 8, y - 6], [CX, y - 17], [CX + 8, y - 6], [CX + 17, y - 13], [CX + 15, y]], `${fill(p[1])} stroke="${p[2]}" stroke-width="0.8" stroke-linejoin="round"`);
+    ink.poly([[CX - 15, y], [CX + 15, y], [CX + 15, y - 3], [CX - 15, y - 3]], fill(p[2]));
+    gem(ink, CX, y - 17, 4);
+    if (sideGems) for (const d of [-1, 1]) ink.circle(CX + d * 17, y - 13, 2.3, fill(RUBY[1]));
 }
 
 // Line icons on a 24-unit grid, drawn in the tier's light metal.
@@ -208,110 +280,165 @@ const GLYPHS = {
     joystick: '<path d="M21 17a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2Z"/><path d="M6 15v-2"/><path d="M12 15V9"/><circle cx="12" cy="6" r="3"/>',
     ticket: '<path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/>'
 };
+const QUESTION = '<path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>';
 
-function glyph(icon, level, p, cy) {
-    const paths = GLYPHS[icon];
+/** A line icon centred on the face; the shields' faces take a larger one. */
+function glyph(paths, scale, p, cy, plate) {
     if (!paths) return '';
-    const scale = level >= 3 ? 1.42 : 1.3;
     const size = 24 * scale;
-    let s = '';
-    if (level >= 4) s += `<circle cx="${CX}" cy="${f(cy + 4)}" r="${f(size * 0.62)}" fill="${p[2]}" opacity=".45"/>`;
-    s += `<g transform="translate(${f(CX - size / 2)} ${f(cy + 4 - size / 2)}) scale(${scale})" fill="none" stroke="${p[0]}" stroke-width="${f(2.1 / scale * 1.25)}" stroke-linecap="round" stroke-linejoin="round">${paths}</g>`;
-    return s;
+    const back = plate ? `<circle cx="${CX}" cy="${f(cy + 4)}" r="${f(size * 0.62)}" fill="${p[2]}" opacity=".45"/>` : '';
+    return back + `<g transform="translate(${f(CX - size / 2)} ${f(cy + 4 - size / 2)}) scale(${scale})" fill="none" stroke="${p[0]}" stroke-width="${f(2.1 / scale * 1.25)}" stroke-linecap="round" stroke-linejoin="round">${paths}</g>`;
 }
 
-function accents(level, p, cy) {
-    let s = '';
-    if (level >= 5) for (const [x, y] of [[-24, -14], [24, -12], [-23, 14], [23, 14]]) s += poly(starPts(CX + x, cy + y + 4, 3.8, 1.3), p[0]);
-    if (level === 7) s += `<circle cx="${CX}" cy="${f(cy + 3)}" r="25" fill="none" stroke="${p[1]}" stroke-width="1" stroke-dasharray="1.5 2.5"/>`;
-    return s;
+function accents(ink, level, p, cy) {
+    if (level >= 5) for (const [x, y] of [[-24, -14], [24, -12], [-23, 14], [23, 14]]) ink.poly(starPts(CX + x, cy + y + 4, 3.8, 1.3), fill(p[0]));
+    if (level === 7) ink.circle(CX, cy + 3, 25, line(p[1], 1, 'stroke-dasharray="1.5 2.5"'));
 }
 
 /** The achievement's illustrated scene, clipped to the frame face; '' when the icon has none. */
-function illustration(icon, level, p, outline, k) {
+function illustration(icon, level, p, face, fit) {
     const uid = `ach${++sceneSeq}`;
     const art = renderScene(icon, level, uid);
     if (!art) return '';
-    const face = outline.map(q => [CX + (q[0] - CX) * k, CY + (q[1] - CY) * k]);
-    // Scenes are drawn around (60,54); round faces sit lower and are smaller than shields.
-    const fit = level <= 2 ? 'translate(60 61) scale(0.86) translate(-60 -54)' : 'translate(60 58) scale(0.9) translate(-60 -54)';
     return `<clipPath id="${uid}-clip"><polygon points="${P(face)}"/></clipPath>`
         + `<g clip-path="url(#${uid}-clip)"><g transform="${fit}">${art}</g></g>`
-        + poly(face, 'none', `stroke="${p[2]}" stroke-width="0.8"`);
+        + `<polygon points="${P(face)}" ${line(p[2], 0.8)}/>`;
+}
+
+/**
+ * The look (1..7) a tier of an achievement wears: the first tier is always 1,
+ * the last always 7 and the ones between spread evenly, so the look grows
+ * with the share of tiers reached and every step of the same achievement
+ * looks different. An achievement with one tier, or a tier past its last,
+ * wears 7.
+ * @param {Object} def - catalog entry; without tiers it counts as seven
+ * @param {number} tier - 1-based tier
+ */
+export function badgeLevel(def, tier) {
+    const total = Math.max(1, Math.min(7, def?.tiers?.length || 7));
+    const reached = Math.min(clampTier(tier), total);
+    return total === 1 ? 7 : 1 + Math.round((reached - 1) * 6 / (total - 1));
+}
+
+function tieredArt(def, tier, label) {
+    const real = clampTier(tier);
+    const level = badgeLevel(def, real);
+    const p = PALETTES[level - 1];
+    const shield = level >= 3;
+    const ink = new Ink();
+    if (level === 7) rays(ink, p);
+    if (level >= 5) wings(ink, p, level >= 6);
+    if (level === 4) laurel(ink, p);
+    // I: a smooth round medal; II: an eight-sided one with rivets; III and up: a shield.
+    const outline = shield ? offset(SHIELD, 1, -2) : level === 2 ? ringPts(37, 8, Math.PI / 8) : ringPts(36, 28);
+    const face = bevel(ink, outline, shield ? 0.8 : 0.78, p, p[3]);
+    if (level === 2) for (const [x, y] of ringPts(33, 8, Math.PI / 8)) ink.circle(x, y, 1.7, `${fill(p[0])} stroke="${p[3]}" stroke-width="0.5"`);
+    const scene = illustration(def?.icon, real, p, face, shield ? SHIELD_FIT : ROUND_FIT);
+    if (scene) ink.raw(scene);
+    else {
+        const top = shield ? CY - 9 : CY - 6;
+        ink.raw(glyph(GLYPHS[def?.icon], shield ? 1.42 : 1.3, p, top, level >= 4));
+        accents(ink, level, p, top);
+    }
+    if (level === 4 || level === 5) gem(ink, CX, CY - 42, 6);
+    if (level >= 6) crown(ink, p, level === 7);
+    if (level >= 2) badgeRibbon(ink, p, label ? ROMAN[real - 1] : '', level === 7);
+    return String(ink);
+}
+
+/** A one-off achievement: a pleated rosette on two ribbon tails, with no tier number. */
+function rosetteArt(def) {
+    const p = CRIMSON, cy = ROSETTE_Y;
+    const ink = new Ink();
+    for (const d of [-1, 1]) {
+        ink.poly([[CX + d * 3, cy + 26], [CX + d * 17, cy + 22], [CX + d * 31, cy + 56], [CX + d * 23.5, cy + 51], [CX + d * 18, cy + 59], [CX + d * 6, cy + 30]], fill(p[2]));
+    }
+    for (const d of [-1, 1]) ink.poly([[CX + d * 10, cy + 25], [CX + d * 17, cy + 22], [CX + d * 31, cy + 56], [CX + d * 27, cy + 53.5]], fill(p[1]));
+    const pleats = (R, r, n, turn) => Array.from({ length: 2 * n }, (_, i) => {
+        const a = -Math.PI / 2 + turn + i * Math.PI / n, k = i % 2 ? r : R;
+        return [CX + k * Math.cos(a), cy + k * Math.sin(a)];
+    });
+    ink.poly(pleats(45, 39, 18, 0), fill(p[2]));
+    ink.poly(pleats(42, 37, 18, Math.PI / 18), fill(p[1]));
+    ink.circle(CX, cy, 38.5, line(p[0], 0.8, 'opacity=".6"'));
+    const face = bevel(ink, ringPts(35, 28, 0, CX, cy), 0.8, GOLD, GOLD[3], CX, cy);
+    const scene = illustration(def?.icon, 5, GOLD, face, ROSETTE_FIT);
+    ink.raw(scene || glyph(GLYPHS[def?.icon], 1.3, GOLD, cy - 4, false));
+    return String(ink);
+}
+
+/** A secret achievement not yet earned: a plain steel medal with «?», the same for all of them. */
+function secretArt() {
+    const p = STEEL;
+    const ink = new Ink();
+    bevel(ink, ringPts(36, 28), 0.78, p, p[3]);
+    ink.raw(glyph(QUESTION, 1.75, p, CY - 4, false));
+    return String(ink);
 }
 
 /**
  * SVG markup of one badge.
  * @param {Object} def - catalog entry
- * @param {number} tier - 1-based tier to draw (a one-off uses its own frame)
- * @param {{label?: string, title?: string}} [options]
+ * @param {number} tier - 1-based tier to draw (a one-off wears its rosette)
+ * @param {{title?: string, label?: boolean, secret?: boolean}} [options] -
+ *   title: accessible name (otherwise the badge is decorative); label: false
+ *   leaves the ribbon blank for small sizes, where the numeral is unreadable;
+ *   secret: the common «?» medal instead of the achievement's art, for a secret
+ *   achievement not yet earned (pass a title that does not name it)
  */
-export function renderBadge(def, tier, { title = '' } = {}) {
-    const oneOff = Boolean(def?.oneOff);
-    const level = oneOff ? 5 : Math.max(1, Math.min(7, Number(tier) || 1));
-    const p = PALETTES[level - 1];
-    const shieldTop = level <= 2 ? CY - 6 : CY - 9;
-    let s = '';
-    if (level === 7) s += rays(p);
-    if (level >= 5) s += wings(p, level >= 6);
-    if (level === 4) s += laurel(p);
-    const outline = level <= 2 ? circlePts(36) : offset(SHIELD, 1, -2), k = level <= 2 ? 0.78 : 0.8;
-    s += bevel(outline, k, p, p[3]);
-    const scene = illustration(def?.icon, level, p, outline, k);
-    if (scene) s += scene;
-    else {
-        s += def?.icon === 'clapper' ? clapper(level, p, shieldTop) : glyph(def?.icon, level, p, shieldTop);
-        s += accents(level, p, shieldTop);
-    }
-    if (level === 4 || level === 5) s += gem(CX, CY - 42, 6);
-    if (level >= 6) s += crown(p, level === 7);
-    if (level >= 2) s += ribbon(p, level, oneOff ? '★' : level === 7 ? '★ VII ★' : ROMAN[level - 1]);
-    const label = title ? ` role="img" aria-label="${String(title).replace(/[&<>"]/g, '')}"` : ' aria-hidden="true"';
-    return `<svg class="achievement-badge" viewBox="0 0 120 120"${label}>${s}</svg>`;
+export function renderBadge(def, tier, { title = '', label = true, secret = false } = {}) {
+    const a11y = title ? ` role="img" aria-label="${String(title).replace(/[&<>"]/g, '')}"` : ' aria-hidden="true"';
+    const art = secret ? secretArt() : def?.oneOff ? rosetteArt(def) : tieredArt(def, tier, label);
+    return `<svg class="achievement-badge${secret ? ' achievement-badge--secret' : ''}" viewBox="0 0 120 120"${a11y}>${art}</svg>`;
 }
 
 /**
  * Profile rank frame around the avatar: the same metals and ornaments as the
- * badge tiers drawn as a ring. The ring's inner edge (radius 39 of 120) sits
+ * badge looks drawn as a ring. The ring's inner edge (radius 39 of 120) sits
  * on the avatar's edge, so the overlay is sized 120/78 of the avatar.
  * @param {number} level - rank 1..7, or CAT_FRAME for the cat's
- * @param {{label?: boolean}} [options] - label: false leaves the ribbon blank for small previews
+ * @param {{label?: boolean, compact?: boolean}} [options] - label: false leaves
+ *   the ribbon blank for small previews; compact: no rays and wings, which
+ *   reach past the ring, and a firmer outline, for a small avatar next to text
+ *   (the cat's frame is one picture and stays whole)
  */
-export function renderAvatarFrame(level, { label = true } = {}) {
+export function renderAvatarFrame(level, { label = true, compact = false } = {}) {
     if (Number(level) === CAT_FRAME) return kittyFrame(label);
     const rank = Math.max(1, Math.min(7, Number(level) || 1));
     const p = PALETTES[rank - 1];
-    let s = '';
+    const ink = new Ink();
     // The frame sits above the photo, so rays and wings start outside the ring.
-    if (rank === 7) s += rays(p, 45);
-    if (rank >= 5) s += frameWings(p, rank >= 6);
-    if (rank === 4) s += laurel(p);
-    s += bevel(circlePts(46, 40), 0.85, p, 'none');
+    if (!compact && rank === 7) rays(ink, p, 45);
+    if (!compact && rank >= 5) frameWings(ink, p, rank >= 6);
+    if (rank === 4) laurel(ink, p);
+    bevel(ink, ringPts(46, 40), 0.85, p, '');
     // A dark outline keeps pale metals (silver, platinum) visible on the light theme.
-    s += `<circle cx="${CX}" cy="${CY}" r="46" fill="none" stroke="${p[3]}" stroke-width="0.9" opacity=".7"/>`;
-    s += `<circle cx="${CX}" cy="${CY}" r="39.2" fill="none" stroke="${p[3]}" stroke-width="0.7" opacity=".7"/>`;
+    ink.circle(CX, CY, 46, line(p[3], compact ? 2 : 0.9, 'opacity=".7"'));
+    ink.circle(CX, CY, 39.2, line(p[3], 0.7, 'opacity=".7"'));
     // II: a second, inner band.
     if (rank >= 2) {
-        s += `<circle cx="${CX}" cy="${CY}" r="40.7" fill="none" stroke="${p[0]}" stroke-width="2.2"/>`;
-        s += `<circle cx="${CX}" cy="${CY}" r="42" fill="none" stroke="${p[2]}" stroke-width="0.6"/>`;
+        ink.circle(CX, CY, 40.7, line(p[0], 2.2));
+        ink.circle(CX, CY, 42, line(p[2], 0.6));
     }
     // III: notches around the rim and rivets.
     if (rank >= 3) {
+        let notches = '';
         for (let i = 0; i < 40; i++) {
             const a = i * Math.PI / 20;
-            s += `<line x1="${f(CX + 43.6 * Math.cos(a))}" y1="${f(CY + 43.6 * Math.sin(a))}" x2="${f(CX + 45.6 * Math.cos(a))}" y2="${f(CY + 45.6 * Math.sin(a))}" stroke="${p[2]}" stroke-width="0.7"/>`;
+            notches += `M${f(CX + 43.6 * Math.cos(a))} ${f(CY + 43.6 * Math.sin(a))}L${f(CX + 45.6 * Math.cos(a))} ${f(CY + 45.6 * Math.sin(a))}`;
         }
+        ink.path(notches, line(p[2], 0.7));
         for (let i = 0; i < 8; i++) {
             const a = -Math.PI / 2 + Math.PI / 8 + i * Math.PI / 4;
-            s += `<circle cx="${f(CX + 43.6 * Math.cos(a))}" cy="${f(CY + 43.6 * Math.sin(a))}" r="2.3" fill="${p[0]}" stroke="${p[3]}" stroke-width="0.6"/>`;
+            ink.circle(CX + 43.6 * Math.cos(a), CY + 43.6 * Math.sin(a), 2.3, `${fill(p[0])} stroke="${p[3]}" stroke-width="0.6"`);
         }
     }
-    if (rank === 4 || rank === 5) s += gem(CX, CY - 47, 6);
-    if (rank === 5) for (const d of [-1, 1]) s += gem(CX + d * 46, CY, 4.2);
+    if (rank === 4 || rank === 5) gem(ink, CX, CY - 47, 6);
+    if (rank === 5) for (const d of [-1, 1]) gem(ink, CX + d * 46, CY, 4.2);
     // The crown rests on the ring; higher, its centre gem (17 + 4 units above the base) leaves the viewBox.
-    if (rank >= 6) s += crown(p, rank === 7, CY - 37);
-    s += ribbon(p, rank, label ? (rank === 7 ? '★ VII ★' : ROMAN[rank - 1]) : '', CY + 41);
-    return `<svg class="rank-frame" viewBox="0 0 120 120" aria-hidden="true">${s}</svg>`;
+    if (rank >= 6) crown(ink, p, rank === 7, CY - 37);
+    frameRibbon(ink, p, rank, label ? (rank === 7 ? '★ VII ★' : ROMAN[rank - 1]) : '', CY + 41);
+    return `<svg class="rank-frame${compact ? ' rank-frame--compact' : ''}" viewBox="0 0 120 120" aria-hidden="true">${ink}</svg>`;
 }
 
 /**
@@ -325,21 +452,6 @@ function kittyFrame(label) {
     const url = globalThis.chrome?.runtime?.getURL ? globalThis.chrome.runtime.getURL(path) : '/' + path;
     const s = `<image href="${url}" x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${(2280 * k).toFixed(2)}" height="${(1900 * k).toFixed(2)}"/>`;
     return `<svg class="rank-frame rank-frame--cat" viewBox="0 0 120 120" aria-hidden="true">${s}</svg>`;
-}
-
-/** Wings for the avatar frame: rooted at the ring so the feathers stay outside the photo. */
-function frameWings(p, big) {
-    let s = '';
-    const n = big ? 5 : 4;
-    for (const d of [-1, 1]) {
-        for (let j = n - 1; j >= 0; j--) {
-            const bx = CX + d * 40, by = CY - 22 + j * 8, len = (big ? 19 : 15) - j * 2.2;
-            const tx = CX + d * (40 + len), ty = by - 9 + j * 2;
-            s += poly([[bx, by - 3.2], [tx, ty], [tx - d * 3, ty + 4.5], [bx, by + 3.2]], j % 2 ? p[2] : p[1], `stroke="${p[3]}" stroke-width="0.4" stroke-opacity=".5"`);
-            s += poly([[bx, by - 3.2], [tx, ty], [bx + d * len * 0.5, by - 0.8]], p[0]);
-        }
-    }
-    return s;
 }
 
 export const BADGE_ICONS = Object.keys(GLYPHS).concat('clapper');

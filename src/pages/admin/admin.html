@@ -665,6 +665,16 @@
                                     </div>
                                     <p class="admin-panel-card-meta">Анонимные суточные сводки расширений: без пользователей и фильмов.</p>
                                 </section>
+                                <section class="admin-panel-card achievement-stats-card" id="achievementStatsCard" aria-labelledby="achievementStatsTitle">
+                                    <div class="admin-panel-card-head">
+                                        <h3 id="achievementStatsTitle">Доли достижений</h3>
+                                        <span class="admin-panel-card-meta" id="achievementStatsStatus" aria-live="polite">Обновляются при каждой записи профиля</span>
+                                    </div>
+                                    <p class="admin-panel-card-meta">«Есть у N%» в профилях считается только по одобренным участникам и достижениям из каталога. Пересчёт читает каждый профиль один раз и заменяет счётчики, если они разошлись с профилями.</p>
+                                    <div class="achievement-stats-actions">
+                                        <button id="rebuildAchievementStatsBtn" class="btn btn-secondary admin-btn-sm" type="button">Пересчитать доли</button>
+                                    </div>
+                                </section>
                             </div>
                         </div>
 

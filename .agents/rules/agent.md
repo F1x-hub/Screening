@@ -181,6 +181,9 @@ checklist; `npm run test:visual-design` enforces much of it.
   path, and content scripts and host pages must not get one. Comments are capped at 500
   characters and reviews at 5000; `RatingConfig` loads before `RatingService`; compact caches keep
   only `hasReview` and `reviewLength`, and Movie Details owns full review reads and editing.
+- A rating's `createdAt` is `request.time` on create and never changes; a legacy rating without it
+  may gain it once as the server time (`keepsRatingCreatedAt`). `RatingService.addOrUpdateRating`
+  is its only writer, so streaks and seasonal achievements cannot be back-dated.
 - Cloud Functions are the only writers of the aggregate fields on `movies/{kinopoiskId}`
   (`hasCommunityRating`, `hasRatings`, `ratingsCount`, `ratingsSum`, `avgRating`,
   `lastRatingUpdatedAt`). The rules reject client changes to them, and metadata writes
@@ -259,6 +262,10 @@ checklist; `npm run test:visual-design` enforces much of it.
   caller's UID so the first transaction can start. The catalog is `settings/commentReactions`
   (admins, up to 24 entries, image assets in Storage). Summaries are derived by
   `aggregateCommentReactions`, eventually consistent, and reaction writes never touch `ratings`.
+  The rules refuse reactions to one's own rating (`isOthersRating`, which shares `ratingHasMovie`'s
+  get); an older self-reaction can only be deleted. `toggleReaction` refuses it too
+  (`OWN_COMMENT_REACTION`), and `CommentReactionBar.render({ readOnly })` shows the viewer's own
+  review as counts only, hidden while empty.
 - Users: a new `users/{uid}` document must carry `approvalStatus: 'pending'` and `isAdmin: false`
   (a missing field would count as legacy-approved), and users cannot change either. Pending and
   rejected users are signed out at every auth entry point. Writes to ratings, lists, collections
@@ -1439,7 +1446,13 @@ checklist; `npm run test:visual-design` enforces much of it.
   `YearReviewStory.js` the full-screen `<dialog>`, `YearReviewView.js` the banner, the
   «Статистика» link and `?yearReview=open|card` from the account menu. Dates live in
   `src/shared/utils/yearReviewWindow.js`: the banner and menu item show from 24 December to
-  31 January, the link always offers the last finished year; `localStorage`
+  31 January, the link always offers the last finished year. The bar's «Итоги YYYY»
+  (`Navigation.refreshYearReviewCue`, every page) is decided by `yearReviewCue.js`: signed in,
+  in the window, the year has `MIN_YEAR_RATINGS` (owned there, re-exported by `YearReview.js`),
+  not opened (`yearReviewOpened`) and banner not hidden; availability is cached per uid and year
+  (`yearReviewAvailable`, written by the profile or by one `limit(5)` ratings query); Navigation
+  refreshes on any `yearReview*` storage change, so keep that prefix for these keys. Bar and
+  menu clicks fire a cancelable `yearreview:open`, which the own profile takes to open in place; `localStorage`
   `movieExtensionYearReviewPreviewDate` (YYYY-MM-DD) pins the clock for testing. «Зал» is the
   extension's own viewers, never Kinopoisk: room average `(ratingsSum − own)/(ratingsCount − 1)`,
   only with at least 5 others. A page without data is left out, never shown empty. Audience
@@ -1481,7 +1494,11 @@ checklist; `npm run test:visual-design` enforces much of it.
   `localStorage['movieExtensionLanguage']` before the first paint. Without a saved language the UI
   follows the browser's locale when it exists, otherwise English. Theme and «Курсор» apply at
   once on every open page and are outside Save/Reset: `ThemeService` and `CursorService`
-  (`localStorage['movieExtensionCursor']`, absent for the defaults) own them.
+  (`localStorage['movieExtensionCursor']`, absent for the defaults) own them. Cursors are five
+  variables (default, pointer, text, grab, grabbing); `CursorService` draws the grab hands for every
+  variant, and `cursors.css` must equal its defaults (`cursorService.test.cjs` for the first three,
+  the visual contract for the grab ones). A bare `grab`/`grabbing` is allowed only in files on
+  `BARE_GRAB_PENDING` in `tests/visualDesignContract.test.js`.
 - Random: the personal pool is device-local (`RandomPoolService`). The marathon round is Firestore
   `randomMarathons/current`, with admin actions in transactions; the function's `normalizePoster`
   matches the page's `PosterUrl` (`tests/randomMarathonFunction.test.cjs`).
@@ -1523,6 +1540,33 @@ checklist; `npm run test:visual-design` enforces much of it.
   year. The rules allow 128 achievement entries, room for three a year. «Путешественник»
   counts `countryKey` (an ISO code, or the folded name of a historical or unknown country), so
   one country spelled two ways counts once; earned tiers never go down (`mergeUnlocks`).
+- Achievement ranks are fixed points, `RANK_THRESHOLDS` in the catalog (100 … 6200), never shares
+  of the catalog total: a new achievement must not lower anyone's rank, and points past the last
+  threshold are kept for later frame levels. Retiering or adding an achievement means updating
+  `ACHIEVEMENT_TIERS` / `YEARLY_SERIES` in `functions/achievementStats.js` (checked by
+  `tests/achievementStatsCatalog.test.mjs`) and redeploying `aggregateAchievementStats` and
+  `rebuildAchievementStats`. `achievementStats/global` counts approved (or legacy) users and catalog
+  ids only, each tier capped at that achievement's tier count.
+- Achievement recompute: `AchievementService.sync` keeps one promise per uid (`inflight`), and
+  `recompute` is a transaction that merges into the freshly read user document, so a stale tab never
+  writes back tiers it read long ago; `earnOneOff` waits for it. Writers of counted data
+  (`RatingService`, `FavoriteService`, `CollectionService`, `gameResults.js`) call
+  `firebaseManager.markAchievementsPending(uid)` (`achievementsPending_<uid>` in
+  `chrome.storage.local`). The profile recomputes at once when that mark is set, otherwise at most
+  every 6 h and 30 min after a failure. Other pages recompute through `achievements/pendingSync.js`,
+  which Navigation imports on signed-in pages outside the profile, admin and popup; it runs only
+  where the four data services are loaded and shares the clock `achievementsNextRunAt_<uid>`
+  across tabs. Every notice goes through `AchievementNotice.announceAchievements` (one toast, the
+  cat's first, the news 4 s later); don't show achievement toasts any other way.
+- Achievements tab: the tier dialog is a native `<dialog>` (`showModal`, `closedby="any"`), and
+  closing it returns focus to the card. Filters toggle `hidden` on the built cards and never rebuild
+  the SVGs. A secret achievement draws `renderBadge(def, tier, { secret: true })` and still shows
+  its season chip.
+- Badge look = `badgeLevel(def, tier)`: first tier 1, last tier 7, evenly between; the ribbon
+  numeral and the scene use the real tier. One-offs draw a rosette, `secret: true` a shared «?»
+  medal, `renderAvatarFrame(level, { compact: true })` (the navbar) has no rays or wings. Frame
+  shapes of one style are merged into one `<path>` by `Ink`: keep same-fill shapes from
+  overlapping with opposite winding. All gradients live in scenes; ids stay per badge (`ach<N>`).
 - Avatar frames: `rankFrameLevel` is 1-7 for a reached rank, `CAT_FRAME` (-1) for the cat's frame,
   absent to follow the rank; 0 means no frame and is never stored. `rules/firestore.rules` lists the
   same values; whether the cat's frame is shown depends on the viewed user's stored trail.
@@ -1536,6 +1580,20 @@ checklist; `npm run test:visual-design` enforces much of it.
   closing drops them. The room is a layer of its own and the drawing has no SVG filters; `lights()`
   rehearses every pose behind a dark stage, because a first drawing stalls the GPU. `CatFrameParts`
   pictures are cut from the same artwork as `kitty-label.webp`: replace them together.
+- Cat den (`CatDen.js`): one `state` object and one `CatDenClock` per `open()`. Every timer goes
+  through `clock.later/wait/pause` (one `Set`, cleared in `dispose()`); async continuations check
+  `clock.disposed`. A skip is `clock.skip(fxLayer)`; reward animations go through `clock.play`, so a
+  skip lands them at their end. The stage is `role="button"` from opening; its `aria-label` and the
+  grab cursor follow `data-mode` (story, watching, petting, startled, saving, reveal, done), and E2E
+  waits for `aria-label="Погладить кота"`, not for `role`. `catDenSeen_<uid>` is written in
+  `settle()`, after the story played or was skipped, never at `open()`.
+- Cat den host API: `open(steps, uid, { restoreFocus })`; `advance(steps) → boolean` (false when
+  closed; `TRAIL_STEPS` means the last step is stored and brings the reveal); `onPetted({ writing })`,
+  where the host calls `writing()` as the write starts (`AchievementsView.finishTrail`: 10 s timeout
+  from then, 30 s before). `StrokeMeter.js` measures speed over `WINDOW_MS` (28 ms) from the
+  interpolated window start, and a gap longer than the window is a hand at rest. `CatDen.js` keeps
+  re-exporting `StrokeMeter` and `STROKES` (`tests/achievementEngine.test.mjs` imports them from
+  there); unit tests are in `tests/catDen.test.mjs`.
 
 ## Live channel and watch rooms
 
@@ -1578,7 +1636,8 @@ checklist; `npm run test:visual-design` enforces much of it.
   `users/{uid}.gameStats.played|won.<game>` plus `feats.<game>`; keys are `GAME_IDS`, and the rules
   allow only those three maps of at most 16 games. `GamesModal` reports the games it hosts; chess,
   Battleship and Salvo report from their pages, online ones only for an end seen live (a game opened
-  already finished reports nothing), so a result never counts twice.
+  already finished reports nothing), so a result never counts twice. `GamesModal.reportEnd` drops an
+  arcade run lost within `MIN_COUNTED_RUN_MS` (15 s), so starting and dropping games opens nothing.
 - `GamesModal` owns the menu, lifecycle, stats, overlays and keyboard routing. Each game is a
   module under `src/shared/games/`, created only when selected, with strings from `gamesI18n.js`.
   Bundled data (WordGuess, the quiz pool) lives under `src/shared/data/` and is never copied into

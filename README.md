@@ -481,6 +481,12 @@ keeps npm-compatible three-component semver metadata.
 
 ### Features
 
+- «Итоги YYYY» in the navigation bar on every extension page from 24 December to 31 January:
+  a button in the profile banner's reversed colours (icon only below 1100px) for signed-in
+  users whose year has a review (at least 5 ratings), until they open the story or hide the
+  profile banner; the account menu item stays all window. On one's own profile it opens the
+  story in place. Whether the year has a review is read once (at most 5 rating documents) and
+  kept per account in `chrome.storage.local`.
 - Movie Details lower part redesigned: one «Видео и кадры» block (`media-block.css`) replaces
   the trailer card by the hero buttons, the videos grid and the frames row — tabs «Трейлеры» /
   «Кадры», the main trailer large with the other videos beside it, a frames mosaic with «+N все
@@ -542,13 +548,12 @@ keeps npm-compatible three-component semver metadata.
   tiers already held are kept), and «Чемпион марафона» (`champion`) counts the finished
   marathon rounds whose best-liked film one brought, when someone else scored it too (the
   rule of the year review's marathon slide; a round still running does not count).
-- A «Мини-игры» achievement category: «Игроман» (games played), «Победитель» (games won),
+- A «Мини-игры» achievement category: «Игрок» (games played), «Победитель» (games won),
   «Всё перепробовал» (different games played) and «Мастер на все руки» (games mastered:
   level 10 in Tetris, 50 apples in Snake, a win in the rest). Every game reports a
   finished game once through `src/shared/games/gameResults.js`, one `FieldValue.increment`
   write to `users/{uid}.gameStats`; online chess, Battleship and Salvo count only an end
-  seen live in the page. The new achievements raise the points ranks are shares of from
-  8,310 to 9,535, so every rank threshold rises by about 15% (rank VII: 7,479 → 8,582).
+  seen live in the page. An arcade run lost within 15 seconds is not counted as played.
 - Yearly achievements: «Итоги года 2026» (save or copy that year's «Сеанс года» card
   between 24 December and 31 January), «Хэллоуин 2026» and «Кино под ёлкой 2026» are
   earned anew every year as `<series>_<year>` (`YEARLY_SERIES` in the catalog). The page
@@ -559,6 +564,43 @@ keeps npm-compatible three-component semver metadata.
 - Firestore rules: `gameStats` on the user document must hold only `played`, `won` and
   `feats` maps of at most 16 games, and the achievements map may hold 128 entries instead
   of 64, room for the yearly ones. Deployed.
+- Achievement ranks have fixed point thresholds instead of shares of the catalog total:
+  100, 400, 1,000, 1,800, 3,000, 4,500 and 6,200 points (rank VII is about 65% of today's
+  9,535). Points go on past the last threshold, so a new achievement never lowers a rank and
+  later frame levels can be added on top. Tiers were retuned to match: «Ни дня без кино»
+  3/7/14/30/60 days (was up to 365), «Путешественник» up to 40 countries, «Мир актёров»
+  100–5,000 actors, «Голос сообщества» up to 250 reactions, «Щедрый на эмоции» up to 250,
+  «Чемпион марафона» 1/3/5/10, «Всё перепробовал» and «Мастер на все руки» top out at 8 games
+  («Залп» needs a live team). Tiers already held are kept. By the balance model an active
+  viewer (about a rating a day) reaches rank VII in about three years, a three-a-day viewer
+  in about one.
+- New achievements get noticed. A rating, bookmark, collection change or game result marks
+  the profile for a recompute: the profile recomputes at once, and any other extension page
+  recomputes in the background a few seconds after the last change (at most every 3 minutes,
+  30 minutes after a failure) and shows one toast «Новое достижение: «…»» with «Открыть». The
+  account menu has an «Достижения» item that opens the tab.
+- Achievements tab: an intro says what points, ranks and frames are; earned tiers carry
+  «Новое» for a week; shares read «Есть у N% зрителей», «Редкое» at 10% and below, «Пока
+  только у вас»; a running season is marked «Идёт до …», one to come reads «Откроется …»;
+  secret achievements show one «?» medal with a hint and their season, so nobody misses a
+  Halloween for a year; every filter has its own empty text; a failed recompute keeps the
+  saved tiers with «Повторить». The tier dialog is a native modal `<dialog>`: focus stays
+  inside and returns to the card, the arrow keys step through tiers. The rank card fits its
+  own width (container query), and the profile showcase shows the name on up to two lines with
+  «Ступень N из M» below it.
+- Achievement badges show progress through each achievement: its first tier is always the
+  plain bronze medal and its last tier always the full parade (rays, wings, crown), whatever
+  the tier count; tiers I and II differ in shape (round vs eight-sided medal), the ribbon
+  shows the real tier in a 12 px numeral, and one-off achievements wear a numberless rosette.
+  `renderBadge` gains `secret` (one shared «?» medal that reveals neither art nor name) and
+  `label: false` (blank ribbon for small sizes); `renderAvatarFrame` gains `compact` (no rays
+  or wings), used by the navigation avatar.
+- Cursors: open and closed hand cursors (`--cursor-grab`, `--cursor-grabbing`) in both cursor
+  variants and themes, used by the cat den, the profile's favourites reordering, the admin live
+  planner and the Rubik's cube; the design contract rejects new bare `grab`/`grabbing` cursors.
+- Admin «Использование Firestore» has a «Доли достижений» card that rebuilds
+  `achievementStats/global` from every profile through the new admin-only
+  `rebuildAchievementStats` function. Deployed.
 
 ### Fixes
 
@@ -584,10 +626,57 @@ keeps npm-compatible three-component semver metadata.
   A click on the stage's left or right half pages back or forward and never closes, so quick
   clicks in one spot no longer close the viewer when the next picture is smaller; only the
   dimmed area outside the stage, the close button and Esc close it.
+- Achievement texts match what is counted, and the counting matches its texts: «Ценитель»
+  and «Знаток классики» count films and series (`tv-show` is a series now, also in the
+  profile statistics); «Мультоман» leaves anime out; «Часы в кино» leaves series out;
+  «Куратор» counts collections of three films or more and «Архивариус» different films across
+  them; «Рецензент» counts ratings with an opinion or a review; «Голос сообщества» and «Щедрый
+  на эмоции» count other people's reactions only; «Ни дня без кино» counts re-ratings too;
+  «Весь спектр» needs 50 ratings. Renamed: «Ценитель», «Мультоман», «Архивариус»,
+  «Кинопрокатчик», «Игрок», «Старожил» (English: «Every single day», «Cheerleader»).
+- An achievement recompute is one Firestore transaction over the freshly read user document,
+  so a tab opened long ago no longer overwrites tiers earned elsewhere, and only one recompute
+  per user runs at a time (no doubled toasts). The profile reuses the films its statistics
+  already loaded, counts with `count()` aggregation, and a failed chunk of cached films no
+  longer fails the whole recompute.
+- Reactions to your own review are refused by the Firestore rules, the reaction service and
+  the review card, which now shows only other people's reaction counts on your own review; an
+  older reaction to your own review can still be removed. Deployed.
+- A rating's `createdAt` is now the server time of its first save and cannot be changed later,
+  so streaks, «Сова» and seasonal achievements cannot be back-dated. Deployed.
+- «Есть у N%» counts only approved users and catalog achievements, with each tier capped at that
+  achievement's own tier count, so forged entries no longer inflate the shares or grow
+  `achievementStats/global`. Deployed.
+- Cat den: a click or tap on the cat pets it the way Enter and Space do (same pause, hurried
+  presses startle it), so the last step works with a mouse, a touch screen and a screen reader;
+  the hint and the scene's description say how. Hand speed is measured over a 28 ms window, so a
+  1000 Hz mouse on the narrow scene no longer startles the cat on every slow stroke, and a flick
+  right after a pause no longer counts as a stroke.
+- Cat den: closing returns focus to whatever opened it, or to the trail's card or silhouette if
+  that was redrawn; the scene is a focusable button from the start (Enter or Space skips the
+  story) and takes focus when petting begins; every opening has its own state, ids and timers,
+  all cleared on close; a step is marked as seen only after its story played or was skipped;
+  skipping at the start of the reveal no longer shows the right ear without its bow. The save
+  timeout counts from the write itself, a save that answers late still brings the reveal, and an
+  open den plays a newly found step instead of leaving it to a toast.
+- Cat trail: «Boxes», «Короб», every case of «коробка» and «коробочка», and 📦 count as a box;
+  «miau», «mew», «мяв» and «м-я-у» count as a meow; the step-1 hint says the meow review can be
+  deleted.
+- Locked badges in the light theme are faded instead of dark blobs, the hover lift only plays
+  with a mouse and motion allowed, and the «Знаток классики» scene no longer emits a
+  negative-width rectangle (a console error on tier IV and up).
 
 - Profile statistics («Киномарафоны») now falls back to the cached movie poster and Kinopoisk poster by ID (with `<img>` error failover) when a marathon item has no saved `poster`, and `functions/randomMarathon.js` now accepts `*.svc.cdn.yandex.net/get-kinopoisk-image/` poster URLs in step with `PosterUrl`.
 - In-player credits rating prompt (`.player-rating-prompt` in windowed mode and `.player-rating-inline` in fullscreen) now gives immediate visual feedback when submitting a score: highlights the chosen rating, shows a spinner on the clicked button and next to «Сохраняем…», locks duplicate clicks, keeps the prompt open until the save settles, and reports save failures back to the fullscreen overlay.
 - Faster player fail-over and Allplay single-point-of-failure mitigation: `player-cleaner.js` now detects HTTP `5xx` gateway errors (`500`/`502`/`503`/`504`/`520`–`526`) and static `404`/`410`/`422` stubs inside provider frames (leaving Cloudflare/DDoS challenges and mounted players untouched) and fails over within ~1 s via `provider-http-error` instead of waiting for the 15 s no-playback timer; `BaseParserService` tracks recently-failed embed hosts per session (fed by Alloha `5xx` responses and in-frame `provider-http-error`/`cdn-forbidden`) so `renderPlayer` and `KinogoParser` skip downed Allplay hosts and automatically switch KinoGo to an independent mirror (`kinogo.film` → `cinemar.cc`), while fixing `KinogoParser.extractKinogoDirectSources` dropping `.online/` (`allarknow.online`) embeds.
+
+### Refactor
+
+- Badge and rank-frame metalwork draws same-fill shapes as one path: about 25% fewer SVG nodes
+  on the achievements tab and 80% fewer per rank frame.
+- Cat den: split into `StrokeMeter.js`, `CatDenClock.js`, `CatDenFx.js`, `CatDenReward.js` and
+  `catMath.js`, with one state object per opening; scene, box and floor geometry is exported from
+  `CatDenArt.js`.
 
 ### Docs
 

@@ -680,6 +680,37 @@ class AdminPanelManager {
         }
     }
 
+    /** «Доли достижений»: the server recounts achievementStats/global from every profile. */
+    async rebuildAchievementStats(button) {
+        if (!this.adminService || button.disabled) return;
+        const confirmed = await ConfirmDialog.confirm({
+            title: 'Пересчитать доли достижений?',
+            message: 'Функция прочитает каждый профиль один раз и заменит счётчики «Есть у N%» посчитанными заново.',
+            confirmLabel: 'Пересчитать'
+        });
+        if (!confirmed) return;
+
+        const status = document.getElementById('achievementStatsStatus');
+        button.disabled = true;
+        button.setAttribute('aria-busy', 'true');
+        if (status) status.textContent = 'Пересчитываем…';
+        try {
+            const result = await this.adminService.rebuildAchievementStats();
+            const count = value => (Number(value) || 0).toLocaleString('ru-RU');
+            if (status) {
+                status.textContent = `Участников: ${count(result.participants)} из ${count(result.users)} профилей · достижений с владельцами: ${count(result.achievements)}`;
+            }
+            Utils.showToast('Доли достижений пересчитаны', 'success');
+        } catch (error) {
+            console.error('[Admin] Achievement stats rebuild failed:', error);
+            if (status) status.textContent = 'Пересчитать не удалось';
+            Utils.showToast(`Не удалось пересчитать доли: ${error.message}`, 'error');
+        } finally {
+            button.disabled = false;
+            button.removeAttribute('aria-busy');
+        }
+    }
+
     async loadFirestoreUsage(force = false) {
         if (!this.adminService) return null;
         if (this.firestoreUsageRequest) return this.firestoreUsageRequest;
@@ -1954,6 +1985,11 @@ class AdminPanelManager {
                 this.loadFirestoreUsage(true).catch(() => {});
                 this.loadSourceHealth?.(true).catch(() => {});
             });
+        }
+
+        const rebuildAchievementStatsBtn = document.getElementById('rebuildAchievementStatsBtn');
+        if (rebuildAchievementStatsBtn) {
+            rebuildAchievementStatsBtn.addEventListener('click', () => this.rebuildAchievementStats(rebuildAchievementStatsBtn));
         }
 
         const refreshProviderKeysBtn = document.getElementById('refreshProviderKeysBtn');

@@ -4,14 +4,37 @@
  * the value of every metric and the reached tier of every achievement.
  * Persistence and Firestore reads live elsewhere, so this file is testable.
  */
-import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID, RANK_SHARES, SERIES_BY_ID, pointsFor } from './AchievementCatalog.js';
+import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID, RANK_THRESHOLDS, SERIES_BY_ID, clampTier, pointsFor } from './AchievementCatalog.js';
 import { CAT_FRAME, advanceTrail, trailSteps } from './catTrail.js';
 import { participation, wonRounds } from '../utils/marathonHistory.js';
 import { gameTotals } from '../games/gameResults.js';
 import { countryKey, filmCountries } from '../data/countries.js';
 
-const SERIES_TYPES = new Set(['tv-series', 'mini-series', 'animated-series', 'tv']);
+const SERIES_TYPES = new Set(['tv-series', 'mini-series', 'animated-series', 'tv', 'tv-show']);
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** «Весь спектр» is a look at a taste, not a first task: it waits for this many ratings. */
+export const SPECTRUM_MIN_RATINGS = 50;
+/** A comment counts as a review once it says something: «.» or «ок» do not. */
+export const REVIEW_MIN_LETTERS = 3;
+/** A review this long, in characters, makes a «Писатель». */
+export const LONG_REVIEW_CHARS = 1000;
+/** A collection counts for «Куратор» with at least this many films. */
+export const CURATED_MIN_FILMS = 3;
+
+/**
+ * Genres come in Kinopoisk's Russian names; TMDB's English ones (and its TV pairs)
+ * are folded into them, so one genre counts once and «аниме», «мультфильм» and
+ * «ужасы» are found whatever the source.
+ */
+const GENRE_ALIASES = {
+    action: 'боевик', adventure: 'приключения', 'action & adventure': 'боевик', animation: 'мультфильм',
+    anime: 'аниме', biography: 'биография', comedy: 'комедия', crime: 'криминал', documentary: 'документальный',
+    drama: 'драма', family: 'семейный', fantasy: 'фэнтези', 'film-noir': 'фильм-нуар', history: 'история',
+    horror: 'ужасы', kids: 'детский', music: 'музыка', musical: 'мюзикл', mystery: 'детектив', news: 'новости',
+    reality: 'реальное тв', romance: 'мелодрама', 'science fiction': 'фантастика', 'sci-fi': 'фантастика',
+    'sci-fi & fantasy': 'фантастика', sport: 'спорт', talk: 'ток-шоу', thriller: 'триллер', war: 'военный',
+    'war & politics': 'военный', western: 'вестерн'
+};
 
 export function toMillis(value) {
     if (!value) return 0;
@@ -33,13 +56,41 @@ function scoreOf(rating) {
 const names = list => (Array.isArray(list) ? list : [])
     .map(item => String(item?.name ?? item ?? '').trim().toLowerCase())
     .filter(Boolean);
+const genreNames = list => [...new Set(names(list).map(name => GENRE_ALIASES[name] || name))];
+const letters = text => (String(text).match(/\p{L}/gu) || []).length;
+
+/** Distinct reaction kinds of one reaction document (at most three). */
+function reactionKinds(reaction) {
+    const types = Array.isArray(reaction?.types) ? reaction.types : [reaction?.type];
+    return Math.min(3, new Set(types.map(type => String(type ?? '').trim()).filter(Boolean)).size);
+}
+
+/**
+ * Reactions received on one's reviews and given to other people's. `reactionsGiven` is
+ * the user's own reaction documents ({ratingId, types}); a reaction to one's own review
+ * counts on neither side, and its kinds come off that review's summary. A bare number
+ * (an older caller) is taken as it is.
+ */
+function reactionTotals(summaries, reactionsGiven, ownRatingIds) {
+    const received = summaries.reduce((sum, summary) => sum + (Number(summary?.total) || 0), 0);
+    if (!Array.isArray(reactionsGiven)) return { received, given: Number(reactionsGiven) || 0 };
+    const summarized = new Set(summaries.map(summary => String(summary?.ratingId ?? '')).filter(Boolean));
+    let given = 0;
+    let ownOnOwn = 0;
+    for (const reaction of reactionsGiven) {
+        const ratingId = String(reaction?.ratingId ?? '');
+        if (!ownRatingIds.has(ratingId)) given++;
+        else if (summarized.has(ratingId)) ownOnOwn += reactionKinds(reaction);
+    }
+    return { received: Math.max(0, received - ownOnOwn), given };
+}
 
 function movieFor(movies, movieId) {
     if (!movies || movieId == null) return null;
     return movies[movieId] || movies[String(movieId)] || movies[Number(movieId)] || null;
 }
 
-/** Longest run of consecutive calendar days (local time) with a rating. */
+/** Longest run of consecutive calendar days (local time) with a rating or a re-rating. */
 export function longestStreak(timestamps) {
     const days = [...new Set(timestamps.filter(Boolean).map(time => {
         const date = new Date(time);
@@ -102,8 +153,8 @@ const bump = (counts, year) => { counts[year] = (counts[year] || 0) + 1; };
  * Stored entries under a yearly series' old single id (`halloween`) moved to the
  * year whose window last opened by their unlock date, but not before the series'
  * first year. An entry the year already has is kept as it is.
- * @returns {{stored: Object, moved: Object<string, string|null>}} moved: old id → its year's id
- *   (null when the catalog has no such year), so the old field can be deleted
+ * @returns {{stored: Object, moved: Object<string, string>}} moved: old id → its year's id, so the
+ *   old field can be deleted; an entry whose year the catalog does not list yet stays where it is
  */
 export function migrateLegacy(stored = {}) {
     const source = stored && typeof stored === 'object' ? stored : {};
@@ -112,10 +163,12 @@ export function migrateLegacy(stored = {}) {
     for (const [id, series] of Object.entries(SERIES_BY_ID)) {
         const entry = source[id];
         if (!entry) continue;
-        delete next[id];
         const target = `${id}_${Math.max(series.first, openedSeasonYear(series.season, entry.at?.[1]))}`;
-        moved[id] = ACHIEVEMENTS_BY_ID[target] ? target : null;
-        if (moved[id] && !(Number(next[target]?.tier) > 0)) next[target] = entry;
+        // A year the catalog does not list yet (a clock running ahead) keeps the old field for later.
+        if (!ACHIEVEMENTS_BY_ID[target]) continue;
+        delete next[id];
+        moved[id] = target;
+        if (!(Number(next[target]?.tier) > 0)) next[target] = entry;
     }
     return { stored: next, moved };
 }
@@ -153,6 +206,9 @@ export function computeMetrics(data = {}) {
         if (score === 10) metrics.tens++;
         if (score <= 3) metrics.lows++;
         const time = toMillis(rating.createdAt);
+        // A changed score is a day with a rating too: re-rating keeps `createdAt`.
+        const changed = toMillis(rating.updatedAt);
+        if (changed && changed !== time) times.push(changed);
         if (time) {
             times.push(time);
             const hour = new Date(time).getHours();
@@ -160,22 +216,23 @@ export function computeMetrics(data = {}) {
             const newYear = seasonYear(NEW_YEAR, time);
             if (newYear !== null) bump(metrics.newYearRatings, newYear);
         }
-        const text = [rating.comment, rating.review].find(value => typeof value === 'string' && value.trim());
-        if (text) {
-            metrics.reviews++;
-            if (Array.from(text.trim()).length >= 1000) metrics.longReviews++;
-        }
+        // The short opinion and the long review are separate fields: either may make it count.
+        const texts = [rating.comment, rating.review].filter(value => typeof value === 'string').map(value => value.trim());
+        if (texts.some(text => letters(text) >= REVIEW_MIN_LETTERS)) metrics.reviews++;
+        if (texts.some(text => Array.from(text).length >= LONG_REVIEW_CHARS)) metrics.longReviews++;
 
         const movie = movieFor(movies, rating.movieId);
         if (!movie) continue;
-        const movieGenres = names(movie.genres);
+        const movieGenres = genreNames(movie.genres);
         movieGenres.forEach(genre => genres.add(genre));
         // One country however the catalogue spells it: «США» and «United States of America».
         filmCountries(movie).map(countryKey).filter(Boolean).forEach(country => countries.add(country));
         const isSeries = Boolean(movie.isSeries || SERIES_TYPES.has(movie.type));
         if (isSeries) metrics.series++;
-        if (movieGenres.includes('аниме') || movie.type === 'anime') metrics.anime++;
-        if (movieGenres.includes('мультфильм') || movie.type === 'cartoon' || movie.type === 'animated-series') metrics.cartoons++;
+        // Anime has an achievement of its own, so «Мультипликатор» leaves it out.
+        const isAnime = movieGenres.includes('аниме') || movie.type === 'anime';
+        if (isAnime) metrics.anime++;
+        else if (movieGenres.includes('мультфильм') || movie.type === 'cartoon' || movie.type === 'animated-series') metrics.cartoons++;
         const halloween = movieGenres.includes('ужасы') ? seasonYear(HALLOWEEN, time) : null;
         if (halloween !== null) bump(metrics.halloweenHorror, halloween);
         const year = Number(movie.year);
@@ -196,8 +253,10 @@ export function computeMetrics(data = {}) {
     }
 
     const summaries = Array.isArray(data.reactionSummaries) ? data.reactionSummaries : [];
-    const marathon = participation(data.marathonItems, data.uid, ratings);
+    const reactions = reactionTotals(summaries, data.reactionsGiven, new Set(ratings.map(rating => rating?.id).filter(Boolean).map(String)));
+    const marathon = participation(data.marathonItems, data.uid, ratings, data.marathonCurrent);
     const collections = Array.isArray(data.collections) ? data.collections : [];
+    const filmsOf = collection => (Array.isArray(collection?.movieIds) ? collection.movieIds : []).map(String);
     const createdAt = toMillis(data.createdAt);
     const games = gameTotals(data.gameStats);
     const stored = migrateLegacy(data.stored).stored;
@@ -211,9 +270,9 @@ export function computeMetrics(data = {}) {
         decades: decades.size,
         actors: actors.size,
         directors: directors.size,
-        distinctScores: scores.size,
-        reactionsReceived: summaries.reduce((sum, summary) => sum + (Number(summary?.total) || 0), 0),
-        reactionsGiven: Number(data.reactionsGiven) || 0,
+        distinctScores: metrics.ratings >= SPECTRUM_MIN_RATINGS ? scores.size : 0,
+        reactionsReceived: reactions.received,
+        reactionsGiven: reactions.given,
         marathonRounds: marathon.rounds,
         marathonWatched: marathon.broughtWatched,
         marathonWins: wonRounds(data.marathonItems, data.marathonRatings, data.uid, data.marathonCurrent),
@@ -227,21 +286,28 @@ export function computeMetrics(data = {}) {
             .map(def => [def.year, 1])),
         watchlist: Number(data.watchlistCount) || 0,
         watching: Number(data.watchingCount) || 0,
-        collections: collections.length,
-        collectionItems: collections.reduce((sum, collection) => sum + (Array.isArray(collection?.movieIds) ? collection.movieIds.length : 0), 0),
+        // An empty collection, or one film in four collections, is not curating.
+        collections: collections.filter(collection => new Set(filmsOf(collection)).size >= CURATED_MIN_FILMS).length,
+        collectionItems: new Set(collections.flatMap(filmsOf)).size,
         catTrail: advanceTrail(data.catTrail, { ratings, collections }),
         pinned: Array.isArray(data.pinned) ? data.pinned.length : 0,
         accountDays: createdAt ? Math.max(0, Math.floor((now - createdAt) / DAY_MS)) : 0
     };
 }
 
-/** Reached tier, next threshold and progress of one achievement for a metric value. */
-export function evaluate(def, value) {
+/**
+ * Reached tier, next threshold and progress of one achievement for a metric value.
+ * `tier` is what the value reaches now; `held` also counts a stored tier, which never
+ * goes down, so the next goal is the tier after the one already held even when the
+ * value has dropped (fewer bookmarks than when the tier was earned).
+ */
+export function evaluate(def, value, storedTier = 0) {
     const tier = def.tiers.filter(threshold => value >= threshold).length;
-    const next = def.tiers[tier] ?? null;
-    const previous = tier > 0 ? def.tiers[tier - 1] : 0;
+    const held = Math.max(tier, clampTier(def, storedTier));
+    const next = def.tiers[held] ?? null;
+    const previous = held > 0 ? def.tiers[held - 1] : 0;
     const progress = next === null ? 1 : Math.max(0, Math.min(1, (value - previous) / (next - previous)));
-    return { id: def.id, value, tier, total: def.tiers.length, next, progress };
+    return { id: def.id, value, tier, held, total: def.tiers.length, next, progress };
 }
 
 /** A metric's value for one achievement: a yearly one reads its year's count. */
@@ -250,8 +316,10 @@ export function metricValue(metrics, def) {
     return Number(def.year === undefined ? value : value?.[def.year]) || 0;
 }
 
-export function evaluateAll(metrics) {
-    return ACHIEVEMENTS.map(def => evaluate(def, metricValue(metrics, def)));
+/** Every achievement for a set of metrics; `stored` (the record so far) sets the next goals. */
+export function evaluateAll(metrics, stored = {}) {
+    const held = migrateLegacy(stored).stored;
+    return ACHIEVEMENTS.map(def => evaluate(def, metricValue(metrics, def), held?.[def.id]?.tier));
 }
 
 /**
@@ -288,10 +356,10 @@ export function mergeUnlocks(storedBefore = {}, results = [], nowIso = new Date(
 
 export function totalPoints(stored = {}) {
     return Object.entries(migrateLegacy(stored).stored)
-        .reduce((sum, [id, entry]) => sum + pointsFor(ACHIEVEMENTS_BY_ID[id], Number(entry?.tier) || 0), 0);
+        .reduce((sum, [id, entry]) => sum + pointsFor(ACHIEVEMENTS_BY_ID[id], entry?.tier), 0);
 }
 
-/** The maximum ranks are shares of; seasonal and bonus points come on top (see the catalog). */
+/** Every point the permanent catalog gives; seasonal and bonus points come on top (see the catalog). */
 export function maxPoints() {
     return ACHIEVEMENTS.reduce((sum, def) => sum + (def.season || def.bonus ? 0 : pointsFor(def, def.tiers.length)), 0);
 }
@@ -312,10 +380,9 @@ export function frameChoices(rankLevel) {
     return [CAT_FRAME, ...(rank ? Array.from({ length: rank }, (_, index) => index + 1) : [0])];
 }
 
-/** Point thresholds of ranks I–VII. */
+/** Point thresholds of ranks I–VII: fixed numbers, so a new achievement never lowers a rank. */
 export function rankThresholds() {
-    const max = maxPoints();
-    return RANK_SHARES.map(share => Math.round(max * share));
+    return [...RANK_THRESHOLDS];
 }
 
 /**

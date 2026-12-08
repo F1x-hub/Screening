@@ -158,6 +158,8 @@ class RatingService {
                 // write must not leave its counters stale.
                 if (userId) await chrome.storage.local.remove(`home_rating_stats_v1_${userId}`);
             }
+            // Every rating write passes here (save, review edit, delete): achievements may have moved.
+            if (userId) globalThis.firebaseManager?.markAchievementsPending?.(userId);
         } catch (error) {
             console.warn('RatingService: Failed to invalidate cache', error);
         }

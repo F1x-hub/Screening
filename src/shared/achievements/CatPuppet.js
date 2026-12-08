@@ -5,10 +5,11 @@
  * and breathing, the tail and purring run on a clock while the puppet is `alive`.
  * Without motion (`still`) values go straight to their targets.
  */
-import { EYE, HEAD, boxTail, eyePaths, floorTail, mouthPath } from './CatDenArt.js';
+import { EYE, FLOOR, HEAD, SCENE, boxTail, eyePaths, floorTail, mouthPath } from './CatDenArt.js';
+import { between, clamp } from './catMath.js';
 
 /** The figure turns and stretches around the point where the cat sits. */
-const SEAT = { x: 320, y: 378 };
+const SEAT = { x: HEAD.x, y: FLOOR };
 const EAR_ROOT = '-54 -60';
 
 /** [rest value, stiffness, damping ratio]; stiff is quick, a ratio below 1 overshoots. */
@@ -35,8 +36,6 @@ export const PARTS = ['camera', 'torch', 'shadow', 'box-shadow', 'box-back', 'bo
     'glow-l', 'glow-r', 'clip-l', 'clip-r', 'iris-l', 'iris-r', 'pupil-l', 'pupil-r', 'shine-l', 'shine-r', 'lower-l', 'lower-r', 'lash-l', 'lash-r', 'eye-l', 'eye-r',
     'mouth', 'whisker-l', 'whisker-r', 'paws', 'paw-l', 'paw-r', 'tail-floor', 'tail-floor-edge', 'tail-box', 'tail-box-edge', 'bloom'];
 const n = value => Math.round(value * 100) / 100;
-const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
-const between = (low, high) => low + Math.random() * (high - low);
 
 export class CatPuppet {
     /**
@@ -202,7 +201,7 @@ export class CatPuppet {
         const t = this.time;
         const breath = this.alive ? Math.sin(t * 1.7) : 0;
         const purr = v.purr > 0.02 && this.alive ? v.purr : 0;
-        const shake = v.camX || v.camY ? `translate(${n(v.camX / 6.4)}%, ${n(v.camY / 4)}%)` : '';
+        const shake = v.camX || v.camY ? `translate(${n(v.camX / SCENE.width * 100)}%, ${n(v.camY / SCENE.height * 100)}%)` : '';
         if (this.drawn.get('shake') !== shake) {
             this.drawn.set('shake', shake);
             this.part.camera.style.transform = shake;

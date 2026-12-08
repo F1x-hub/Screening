@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID, LAST_YEAR, SERIES_BY_ID, YEARLY_SERIES, pointsFor, textKey, yearLabel } from '../src/shared/achievements/AchievementCatalog.js';
+import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID, LAST_YEAR, RANK_THRESHOLDS, SERIES_BY_ID, YEARLY_SERIES, pointsFor, textKey, yearLabel } from '../src/shared/achievements/AchievementCatalog.js';
 import {
+    CURATED_MIN_FILMS,
+    SPECTRUM_MIN_RATINGS,
     computeMetrics,
     evaluate,
     evaluateAll,
@@ -28,7 +30,7 @@ import { FRAME_PARTS } from '../src/shared/achievements/CatFrameParts.js';
 import { PARTS } from '../src/shared/achievements/CatPuppet.js';
 import { SCENE_ICONS } from '../src/shared/achievements/AchievementScenes.js';
 import { locales } from '../src/shared/i18n/locales.js';
-import { filmsOfOwnRounds, wonRounds } from '../src/shared/utils/marathonHistory.js';
+import { filmsOfOwnRounds, participation, wonRounds } from '../src/shared/utils/marathonHistory.js';
 import { GAME_IDS, gameTotals } from '../src/shared/games/gameResults.js';
 
 // Catalog: unique ids, ascending thresholds, at most seven tiers, one-offs have one tier.
@@ -69,7 +71,7 @@ const metrics = computeMetrics({
     ],
     watchlistCount: 12,
     watchingCount: 2,
-    collections: [{ movieIds: [1, 2] }, { movieIds: [3] }],
+    collections: [{ movieIds: [1, 2, 3] }, { movieIds: [3] }, { movieIds: [] }],
     pinned: [{}, {}],
     createdAt: day(2025, 0, 1),
     now: day(2026, 0, 1)
@@ -79,7 +81,7 @@ assert.equal(metrics.tens, 1);
 assert.equal(metrics.lows, 1);
 assert.equal(metrics.series, 1);
 assert.equal(metrics.anime, 1);
-assert.equal(metrics.cartoons, 1);
+assert.equal(metrics.cartoons, 0, 'an anime is not a cartoon too');
 assert.equal(metrics.classics, 1);
 assert.equal(metrics.countries, 3);
 assert.equal(metrics.decades, 3);
@@ -97,14 +99,72 @@ assert.equal(metrics.reactionsReceived, 7);
 assert.equal(metrics.reactionsGiven, 6);
 assert.equal(metrics.marathonRounds, 3, 'bringing or rating a film on time counts; removed items and old ratings do not');
 assert.equal(metrics.marathonWatched, 1, 'only the films one brought');
-assert.equal(metrics.collections, 2);
-assert.equal(metrics.collectionItems, 3);
+assert.equal(metrics.collections, 1, `only collections of ${CURATED_MIN_FILMS}+ films`);
+assert.equal(metrics.collectionItems, 3, 'a film in two collections counts once');
 assert.equal(metrics.pinned, 2);
 assert.equal(metrics.accountDays, 365);
-assert.equal(metrics.distinctScores, 3);
+assert.equal(metrics.distinctScores, 0, `«Весь спектр» waits for ${SPECTRUM_MIN_RATINGS} ratings`);
 assert.equal(metrics.marathonWins, 0, 'no scores of the company, no win');
 assert.deepEqual([metrics.gamesPlayed, metrics.gamesWon, metrics.gamesTried, metrics.gameFeats], [0, 0, 0, 0]);
 assert.deepEqual(metrics.yearReviewCard, {});
+
+// Reviews: the longer field decides, and a comment needs a few letters to be a review.
+{
+    const texts = computeMetrics({ ratings: [
+        { id: 'r1', movieId: 1, rating: 8, comment: 'Отлично', review: 'y'.repeat(1200) },
+        { id: 'r2', movieId: 1, rating: 8, comment: '.' },
+        { id: 'r3', movieId: 1, rating: 8, comment: 'ок' },
+        { id: 'r4', movieId: 1, rating: 8, review: 'Шедевр' }
+    ] });
+    assert.equal(texts.longReviews, 1, 'a long review next to a short opinion counts');
+    assert.equal(texts.reviews, 2, '«.» and «ок» are not reviews');
+}
+
+// Own reactions: none on one's own review counts, received or given.
+{
+    const reactionMetrics = computeMetrics({
+        ratings: [{ id: 'mine', movieId: 1, rating: 8, comment: 'Хороший фильм' }],
+        reactionSummaries: [{ ratingId: 'mine', total: 5 }],
+        reactionsGiven: [{ ratingId: 'mine', types: ['like', 'fire', 'like'] }, { ratingId: 'theirs', types: ['like'] }, { ratingId: 'other', type: 'fire' }]
+    });
+    assert.equal(reactionMetrics.reactionsReceived, 3, 'two kinds of my own reaction come off my review');
+    assert.equal(reactionMetrics.reactionsGiven, 2, 'only reactions to other people count as given');
+}
+
+// English genres from TMDB fold into the Russian ones; anime, cartoons and horror find them.
+{
+    const tmdb = computeMetrics({
+        ratings: [{ movieId: 7, rating: 7 }, { movieId: 8, rating: 7 }, { movieId: 9, rating: 7 }],
+        movies: { 7: { genres: [{ name: 'Animation' }, { name: 'Family' }] }, 8: { genres: ['Horror', 'ужасы'] }, 9: { type: 'tv-show', genres: [] } }
+    });
+    assert.equal(tmdb.cartoons, 1);
+    assert.equal(tmdb.genres, 3, 'Horror and «ужасы» are one genre');
+    assert.equal(tmdb.series, 1, 'a TV show is a series');
+}
+
+// «Весь спектр» counts from its minimum of ratings on.
+{
+    const many = Array.from({ length: SPECTRUM_MIN_RATINGS }, (_, index) => ({ movieId: index, rating: (index % 10) + 1 }));
+    assert.equal(computeMetrics({ ratings: many }).distinctScores, 10);
+    assert.equal(computeMetrics({ ratings: many.slice(1) }).distinctScores, 0);
+}
+
+// A re-rating on a later day continues a streak.
+{
+    const rerated = computeMetrics({ ratings: [
+        { movieId: 1, rating: 7, createdAt: day(2026, 3, 1), updatedAt: day(2026, 3, 2) },
+        { movieId: 2, rating: 7, createdAt: day(2026, 3, 3) }
+    ] });
+    assert.equal(rerated.streak, 3);
+}
+
+// A film brought to a round still being gathered does not count the round yet.
+{
+    const items = [{ roundId: 7, state: 'queued', addedBy: 'me', kpId: 1 }, { roundId: 6, state: 'watched', addedBy: 'me', kpId: 2 }];
+    assert.equal(participation(items, 'me', [], { roundId: 7, status: 'collecting' }).rounds, 1);
+    assert.equal(participation(items, 'me', [], { roundId: 7, status: 'completed' }).rounds, 2);
+    assert.equal(participation(items, 'me', []).rounds, 2, 'without the round document every round counts');
+}
 
 // «Десятка» ends at 50 tens.
 assert.deepEqual(ACHIEVEMENTS_BY_ID.perfect.tiers, [1, 5, 10, 25, 50]);
@@ -153,8 +213,8 @@ assert.equal(evaluate(ACHIEVEMENTS_BY_ID.perfect, 50).tier, 5);
     assert.equal(results.find(result => result.id === 'game_explorer').tier, 1);
     assert.equal(results.find(result => result.id === 'game_master').tier, 1);
     assert.equal(mergeUnlocks({ year_review_2026: { tier: 1, at: { 1: 'x' } } }, []).stored.year_review_2026.tier, 1, 'a one-off written by an action is kept');
-    assert.ok(GAME_IDS.length === 9 && ACHIEVEMENTS_BY_ID.game_explorer.tiers.at(-1) === GAME_IDS.length, 'the last tier of «Всё перепробовал» is every game');
-    assert.ok(ACHIEVEMENTS_BY_ID.game_master.tiers.at(-1) === GAME_IDS.length);
+    assert.ok(GAME_IDS.length === 9 && ACHIEVEMENTS_BY_ID.game_explorer.tiers.at(-1) === GAME_IDS.length - 1, 'the last tier of «Всё перепробовал» leaves out one game: «Залп» needs a live team');
+    assert.ok(ACHIEVEMENTS_BY_ID.game_master.tiers.at(-1) === GAME_IDS.length - 1);
     assert.ok(ACHIEVEMENTS_BY_ID.year_review_2026.season, 'the year review has its window and stays out of the maximum, like seasonal achievements');
 }
 
@@ -243,7 +303,7 @@ assert.equal(holidayValue(tenEvenings, ACHIEVEMENTS_BY_ID.new_year_2027), 0);
 assert.equal(newYearDef.oneOff, true);
 assert.ok(!newYearDef.hidden, 'the season goal is shown before it is earned');
 
-// Seasonal points are a bonus: they count in the total, not in the maximum ranks are shares of.
+// Seasonal points are a bonus: they count in the total, not in the catalog's maximum.
 assert.equal(maxPoints(), ACHIEVEMENTS.filter(def => !def.season && !def.bonus).reduce((sum, def) => sum + pointsFor(def, def.tiers.length), 0));
 assert.equal(totalPoints({ new_year_2026: { tier: 1 }, halloween_2026: { tier: 1 }, halloween_2027: { tier: 1 } }), 300);
 
@@ -252,6 +312,9 @@ assert.equal(totalPoints({ new_year_2026: { tier: 1 }, halloween_2026: { tier: 1
 {
     const legacy = { halloween: { tier: 1, at: { 1: '2026-10-25T10:00:00.000Z' } }, rater: { tier: 1, at: { 1: 'x' } } };
     const migrated = migrateLegacy(legacy);
+    const ahead = migrateLegacy({ halloween: { tier: 1, at: { 1: `${LAST_YEAR + 3}-10-25T10:00:00.000Z` } } });
+    assert.deepEqual(ahead.moved, {}, 'a year the catalog does not list yet keeps the old field');
+    assert.ok(ahead.stored.halloween);
     assert.deepEqual(migrated.moved, { halloween: 'halloween_2026' });
     assert.deepEqual(migrated.stored, { rater: legacy.rater, halloween_2026: legacy.halloween });
     const movedTo = (id, iso) => migrateLegacy({ [id]: { tier: 1, at: { 1: iso } } }).moved[id];
@@ -279,7 +342,7 @@ assert.equal(longestStreak([]), 0);
 
 // Evaluation: tier, next threshold and progress.
 const rater = ACHIEVEMENTS_BY_ID.rater;
-assert.deepEqual(evaluate(rater, 0), { id: 'rater', value: 0, tier: 0, total: 7, next: 5, progress: 0 });
+assert.deepEqual(evaluate(rater, 0), { id: 'rater', value: 0, tier: 0, held: 0, total: 7, next: 5, progress: 0 });
 const mid = evaluate(rater, 137);
 assert.equal(mid.tier, 4);
 assert.equal(mid.next, 250);
@@ -287,6 +350,11 @@ assert.ok(Math.abs(mid.progress - 37 / 150) < 1e-9);
 assert.equal(evaluate(rater, 5000).next, null);
 assert.equal(evaluate(rater, 5000).progress, 1);
 assert.equal(evaluateAll(metrics).length, ACHIEVEMENTS.length);
+// A held tier sets the next goal even when the value has dropped below it.
+const collector = ACHIEVEMENTS_BY_ID.collector;
+const dropped = evaluate(collector, 30, 2);
+assert.deepEqual([dropped.tier, dropped.held, dropped.next, dropped.progress], [1, 2, 100, 0]);
+assert.equal(evaluateAll({ watchlist: 30 }, { collector: { tier: 2 } }).find(result => result.id === 'collector').next, 100);
 
 // Unlocks: new tiers get a date, tiers never go down, unchanged input is not "changed".
 const first = mergeUnlocks({}, [{ id: 'rater', tier: 2 }], '2026-10-01T00:00:00.000Z');
@@ -303,6 +371,8 @@ assert.equal(mergeUnlocks({ rater: { tier: 99 } }, []).stored.rater.tier, 7, 'st
 
 // Points.
 assert.equal(pointsFor(rater, 3), 10 + 25 + 50);
+assert.equal(pointsFor(ACHIEVEMENTS_BY_ID.showcase, 7), 85, 'a stored tier past the last counts as the last');
+assert.equal(totalPoints({ genres: { tier: 99 } }), pointsFor(ACHIEVEMENTS_BY_ID.genres, 4));
 assert.equal(totalPoints(third.stored), 85);
 assert.ok(maxPoints() > 0);
 
@@ -342,10 +412,14 @@ for (const def of ACHIEVEMENTS) assert.ok(SCENE_ICONS.includes(def.icon), `${def
 // Higher tiers are worth more points than lower ones.
 for (let tier = 2; tier <= 7; tier++) assert.ok(pointsFor(rater, tier) - pointsFor(rater, tier - 1) > pointsFor(rater, tier - 1) - pointsFor(rater, tier - 2));
 
-// Ranks: ascending thresholds, the top rank at 90% of all points, not 100%.
+// Ranks: fixed ascending thresholds that never follow the catalog; the top one near 65% of it.
 const thresholds = rankThresholds();
 thresholds.forEach((value, index) => index && assert.ok(value > thresholds[index - 1]));
-assert.equal(thresholds[6], Math.round(maxPoints() * 0.9));
+assert.deepEqual(thresholds, RANK_THRESHOLDS);
+assert.ok(thresholds[6] < maxPoints() * 0.7, 'rank VII needs years of use, not every tier');
+assert.equal(rankFor(firstStepPoints()).level, 1, 'the first rating gives rank I');
+function firstStepPoints() { return totalPoints({ first_step: { tier: 1 } }); }
+assert.equal(rankFor(thresholds[6] + 5000).level, 7, 'points may run past the last rank');
 assert.equal(rankFor(0).level, 0);
 assert.equal(rankFor(thresholds[0]).level, 1);
 assert.equal(rankFor(thresholds[6]).level, 7);
@@ -449,17 +523,20 @@ const viewFor = lang => new AchievementsView({
 });
 const ruView = viewFor('ru');
 const enView = viewFor('en');
+// A running season is marked; one still to come is a plain chip.
 const chip = text => `<span class="ach-chip">${text}</span>`;
-assert.equal(ruView.seasonChip(newYearDef, at(2026, 11, 17)), chip('С 15 декабря'));
-assert.equal(ruView.seasonChip(newYearDef, at(2026, 12, 15, 0, 0)), chip('До 14 января'));
-assert.equal(ruView.seasonChip(newYearDef, at(2027, 1, 14, 23, 59)), chip('До 14 января'));
-assert.equal(ruView.seasonChip(newYearDef, at(2027, 1, 15, 0, 0)), chip('С 15 декабря'));
-assert.equal(enView.seasonChip(newYearDef, at(2026, 11, 17)), chip('From 15 December'));
-assert.equal(enView.seasonChip(newYearDef, at(2026, 12, 20)), chip('Until 14 January'));
+const live = text => `<span class="ach-chip ach-chip--live">${text}</span>`;
+assert.equal(ruView.seasonChip(newYearDef, at(2026, 11, 17)), chip('Откроется 15 декабря'));
+assert.equal(ruView.seasonChip(newYearDef, at(2026, 12, 15, 0, 0)), live('Идёт до 14 января'));
+assert.equal(ruView.seasonChip(newYearDef, at(2027, 1, 14, 23, 59)), live('Идёт до 14 января'));
+assert.equal(ruView.seasonChip(newYearDef, at(2027, 1, 15, 0, 0)), chip('Откроется 15 декабря'));
+assert.equal(enView.seasonChip(newYearDef, at(2026, 11, 17)), chip('Opens 15 December'));
+assert.equal(enView.seasonChip(newYearDef, at(2026, 12, 20)), live('Until 14 January'));
 assert.equal(ruView.item('new_year_2026', 'condition', { n: 10, ...ruView.seasonDates(newYearDef) }), 'Оценить 10 фильмов с 15 декабря по 14 января');
 assert.equal(enView.item('new_year_2026', 'condition', { n: 10, ...enView.seasonDates(newYearDef) }), 'Rate 10 films between 15 December and 14 January');
-assert.match(ruView.cardHTML(newYearDef), /<span class="ach-chip">(С 15 декабря|До 14 января)<\/span>/);
-assert.equal(ruView.seasonChip(ACHIEVEMENTS_BY_ID.halloween_2026, at(2026, 10, 20)), '', 'a secret achievement keeps its dates');
+assert.match(ruView.cardHTML(newYearDef), /<span class="ach-chip( ach-chip--live)?">(Откроется 15 декабря|Идёт до 14 января)<\/span>/);
+// A secret one shows its season too, so nobody misses it for a year.
+assert.equal(ruView.seasonChip(ACHIEVEMENTS_BY_ID.halloween_2026, at(2026, 10, 20)), live('Идёт до 7 ноября'));
 assert.equal(ruView.seasonChip(rater, at(2026, 12, 20)), '');
 // A yearly achievement is named with its year and reads its series' texts.
 assert.equal(ruView.item('new_year_2026', 'name'), 'Кино под ёлкой 2026');

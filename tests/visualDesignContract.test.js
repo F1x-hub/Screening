@@ -384,15 +384,47 @@ const CURSOR_FILE = 'src/shared/styles/cursors.css';
 const cursorSources = [...cssFilesInSource, ...fs.readdirSync('src', { recursive: true })
     .map(item => `src/${String(item).replace(/\\/g, '/')}`)
     .filter(item => /\.(?:js|html)$/.test(item))];
+// The grabbing hands joined the set later. These files still write the bare keyword until
+// their owners move them over; take a file off the list once it is clean (the check fails
+// while a listed file no longer needs the exception).
+const BARE_GRAB_PENDING = new Set([
+    'src/pages/battleship/battleship.css',
+    'src/pages/chess/chess.css',
+    'src/pages/home/home.css',
+    'src/pages/random/random.css',
+    'src/pages/zalp/zalp.css',
+    'src/pages/zalp/zalp.js',
+    'src/shared/styles/ratings.css'
+]);
+const BARE_GRAB = /cursor\s*:\s*grab(?:bing)?\b|\.style\.cursor\s*=\s*['"]grab(?:bing)?['"]/;
 for (const file of cursorSources.filter(item => item !== CURSOR_FILE)) {
     const source = read(file).replace(/\/\*[\s\S]*?\*\//g, '');
     assert.doesNotMatch(source, /cursor\s*:\s*(?:pointer|default|text)\b|\.style\.cursor\s*=\s*['"](?:pointer|default|text)['"]/,
         `${file} sets a system cursor; write var(--cursor-pointer, pointer) and the like (${CURSOR_FILE})`);
+    if (BARE_GRAB_PENDING.has(file)) {
+        assert.match(source, BARE_GRAB, `${file} no longer writes a bare grab cursor: take it off BARE_GRAB_PENDING`);
+    } else {
+        assert.doesNotMatch(source, BARE_GRAB, `${file} sets a system grab cursor; write var(--cursor-grab, grab) or var(--cursor-grabbing, grabbing) (${CURSOR_FILE})`);
+    }
 }
-for (const name of ['default', 'pointer', 'text']) {
+const CURSOR_NAMES = ['default', 'pointer', 'text', 'grab', 'grabbing'];
+for (const name of CURSOR_NAMES) {
     assert.match(read(CURSOR_FILE), new RegExp(`--cursor-${name}: url\\("data:image/svg\\+xml,[^"]+"\\) \\d+ \\d+, ${name};`));
 }
-assert.match(read(CURSOR_FILE), /@media \(forced-colors: active\), \(prefers-contrast: more\) \{[^@]*--cursor-default: default;[^@]*--cursor-pointer: pointer;[^@]*--cursor-text: text;/,
+// The images cursors.css ships are CursorService's defaults (the first three are also checked in cursorService.test.cjs).
+{
+    const cursorService = require('../src/shared/services/CursorService.js');
+    const css = read(CURSOR_FILE);
+    const block = selector => css.split(selector)[1].split('}')[0];
+    for (const [ink, selector] of [['dark', ':root,\n.dark-theme {'], ['light', '.light-theme {'], ['dark', '.native-player-wrapper {']]) {
+        const expected = cursorService.variables(cursorService.DEFAULTS, ink);
+        for (const name of ['grab', 'grabbing']) {
+            assert.strictEqual(block(selector).match(new RegExp(`--cursor-${name}: (.+);`))[1], expected[name],
+                `cursors.css --cursor-${name} under ${selector.replace(/\s+/g, ' ')} is not CursorService's default`);
+        }
+    }
+}
+assert.match(read(CURSOR_FILE), new RegExp(`@media \\(forced-colors: active\\), \\(prefers-contrast: more\\) \\{${CURSOR_NAMES.map(name => `[^@]*--cursor-${name}: ${name};`).join('')}`),
     'high-contrast modes get the system cursors back');
 assert.match(read(files.common), /@import url\('\.\/cursors\.css'\);/);
 for (const page of ['src/pages/live/youtube-player.html', 'src/pages/update/update_instructions.html']) {

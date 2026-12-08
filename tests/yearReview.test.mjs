@@ -20,6 +20,17 @@ import {
 } from '../src/pages/profile/YearReview.js';
 import { PREVIEW_DATE_KEY, latestReviewYear, reviewNow, windowYear, yearBounds } from '../src/shared/utils/yearReviewWindow.js';
 import { locales } from '../src/shared/i18n/locales.js';
+import {
+    AVAILABLE_KEY,
+    HIDDEN_KEY,
+    MIN_YEAR_RATINGS as CUE_MIN_RATINGS,
+    OPENED_KEY,
+    RECHECK_MS,
+    cueYear,
+    recordAvailability,
+    recordOpened
+} from '../src/shared/utils/yearReviewCue.js';
+import { MIN_YEAR_RATINGS } from '../src/pages/profile/YearReview.js';
 
 const at = (year, month, day, hour = 12) => new Date(year, month - 1, day, hour);
 
@@ -226,5 +237,81 @@ for (const key of Object.keys(en)) {
 }
 assert.ok(locales.ru.navbar.year_review.includes('{year}'));
 assert.ok(locales.en.navbar.year_review.includes('{year}'));
+assert.ok(locales.ru.navbar.year_review_hint.includes('{year}'));
+assert.ok(locales.en.navbar.year_review_hint.includes('{year}'));
+
+// ---- The bar's «Итоги YYYY» (yearReviewCue.js) -------------------------------------
+{
+    const area = (initial = {}) => {
+        const data = { ...initial };
+        return { data, async get(keys) { return Object.fromEntries(keys.filter(k => k in data).map(k => [k, data[k]])); }, async set(obj) { Object.assign(data, obj); } };
+    };
+    const counter = (answer) => {
+        const fn = async () => { fn.calls++; return answer; };
+        fn.calls = 0;
+        return fn;
+    };
+    const inWindow = at(2026, 12, 26);
+    const clock = 1_000_000;
+    assert.equal(CUE_MIN_RATINGS, MIN_YEAR_RATINGS, 'the bar and the story agree on what makes a year');
+
+    // Outside the window, or with nobody signed in: no entry and no read.
+    let count = counter(9);
+    assert.equal(await cueYear({ uid: 'u', count, now: at(2026, 12, 23), clock, storage: area() }), null);
+    assert.equal(await cueYear({ uid: null, count, now: inWindow, clock, storage: area() }), null);
+    assert.equal(count.calls, 0);
+
+    // Enough ratings: offered, and the yes is kept for good.
+    let storage = area();
+    count = counter(MIN_YEAR_RATINGS);
+    assert.equal(await cueYear({ uid: 'u', count, now: inWindow, clock, storage }), 2026);
+    assert.deepEqual(storage.data[AVAILABLE_KEY], { uid: 'u', year: 2026, ok: true, at: clock });
+    assert.equal(await cueYear({ uid: 'u', count, now: at(2027, 1, 31), clock: clock + 30 * RECHECK_MS, storage }), 2026);
+    assert.equal(count.calls, 1);
+
+    // Too few: not offered; asked again only after RECHECK_MS.
+    storage = area();
+    count = counter(MIN_YEAR_RATINGS - 1);
+    assert.equal(await cueYear({ uid: 'u', count, now: inWindow, clock, storage }), null);
+    assert.equal(await cueYear({ uid: 'u', count, now: inWindow, clock: clock + RECHECK_MS - 1, storage }), null);
+    assert.equal(count.calls, 1);
+    count = counter(MIN_YEAR_RATINGS);
+    assert.equal(await cueYear({ uid: 'u', count, now: inWindow, clock: clock + RECHECK_MS, storage }), 2026);
+    assert.equal(count.calls, 1);
+
+    // Another account's answer is not this one's.
+    count = counter(0);
+    assert.equal(await cueYear({ uid: 'other', count, now: inWindow, clock, storage }), null);
+    assert.equal(count.calls, 1);
+
+    // An unknown count (no Firestore) shows nothing and keeps nothing.
+    storage = area();
+    assert.equal(await cueYear({ uid: 'u', count: counter(null), now: inWindow, clock, storage }), null);
+    assert.equal(storage.data[AVAILABLE_KEY], undefined);
+
+    // Opened or banner hidden: gone for that year only.
+    const yes = { uid: 'u', year: 2026, ok: true, at: clock };
+    assert.equal(await cueYear({ uid: 'u', count, now: inWindow, clock, storage: area({ [AVAILABLE_KEY]: yes, [OPENED_KEY]: { uid: 'u', year: 2026 } }) }), null);
+    assert.equal(await cueYear({ uid: 'u', count, now: inWindow, clock, storage: area({ [AVAILABLE_KEY]: yes, [OPENED_KEY]: { uid: 'u', year: 2025 } }) }), 2026);
+    assert.equal(await cueYear({ uid: 'u', count, now: inWindow, clock, storage: area({ [AVAILABLE_KEY]: yes, [OPENED_KEY]: { uid: 'x', year: 2026 } }) }), 2026);
+    assert.equal(await cueYear({ uid: 'u', count, now: inWindow, clock, storage: area({ [AVAILABLE_KEY]: yes, [HIDDEN_KEY]: 2026 }) }), null);
+
+    // Two bars on one page asking at once: one count.
+    storage = area();
+    count = counter(MIN_YEAR_RATINGS);
+    const both = await Promise.all([1, 2].map(() => cueYear({ uid: 'u', count, now: inWindow, clock, storage })));
+    assert.deepEqual(both, [2026, 2026]);
+    assert.equal(count.calls, 1);
+
+    // What the profile records.
+    storage = area();
+    await recordAvailability('u', 2026, false, { clock, storage });
+    assert.equal(await cueYear({ uid: 'u', count: counter(9), now: inWindow, clock, storage }), null);
+    await recordAvailability('u', 2026, true, { clock, storage });
+    assert.equal(await cueYear({ uid: 'u', count: counter(0), now: inWindow, clock, storage }), 2026);
+    await recordOpened('u', 2026, { storage });
+    assert.deepEqual(storage.data[OPENED_KEY], { uid: 'u', year: 2026 });
+    assert.equal(await cueYear({ uid: 'u', count: counter(9), now: inWindow, clock, storage }), null);
+}
 
 console.log('yearReview tests passed');

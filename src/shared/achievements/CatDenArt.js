@@ -7,9 +7,16 @@
  * much the cat trusts the viewer (`--warm`). Like badges, it is content art.
  */
 
-/** The scene is 640x400; the head is drawn around this point. */
+/** The scene is 640x400 units; the head is drawn around HEAD. */
+export const SCENE = { width: 640, height: 400 };
 export const HEAD = { x: 320, y: 196 };
+/** Eyes and the fold of each ear, from the middle of the head; the left ones mirror these. */
 export const EYE = { x: 42, y: 2 };
+export const EAR_FOLD = { x: 62, y: -68 };
+/** The floor line the cat sits on and the box stands on. */
+export const FLOOR = 378;
+/** The box: its rim from `left` to `right` at `rim`, narrowing to `footLeft`–`footRight` on the floor. */
+export const BOX = { left: 186, right: 454, rim: 268, footLeft: 199, footRight: 441 };
 
 // Gradient ids must be unique per drawing on the page.
 let sequence = 0;
@@ -227,10 +234,10 @@ const boxBack = id => `<g class="cat-box" data-cat="box-back">
 const boxFront = id => `<g class="cat-box" data-cat="box-front">
     <g data-cat="flap-l"><path d="M186 268L204 258 150 224 116 238Z" fill="url(#${id}flap)"/><path d="M186 268L116 238 119 245 189 276Z" class="cat-board-edge"/><path d="M186 268L116 238" class="cat-board-hi" fill="none" stroke-width="1.4"/></g>
     <g data-cat="flap-r"><path d="M454 268L436 258 490 224 524 238Z" fill="url(#${id}flap)"/><path d="M454 268L524 238 521 245 451 276Z" class="cat-board-edge"/><path d="M454 268L524 238" class="cat-board-hi" fill="none" stroke-width="1.4"/></g>
-    <path d="M186 268H454L441 378H199Z" fill="url(#${id}board)"/>
+    <path d="M${BOX.left} ${BOX.rim}H${BOX.right}L${BOX.footRight} ${FLOOR}H${BOX.footLeft}Z" fill="url(#${id}board)"/>
     <path d="M186 268H454L450 302H190Z" fill="url(#${id}flap)"/>
     <path d="M190 302H450L449 309H191Z" class="cat-board-shade"/>
-    <path d="M186 268H454" class="cat-board-hi" fill="none" stroke-width="2.4"/>
+    <path d="M${BOX.left} ${BOX.rim}H${BOX.right}" class="cat-board-hi" fill="none" stroke-width="2.4"/>
     <path d="M199 378L197 362H443L441 378Z" class="cat-board-shade"/>
     <path d="M306 268H334V320L327 316 320 320 313 316 306 320Z" class="cat-tape"/><path d="M306 268H311V318L306 320Z" class="cat-tape-hi"/>
     <g transform="translate(230 326) rotate(-2)" class="cat-stamp"><path d="M0 13H44V38C44 40 43 41 41 41H3C1 41 0 40 0 38Z"/><path d="M-1 9L40-2 42 6 1 17Z"/><path d="M5 8L13 6 9.5 13.5 1.5 15.5ZM19 4L27 2 23.5 9.5 15.5 11.7ZM33 .2L40-1.7 37 5.8 29.5 7.9Z" class="cat-stamp__gap"/></g>

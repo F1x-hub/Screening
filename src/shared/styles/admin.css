@@ -3428,8 +3428,8 @@
 .live-planner__overview-track { position: relative; height: 28px; margin: 6px 0; border: 1px solid var(--ui-color-border-hover); border-radius: var(--radius-md); background: var(--ui-color-page); touch-action: none; cursor: var(--cursor-pointer, pointer); }
 .live-planner__overview-blocks { position: absolute; inset: 5px 0; overflow: hidden; border-radius: var(--radius-sm); pointer-events: none; }
 .live-planner__overview-blocks > span { position: absolute; height: 100%; min-width: 1px; border-radius: var(--radius-sm); background: var(--ui-color-content-muted); opacity: .6; }
-.live-planner__viewport { position: absolute; top: -5px; bottom: -5px; min-width: 4px; border: 1px solid var(--ui-color-content); border-radius: var(--radius-md); background: var(--ui-color-surface); box-shadow: inset 0 0 0 2px var(--ui-color-page); opacity: .85; cursor: grab; }
-.live-planner__viewport:active { cursor: grabbing; }
+.live-planner__viewport { position: absolute; top: -5px; bottom: -5px; min-width: 4px; border: 1px solid var(--ui-color-content); border-radius: var(--radius-md); background: var(--ui-color-surface); box-shadow: inset 0 0 0 2px var(--ui-color-page); opacity: .85; cursor: var(--cursor-grab, grab); }
+.live-planner__viewport:active { cursor: var(--cursor-grabbing, grabbing); }
 .live-planner__viewport:focus-visible { outline: 2px solid var(--ui-color-content); outline-offset: 3px; }
 .live-planner__viewport[aria-disabled="true"] { cursor: var(--cursor-default, default); opacity: .5; }
 .live-planner__ruler { position: relative; height: 65px; border-bottom: 1px solid var(--ui-color-border); }
@@ -3440,7 +3440,7 @@
 .live-planner__track { position: absolute; top: 96px; left: 0; right: 0; height: 118px; }
 .live-planner__gap { position: absolute; top: 0; height: 118px; padding: 4px; border: 1px dashed var(--ui-color-border); border-radius: var(--radius-lg); background: transparent; color: var(--ui-color-content-subtle); font-size: var(--font-size-3xs); overflow: hidden; }
 .live-planner__gap:hover { color: var(--ui-color-content); background: var(--ui-color-surface-muted); }
-.live-planner__block { position: absolute; top: 0; height: 118px; padding: 13px 6px; border: 1px solid var(--ui-color-border-hover); border-radius: var(--radius-lg); background: var(--ui-color-surface-muted); cursor: grab; touch-action: none; user-select: none; container-type: inline-size; z-index: 1; overflow: hidden; }
+.live-planner__block { position: absolute; top: 0; height: 118px; padding: 13px 6px; border: 1px solid var(--ui-color-border-hover); border-radius: var(--radius-lg); background: var(--ui-color-surface-muted); cursor: var(--cursor-grab, grab); touch-action: none; user-select: none; container-type: inline-size; z-index: 1; overflow: hidden; }
 .live-planner__block.is-selected { border: 2px solid var(--ui-color-content); z-index: 3; }
 .live-planner__block.is-overlap { border-style: dashed; border-color: var(--ui-color-status-danger); }
 .live-planner__block:focus-visible { outline: 2px solid var(--ui-color-content); outline-offset: 3px; }
@@ -5026,6 +5026,22 @@ body.admin-page-body {
 .source-health-row--bad td:first-child {
     color: var(--danger, #ef4444);
     font-weight: 600;
+}
+
+/* «Доли достижений» (pane-usage): the server rebuild of the «Есть у N%» counters */
+.achievement-stats-card {
+    margin-top: 16px;
+}
+
+.achievement-stats-card p {
+    margin: 0;
+    line-height: 1.5;
+}
+
+.achievement-stats-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
 }
 
 /* «Оценки каталога»: one row per rating */

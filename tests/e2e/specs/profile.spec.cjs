@@ -398,6 +398,25 @@ async function pet(page, passes, { stepMs = 22, reach = 0.15, samples = 14 } = {
     }
 }
 
+/**
+ * A hurried hand: three quick passes over the head, sent inside the page a few
+ * milliseconds apart. Through page.mouse every move is a round trip to the browser, and
+ * on a busy machine those take long enough to read as a slow hand.
+ */
+async function hurry(page) {
+    await page.locator('.cat-den__stage').evaluate(stage => {
+        const box = stage.getBoundingClientRect();
+        const y = box.top + box.height * 0.36;
+        for (let pass = 0; pass < 3; pass++) {
+            for (let index = 0; index <= 6; index++) {
+                const share = (pass % 2 ? 0.17 - index * 0.34 / 6 : -0.17 + index * 0.34 / 6);
+                stage.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse', clientX: box.left + box.width * (0.5 + share), clientY: y }));
+                for (const until = performance.now() + 3; performance.now() < until;);
+            }
+        }
+    });
+}
+
 for (const theme of ['dark', 'light']) {
     test(`the cat trail: call, box, petting and the frame (${theme})`, async ({ page, extension }, testInfo) => {
         const { uid } = extension.user;
@@ -497,7 +516,8 @@ for (const theme of ['dark', 'light']) {
             await page.waitForTimeout(900);
             await shot('sniff');
             await expect(title).toHaveText('Залез в вашу коробку');
-            await expect(stage).toHaveAttribute('role', 'button');
+            // The scene is a button from the start (a press skips the story); it pets once the story is over.
+            await expect(stage).toHaveAttribute('aria-label', 'Погладить кота');
             await page.waitForTimeout(700);
             await shot('step-2');
         });
@@ -505,7 +525,7 @@ for (const theme of ['dark', 'light']) {
         await test.step('hurrying startles it, a slow hand does not', async () => {
             await pet(page, 2);
             await expect(stage).toHaveAttribute('data-strokes', '2');
-            await pet(page, 3, { stepMs: 0, reach: 0.19, samples: 6 });
+            await hurry(page);
             await expect(stage).toHaveClass(/is-startled/);
             await shot('startled');
             await expect(stage).not.toHaveClass(/is-startled/);
@@ -577,8 +597,8 @@ test('the cat can be petted with the keyboard, in a narrow window and without mo
     await open(page, extension, 'dark', '?tab=achievements');
     await page.locator('[data-id="cat_trail"]').click();
     const stage = page.locator('.cat-den__stage');
-    await expect(stage).toHaveAttribute('role', 'button');
-    await stage.focus();
+    await expect(stage).toHaveAttribute('aria-label', 'Погладить кота');
+    await expect(stage).toBeFocused();
     for (let index = 0; index < 8; index++) {
         await page.keyboard.press('Enter');
         await page.waitForTimeout(320);
@@ -594,6 +614,31 @@ test('the cat can be petted with the keyboard, in a narrow window and without mo
     await page.screenshot({ path: testInfo.outputPath('cat-narrow-done.png') });
 });
 
+test('a press pets the cat as Enter does, and presses in a hurry startle it', async ({ page, extension }) => {
+    await emulator.putDocument(`users/${extension.user.uid}`, {
+        displayName: extension.user.displayName, email: extension.user.email, approvalStatus: 'approved', isAdmin: false,
+        achievements: { cat_trail: { tier: 0, steps: 2 } }
+    });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await open(page, extension, 'dark', '?tab=achievements');
+    await page.locator('[data-id="cat_trail"]').click();
+    const stage = page.locator('.cat-den__stage');
+    await expect(stage).toHaveAttribute('aria-label', 'Погладить кота');
+    // How to pet it is the button's description, for a screen reader too.
+    await expect(page.locator(`#${await stage.getAttribute('aria-describedby')}`)).toHaveText(/не чаще раза в четверть секунды/);
+    const box = await stage.boundingBox();
+    const head = [box.x + box.width / 2, box.y + box.height * 0.4];
+    for (let index = 0; index < 3; index++) {
+        await page.mouse.click(...head);
+        await page.waitForTimeout(320);
+    }
+    await expect(stage).toHaveAttribute('data-strokes', '3');
+    await page.mouse.click(...head);
+    await page.mouse.click(...head);
+    await expect(stage).toHaveClass(/is-startled/);
+    await expect(stage).toHaveAttribute('data-strokes', '3');
+});
+
 test('a press plays the cat\'s story to its end at once', async ({ page, extension }) => {
     await emulator.putDocument(`users/${extension.user.uid}`, {
         displayName: extension.user.displayName, email: extension.user.email, approvalStatus: 'approved', isAdmin: false,
@@ -604,7 +649,7 @@ test('a press plays the cat\'s story to its end at once', async ({ page, extensi
     const stage = page.locator('.cat-den__stage');
     await expect(stage).toHaveAttribute('data-step', '0');
     await stage.click();
-    await baseExpect(stage).toHaveAttribute('role', 'button', { timeout: 4500 });
+    await baseExpect(stage).toHaveAttribute('aria-label', 'Погладить кота', { timeout: 4500 });
     await expect(page.locator('.cat-den__title')).toHaveText('Залез в вашу коробку');
     await expect.poll(() => page.locator('[data-cat="head"]').getAttribute('transform')).toMatch(/^translate\(32[0-9.]* (19|20)/);
     await expect(page.locator('[data-cat="paw-r"]')).toHaveAttribute('display', 'inline');
