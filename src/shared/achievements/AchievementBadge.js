@@ -200,7 +200,13 @@ const GLYPHS = {
     moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
     cat: '<path d="M4 3l4 4h8l4-4v10a8 8 0 0 1-16 0Z"/><path d="M9 12h.01"/><path d="M15 12h.01"/><path d="M11 16l1 1 1-1"/>',
     pumpkin: '<ellipse cx="12" cy="14.5" rx="9" ry="7"/><path d="M12 7.5c-2.5 2-2.5 12 0 14"/><path d="M12 7.5c2.5 2 2.5 12 0 14"/><path d="M12 7.5V4c1-1 2.5-1 3 0"/>',
-    tree: '<path d="M12 2 7 8h3l-4 6h3l-4 6h14l-4-6h3l-4-6h3z"/><path d="M12 20v2"/>'
+    tree: '<path d="M12 2 7 8h3l-4 6h3l-4 6h14l-4-6h3l-4-6h3z"/><path d="M12 20v2"/>',
+    podium: '<path d="M2 21h20"/><path d="M9 21V10h6v11"/><path d="M3 21v-6h6"/><path d="M15 21v-4h6v4"/><path d="m12 3 .9 1.8 2 .3-1.45 1.4.35 2L12 7.55 10.2 8.5l.35-2L9.1 5.1l2-.3z"/>',
+    gamepad: '<path d="M6 11h4"/><path d="M8 9v4"/><path d="M15 12h.01"/><path d="M18 10h.01"/><path d="M17.32 5H6.68a4 4 0 0 0-3.98 3.59C2.6 9.42 2 14.46 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.41-1.41A2 2 0 0 1 9.83 16h4.34a2 2 0 0 1 1.41.59L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.55-.6-6.58-.69-7.26A4 4 0 0 0 17.32 5z"/>',
+    crown: '<path d="M11.56 3.27a.5.5 0 0 1 .88 0l2.95 5.6a1 1 0 0 0 1.52.3l4.27-3.67a.5.5 0 0 1 .8.52l-2.83 10.25a1 1 0 0 1-.96.73H5.81a1 1 0 0 1-.96-.73L2.02 6.02a.5.5 0 0 1 .8-.52l4.27 3.67a1 1 0 0 0 1.52-.3z"/><path d="M5 21h14"/>',
+    dice: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M16 8h.01"/><path d="M8 8h.01"/><path d="M8 16h.01"/><path d="M16 16h.01"/><path d="M12 12h.01"/>',
+    joystick: '<path d="M21 17a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2Z"/><path d="M6 15v-2"/><path d="M12 15V9"/><circle cx="12" cy="6" r="3"/>',
+    ticket: '<path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/>'
 };
 
 function glyph(icon, level, p, cy) {

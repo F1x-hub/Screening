@@ -1,5 +1,6 @@
 import { escapeHtml } from '../../shared/games/gamesI18n.js';
 import { TIME_CONTROLS, chessPageUrl, clockState, colorOf, turnDeadline } from '../../shared/services/ChessService.js';
+import { recordGameResult } from '../../shared/games/gameResults.js';
 import { ChessGameView, ICONS, avatarHtml, tc } from './ChessGameView.js';
 
 const TICK_MS = 200;
@@ -118,7 +119,12 @@ export class ChessOnlineView extends ChessGameView {
         if (doc.status === 'finished' && !this.announcedEnd) {
             this.announcedEnd = true;
             this.resultDismissed = false;
-            if (previous) this.playResultSound();
+            if (previous) {
+                this.playResultSound();
+                // Only an end seen live counts: a finished game opened later was counted when it ended.
+                const color = this.playerColor;
+                if (color) recordGameResult('chess', { won: doc.result !== '1/2-1/2' && (doc.result === '1-0') === (color === 'w') });
+            }
         }
         this.updateAttention();
         this.refresh();

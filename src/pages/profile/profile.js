@@ -660,7 +660,8 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
                     profile: this.userProfile,
                     db: firebaseManager.db,
                     profileService: this.profileService,
-                    userService: this.userService
+                    userService: this.userService,
+                    onAchievements: () => this.renderAchievements()
                 }),
                 this.viewingOtherUser ? Promise.resolve() : this.syncAchievements(targetUserId, loadId)
             ]);

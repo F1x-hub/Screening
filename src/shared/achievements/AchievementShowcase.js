@@ -4,7 +4,8 @@
  * document; the owner's profile refreshes that snapshot in the background at
  * most once per SYNC_INTERVAL_MS.
  */
-import { ACHIEVEMENTS_BY_ID, pointsFor } from './AchievementCatalog.js';
+import { ACHIEVEMENTS_BY_ID, pointsFor, textKey, yearLabel } from './AchievementCatalog.js';
+import { migrateLegacy } from './AchievementEngine.js';
 import { renderBadge } from './AchievementBadge.js';
 import { setMarkup } from '../utils/setMarkup.js';
 
@@ -14,7 +15,7 @@ const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export function topAchievements(stored = {}, limit = SHOWCASE_SIZE) {
-    return Object.entries(stored)
+    return Object.entries(migrateLegacy(stored).stored)
         .map(([id, entry]) => ({ def: ACHIEVEMENTS_BY_ID[id], tier: Number(entry?.tier) || 0 }))
         .filter(item => item.def && item.tier > 0)
         .sort((a, b) => b.tier - a.tier || pointsFor(b.def, b.tier) - pointsFor(a.def, a.tier)
@@ -39,7 +40,7 @@ export function renderShowcase(container, stored, { isOwn, uid, i18n }) {
             <a class="dashboard-section-link profile-achievements__link" href="${href}">${escape(t('view_all'))}</a>
         </div>
         ${items.length ? `<div class="profile-achievements__list">${items.map(({ def, tier }) => {
-            const name = i18n.get(`achievements.items.${def.id}.name`);
+            const name = t(`items.${textKey(def)}.name`, { year: yearLabel(def) });
             const label = def.oneOff ? name : `${name} · ${ROMAN[tier - 1]}`;
             return `<a class="profile-achievements__item" href="${href}" title="${escape(label)}">${renderBadge(def, tier, { title: label })}<span>${escape(label)}</span></a>`;
         }).join('')}</div>` : `<p class="taste-empty">${escape(t(isOwn ? 'showcase_empty_own' : 'showcase_empty_other'))}</p>`}`;

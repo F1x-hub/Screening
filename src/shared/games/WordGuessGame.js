@@ -26,6 +26,11 @@ export class WordGuessGame {
             now: this.now || (() => new Date()),
             storage: this.storage,
             onStateChange: (state) => {
+                // A word found or given up in this visit ends the day's game; a restored one does not.
+                if (this.lastStatus === 'ready' && (state.status === 'won' || state.status === 'revealed')) {
+                    this.callbacks.onResult?.({ won: state.status === 'won' });
+                }
+                this.lastStatus = state.status;
                 this.renderer.render(state);
                 // The game panel shows attempts and best rank; the sidebar shows hints.
                 this.callbacks.onStatsUpdate?.({

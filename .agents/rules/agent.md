@@ -1513,7 +1513,14 @@ checklist; `npm run test:visual-design` enforces much of it.
   script and the worker's) on a canvas given away with `transferControlToOffscreen`: such a
   canvas takes no 2D context on the page again, so `NyAurora.create` puts a copy in its place
   when the same element comes back. Seasonal achievements count only ratings inside their window and stay out of
-  `maxPoints()`; `tests/seasonalTheme.test.cjs` keeps their dates in step. «Путешественник»
+  `maxPoints()`; `tests/seasonalTheme.test.cjs` keeps the dates of those named after a theme season in step.
+  `YEARLY_SERIES` (year review, Halloween, New Year) are one catalog entry per year, `<series>_<year>`,
+  from the series' `first` year to next year; their metrics are maps by season year, texts live under
+  the series with `{year}` (`textKey`, `yearLabel`), and the page lists the years earned plus the one
+  that runs or opens next. An entry under a series' old single id is moved by `migrateLegacy`
+  (`mergeUnlocks` and `earnOneOff` delete the old field), and every reader of a stored map goes through
+  it. «Итоги года <year>» is written only by `YearReviewView.earnAchievement` while `windowYear` is that
+  year. The rules allow 128 achievement entries, room for three a year. «Путешественник»
   counts `countryKey` (an ISO code, or the folded name of a historical or unknown country), so
   one country spelled two ways counts once; earned tiers never go down (`mergeUnlocks`).
 - Avatar frames: `rankFrameLevel` is 1-7 for a reached rank, `CAT_FRAME` (-1) for the cat's frame,
@@ -1566,6 +1573,12 @@ checklist; `npm run test:visual-design` enforces much of it.
   each angle and centres it with a view offset, so a camera move must keep the offset in place.
   `renderSupport.js` holds what the scenes share (WebGL check, rounded square, seeded random):
   import from it rather than copying into a renderer.
+- Game results for the achievements: a finished game is reported once through
+  `src/shared/games/gameResults.js` (`recordGameResult`), one `FieldValue.increment` write to
+  `users/{uid}.gameStats.played|won.<game>` plus `feats.<game>`; keys are `GAME_IDS`, and the rules
+  allow only those three maps of at most 16 games. `GamesModal` reports the games it hosts; chess,
+  Battleship and Salvo report from their pages, online ones only for an end seen live (a game opened
+  already finished reports nothing), so a result never counts twice.
 - `GamesModal` owns the menu, lifecycle, stats, overlays and keyboard routing. Each game is a
   module under `src/shared/games/`, created only when selected, with strings from `gamesI18n.js`.
   Bundled data (WordGuess, the quiz pool) lives under `src/shared/data/` and is never copied into

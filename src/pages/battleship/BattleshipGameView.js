@@ -2,6 +2,7 @@ import { t, plural, escapeHtml } from '../../shared/games/gamesI18n.js';
 import { BattleshipBoard } from '../../shared/games/battleship/BattleshipBoard.js';
 import { BattleshipPlacement } from '../../shared/games/battleship/BattleshipPlacement.js';
 import { PLACING_IDLE_MS, TURN_IDLE_MS, battleshipPageUrl } from '../../shared/services/BattleshipService.js';
+import { recordGameResult } from '../../shared/games/gameResults.js';
 
 const tb = (key, params) => t(`battleship.${key}`, params);
 const DRAG_THRESHOLD_PX = 5;
@@ -203,11 +204,13 @@ export class BattleshipGameView {
         this.lastTurnUid = game.status === 'playing' ? game.turnUid || null : null;
     }
 
+    /** The end of a game seen live: its sound and its result for the game achievements, once. */
     playEndSound(game) {
         if (this.endSoundPlayed) return;
         this.endSoundPlayed = true;
         if (game.winnerUid === this.uid) this.sounds.victory();
         else this.sounds.defeat();
+        recordGameResult('battleship', { won: game.winnerUid === this.uid });
     }
 
     // --- Rendering ---------------------------------------------------------------

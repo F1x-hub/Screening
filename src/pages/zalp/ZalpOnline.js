@@ -95,6 +95,8 @@ export class ZalpOnline {
         const g = Z.Game.restore(this.opts(doc), doc.craters || [], doc.snapshot);
         if (old) { g.cam = old.cam; g.fx = old.fx; old.onTurnDone = null; } else g.fitCamera();
         g.onTurnDone = () => this.onTurnDone();
+        // A game first opened after its end was counted when it ended (zalp.js showResult).
+        g.sawPlay = Boolean(old?.sawPlay) || doc.status !== 'finished';
         if (doc.snapshot) this.applied[doc.snapshot.n] = true;
         // whatever was being sent belongs to the game being replaced
         this.stopSending();

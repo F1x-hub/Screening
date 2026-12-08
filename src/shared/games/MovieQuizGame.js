@@ -831,6 +831,8 @@ export class MovieQuizGame {
     }
 
     showResult() {
+        // A quiz without a mistake is a win (gameResults.js).
+        this.callbacks.onResult?.({ won: this.correctCount === MovieQuizGame.ROUNDS });
         const result = document.createElement('div');
         result.className = 'quiz-result';
         const label = document.createElement('span');

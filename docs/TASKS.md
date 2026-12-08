@@ -1,17 +1,10 @@
 # Remaining work
 
 What is still open after the first-load fixes and the removal of the old list pages.
-Last reviewed on 2026-11-26. Delete an entry once it is done; the README changelog
-records what was finished.
+Last reviewed on 2026-12-08. Delete an entry once it is done; the README changelog
+records what was finished. Sections go from the most urgent to the least.
 
 ## Do first
-
-- **`tests/movieDetailsPlayerAuditRegression.test.js` fails, and `npm test` stops on it.**
-  Since the ambient-light commit (2c35f58) the cleaner's command listener begins with
-  `if (isExtensionPageContext() || !isTrustedHostMessage(event)) return;`, and the test
-  (line 267, "every cleaner command listener must verify the host first") expects the host
-  check alone. Decide whether the extension-page shortcut is safe there and update the test,
-  or put the host check first. Found on 2026-11-27; the rest of that file passes.
 
 - **Find out why `tests/hdrezkaProviderBrowser.cjs` still fails now and then.** `pretest`
   starts with it, so one failure stops the whole of `npm test`. Of the three failures seen
@@ -53,11 +46,11 @@ records what was finished.
 - **Settings sections grow after the first paint, and a name only Firestore knows moves
   the navigation bar once.** Both are described under "Known open defects" in
   [`tests/e2e/README.md`](../tests/e2e/README.md).
-- **The film page is wider than a 390px window.** Its tab row («О фильме», «Актёры»,
-  «Награды»…) is 477px wide and does not wrap or scroll, so the whole column, and the
-  content of every tab with it, is pushed 46px to the left and cut at both sides. Seen in
-  the owner's Chrome with an emulated 390px viewport; the narrowest width where it starts
-  was not measured.
+- **Probably fixed, check at 390px: the film page was wider than a narrow window.** Its tab
+  row («О фильме», «Актёры», «Награды»…) was 477px wide and pushed the whole column 46px to
+  the left. Since the lower-sections redesign (c95cf5e) `.tab-buttons` scrolls sideways
+  (`overflow-x: auto`), which should stop that; nobody has looked at 390px since. Delete
+  this entry after that look, or record the new width.
 - **A prolific Kinopoisk person's later films get their year over several visits.**
   `/v1.4/person/{id}` lists the films without year or type. The person's own Kinopoisk
   page fills them in for its first 50 films at once; the rest come from the film pages
@@ -125,10 +118,45 @@ records what was finished.
   can sit under the header when the page is scrolled to the end; scrolling up reveals
   it. This comes from the geometry, and no test covers it.
 
+## Achievements
+
+Asked for by the owner. The catalog is `src/shared/achievements/AchievementCatalog.js`;
+`AchievementEngine.js` computes every metric from data `AchievementService.js` already
+reads (ratings, shared movie documents, reactions, marathon items, lists, game results).
+A reached tier is stored in the user's document and merged, so changing thresholds never
+takes a tier away. Names and conditions live under `achievements.items.<id>` in
+`src/shared/i18n/locales.js` (a yearly series under its series name, with `{year}`);
+`tests/achievementEngine.test.mjs` covers the engine. «Десятка» at 50, the marathon win,
+the mini-game achievements and the yearly «Итоги года», «Хэллоуин» and «Кино под ёлкой»
+are done.
+
+1. **Ideas for the features added since November.** Proposed on 2026-12-08 for the owner
+   to pick from. Those marked *new counter* need the action recorded in Firestore, because
+   the engine sees nothing else; the rest can be computed from what it already reads.
+   - «Не вставая с дивана»: rate N films from the player's credits prompt. *New counter*,
+     or a `source` field on the rating.
+   - «Без заставки»: skip N openings, recaps or credits with the player's skip button.
+     *New counter.*
+   - «В компании»: finish N films in a watch room («Вместе») with someone else there.
+     *New counter.*
+   - «В эфире»: watch N Live shows, or a hidden one-off for being there when a premiere
+     starts. *New counter.*
+   - «Сезон за выходные»: rate every episode of a season within three days. From episode
+     ratings, if they carry the episode count of the season.
+   - «Перфекционист»: rate every episode of a series. Same data as the one above.
+   - «В день премьеры»: rate an episode on its release day (the calendar's air date).
+     Needs the air date next to the rating.
+   - «Кассовый хит»: rate a film while it is in the «Прокат» weekend top 10. Needs the
+     chart at the moment of rating.
+   - «Запасливый»: download N films for later through Downloads. *New counter*: downloads
+     live in MediaPlayer Suite, not in Firestore.
+   - «Колесо фортуны»: spin the Random wheel N times. *New counter.*
+   - «Читатель»: read N full articles on the News page. *New counter.*
+
 ## Planned features
 
 In the owner's order (2026-11-26). Each needs a mock-up and the owner's go-ahead before
-it is built.
+it is built. Achievements are in their own section above.
 
 1. **Picking a film by swiping, for the company.** Everyone in a room sees the same posters
    and swipes yes or no; a film everyone liked shows as a match. Candidates can come from
@@ -147,13 +175,6 @@ it is built.
      («Godzilla Minus Zero», «Ramayana»): they show without poster or link rather than risk
      a wrong one.
    The navigation the owner chose (2026-11-28) is «Микс» in `docs/mockups/navbar.html`.
-4. **Achievements for the games.** Asked for on 2026-11-30. Games on the games page
-   (`src/pages/games/`: Tetris, Snake, 2048, Salvo, Battleship, chess, the movie quiz,
-   word guess and the rest) earn achievements like the film ones: games won, a level or
-   score reached, a series of wins, every game tried. Today the catalog
-   (`src/shared/achievements/AchievementCatalog.js`) counts only ratings and watching.
-   Still to decide: which results each game reports and where they are stored, whether
-   games get their own category on the achievements page, and the tiers.
 
 ## Film page speed
 
@@ -167,12 +188,10 @@ have been measured only in the rig so far.
   `tmdbProxy` takes no token and `movies` is publicly readable, so loading could start
   sooner, but the rule that no provider work starts before auth is deliberate and a test
   enforces it. A guest would spend a TMDB request. This needs a decision.
-- **Separate scripts.** Done for `dist/` on 2026-12-04: `scripts/bundle-pages.js` now
-  bundles the film page too (160 script requests become 34) and splits a bundle wherever
-  an earlier file mentions a name a later file declares, which is what broke
-  `typeof EpisodeHistoryService` at `PlaybackController.js:40`. In the rig the page is
-  ready in 301 ms instead of 446 ms. The unpacked extension in the repository root still
-  loads every file separately.
+- **Separate scripts in the unpacked extension.** `dist/` bundles the film page since
+  2026-12-04 (ready in 301 ms instead of 446 ms in the rig), but the extension loaded
+  from the repository root, the copy the owner's Chrome runs, still loads every file
+  separately, so measurements there show the old timing.
 - **Loading on hover.** Now possible, since it can use the same cache, but it spends a
   `tmdbProxy` request per hover. Worth deciding after a real-browser measurement.
 
@@ -234,12 +253,8 @@ The rig runs Chromium against Firebase emulators, so these have not been seen wo
 
 Each of these needs a decision first.
 
-- **Collection** could redirect like the other old pages. Bookmarks has collections
-  built in, and the only direct link found is the redirect from old Ratings addresses.
-- **Search's `?sourceUrl=` view and `movieModal`.** No link to that view was found in
-  `src`, `content-scripts` or the manifest.
-- **`search.css`** is still loaded by Collection and Ratings for rating-modal
-  compatibility. See the search compatibility boundary in
+- **`search.css`** is still loaded by Ratings (and Search itself) for rating-modal
+  compatibility; Collection no longer loads it. See the search compatibility boundary in
   [`.agents/rules/agent.md`](../.agents/rules/agent.md).
 - **The old `watchlist` collection.** Films saved by the removed buttons on external
   sites stay there and do not appear in Bookmarks; nobody has counted them. Moving or

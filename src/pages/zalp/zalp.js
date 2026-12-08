@@ -1,6 +1,7 @@
 import { i18n } from '../../shared/i18n/I18n.js';
 import { t, plural } from '../../shared/games/gamesI18n.js';
 import { ZalpService, normalizeZalpCode } from '../../shared/services/ZalpService.js';
+import { recordGameResult } from '../../shared/games/gameResults.js';
 import { Z } from '../../shared/games/zalp/ZalpCore.js';
 import '../../shared/games/zalp/ZalpArt.js';
 import '../../shared/games/zalp/ZalpRenderer.js';
@@ -617,6 +618,11 @@ const UI = {
         else if (mine) title = t(team === mine ? 'zalp.result.you_won' : 'zalp.result.lose');
         else title = g.ffa ? t('zalp.toast.win_one', { name: team.name }) : t('zalp.result.winner', { team: team.name });
         $('zlResultTitle').textContent = title;
+        // One result per game, for the player's own team; an online game only if it was seen being played.
+        if (mine && !g.demo && !g.resultReported && (!g.online || g.sawPlay)) {
+            g.resultReported = true;
+            recordGameResult('zalp', { won: team === mine });
+        }
         const damage = g.teams.map((tm) => tm.name + ' — ' + tm.dealt).join(', ');
         const alive = team ? team.units.filter((u) => !u.dead).map((u) => `${u.name} (${u.hp})`).join(', ') : '—';
         let stats = t('zalp.result.stats', { rounds: g.round, damage, alive });

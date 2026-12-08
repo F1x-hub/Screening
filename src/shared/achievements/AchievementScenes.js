@@ -1664,7 +1664,347 @@ function catTrail(level, u) {
     return s + '</g>';
 }
 
+/* ── Game pieces shared by the game scenes and the marathon champion ───── */
+
+/** A rounded block with a lit top edge and a shaded foot: the brick of the game scenes. */
+function block(x, y, w, h, c, r = 1.6) {
+    return `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="${r}" fill="${c}"/>`
+        + `<rect x="${f(x + w * 0.14)}" y="${f(y + h * 0.12)}" width="${f(w * 0.72)}" height="${f(Math.max(0.8, h * 0.14))}" rx=".6" fill="#fff" opacity=".32"/>`
+        + `<rect x="${f(x + w * 0.06)}" y="${f(y + h * 0.8)}" width="${f(w * 0.88)}" height="${f(h * 0.12)}" rx=".6" fill="#000" opacity=".2"/>`;
+}
+
+const TETROMINO = {
+    T: [[0, 0], [1, 0], [2, 0], [1, 1]], L: [[0, 0], [0, 1], [0, 2], [1, 2]], S: [[1, 0], [2, 0], [0, 1], [1, 1]],
+    I: [[0, 0], [1, 0], [2, 0], [3, 0]], O: [[0, 0], [1, 0], [0, 1], [1, 1]], J: [[1, 0], [1, 1], [1, 2], [0, 2]]
+};
+
+function tetromino(x, y, cell, shape, c) {
+    return TETROMINO[shape].map(([col, row]) => block(x + col * cell, y + row * cell, cell - 0.6, cell - 0.6, c, 1)).join('');
+}
+
+const PIPS = {
+    1: [[0.5, 0.5]], 2: [[0.28, 0.28], [0.72, 0.72]], 3: [[0.28, 0.28], [0.5, 0.5], [0.72, 0.72]],
+    4: [[0.28, 0.28], [0.72, 0.28], [0.28, 0.72], [0.72, 0.72]],
+    5: [[0.28, 0.28], [0.72, 0.28], [0.5, 0.5], [0.28, 0.72], [0.72, 0.72]],
+    6: [[0.28, 0.26], [0.72, 0.26], [0.28, 0.5], [0.72, 0.5], [0.28, 0.74], [0.72, 0.74]]
+};
+
+function die(x, y, size, pips, angle = 0, face = '#F6EEDC', dot = '#2A2A30') {
+    let s = `<g transform="rotate(${angle} ${f(x + size / 2)} ${f(y + size / 2)})"><rect x="${f(x)}" y="${f(y + size * 0.08)}" width="${f(size)}" height="${f(size)}" rx="${f(size * 0.2)}" fill="#000" opacity=".25"/>`;
+    s += `<rect x="${f(x)}" y="${f(y)}" width="${f(size)}" height="${f(size)}" rx="${f(size * 0.2)}" fill="${face}"/>`;
+    s += `<rect x="${f(x + size * 0.12)}" y="${f(y + size * 0.08)}" width="${f(size * 0.76)}" height="${f(size * 0.12)}" rx="${f(size * 0.06)}" fill="#fff" opacity=".5"/>`;
+    return s + PIPS[pips].map(([px, py]) => `<circle cx="${f(x + px * size)}" cy="${f(y + py * size)}" r="${f(size * 0.085)}" fill="${dot}"/>`).join('') + '</g>';
+}
+
+/** An isometric Rubik's cube: the top vertex at (cx, cy - edge), the front vertex at (cx, cy). */
+function rubik(cx, cy, edge, faces = ['#F6EEDC', '#E5484D', '#3A78D8']) {
+    const ex = [0.866 * edge, 0.5 * edge], ey = [-0.866 * edge, 0.5 * edge], down = [0, edge];
+    const top = [cx, cy - edge], left = [cx - 0.866 * edge, cy - 0.5 * edge], front = [cx, cy];
+    const sides = [[top, ex, ey], [left, ex, down], [front, [0.866 * edge, -0.5 * edge], down]];
+    let s = `<path d="M${f(top[0])} ${f(top[1] - 1)} L${f(cx + 0.866 * edge + 1)} ${f(cy - 0.5 * edge)} V${f(cy + 0.5 * edge + 1)} L${f(cx)} ${f(cy + edge + 1.5)} L${f(cx - 0.866 * edge - 1)} ${f(cy + 0.5 * edge + 1)} V${f(cy - 0.5 * edge)}Z" fill="#14141A"/>`;
+    sides.forEach(([o, u, v], side) => {
+        const colors = Array.isArray(faces[side]) ? faces[side] : Array(9).fill(faces[side]);
+        for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+            const at = (a, b) => `${f(o[0] + u[0] * a + v[0] * b)},${f(o[1] + u[1] * a + v[1] * b)}`;
+            const a0 = (i + 0.1) / 3, a1 = (i + 0.9) / 3, b0 = (j + 0.1) / 3, b1 = (j + 0.9) / 3;
+            s += `<polygon points="${at(a0, b0)} ${at(a1, b0)} ${at(a1, b1)} ${at(a0, b1)}" fill="${colors[j * 3 + i]}"${side ? ` opacity="${side === 1 ? 0.92 : 0.8}"` : ''}/>`;
+        }
+    });
+    return s;
+}
+
+function gamepad(cx, cy, k, body = '#3A3A52') {
+    let s = `<g transform="translate(${cx} ${cy}) scale(${k})">`;
+    s += '<path d="M-15 -7 H15 Q22 -7 24 2 L26 9 Q27 15 22 15 Q18.5 15 16 11 L13.5 7.5 H-13.5 L-16 11 Q-18.5 15 -22 15 Q-27 15 -26 9 L-24 2 Q-22 -7 -15 -7Z" fill="#000" opacity=".3" transform="translate(0 1.6)"/>';
+    s += `<path d="M-15 -7 H15 Q22 -7 24 2 L26 9 Q27 15 22 15 Q18.5 15 16 11 L13.5 7.5 H-13.5 L-16 11 Q-18.5 15 -22 15 Q-27 15 -26 9 L-24 2 Q-22 -7 -15 -7Z" fill="${body}"/>`;
+    s += '<path d="M-14 -5.4 H14" stroke="#fff" stroke-width="1" opacity=".25" stroke-linecap="round"/>';
+    s += '<g fill="#14141A"><rect x="-17.6" y="-1.6" width="9.6" height="3.4" rx=".8"/><rect x="-14.5" y="-4.7" width="3.4" height="9.6" rx=".8"/></g>';
+    s += '<circle cx="13" cy="-2.6" r="2" fill="#F2C14E"/><circle cx="17.4" cy=".4" r="2" fill="#E5484D"/><circle cx="8.8" cy=".4" r="2" fill="#4AA3D9"/><circle cx="13" cy="3.4" r="2" fill="#5BAA5E"/>';
+    return s + '<rect x="-4.5" y="-1" width="3.4" height="1.4" rx=".7" fill="#8E8E96"/><rect x="1.1" y="-1" width="3.4" height="1.4" rx=".7" fill="#8E8E96"/></g>';
+}
+
+function crown(cx, cy, k, fill, rim = '#8A5A0A') {
+    let s = `<g transform="translate(${cx} ${cy}) scale(${k})">`;
+    s += `<path d="M-14 6 L-17 -9 L-7 -1 L0 -14 L7 -1 L17 -9 L14 6Z" fill="${fill}" stroke="${rim}" stroke-width=".7" stroke-linejoin="round"/>`;
+    s += `<rect x="-14.5" y="5" width="29" height="5.4" rx="1.2" fill="${fill}" stroke="${rim}" stroke-width=".7"/>`;
+    s += '<path d="M-12 7.7 H12" stroke="#fff" stroke-width=".8" opacity=".35" stroke-linecap="round"/>';
+    s += '<circle cx="-17" cy="-9" r="1.8" fill="#FFF6D0"/><circle cx="0" cy="-14" r="2" fill="#FFF6D0"/><circle cx="17" cy="-9" r="1.8" fill="#FFF6D0"/>';
+    return s + '<circle cx="-7" cy="7.7" r="1.4" fill="#4AA3D9"/><circle cx="0" cy="7.7" r="1.8" fill="#E5484D"/><circle cx="7" cy="7.7" r="1.4" fill="#5BAA5E"/></g>';
+}
+
+/** Chess pieces standing on `base`. */
+function chessPiece(kind, x, base, k, fill, rim) {
+    const shapes = {
+        pawn: 'M-6 0 H6 L5 -2.6 H3 L2.4 -9 Q4.6 -10.4 3.8 -13 A4.2 4.2 0 1 0 -3.8 -13 Q-4.6 -10.4 -2.4 -9 L-3 -2.6 H-5Z',
+        knight: 'M-7 0 H7 L6 -3 H4.6 Q5.6 -11 3 -16 Q1 -20 -3 -20.6 L-3.6 -22.6 L-5.2 -20 Q-8.4 -18 -8.6 -13.6 L-9.6 -10.6 Q-9.4 -8.8 -7.4 -9.4 L-4.4 -11.4 Q-3 -10.6 -2.4 -8.6 Q-5.4 -6 -5.2 -3 H-6Z',
+        king: 'M-7.6 0 H7.6 L6.4 -3 H4.4 L3.2 -14 Q6 -15.6 5 -18.4 H1.4 V-20.8 H3.6 V-23.2 H1.4 V-25.6 H-1.4 V-23.2 H-3.6 V-20.8 H-1.4 V-18.4 H-5 Q-6 -15.6 -3.2 -14 L-4.4 -3 H-6.4Z'
+    };
+    return `<g transform="translate(${x} ${base}) scale(${k})"><path d="${shapes[kind]}" fill="${fill}" stroke="${rim}" stroke-width=".7" stroke-linejoin="round"/>`
+        + `<path d="${kind === 'king' ? 'M-1.6 -15.6 Q-2.4 -8 -2.8 -3.4' : kind === 'pawn' ? 'M-1.4 -8.6 L-2 -3' : 'M-0.6 -16 Q2 -12 2.4 -4'}" stroke="#fff" stroke-width=".9" opacity=".35" fill="none" stroke-linecap="round"/></g>`;
+}
+
+function checkerboard(x, y, cell, cols, rows, light = '#E8D9B8', dark = '#8A5A30') {
+    let s = '';
+    for (let c = 0; c < cols; c++) for (let r = 0; r < rows; r++) s += `<rect x="${f(x + c * cell)}" y="${f(y + r * cell)}" width="${f(cell)}" height="${f(cell)}" fill="${(c + r) % 2 ? dark : light}"/>`;
+    return s;
+}
+
+/** A board seen from above at an angle: rows widen from `half0` at y0 to `half1` at y1, with a wooden edge. */
+function boardInPerspective(cx, y0, y1, half0, half1, cols, rows, light = '#E8D9B8', dark = '#8A5A30') {
+    const at = (c, r) => {
+        const t = r / rows, half = half0 + (half1 - half0) * t;
+        return `${f(cx - half + 2 * half * c / cols)},${f(y0 + (y1 - y0) * t)}`;
+    };
+    let s = `<path d="M${f(cx - half1)} ${y1} H${f(cx + half1)} V${y1 + 3.4} H${f(cx - half1)}Z" fill="#5A3A1E"/>`;
+    for (let c = 0; c < cols; c++) for (let r = 0; r < rows; r++) {
+        s += `<polygon points="${at(c, r)} ${at(c + 1, r)} ${at(c + 1, r + 1)} ${at(c, r + 1)}" fill="${(c + r) % 2 ? dark : light}"/>`;
+    }
+    return s;
+}
+
+function cup(cx, base, k, fill, rim = '#8A5A0A') {
+    return `<g transform="translate(${cx} ${base}) scale(${k})">`
+        + `<path d="M-10 -26 Q-17 -26 -16 -19 Q-15 -14 -9 -14 M10 -26 Q17 -26 16 -19 Q15 -14 9 -14" stroke="${fill}" stroke-width="2.4" fill="none" stroke-linecap="round"/>`
+        + `<path d="M-11 -29 H11 V-22 Q11 -11 0 -9 Q-11 -11 -11 -22Z" fill="${fill}" stroke="${rim}" stroke-width=".7"/>`
+        + '<path d="M-7 -26 Q-7 -16 -2 -12.6" stroke="#fff" stroke-width="1.2" opacity=".4" fill="none" stroke-linecap="round"/>'
+        + `<rect x="-2.2" y="-9.4" width="4.4" height="5" fill="${fill}"/><rect x="-7.6" y="-4.6" width="15.2" height="4.6" rx="1" fill="${fill}" stroke="${rim}" stroke-width=".7"/></g>`;
+}
+
+const CONFETTI = ['#E5484D', '#F2C14E', '#4AA3D9', '#5BAA5E', '#B07CE0', '#F7913A'];
+
+function confetti(points) {
+    return points.map(([x, y], i) => `<rect x="${x}" y="${y}" width="2.6" height="1.4" rx=".3" fill="${CONFETTI[i % CONFETTI.length]}" transform="rotate(${(i * 47) % 180} ${x} ${y})"/>`).join('');
+}
+
+/* ── Champion: a gold medal → a podium with the winning reel → a cup on the podium → the podium under spotlights before a cheering hall ── */
+
+function podium(cx, base, k) {
+    const step = (x, h, c, rim) => `<rect x="${f(cx + x * k)}" y="${f(base - h * k)}" width="${f(18 * k)}" height="${f(h * k)}" fill="${c}"/><rect x="${f(cx + x * k)}" y="${f(base - h * k)}" width="${f(18 * k)}" height="${f(2 * k)}" fill="${rim}"/>`;
+    return step(-27, 13, '#8E96A6', '#C6CED6') + step(9, 9, '#9A5E2A', '#C9824A') + step(-9, 20, '#C8941E', '#FFE08A')
+        + `<g fill="#14141A" opacity=".55"><rect x="${f(cx - 19.6 * k)}" y="${f(base - 8.6 * k)}" width="${f(2.4 * k)}" height="${f(4.6 * k)}" rx=".4"/><rect x="${f(cx - 1.2 * k)}" y="${f(base - 15 * k)}" width="${f(2.4 * k)}" height="${f(7 * k)}" rx=".4"/><rect x="${f(cx + 16.8 * k)}" y="${f(base - 6 * k)}" width="${f(2.4 * k)}" height="${f(3.6 * k)}" rx=".4"/></g>`;
+}
+
+function champion(level, u) {
+    let s = '<defs>'
+        + radial(`${u}s`, [[0, level >= 4 ? '#3E1E44' : '#2A2440'], [1, '#0B0912']], 'cx="50%" cy="38%" r="85%"')
+        + radial(`${u}g`, [[0, '#FFE6A0', 0.55], [1, '#FFE6A0', 0]])
+        + linear(`${u}au`, [[0, '#FFF0B0'], [0.5, '#F2C14E'], [1, '#B4840C']])
+        + linear(`${u}b`, [[0, '#FFF3C8']]).replace('</linearGradient>', '<stop offset="1" stop-color="#FFF3C8" stop-opacity="0"/></linearGradient>')
+        + '</defs>' + backdrop(`url(#${u}s)`);
+    if (level === 1) {
+        s += `<circle cx="60" cy="58" r="24" fill="url(#${u}g)"/>`;
+        s += '<path d="M50 26 L56 50 H64 L70 26 H63 L60 38 L57 26Z" fill="#E5484D"/><path d="M57 26 L60 38 L63 26Z" fill="#3A78D8"/>';
+        s += `<circle cx="60" cy="61" r="13" fill="url(#${u}au)" stroke="#8A5A0A" stroke-width=".8"/><circle cx="60" cy="61" r="9.4" fill="none" stroke="#FFF0B0" stroke-width=".8" opacity=".7"/>`;
+        return s + star5(60, 61, 6, '#B4840C') + star5(58.6, 59.6, 1.6, '#FFF6D0');
+    }
+    s += '<path d="M10 84 Q60 78 110 84 V120 H10Z" fill="#17121F"/>';
+    if (level === 2) {
+        s += `<circle cx="60" cy="58" r="28" fill="url(#${u}g)"/>` + podium(60, 86, 1.05);
+        return s + reel(60, 55, 9, '#B8432F') + star5(60, 38, 4, `url(#${u}au)`) + star5(46, 44, 2.4, '#FFF6D0') + star5(74, 44, 2.4, '#FFF6D0');
+    }
+    if (level === 3) {
+        s += `<circle cx="60" cy="52" r="30" fill="url(#${u}g)"/>` + podium(60, 86, 1.05);
+        s += cup(60, 65, 1.05, `url(#${u}au)`) + reel(41, 66, 5, '#2F6E8E') + reel(79, 70, 4.6, '#5B8A4A');
+        return s + confetti([[34, 30], [86, 28], [30, 50], [90, 48], [46, 22], [74, 20]]);
+    }
+    // IV: curtains, two spotlights on the winner and a hall of raised hands.
+    s += '<g fill="#7A1E36">' + [16, 24].map(x => `<path d="M${x} 6 q4 40 0 88 h8 q-3 -48 0 -88Z"/>`).join('') + [96, 104].map(x => `<path d="M${x} 6 q-4 40 0 88 h-8 q3 -48 0 -88Z"/>`).join('') + '</g>';
+    s += `<g opacity=".4"><path d="M26 8 L52 72 H62Z" fill="url(#${u}b)"/><path d="M94 8 L68 72 H58Z" fill="url(#${u}b)"/></g>`;
+    s += `<circle cx="60" cy="48" r="32" fill="url(#${u}g)"/>` + podium(60, 80, 1.05);
+    s += cup(60, 59, 1.2, `url(#${u}au)`) + star5(60, 33.6, 3.4, '#FFF6D0');
+    s += '<path d="M8 80 H112 V120 H8Z" fill="#120C16"/>';
+    s += [28, 40, 52, 64, 76, 88].map((x, i) => `<circle cx="${x}" cy="${86 - (i % 2) * 2}" r="4.2" fill="#2E2236"/><path d="M${x - 6} 98 Q${x} ${82 - (i % 2) * 2} ${x + 6} 98Z" fill="#2E2236"/>`
+        + (i % 2 ? '' : `<path d="M${x + 4} ${84} L${x + 7} ${76}" stroke="#2E2236" stroke-width="2.2" stroke-linecap="round"/>`)).join('');
+    return s + confetti([[32, 24], [88, 22], [36, 44], [84, 42], [48, 16], [72, 14], [44, 34], [76, 32]]);
+}
+
+/* ── Gamer: a gamepad → a gamepad with coins → a handheld playing Tetris → a screen with Snake and a pad → an arcade cabinet in neon ── */
+
+function coin(x, y, r) {
+    return `<ellipse cx="${x}" cy="${y}" rx="${f(r * 0.8)}" ry="${r}" fill="#F2C14E" stroke="#B4840C" stroke-width=".6"/><rect x="${f(x - 0.6)}" y="${f(y - r * 0.5)}" width="1.2" height="${f(r)}" rx=".6" fill="#B4840C"/>`;
+}
+
+function gamer(level, u) {
+    let s = '<defs>'
+        + radial(`${u}s`, [[0, level >= 5 ? '#2A1450' : '#1E2A44'], [1, '#08091A']], 'cx="50%" cy="38%" r="85%"')
+        + radial(`${u}g`, [[0, level >= 5 ? '#FF5FD2' : '#7CD0FF', 0.45], [1, '#7CD0FF', 0]])
+        + linear(`${u}scr`, [[0, '#1C3A2E'], [1, '#0E1E18']])
+        + '</defs>' + backdrop(`url(#${u}s)`);
+    if (level === 1) return s + `<circle cx="60" cy="54" r="24" fill="url(#${u}g)"/>` + gamepad(60, 52, 1.05);
+    if (level === 2) {
+        s += `<circle cx="60" cy="54" r="27" fill="url(#${u}g)"/>` + gamepad(60, 60, 1.05);
+        return s + coin(44, 36, 4.4) + coin(60, 30, 4.8) + coin(76, 36, 4.4) + star5(52, 26, 1.8, '#FFF6D0');
+    }
+    if (level === 3) {
+        s += `<circle cx="60" cy="54" r="28" fill="url(#${u}g)"/>`;
+        s += '<rect x="44" y="24" width="32" height="56" rx="4" fill="#C8CCD8"/><rect x="44" y="24" width="32" height="4" rx="2" fill="#E8EAF2"/>';
+        s += `<rect x="48" y="30" width="24" height="22" rx="1.4" fill="url(#${u}scr)"/>`;
+        s += tetromino(50, 44, 2.8, 'O', '#F2C14E') + tetromino(55.6, 41.2, 2.8, 'T', '#B07CE0') + tetromino(64, 38.4, 2.8, 'L', '#4AA3D9') + tetromino(58.4, 31, 2.8, 'S', '#5BAA5E');
+        s += '<g fill="#3A3A52"><rect x="48" y="61" width="9" height="3" rx=".7"/><rect x="51" y="58" width="3" height="9" rx=".7"/></g><circle cx="66" cy="64" r="2.2" fill="#E5484D"/><circle cx="71" cy="60" r="2.2" fill="#E5484D"/>';
+        return s + '<rect x="54" y="72" width="5" height="1.4" rx=".7" fill="#8E8E96"/><rect x="61" y="72" width="5" height="1.4" rx=".7" fill="#8E8E96"/>';
+    }
+    if (level === 4) {
+        s += `<circle cx="60" cy="48" r="30" fill="url(#${u}g)"/>`;
+        s += `<rect x="30" y="22" width="60" height="42" rx="3" fill="#14141A"/><rect x="33" y="25" width="54" height="36" rx="1.6" fill="url(#${u}scr)"/>`;
+        s += '<g fill="#5BAA5E">' + [[39, 52], [42, 52], [45, 52], [48, 52], [48, 49], [48, 46], [51, 46], [54, 46], [57, 46], [60, 46], [60, 43], [60, 40]].map(([x, y]) => `<rect x="${x}" y="${y}" width="2.6" height="2.6" rx=".6"/>`).join('') + '</g>';
+        s += '<rect x="60" y="37" width="2.6" height="2.6" rx=".6" fill="#8FE08F"/><rect x="72" y="34" width="2.8" height="2.8" rx=".8" fill="#E5484D"/>';
+        s += '<rect x="56" y="64" width="8" height="5" fill="#14141A"/><rect x="48" y="68" width="24" height="2.4" rx="1" fill="#14141A"/>';
+        return s + gamepad(46, 78, 0.55, '#4A3A6A') + popcorn(80, 88, 0.6);
+    }
+    // V: an arcade cabinet in neon, the marquee lit, a game on the screen and stars around.
+    s += `<circle cx="60" cy="50" r="34" fill="url(#${u}g)"/>`;
+    s += '<path d="M38 96 V40 L42 18 H78 L82 40 V96Z" fill="#241A3E" stroke="#FF5FD2" stroke-width="1.2"/>';
+    s += '<rect x="42" y="18" width="36" height="9" rx="1.4" fill="#FF5FD2"/><rect x="45" y="20.5" width="30" height="4" rx="1" fill="#FFD6F3"/>';
+    s += `<rect x="44" y="30" width="32" height="26" rx="2" fill="#0A0A14"/><rect x="46" y="32" width="28" height="22" rx="1" fill="url(#${u}scr)"/>`;
+    s += tetromino(48, 47, 2.6, 'I', '#4AA3D9') + tetromino(58.4, 44.4, 2.6, 'O', '#F2C14E') + tetromino(64, 39.2, 2.6, 'T', '#B07CE0') + tetromino(53, 34, 2.6, 'S', '#5BAA5E');
+    s += '<path d="M40 58 H80 L84 68 H36Z" fill="#3A2A5E"/><path d="M48 62 V58" stroke="#14141A" stroke-width="1.6" stroke-linecap="round"/><circle cx="48" cy="57" r="2.6" fill="#E5484D"/>';
+    s += '<circle cx="64" cy="63" r="2" fill="#F2C14E"/><circle cx="70" cy="62" r="2" fill="#4AA3D9"/><circle cx="76" cy="63" r="2" fill="#5BAA5E"/>';
+    s += '<rect x="54" y="76" width="12" height="6" rx="1" fill="#14141A"/><rect x="57" y="78" width="6" height="1.6" rx=".8" fill="#F2C14E"/>';
+    return s + [[28, 28, '#FF5FD2'], [92, 30, '#7CD0FF'], [26, 62, '#F2C14E'], [94, 60, '#FF5FD2']].map(([x, y, c]) => star5(x, y, 3.4, c)).join('');
+}
+
+/* ── Winner: a pawn on its square → a knight on the board → a king in check-mate light → a crown on a cushion → a radiant crown above the board ── */
+
+function gameWinner(level, u) {
+    let s = '<defs>'
+        + radial(`${u}s`, [[0, level >= 4 ? '#3A1E3E' : '#262A3C'], [1, '#0A0A12']], 'cx="50%" cy="38%" r="85%"')
+        + radial(`${u}g`, [[0, '#FFE6A0', 0.5], [1, '#FFE6A0', 0]])
+        + linear(`${u}au`, [[0, '#FFF0B0'], [0.5, '#F2C14E'], [1, '#B4840C']])
+        + linear(`${u}w`, [[0, '#FBF6EA'], [1, '#C8BCA4']])
+        + '</defs>' + backdrop(`url(#${u}s)`);
+    if (level === 1) {
+        s += `<circle cx="60" cy="56" r="22" fill="url(#${u}g)"/>` + checkerboard(42, 66, 12, 3, 1);
+        return s + chessPiece('pawn', 60, 74, 1.25, `url(#${u}w)`, '#6A5A44');
+    }
+    if (level === 2) {
+        s += `<circle cx="60" cy="54" r="26" fill="url(#${u}g)"/>`;
+        s += boardInPerspective(60, 68, 90, 30, 40, 8, 3);
+        return s + chessPiece('pawn', 44, 76, 0.9, '#2E2A36', '#0E0C12') + chessPiece('knight', 64, 80, 1.3, `url(#${u}w)`, '#6A5A44');
+    }
+    if (level === 3) {
+        s += `<circle cx="60" cy="50" r="28" fill="url(#${u}g)"/>`;
+        s += boardInPerspective(60, 68, 92, 32, 44, 8, 3);
+        s += '<g transform="rotate(-62 44 82)">' + chessPiece('king', 44, 82, 0.9, '#2E2A36', '#0E0C12') + '</g>';
+        s += chessPiece('king', 66, 80, 1.35, `url(#${u}w)`, '#6A5A44');
+        return s + crown(66, 38, 0.45, `url(#${u}au)`) + star5(82, 34, 2.6, '#FFF6D0') + star5(48, 30, 2, '#FFF6D0');
+    }
+    if (level === 4) {
+        s += `<circle cx="60" cy="52" r="30" fill="url(#${u}g)"/>`;
+        s += '<path d="M30 72 Q30 62 42 62 H78 Q90 62 90 72 Q90 80 78 80 H42 Q30 80 30 72Z" fill="#8E1E3A"/><path d="M34 70 Q36 65 44 65 H76 Q84 65 86 70" stroke="#C84A66" stroke-width="1.2" fill="none"/>';
+        s += '<g fill="#F2C14E"><circle cx="31" cy="78" r="2"/><circle cx="89" cy="78" r="2"/></g>';
+        return s + crown(60, 52, 1.15, `url(#${u}au)`) + confetti([[34, 32], [86, 30], [40, 24], [80, 22]]);
+    }
+    // V: the crown rises over the board, in rays, among falling pieces.
+    s += `<circle cx="60" cy="48" r="34" fill="url(#${u}g)"/>`;
+    for (let i = 0; i < 14; i++) {
+        const a = i * Math.PI / 7;
+        s += `<path d="M60 46 L${f(60 + 38 * Math.cos(a - 0.07))} ${f(46 + 38 * Math.sin(a - 0.07))} L${f(60 + 38 * Math.cos(a + 0.07))} ${f(46 + 38 * Math.sin(a + 0.07))}Z" fill="#FFE79A" opacity=".16"/>`;
+    }
+    s += boardInPerspective(60, 74, 98, 36, 50, 8, 3);
+    s += chessPiece('pawn', 34, 84, 0.8, '#2E2A36', '#0E0C12') + chessPiece('knight', 86, 86, 0.8, '#2E2A36', '#0E0C12');
+    return s + crown(60, 46, 1.25, `url(#${u}au)`) + confetti([[30, 26], [90, 24], [24, 50], [96, 48], [42, 16], [78, 14]]);
+}
+
+/* ── Tried them all: one die → dice with a tetromino and a pawn → a toy shelf of every game ── */
+
+function gameExplorer(level, u) {
+    let s = '<defs>'
+        + radial(`${u}s`, [[0, '#1E3440'], [1, '#08121A']], 'cx="50%" cy="38%" r="85%"')
+        + radial(`${u}g`, [[0, '#9FE8D0', 0.4], [1, '#9FE8D0', 0]])
+        + '</defs>' + backdrop(`url(#${u}s)`);
+    if (level === 1) return s + `<circle cx="60" cy="54" r="23" fill="url(#${u}g)"/>` + die(48, 42, 24, 5, -10);
+    if (level === 2) {
+        s += `<circle cx="60" cy="54" r="27" fill="url(#${u}g)"/>`;
+        s += die(36, 52, 17, 3, 12) + die(54, 56, 15, 6, -18, '#E5484D', '#FFF6D0');
+        s += tetromino(66, 30, 6, 'T', '#B07CE0');
+        return s + chessPiece('pawn', 82, 76, 1, '#F6EEDC', '#6A5A44');
+    }
+    // III: a shelf of every game: cube, tiles, pieces, a snake, a ship and a die.
+    s += `<circle cx="60" cy="54" r="34" fill="url(#${u}g)"/>`;
+    s += '<rect x="22" y="54" width="76" height="3.4" rx="1" fill="#8A5A30"/><rect x="22" y="80" width="76" height="3.4" rx="1" fill="#8A5A30"/>';
+    s += rubik(36, 44, 9) + tetromino(48, 38, 5, 'L', '#F7913A');
+    s += block(60, 43, 10, 10, '#EDC22E', 1.6) + block(71, 46, 7.6, 7.6, '#F2B179', 1.4);
+    s += chessPiece('king', 87, 54, 0.62, '#F6EEDC', '#6A5A44');
+    s += '<path d="M28 74 Q32 68 37 72 T46 72" stroke="#5BAA5E" stroke-width="3.2" fill="none" stroke-linecap="round"/><circle cx="46.6" cy="71.6" r="2" fill="#5BAA5E"/><rect x="50" y="73" width="2.6" height="2.6" rx=".6" fill="#E5484D"/>';
+    s += '<path d="M56 76 H78 L75 80 H59Z" fill="#6A7A8C"/><rect x="63" y="71" width="7" height="5" rx="1" fill="#C6CED6"/><rect x="66" y="66.6" width="1.6" height="4.6" fill="#3A3A44"/>';
+    return s + die(77, 66, 12, 4, 8) + star5(60, 28, 3, '#FFF6D0');
+}
+
+/* ── Jack of all games: one block with a flag → a pyramid of three → of six → a pyramid of ten under a golden flag ── */
+
+function summitFlag(x, base, h, c) {
+    return `<path d="M${x} ${base} V${f(base - h)}" stroke="#D9D9DE" stroke-width="1.2" stroke-linecap="round"/><path d="M${x} ${f(base - h)} Q${f(x + h * 0.34)} ${f(base - h * 1.04)} ${f(x + h * 0.56)} ${f(base - h * 0.88)} Q${f(x + h * 0.34)} ${f(base - h * 0.7)} ${x} ${f(base - h * 0.74)}Z" fill="${c}"/>`;
+}
+
+const PYRAMID = ['#4AA3D9', '#5BAA5E', '#B07CE0', '#E5484D', '#F7913A', '#EDC22E'];
+
+/** A stepped pyramid of `rows` blocks on `base`; returns the markup and the top of its summit. */
+function pyramid(rows, size, base, topFill) {
+    let s = '', n = 0;
+    for (let row = 0; row < rows; row++) {
+        const count = rows - row, x0 = 60 - count * size / 2, y = base - (row + 1) * size;
+        for (let i = 0; i < count; i++) {
+            const top = row === rows - 1;
+            s += block(x0 + i * size + 0.4, y + 0.4, size - 0.8, size - 0.8, top && topFill ? topFill : PYRAMID[n++ % PYRAMID.length], 1.6);
+        }
+    }
+    return { markup: s, summit: base - rows * size };
+}
+
+function gameMaster(level, u) {
+    let s = '<defs>'
+        + radial(`${u}s`, [[0, level >= 4 ? '#3A2A10' : '#2A2240'], [1, '#0B0A12']], 'cx="50%" cy="30%" r="85%"')
+        + radial(`${u}g`, [[0, '#FFE6A0', 0.5], [1, '#FFE6A0', 0]])
+        + linear(`${u}au`, [[0, '#FFF0B0'], [0.5, '#F2C14E'], [1, '#B4840C']])
+        + '</defs>' + backdrop(`url(#${u}s)`);
+    s += '<path d="M10 86 Q60 82 110 86 V120 H10Z" fill="#15121C"/>';
+    const { markup, summit } = level === 1 ? pyramid(1, 20, 86, '#EDC22E')
+        : level === 2 ? pyramid(2, 15, 86, '#EDC22E')
+            : level === 3 ? pyramid(3, 12, 86, '#EDC22E')
+                : pyramid(4, 10, 86, `url(#${u}au)`);
+    s += `<circle cx="60" cy="${f(summit + 4)}" r="${level >= 4 ? 34 : 26}" fill="url(#${u}g)"/>` + markup;
+    s += summitFlag(60, summit, level >= 4 ? 22 : 20, level >= 4 ? `url(#${u}au)` : level === 3 ? '#F7913A' : '#E5484D');
+    if (level === 2) s += star5(84, 40, 2.2, '#FFF6D0');
+    if (level === 3) s += star5(84, 32, 2.6, '#FFF6D0') + star5(36, 40, 2, '#FFF6D0');
+    if (level >= 4) {
+        s += [[30, 30], [92, 28], [38, 18], [86, 46], [28, 52]].map(([x, y], i) => star5(x, y, i % 2 ? 2 : 3, '#FFF6D0')).join('');
+        s += rubik(30, 80, 6) + die(82, 75, 10, 6, 10);
+    }
+    return s;
+}
+
+/* ── Year in review: the year's story card with its posters, and a ticket to the screening ── */
+
+function yearReview(level, u) {
+    let s = '<defs>'
+        + radial(`${u}s`, [[0, '#3A1E4A'], [1, '#0C0814']], 'cx="50%" cy="38%" r="85%"')
+        + radial(`${u}g`, [[0, '#FFD08A', 0.5], [1, '#FFD08A', 0]])
+        + `<linearGradient id="${u}c" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E5484D"/><stop offset=".55" stop-color="#8E2A6A"/><stop offset="1" stop-color="#3A1E6A"/></linearGradient>`
+        + linear(`${u}t`, [[0, '#FFE08A'], [1, '#E8A83A']])
+        + '</defs>' + backdrop(`url(#${u}s)`);
+    s += `<circle cx="60" cy="52" r="34" fill="url(#${u}g)"/>`;
+    // A film strip curling behind the card.
+    s += '<path d="M14 74 Q40 58 62 66 T110 52" stroke="#14141A" stroke-width="9" fill="none"/>';
+    s += '<path d="M14 74 Q40 58 62 66 T110 52" stroke="#F6EEDC" stroke-width="7" stroke-dasharray="1.6 3" fill="none" opacity=".5"/>';
+    // The story card, tilted, with the year's posters and a bar of numbers.
+    s += '<g transform="translate(2 0) rotate(-8 56 52)">';
+    s += '<rect x="38" y="20" width="36" height="60" rx="4" fill="#000" opacity=".35" transform="translate(1.6 2)"/>';
+    s += `<rect x="38" y="20" width="36" height="60" rx="4" fill="url(#${u}c)"/>`;
+    s += '<circle cx="44" cy="26.4" r="2.6" fill="#F6EEDC"/><rect x="48.6" y="25.4" width="14" height="2" rx="1" fill="#F6EEDC" opacity=".8"/>';
+    s += '<rect x="42" y="31" width="28" height="5" rx="1" fill="#FFF6D0"/>';
+    s += [['#4AA3D9', 42], ['#F2C14E', 51.6], ['#5BAA5E', 61.2]].map(([c, x]) => `<rect x="${x}" y="40" width="8.8" height="13" rx="1" fill="${c}"/><rect x="${x + 1.4}" y="48.4" width="6" height="1.2" fill="#fff" opacity=".6"/>`).join('');
+    s += [0, 1, 2].map(i => `<rect x="${42 + i * 9.6}" y="57" width="8.8" height="7" rx="1" fill="#fff" opacity=".18"/><rect x="${43.4 + i * 9.6}" y="58.6" width="${[4.6, 6, 3.6][i]}" height="2" rx="1" fill="#FFF6D0"/>`).join('');
+    s += '<rect x="42" y="69" width="28" height="1.4" rx=".7" fill="#F6EEDC" opacity=".6"/><rect x="46" y="72.6" width="20" height="1.4" rx=".7" fill="#F6EEDC" opacity=".4"/></g>';
+    // The ticket in front: a stub with notches and a perforated line.
+    s += '<g transform="translate(-8 -2) rotate(14 80 74)">';
+    s += `<path d="M64 66 H96 V71 A3 3 0 0 0 96 77 V82 H64 V77 A3 3 0 0 0 64 71Z" fill="url(#${u}t)" stroke="#8A5A0A" stroke-width=".7"/>`;
+    s += '<path d="M86 67 V81" stroke="#8A5A0A" stroke-width=".8" stroke-dasharray="1.4 1.2"/>';
+    s += star5(75, 74, 4.2, '#B8432F') + '<rect x="89" y="70" width="4" height="1.4" rx=".7" fill="#8A5A0A"/><rect x="89" y="73.4" width="4" height="1.4" rx=".7" fill="#8A5A0A"/><rect x="89" y="76.8" width="4" height="1.4" rx=".7" fill="#8A5A0A"/></g>';
+    return s + star5(30, 30, 3, '#FFF6D0') + star5(90, 26, 3.6, '#FFE79A') + star5(24, 56, 2, '#FFF6D0') + star5(96, 44, 2.2, '#FFF6D0');
+}
+
 const SCENES = {
+    podium: champion, gamepad: gamer, crown: gameWinner, dice: gameExplorer, joystick: gameMaster, ticket: yearReview,
     cat: catTrail,
     trophy: provider, pin: showcase, calendar: tenure, flag: firstStep, chart: fullSpectrum, pumpkin: halloween, tree: newYear,
     heart: voice, thumbsUp: generous, wheel: marathoner,

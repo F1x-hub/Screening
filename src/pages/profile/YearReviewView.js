@@ -12,6 +12,9 @@ import { buildYearReview, marathonYear, percentileOf, roomSpread, MIN_YEAR_RATIN
 import { YearReviewStory } from './YearReviewStory.js';
 import { latestReviewYear, reviewNow, windowYear } from '../../shared/utils/yearReviewWindow.js';
 import { listRounds, loadMarathonItems } from '../../shared/utils/marathonHistory.js';
+import { AchievementService } from '../../shared/achievements/AchievementService.js';
+import { ACHIEVEMENTS_BY_ID, textKey, yearLabel } from '../../shared/achievements/AchievementCatalog.js';
+import { migrateLegacy } from '../../shared/achievements/AchievementEngine.js';
 
 const HIDDEN_KEY = 'yearReviewBannerHiddenYear';
 const EXTRA_TIMEOUT_MS = 5000;
@@ -29,6 +32,7 @@ export class YearReviewView {
         this.safeImageUrl = safeImageUrl;
         this.insights = insights;
         this.story = new YearReviewStory({ i18n, escape, safeImageUrl, movieUrl });
+        this.story.onCardShared = () => this.earnAchievement();
         this.loadId = 0;
         this.extras = new Map();
         this.elements = {
@@ -187,6 +191,34 @@ export class YearReviewView {
             this.opening = false;
             opener?.classList.remove('btn--pending');
             opener?.removeAttribute('aria-busy');
+        }
+    }
+
+    /**
+     * «Итоги года 2026»: the first saved or copied card of one's own review of 2026 earns it
+     * while that review is offered (24 December – 31 January, the window of windowYear).
+     * Only that entry is written; the profile's next recompute keeps it and checks the points.
+     */
+    async earnAchievement() {
+        const { isOwn, uid, db, profile, profileService, onAchievements } = this.context || {};
+        const year = this.review?.year;
+        const def = ACHIEVEMENTS_BY_ID[`year_review_${year}`];
+        if (!isOwn || !uid || !db || !profile || !def || windowYear(reviewNow()) !== year || this.earning) return;
+        const stored = profile.achievements && typeof profile.achievements === 'object' ? profile.achievements : {};
+        if (Number(migrateLegacy(stored).stored[def.id]?.tier) > 0) return;
+        this.earning = true;
+        try {
+            const result = await new AchievementService({ db, profileService }).earnOneOff(uid, stored, def.id);
+            profile.achievements = result.stored;
+            profile.achievementPoints = result.points;
+            onAchievements?.();
+            const name = this.i18n.get(`achievements.items.${textKey(def)}.name`).replace('{year}', yearLabel(def));
+            // The same notice as the achievements page gives a one-off.
+            globalThis.Utils?.showToast?.(this.i18n.get('achievements.unlocked_toast').replace('{name}', name).replace('{tier}', 'I'), 'success');
+        } catch (error) {
+            console.warn('YearReview: achievement not saved', error?.code || error);
+        } finally {
+            this.earning = false;
         }
     }
 

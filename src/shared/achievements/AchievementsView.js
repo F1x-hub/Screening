@@ -7,8 +7,8 @@
  * Progress to the next tier is known only for the signed-in owner (it is
  * recomputed here); other users see the tiers stored on their user document.
  */
-import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID, CATEGORIES } from './AchievementCatalog.js';
-import { frameChoices, frameLevel, inSeason, rankFor, totalPoints } from './AchievementEngine.js';
+import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID, CATEGORIES, textKey, yearLabel } from './AchievementCatalog.js';
+import { frameChoices, frameLevel, inSeason, migrateLegacy, rankFor, totalPoints, upcomingSeasonYear } from './AchievementEngine.js';
 import { renderAvatarFrame, renderBadge } from './AchievementBadge.js';
 import { AchievementService } from './AchievementService.js';
 import { CatPeek } from './CatPeek.js';
@@ -53,8 +53,10 @@ export class AchievementsView {
         return text;
     }
 
-    item(id, field, params) {
-        return this.t(`items.${id}.${field}`, params);
+    /** An achievement's text; a yearly one reads its series' text with its year. */
+    item(id, field, params = {}) {
+        const def = ACHIEVEMENTS_BY_ID[id];
+        return this.t(`items.${textKey(def) ?? id}.${field}`, { year: yearLabel(def), ...params });
     }
 
     get locale() {
@@ -84,7 +86,8 @@ export class AchievementsView {
         }
         this.loadedUid = uid;
         this.results = null;
-        this.stored = profile.achievements && typeof profile.achievements === 'object' ? profile.achievements : {};
+        // Another user's record may still hold a yearly series under its old id.
+        this.stored = migrateLegacy(profile.achievements).stored;
         this.el.achNote.hidden = this.isOwn;
         this.el.achNote.textContent = this.isOwn ? '' : this.t('other_note');
         this.render();
@@ -163,6 +166,15 @@ export class AchievementsView {
         return def.hidden && this.tierOf(def.id) === 0;
     }
 
+    /**
+     * The achievements the page lists: every lasting one and, of a yearly series,
+     * the years earned plus the one whose window runs now or opens next. A year
+     * missed is not listed.
+     */
+    visibleDefs(now = Date.now()) {
+        return ACHIEVEMENTS.filter(def => def.year === undefined || this.tierOf(def.id) > 0 || def.year === upcomingSeasonYear(def.season, now));
+    }
+
     /** A season boundary as «15 декабря» / "15 December": day before month, as the texts write dates. */
     seasonDay({ month, day }) {
         const locale = this.i18n.currentLocale === 'ru' ? 'ru-RU' : 'en-GB';
@@ -185,9 +197,10 @@ export class AchievementsView {
 
     render() {
         this.el.achLoader.hidden = true;
-        const totalTiers = ACHIEVEMENTS.reduce((sum, def) => sum + def.tiers.length, 0);
-        const reachedTiers = ACHIEVEMENTS.reduce((sum, def) => sum + Math.min(def.tiers.length, this.tierOf(def.id)), 0);
-        const earned = ACHIEVEMENTS.filter(def => this.tierOf(def.id) > 0).length;
+        const visible = this.visibleDefs();
+        const totalTiers = visible.reduce((sum, def) => sum + def.tiers.length, 0);
+        const reachedTiers = visible.reduce((sum, def) => sum + Math.min(def.tiers.length, this.tierOf(def.id)), 0);
+        const earned = visible.filter(def => this.tierOf(def.id) > 0).length;
         const rank = rankFor(totalPoints(this.stored));
         const points = this.t('rank_points', { n: rank.points.toLocaleString(this.locale) });
         this.renderFramePicker(rank.level);
@@ -196,13 +209,13 @@ export class AchievementsView {
             ? points + ' · ' + this.t('rank_max')
             : points + ' · ' + this.t('rank_next', { name: this.t('rank_' + (rank.level + 1)), next: rank.next.toLocaleString(this.locale) });
         this.el.achRankBar.style.width = Math.round(rank.progress * 100) + '%';
-        this.el.achEarned.textContent = this.t('earned_count', { n: earned, m: ACHIEVEMENTS.length });
+        this.el.achEarned.textContent = this.t('earned_count', { n: earned, m: visible.length });
         this.el.achTiers.textContent = this.t('tiers_progress', { n: reachedTiers, m: totalTiers });
         this.el.achTiersBar.style.width = `${Math.round((reachedTiers / totalTiers) * 100)}%`;
         this.el.achSections.innerHTML = CATEGORIES.map(category => {
-            const defs = ACHIEVEMENTS.filter(def => def.category === category && this.matchesFilter(def));
+            const defs = visible.filter(def => def.category === category && this.matchesFilter(def));
             if (!defs.length) return '';
-            const all = ACHIEVEMENTS.filter(def => def.category === category);
+            const all = visible.filter(def => def.category === category);
             const got = all.filter(def => this.tierOf(def.id) > 0).length;
             return `<section class="ach-section">
                 <h2 class="ach-section__title">${escape(this.t(`cat_${category}`))} <span>${got} / ${all.length}</span></h2>

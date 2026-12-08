@@ -8,11 +8,14 @@
  *
  * Reads: the ratings snapshot ProfileService already shares, one batched
  * movie-metadata read, `in`/equality queries that bill only for matches, and the items
- * of every marathon round, which the profile's statistics share for a minute.
+ * of every marathon round, which the profile's statistics share for a minute. A person
+ * who brought a watched film adds the current round document and everyone's ratings of
+ * the films of those rounds, to find the rounds they won. Game results come with the
+ * user document (`gameStats`).
  */
-import { evaluateAll, computeMetrics, mergeUnlocks, totalPoints } from './AchievementEngine.js';
+import { evaluateAll, computeMetrics, mergeUnlocks, migrateLegacy, totalPoints } from './AchievementEngine.js';
 import { TRAIL_ID, TRAIL_STEPS, trailSteps } from './catTrail.js';
-import { loadMarathonItems } from '../utils/marathonHistory.js';
+import { filmsOfOwnRounds, loadMarathonItems } from '../utils/marathonHistory.js';
 
 const IN_QUERY_CHUNK = 30;
 const chunk = (values, size) => {
@@ -49,7 +52,7 @@ export class AchievementService {
             return (await query.get()).size;
         }, 0);
 
-        const [movies, reactionSummaries, reactionsGiven, marathonItems, watchlistCount, watchingCount, collections] = await Promise.all([
+        const [movies, reactionSummaries, reactionsGiven, marathonItems, marathonCurrent, watchlistCount, watchingCount, collections] = await Promise.all([
             this.safe('movies', () => movieIds.length ? this.profileService.movieCacheService.getBatchCachedMovies(movieIds, { localMaxAgeMs: this.profileService.constructor.MOVIE_LOCAL_MAX_AGE_MS }) : {}, {}),
             this.safe('reactions', async () => {
                 const snapshots = await Promise.all(chunk(reactableIds, IN_QUERY_CHUNK).map(part => this.db
@@ -58,11 +61,25 @@ export class AchievementService {
             }, []),
             countWhere('commentReactions', 'userId', uid),
             this.safe('marathon', () => loadMarathonItems(this.db), []),
+            this.safe('marathon round', async () => {
+                const snapshot = await this.db.collection('randomMarathons').doc('current').get();
+                return snapshot.exists ? snapshot.data() : null;
+            }, undefined),
             countWhere('favorites', 'userId', uid, ['status', 'plan_to_watch']),
             countWhere('favorites', 'userId', uid, ['status', 'watching']),
             this.safe('collections', async () => (await this.db.collection('users').doc(uid)
                 .collection('collections').get()).docs.map(doc => doc.data()), [])
         ]);
+
+        // Without the round document the newest round may still be running, so it is left out.
+        const roundIds = marathonItems.map(item => Number(item?.roundId)).filter(Number.isInteger);
+        const current = marathonCurrent !== undefined ? marathonCurrent
+            : roundIds.length ? { roundId: Math.max(...roundIds), status: 'unknown' } : null;
+        const films = filmsOfOwnRounds(marathonItems, uid, current);
+        const ratingService = this.profileService.ratingService;
+        const marathonRatings = films.length && ratingService
+            ? await this.safe('marathon ratings', async () => (await ratingService.fetchCurrentRatingsForMovies(films)).currentRatings, [])
+            : [];
 
         return {
             uid,
@@ -71,12 +88,16 @@ export class AchievementService {
             reactionSummaries,
             reactionsGiven,
             marathonItems,
+            marathonRatings,
+            marathonCurrent: current,
             watchlistCount,
             watchingCount,
             collections,
             catTrail: trailSteps(profile.achievements),
             pinned: Array.isArray(profile.pinnedMovies) ? profile.pinnedMovies : [],
             createdAt: profile.createdAt,
+            gameStats: profile.gameStats,
+            stored: profile.achievements,
             now: Date.now()
         };
     }
@@ -94,8 +115,10 @@ export class AchievementService {
         const points = totalPoints(merged.stored);
         if (merged.changed || Number(profile.achievementPoints) !== points) {
             // Only the entries that changed: a profile read from an old cache must not take back
-            // what another tab earned, and petting the cat cannot be recomputed.
+            // what another tab earned, and petting the cat cannot be recomputed. A yearly series'
+            // old single id is deleted once its entry has moved to its year.
             await this.db.collection('users').doc(uid).update({
+                ...Object.fromEntries(merged.removedIds.map(id => [`achievements.${id}`, firebase.firestore.FieldValue.delete()])),
                 ...Object.fromEntries(merged.changedIds.map(id => [`achievements.${id}`, merged.stored[id]])),
                 achievementPoints: points,
                 updatedAt: firebase.firestore.FieldValue.serverTimestamp()
@@ -108,16 +131,31 @@ export class AchievementService {
         };
     }
 
-    /** The last step of the cat trail. @returns {Promise<{stored: Object, points: number}>} */
-    async completeTrail(uid, stored = {}) {
-        const entry = { tier: 1, at: { 1: new Date().toISOString() }, steps: TRAIL_STEPS };
-        const next = { ...stored, [TRAIL_ID]: entry };
+    /**
+     * Stores a one-off achievement earned by an action the recompute cannot see (petting the
+     * cat, saving the year's card). Only that entry is written, by field path.
+     * @returns {Promise<{stored: Object, points: number}>}
+     */
+    async earnOneOff(uid, stored = {}, id, extra = {}) {
+        const entry = { tier: 1, at: { 1: new Date().toISOString() }, ...extra };
+        // The caller keeps what this returns, so an old id is moved here too, not left for the recompute.
+        const { stored: current, moved } = migrateLegacy(stored);
+        const next = { ...current, [id]: entry };
         const points = totalPoints(next);
         await this.db.collection('users').doc(uid).update({
-            [`achievements.${TRAIL_ID}`]: entry,
+            ...Object.fromEntries(Object.entries(moved).flatMap(([from, to]) => [
+                [`achievements.${from}`, firebase.firestore.FieldValue.delete()],
+                ...(to ? [[`achievements.${to}`, next[to]]] : [])
+            ])),
+            [`achievements.${id}`]: entry,
             achievementPoints: points,
             updatedAt: firebase.firestore.FieldValue.serverTimestamp()
         });
         return { stored: next, points };
+    }
+
+    /** The last step of the cat trail. @returns {Promise<{stored: Object, points: number}>} */
+    completeTrail(uid, stored = {}) {
+        return this.earnOneOff(uid, stored, TRAIL_ID, { steps: TRAIL_STEPS });
     }
 }

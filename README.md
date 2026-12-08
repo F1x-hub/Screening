@@ -538,6 +538,28 @@ keeps npm-compatible three-component semver metadata.
   cleanly on re-spin), compact-viewport hub sizing, and a poster/metadata winner card (hiding
   `КП 0.0` for unrated entries in the Pool list as well).
 
+- Achievements: «Десятка» tops out at 50 tens instead of 100 (tiers `[1, 5, 10, 25, 50]`,
+  tiers already held are kept), and «Чемпион марафона» (`champion`) counts the finished
+  marathon rounds whose best-liked film one brought, when someone else scored it too (the
+  rule of the year review's marathon slide; a round still running does not count).
+- A «Мини-игры» achievement category: «Игроман» (games played), «Победитель» (games won),
+  «Всё перепробовал» (different games played) and «Мастер на все руки» (games mastered:
+  level 10 in Tetris, 50 apples in Snake, a win in the rest). Every game reports a
+  finished game once through `src/shared/games/gameResults.js`, one `FieldValue.increment`
+  write to `users/{uid}.gameStats`; online chess, Battleship and Salvo count only an end
+  seen live in the page. The new achievements raise the points ranks are shares of from
+  8,310 to 9,535, so every rank threshold rises by about 15% (rank VII: 7,479 → 8,582).
+- Yearly achievements: «Итоги года 2026» (save or copy that year's «Сеанс года» card
+  between 24 December and 31 January), «Хэллоуин 2026» and «Кино под ёлкой 2026» are
+  earned anew every year as `<series>_<year>` (`YEARLY_SERIES` in the catalog). The page
+  lists the years earned plus the one that runs now or opens next; a missed year is not
+  listed. An old single `halloween` entry moves to its year on the owner's next recompute
+  (the old field is deleted), and other profiles read it as that year meanwhile. Seasonal
+  points stay out of the rank maximum.
+- Firestore rules: `gameStats` on the user document must hold only `played`, `won` and
+  `feats` maps of at most 16 games, and the achievements map may hold 128 entries instead
+  of 64, room for the yearly ones. Deployed.
+
 ### Fixes
 
 - Random Marathon wheel no longer spoils the rolled movie in the background while spinning: live
@@ -566,6 +588,10 @@ keeps npm-compatible three-component semver metadata.
 - Profile statistics («Киномарафоны») now falls back to the cached movie poster and Kinopoisk poster by ID (with `<img>` error failover) when a marathon item has no saved `poster`, and `functions/randomMarathon.js` now accepts `*.svc.cdn.yandex.net/get-kinopoisk-image/` poster URLs in step with `PosterUrl`.
 - In-player credits rating prompt (`.player-rating-prompt` in windowed mode and `.player-rating-inline` in fullscreen) now gives immediate visual feedback when submitting a score: highlights the chosen rating, shows a spinner on the clicked button and next to «Сохраняем…», locks duplicate clicks, keeps the prompt open until the save settles, and reports save failures back to the fullscreen overlay.
 - Faster player fail-over and Allplay single-point-of-failure mitigation: `player-cleaner.js` now detects HTTP `5xx` gateway errors (`500`/`502`/`503`/`504`/`520`–`526`) and static `404`/`410`/`422` stubs inside provider frames (leaving Cloudflare/DDoS challenges and mounted players untouched) and fails over within ~1 s via `provider-http-error` instead of waiting for the 15 s no-playback timer; `BaseParserService` tracks recently-failed embed hosts per session (fed by Alloha `5xx` responses and in-frame `provider-http-error`/`cdn-forbidden`) so `renderPlayer` and `KinogoParser` skip downed Allplay hosts and automatically switch KinoGo to an independent mirror (`kinogo.film` → `cinemar.cc`), while fixing `KinogoParser.extractKinogoDirectSources` dropping `.online/` (`allarknow.online`) embeds.
+
+### Docs
+
+- `docs/TASKS.md` reviewed on 2026-12-08: a new «Achievements» section keeps a list of achievement ideas for the newer features (the «Десятка», marathon, mini-game and yearly items planned there are done); entries already done (the passing player audit test, the Collection redirect, the removed `?sourceUrl=` view) are gone, and the narrow film-page tab row is marked as probably fixed.
 
 </details>
 

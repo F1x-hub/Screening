@@ -194,6 +194,34 @@ export function participation(items, uid, ownRatings) {
     return { rounds: rounds.size, brought, broughtWatched, watched };
 }
 
+/** Finished rounds a person brought a watched film to: the only rounds they can have won. */
+function ownRounds(items, uid, current) {
+    if (!uid) return [];
+    return listRounds(items, current).filter(round => round.items.some(item => item.addedBy === uid && isWatched(item)));
+}
+
+/**
+ * Films whose scores decide the rounds a person could have won: every watched film of
+ * those rounds, by Kinopoisk ID.
+ */
+export function filmsOfOwnRounds(items, uid, current = null) {
+    return [...new Set(ownRounds(items, uid, current)
+        .flatMap(round => round.items.filter(isWatched).map(item => Number(item.kpId)).filter(Boolean)))];
+}
+
+/**
+ * Finished rounds a person won: the company's best-liked film was theirs and someone else
+ * scored it, the rule of the year in review. A running round is left out (pass `current`),
+ * because its winner can still change and an achievement never goes back.
+ * @param {Array} ratings - everyone's ratings of the films from filmsOfOwnRounds
+ */
+export function wonRounds(items, ratings, uid, current = null) {
+    return ownRounds(items, uid, current).filter(round => {
+        const best = describeRound(round, ratings, new Map()).best;
+        return best?.addedBy === uid && best.ratedByOthers;
+    }).length;
+}
+
 /**
  * A person's marathon history for the profile.
  * @param {Array} ratings - everyone's ratings of the films this person brought

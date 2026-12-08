@@ -47,6 +47,8 @@ export class YearReviewStory {
         this.paused = false;
         this.waiting = false;
         this.cardStyle = '';
+        /** Called after the card was saved or copied: the «Итоги года» achievement. */
+        this.onCardShared = null;
         this.onVisibility = () => { if (document.hidden) this.setPaused(true); };
     }
 
@@ -1041,6 +1043,7 @@ export class YearReviewStory {
                 link.click();
                 setTimeout(() => URL.revokeObjectURL(url), 10000);
                 globalThis.Utils?.showToast?.(this.t('card_saved'), 'success');
+                this.onCardShared?.();
             } catch (error) {
                 console.warn('YearReview: card not saved', error);
                 globalThis.Utils?.showToast?.(this.t('card_failed'), 'error');
@@ -1053,6 +1056,7 @@ export class YearReviewStory {
             try {
                 await navigator.clipboard.write([new ClipboardItem({ 'image/png': this.renderCard() })]);
                 globalThis.Utils?.showToast?.(this.t('card_copied'), 'success');
+                this.onCardShared?.();
             } catch (error) {
                 console.warn('YearReview: card not copied', error);
                 globalThis.Utils?.showToast?.(this.t('card_copy_failed'), 'error');

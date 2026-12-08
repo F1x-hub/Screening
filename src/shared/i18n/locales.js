@@ -2369,6 +2369,7 @@ export const locales = {
             cat_lists: "Lists and collections",
             cat_community: "Reviews and community",
             cat_marathon: "Movie marathon",
+            cat_games: "Mini-games",
             cat_profile: "Profile",
             cat_special: "Special",
             items: {
@@ -2396,14 +2397,20 @@ export const locales = {
                 generous: { name: "Big reactor", condition: "Reactions to others' reviews: {n}", text: "A kind reaction makes a reviewer's day." },
                 marathoner: { name: "Marathoner", condition: "Marathon rounds joined: {n}", text: "The wheel spins and you are in the game." },
                 provider: { name: "Crowd pleaser", condition: "Your films watched in marathons: {n}", text: "Your pick made it to the screen." },
+                champion: { name: "Marathon champion", condition: "Rounds where the company liked your film best: {n}", text: "The highest average of the round, and somebody besides you rated it." },
+                gamer: { name: "Gamer", condition: "Mini-games played: {n}", text: "One more round, then the film." },
+                game_winner: { name: "Winner", condition: "Mini-game wins: {n}", text: "Wins in Chess, Battleship and Salvo count, and so do the 2048 tile, a solved cube, a guessed word, a quiz without a mistake and a snake that fills the board." },
+                game_explorer: { name: "Tried them all", condition: "Different mini-games played: {n}", text: "Tetris in the morning, chess at night." },
+                game_master: { name: "Jack of all games", condition: "Mini-games mastered: {n}", text: "Mastered means level 10 in Tetris, 50 apples in Snake and a win in every other game." },
                 showcase: { name: "Showcase", condition: "Films in profile favorites: {n}", text: "The face of your taste, front and center." },
                 tenure: { name: "Veteran", condition: "Days since sign-up: {n}", text: "You have been here a while and know every corner." },
                 first_step: { name: "First step", condition: "Rate your first film", text: "This is where it all begins." },
                 full_spectrum: { name: "Full spectrum", condition: "Use every score from 1 to 10", text: "You know the worth of both a 1 and a 10." },
                 night_owl: { name: "Night owl", condition: "Rate {n} films between 2 and 5 a.m.", text: "The best films are watched at night." },
+                year_review: { name: "Year in review {year}", condition: "Save or copy the card of your {year} in film between {start} and {end}", text: "A whole year of films in one picture." },
                 cat_trail: { name: "His human", condition: "Call the cat, give him a box and pet him", text: "He decided to keep you." },
-                halloween: { name: "Halloween", condition: "Rate {n} horror films between 17 October and 7 November", text: "Spooky good." },
-                new_year: { name: "Films under the tree", condition: "Rate {n} films between {start} and {end}", text: "A blanket, tangerines and films all holiday long." }
+                halloween: { name: "Halloween {year}", condition: "Rate {n} horror films between {start} and {end}", text: "Spooky good." },
+                new_year: { name: "Films under the tree {year}", condition: "Rate {n} films between {start} and {end}", text: "A blanket, tangerines and films all holiday long." }
             }
         },
         profile: {
@@ -6485,6 +6492,7 @@ export const locales = {
             cat_marathon: "Киномарафон",
             cat_profile: "Профиль",
             cat_special: "Особые",
+            cat_games: "Мини-игры",
             items: {
                 rater: { name: "Оценщик", condition: "Оценённых фильмов: {n}", text: "Каждая оценка — шаг к титулу легенды кинозала." },
                 series: { name: "Сериальщик", condition: "Оценённых сериалов: {n}", text: "Ещё одна серия — и спать. Честно." },
@@ -6510,14 +6518,20 @@ export const locales = {
                 generous: { name: "Щедрый на эмоции", condition: "Реакций на чужие рецензии: {n}", text: "Доброе слово и автору рецензии приятно." },
                 marathoner: { name: "Марафонец", condition: "Раундов киномарафона с участием: {n}", text: "Колесо крутится, вы — в игре." },
                 provider: { name: "Добытчик", condition: "Ваших фильмов, досмотренных в марафоне: {n}", text: "Ваш выбор дошёл до экрана." },
+                champion: { name: "Чемпион марафона", condition: "Раундов, где ваш фильм понравился компании больше всех: {n}", text: "Лучшая средняя оценка раунда, и оценивали его не только вы." },
+                gamer: { name: "Игроман", condition: "Сыграно мини-игр: {n}", text: "Ещё одну партию — и к фильму." },
+                game_winner: { name: "Победитель", condition: "Побед в мини-играх: {n}", text: "Считаются победы в «Шахматах», «Морском бое» и «Залпе», а ещё плитка 2048, собранный кубик, угаданное слово, «Квиз» без ошибок и «Змейка» на всё поле." },
+                game_explorer: { name: "Всё перепробовал", condition: "Разных мини-игр сыграно: {n}", text: "Тетрис утром, шахматы вечером." },
+                game_master: { name: "Мастер на все руки", condition: "Мини-игр, где взята высота: {n}", text: "Высота — это 10-й уровень в «Тетрисе», 50 яблок в «Змейке» и победа в остальных играх." },
                 showcase: { name: "Витрина", condition: "Фильмов в «Любимых» профиля: {n}", text: "Лицо вашего вкуса — на главном месте." },
                 tenure: { name: "Стаж", condition: "Дней с регистрации: {n}", text: "Вы здесь давно и знаете все уголки." },
                 first_step: { name: "Первый шаг", condition: "Поставить первую оценку", text: "С этого всё начинается." },
                 full_spectrum: { name: "Весь спектр", condition: "Использовать все оценки от 1 до 10", text: "Вы знаете цену и единице, и десятке." },
                 night_owl: { name: "Сова", condition: "Поставить {n} оценок между 2 и 5 часами ночи", text: "Лучшие фильмы смотрятся ночью." },
+                year_review: { name: "Итоги года {year}", condition: "Сохранить или скопировать карточку «Сеанса года {year}» с {start} по {end}", text: "Целый год в кино — на одной картинке." },
                 cat_trail: { name: "Свой человек", condition: "Позвать кота, дать ему коробку и погладить", text: "Он решил, что вас можно оставить." },
-                halloween: { name: "Хэллоуин", condition: "Оценить {n} фильмов ужасов с 17 октября по 7 ноября", text: "Страшно интересно." },
-                new_year: { name: "Кино под ёлкой", condition: "Оценить {n} фильмов с {start} по {end}", text: "Плед, мандарины и кино на все праздники." }
+                halloween: { name: "Хэллоуин {year}", condition: "Оценить {n} фильмов ужасов с {start} по {end}", text: "Страшно интересно." },
+                new_year: { name: "Кино под ёлкой {year}", condition: "Оценить {n} фильмов с {start} по {end}", text: "Плед, мандарины и кино на все праздники." }
             }
         },
         profile: {

@@ -185,8 +185,9 @@ for (const [, reference] of sideArt.matchAll(/url\(#(\w+)\)/g)) {
     }
 
     // A seasonal achievement repeats its season's dates; moving a season must move the achievement too.
+    // (The year review's window has no theme season: yearReviewWindow.js keeps its dates.)
     const { ACHIEVEMENTS } = await import(pathToFileURL(path.join(__dirname, '../src/shared/achievements/AchievementCatalog.js')).href);
-    const seasonal = ACHIEVEMENTS.filter(def => def.season);
+    const seasonal = ACHIEVEMENTS.filter(def => def.season?.id);
     assert.ok(seasonal.some(def => def.season.id === 'newyear'), 'the New Year season has an achievement');
     for (const def of seasonal) {
         const season = service.SEASONS.find(item => item.id === def.season.id);

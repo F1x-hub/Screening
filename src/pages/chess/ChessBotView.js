@@ -1,5 +1,6 @@
 import { escapeHtml } from '../../shared/games/gamesI18n.js';
 import { ChessBotClient } from '../../shared/games/chess/ChessBotClient.js';
+import { recordGameResult } from '../../shared/games/gameResults.js';
 import { ChessGameView, ICONS, avatarHtml, tc } from './ChessGameView.js';
 
 // The quick levels pretend to think a little, so their replies do not snap back.
@@ -143,6 +144,7 @@ export class ChessBotView extends ChessGameView {
         if (verdict === 'win') this.sounds?.win();
         else if (verdict === 'loss') this.sounds?.loss();
         else this.sounds?.draw();
+        recordGameResult('chess', { won: verdict === 'win' });
         this.refresh();
         await this.store.clearBotGame();
         const stats = await this.store.recordResult(this.level, verdict);

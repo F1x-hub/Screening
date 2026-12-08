@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID, pointsFor } from '../src/shared/achievements/AchievementCatalog.js';
+import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID, LAST_YEAR, SERIES_BY_ID, YEARLY_SERIES, pointsFor, textKey, yearLabel } from '../src/shared/achievements/AchievementCatalog.js';
 import {
     computeMetrics,
     evaluate,
@@ -11,10 +11,15 @@ import {
     longestStreak,
     maxPoints,
     mergeUnlocks,
+    metricValue,
+    migrateLegacy,
     rankFor,
     rankThresholds,
-    totalPoints
+    seasonYear,
+    totalPoints,
+    upcomingSeasonYear
 } from '../src/shared/achievements/AchievementEngine.js';
+import { topAchievements } from '../src/shared/achievements/AchievementShowcase.js';
 import { BADGE_ICONS, renderAvatarFrame, renderBadge } from '../src/shared/achievements/AchievementBadge.js';
 import { CAT_FRAME, advanceTrail, catFrameUnlocked, isBox, saysMeow, trailSteps } from '../src/shared/achievements/catTrail.js';
 import { StrokeMeter } from '../src/shared/achievements/CatDen.js';
@@ -23,6 +28,8 @@ import { FRAME_PARTS } from '../src/shared/achievements/CatFrameParts.js';
 import { PARTS } from '../src/shared/achievements/CatPuppet.js';
 import { SCENE_ICONS } from '../src/shared/achievements/AchievementScenes.js';
 import { locales } from '../src/shared/i18n/locales.js';
+import { filmsOfOwnRounds, wonRounds } from '../src/shared/utils/marathonHistory.js';
+import { GAME_IDS, gameTotals } from '../src/shared/games/gameResults.js';
 
 // Catalog: unique ids, ascending thresholds, at most seven tiers, one-offs have one tier.
 const ids = new Set();
@@ -82,8 +89,9 @@ assert.equal(metrics.hours, 3, 'series length is not counted; 210 minutes = 3 ho
 assert.equal(metrics.reviews, 2);
 assert.equal(metrics.longReviews, 1);
 assert.equal(metrics.nightRatings, 1);
-assert.equal(metrics.halloweenHorror, 1);
-assert.equal(metrics.newYearRatings, 0, 'early January 2026 belongs to the 2025 holidays, before the first New Year season');
+assert.deepEqual(metrics.halloweenHorror, { 2026: 1 });
+assert.deepEqual(metrics.newYearRatings, { 2025: 2 }, 'early January 2026 belongs to the 2025 holidays');
+assert.ok(!ACHIEVEMENTS_BY_ID.new_year_2025, 'the New Year season first ran in 2026');
 assert.equal(metrics.streak, 2);
 assert.equal(metrics.reactionsReceived, 7);
 assert.equal(metrics.reactionsGiven, 6);
@@ -94,31 +102,127 @@ assert.equal(metrics.collectionItems, 3);
 assert.equal(metrics.pinned, 2);
 assert.equal(metrics.accountDays, 365);
 assert.equal(metrics.distinctScores, 3);
+assert.equal(metrics.marathonWins, 0, 'no scores of the company, no win');
+assert.deepEqual([metrics.gamesPlayed, metrics.gamesWon, metrics.gamesTried, metrics.gameFeats], [0, 0, 0, 0]);
+assert.deepEqual(metrics.yearReviewCard, {});
 
-// Seasonal windows: inclusive local days. New Year crosses the turn of the year
-// and counts from the 2026 season on; Halloween counts every year.
+// «Десятка» ends at 50 tens.
+assert.deepEqual(ACHIEVEMENTS_BY_ID.perfect.tiers, [1, 5, 10, 25, 50]);
+assert.equal(evaluate(ACHIEVEMENTS_BY_ID.perfect, 50).tier, 5);
+
+// Marathon wins: a finished round whose best-liked film is mine, scored by someone else too.
+{
+    const items = [
+        // Round 1: my film 10 beats the friend's 20. Round 2: the friend's film wins.
+        { roundId: 1, state: 'watched', addedBy: 'me', kpId: 10, selectedAt: day(2026, 1, 1), resolvedAt: day(2026, 1, 1, 22) },
+        { roundId: 1, state: 'watched', addedBy: 'friend', kpId: 20, selectedAt: day(2026, 1, 2), resolvedAt: day(2026, 1, 2, 22) },
+        { roundId: 2, state: 'watched', addedBy: 'me', kpId: 30, selectedAt: day(2026, 2, 1), resolvedAt: day(2026, 2, 1, 22) },
+        { roundId: 2, state: 'watched', addedBy: 'friend', kpId: 40, selectedAt: day(2026, 2, 2), resolvedAt: day(2026, 2, 2, 22) },
+        // Round 3: only I scored my film, so it is not the company's opinion.
+        { roundId: 3, state: 'watched', addedBy: 'me', kpId: 50, selectedAt: day(2026, 3, 1), resolvedAt: day(2026, 3, 1, 22) },
+        // Round 4 is still running: my film leads, but its winner can change.
+        { roundId: 4, state: 'watched', addedBy: 'me', kpId: 60, selectedAt: day(2026, 4, 1), resolvedAt: day(2026, 4, 1, 22) }
+    ];
+    const score = (userId, movieId, rating, date) => ({ userId, movieId, rating, createdAt: date });
+    const marathonRatings = [
+        score('me', 10, 9, day(2026, 1, 2)), score('friend', 10, 9, day(2026, 1, 2)),
+        score('me', 20, 6, day(2026, 1, 3)), score('friend', 20, 7, day(2026, 1, 3)),
+        score('me', 30, 5, day(2026, 2, 2)), score('friend', 30, 5, day(2026, 2, 2)),
+        score('me', 40, 9, day(2026, 2, 3)), score('friend', 40, 9, day(2026, 2, 3)),
+        score('me', 50, 10, day(2026, 3, 2)),
+        score('me', 60, 10, day(2026, 4, 2)), score('friend', 60, 10, day(2026, 4, 2))
+    ];
+    const wins = current => computeMetrics({ uid: 'me', marathonItems: items, marathonRatings, marathonCurrent: current }).marathonWins;
+    assert.equal(wins({ roundId: 4, status: 'running' }), 1, 'only round 1: round 2 went to the friend, round 3 had no other score, round 4 runs');
+    assert.equal(wins({ roundId: 4, status: 'completed' }), 2, 'a completed current round counts');
+    assert.deepEqual(filmsOfOwnRounds(items, 'me', { roundId: 4, status: 'running' }).sort((a, b) => a - b), [10, 20, 30, 40, 50]);
+    assert.equal(wonRounds(items, marathonRatings, 'friend', { roundId: 4, status: 'running' }), 1);
+}
+
+// Game results: only known games count; a feat is counted per game, not per result.
+{
+    const stats = { played: { tetris: 12, chess: 3, g2048: 1, unknown: 99 }, won: { chess: 2, g2048: 1, unknown: 5 }, feats: { tetris: true, chess: true, snake: false, unknown: true } };
+    assert.deepEqual(gameTotals(stats), { played: 16, won: 3, tried: 3, feats: 2 });
+    assert.deepEqual(gameTotals(undefined), { played: 0, won: 0, tried: 0, feats: 0 });
+    const gameMetrics = computeMetrics({ gameStats: stats, stored: { year_review_2026: { tier: 1 } } });
+    assert.deepEqual([gameMetrics.gamesPlayed, gameMetrics.gamesWon, gameMetrics.gamesTried, gameMetrics.gameFeats], [16, 3, 3, 2]);
+    assert.deepEqual(gameMetrics.yearReviewCard, { 2026: 1 }, 'the stored year review stays earned, for its year only');
+    const results = evaluateAll(gameMetrics);
+    assert.equal(results.find(result => result.id === 'gamer').tier, 1);
+    assert.equal(results.find(result => result.id === 'game_winner').tier, 1);
+    assert.equal(results.find(result => result.id === 'game_explorer').tier, 1);
+    assert.equal(results.find(result => result.id === 'game_master').tier, 1);
+    assert.equal(mergeUnlocks({ year_review_2026: { tier: 1, at: { 1: 'x' } } }, []).stored.year_review_2026.tier, 1, 'a one-off written by an action is kept');
+    assert.ok(GAME_IDS.length === 9 && ACHIEVEMENTS_BY_ID.game_explorer.tiers.at(-1) === GAME_IDS.length, 'the last tier of «Всё перепробовал» is every game');
+    assert.ok(ACHIEVEMENTS_BY_ID.game_master.tiers.at(-1) === GAME_IDS.length);
+    assert.ok(ACHIEVEMENTS_BY_ID.year_review_2026.season, 'the year review has its window and stays out of the maximum, like seasonal achievements');
+}
+
+// Yearly series: one achievement per year, from the first year to the year after this one, newest first.
+assert.equal(LAST_YEAR, new Date().getFullYear() + 1);
+for (const series of YEARLY_SERIES) {
+    const defs = ACHIEVEMENTS.filter(def => def.series === series.series);
+    assert.deepEqual(defs.map(def => def.year), Array.from({ length: LAST_YEAR - series.first + 1 }, (_, index) => LAST_YEAR - index), series.series);
+    for (const def of defs) {
+        assert.equal(def.id, `${series.series}_${def.year}`);
+        assert.equal(def.season.year, def.year);
+        assert.ok(!('first' in def) && def.oneOff, def.id);
+    }
+    assert.ok(!ACHIEVEMENTS_BY_ID[series.series], `${series.series} has no single achievement any more`);
+}
+assert.equal(yearLabel(ACHIEVEMENTS_BY_ID.halloween_2026), '2026');
+assert.equal(yearLabel(ACHIEVEMENTS_BY_ID.year_review_2026), '2026');
+assert.equal(yearLabel(ACHIEVEMENTS_BY_ID.new_year_2026), '2026', 'the holidays are named after the year they start in');
+assert.equal(yearLabel(ACHIEVEMENTS_BY_ID.rater), '');
+
+// Seasonal windows: inclusive local days; a window crossing New Year's Eve belongs to the year it starts in.
 const at = (y, m, d, h = 12, min = 0) => new Date(y, m - 1, d, h, min).getTime();
-const NEW_YEAR = ACHIEVEMENTS_BY_ID.new_year.season;
-const HALLOWEEN = ACHIEVEMENTS_BY_ID.halloween.season;
-assert.equal(inSeason(NEW_YEAR, at(2026, 12, 14, 23, 59)), false);
-assert.equal(inSeason(NEW_YEAR, at(2026, 12, 15, 0, 0)), true);
-assert.equal(inSeason(NEW_YEAR, at(2026, 12, 31, 23, 59)), true);
-assert.equal(inSeason(NEW_YEAR, at(2027, 1, 1, 0, 0)), true);
-assert.equal(inSeason(NEW_YEAR, at(2027, 1, 14, 23, 59)), true);
-assert.equal(inSeason(NEW_YEAR, at(2027, 1, 15, 0, 0)), false);
-assert.equal(inSeason(NEW_YEAR, at(2027, 6, 1)), false);
-assert.equal(inSeason(NEW_YEAR, at(2027, 12, 20)), true, 'every later season counts');
-assert.equal(inSeason(NEW_YEAR, at(2028, 1, 5)), true);
-assert.equal(inSeason(NEW_YEAR, at(2025, 12, 20)), false, 'holidays before the first season do not count');
-assert.equal(inSeason(NEW_YEAR, at(2026, 1, 10)), false, 'January 2026 belongs to the 2025 season');
-assert.equal(inSeason(HALLOWEEN, at(2026, 10, 16, 23, 59)), false);
-assert.equal(inSeason(HALLOWEEN, at(2026, 10, 17, 0, 0)), true);
-assert.equal(inSeason(HALLOWEEN, at(2026, 11, 7, 23, 59)), true);
-assert.equal(inSeason(HALLOWEEN, at(2026, 11, 8, 0, 0)), false);
-assert.equal(inSeason(HALLOWEEN, at(2019, 10, 31)), true);
-assert.equal(inSeason(NEW_YEAR, 0), false);
-assert.equal(inSeason(NEW_YEAR, Number.NaN), false);
+const NEW_YEAR = SERIES_BY_ID.new_year.season;
+const HALLOWEEN = SERIES_BY_ID.halloween.season;
+const REVIEW = SERIES_BY_ID.year_review.season;
+assert.equal(seasonYear(NEW_YEAR, at(2026, 12, 14, 23, 59)), null);
+assert.equal(seasonYear(NEW_YEAR, at(2026, 12, 15, 0, 0)), 2026);
+assert.equal(seasonYear(NEW_YEAR, at(2026, 12, 31, 23, 59)), 2026);
+assert.equal(seasonYear(NEW_YEAR, at(2027, 1, 1, 0, 0)), 2026);
+assert.equal(seasonYear(NEW_YEAR, at(2027, 1, 14, 23, 59)), 2026);
+assert.equal(seasonYear(NEW_YEAR, at(2027, 1, 15, 0, 0)), null);
+assert.equal(seasonYear(NEW_YEAR, at(2027, 6, 1)), null);
+assert.equal(seasonYear(NEW_YEAR, at(2027, 12, 20)), 2027);
+assert.equal(seasonYear(HALLOWEEN, at(2026, 10, 16, 23, 59)), null);
+assert.equal(seasonYear(HALLOWEEN, at(2026, 10, 17, 0, 0)), 2026);
+assert.equal(seasonYear(HALLOWEEN, at(2026, 11, 7, 23, 59)), 2026);
+assert.equal(seasonYear(HALLOWEEN, at(2026, 11, 8, 0, 0)), null);
+assert.equal(seasonYear(HALLOWEEN, at(2019, 10, 31)), 2019);
+assert.equal(seasonYear(REVIEW, at(2026, 12, 23, 23, 59)), null);
+assert.equal(seasonYear(REVIEW, at(2027, 1, 31, 23, 59)), 2026);
+assert.equal(seasonYear(NEW_YEAR, 0), null);
+assert.equal(seasonYear(NEW_YEAR, Number.NaN), null);
 assert.equal(inSeason(undefined, at(2026, 12, 20)), false);
+// The season of a yearly achievement is that year's window only.
+const newYearDef = ACHIEVEMENTS_BY_ID.new_year_2026;
+assert.equal(inSeason(newYearDef.season, at(2026, 12, 20)), true);
+assert.equal(inSeason(newYearDef.season, at(2027, 1, 10)), true, 'early January 2027 belongs to the 2026 holidays');
+assert.equal(inSeason(newYearDef.season, at(2027, 12, 20)), false, 'the next holidays are the next achievement');
+assert.equal(inSeason(newYearDef.season, at(2026, 1, 10)), false);
+assert.equal(inSeason(NEW_YEAR, at(2030, 12, 20)), true, 'a series window counts any year');
+// The window that runs, or else the next one to open.
+assert.equal(upcomingSeasonYear(NEW_YEAR, at(2026, 12, 8)), 2026);
+assert.equal(upcomingSeasonYear(NEW_YEAR, at(2027, 1, 10)), 2026);
+assert.equal(upcomingSeasonYear(NEW_YEAR, at(2027, 1, 15)), 2027);
+assert.equal(upcomingSeasonYear(HALLOWEEN, at(2026, 10, 20)), 2026);
+assert.equal(upcomingSeasonYear(HALLOWEEN, at(2026, 12, 8)), 2027, 'after Halloween the next one is next year');
+assert.equal(upcomingSeasonYear(REVIEW, at(2026, 12, 8)), 2026);
+assert.equal(upcomingSeasonYear(REVIEW, at(2027, 1, 31, 23)), 2026);
+assert.equal(upcomingSeasonYear(REVIEW, at(2027, 2, 1)), 2027);
+
+// Halloween counts horror films per year: each year's window earns that year's achievement.
+const horror = (year, count) => Array.from({ length: count }, (_, index) => ({ movieId: 3, rating: 6, createdAt: at(year, 10, 20 + index) }));
+const spooky = computeMetrics({ ratings: [...horror(2026, 5), ...horror(2019, 2), { movieId: 1, rating: 7, createdAt: at(2026, 10, 30) }], movies });
+assert.deepEqual(spooky.halloweenHorror, { 2019: 2, 2026: 5 }, 'only horror films count');
+const spookyTier = id => evaluateAll(spooky).find(result => result.id === id).tier;
+assert.equal(spookyTier('halloween_2026'), 1);
+assert.equal(spookyTier('halloween_2027'), 0, 'next year starts from zero');
+assert.equal(metricValue(spooky, ACHIEVEMENTS_BY_ID.rater), 8);
 
 // New Year counts any rated title inside the season, cached or not.
 const holidayRatings = [
@@ -130,17 +234,44 @@ const holidayRatings = [
     { movieId: 2, rating: 0, createdAt: at(2026, 12, 20) },
     { movieId: 3, rating: 4 }
 ];
-assert.equal(computeMetrics({ ratings: holidayRatings, movies }).newYearRatings, 3);
-const newYearDef = ACHIEVEMENTS_BY_ID.new_year;
+assert.deepEqual(computeMetrics({ ratings: holidayRatings, movies }).newYearRatings, { 2025: 1, 2026: 3 });
 const tenEvenings = Array.from({ length: 10 }, (_, index) => ({ movieId: index + 1, rating: 7, createdAt: at(2026, 12, 28 + index, 21) }));
-assert.equal(evaluate(newYearDef, computeMetrics({ ratings: tenEvenings }).newYearRatings).tier, 1, 'ten films from 28 December to 6 January');
-assert.equal(evaluate(newYearDef, computeMetrics({ ratings: tenEvenings.slice(1) }).newYearRatings).tier, 0);
+const holidayValue = (list, def = newYearDef) => metricValue(computeMetrics({ ratings: list }), def);
+assert.equal(evaluate(newYearDef, holidayValue(tenEvenings)).tier, 1, 'ten films from 28 December to 6 January');
+assert.equal(evaluate(newYearDef, holidayValue(tenEvenings.slice(1))).tier, 0);
+assert.equal(holidayValue(tenEvenings, ACHIEVEMENTS_BY_ID.new_year_2027), 0);
 assert.equal(newYearDef.oneOff, true);
 assert.ok(!newYearDef.hidden, 'the season goal is shown before it is earned');
 
 // Seasonal points are a bonus: they count in the total, not in the maximum ranks are shares of.
 assert.equal(maxPoints(), ACHIEVEMENTS.filter(def => !def.season && !def.bonus).reduce((sum, def) => sum + pointsFor(def, def.tiers.length), 0));
-assert.equal(totalPoints({ new_year: { tier: 1 }, halloween: { tier: 1 } }), 200);
+assert.equal(totalPoints({ new_year_2026: { tier: 1 }, halloween_2026: { tier: 1 }, halloween_2027: { tier: 1 } }), 300);
+
+// An entry under a series' old id moves to the year whose window last opened by its unlock
+// date, not before the series' first year, keeps its date and points and is no new unlock.
+{
+    const legacy = { halloween: { tier: 1, at: { 1: '2026-10-25T10:00:00.000Z' } }, rater: { tier: 1, at: { 1: 'x' } } };
+    const migrated = migrateLegacy(legacy);
+    assert.deepEqual(migrated.moved, { halloween: 'halloween_2026' });
+    assert.deepEqual(migrated.stored, { rater: legacy.rater, halloween_2026: legacy.halloween });
+    const movedTo = (id, iso) => migrateLegacy({ [id]: { tier: 1, at: { 1: iso } } }).moved[id];
+    assert.equal(movedTo('halloween', '2026-12-01T10:00:00.000Z'), 'halloween_2026', 'after the season: the one that last opened');
+    assert.equal(movedTo('year_review', '2026-11-01T10:00:00.000Z'), 'year_review_2026', 'not before the first year');
+    assert.equal(movedTo('new_year', '2027-01-05T10:00:00.000Z'), 'new_year_2026');
+    const merged = mergeUnlocks(legacy, evaluateAll({}), '2026-12-08T00:00:00.000Z');
+    assert.deepEqual(merged.unlocked, []);
+    assert.deepEqual(merged.removedIds, ['halloween']);
+    assert.deepEqual(merged.changedIds, ['halloween_2026']);
+    assert.ok(merged.changed);
+    assert.deepEqual(merged.stored.halloween_2026, legacy.halloween);
+    assert.equal(totalPoints(legacy), 110, 'the old id still counts until it has moved');
+    assert.equal(totalPoints(merged.stored), 110);
+    const both = migrateLegacy({ halloween: { tier: 1, at: { 1: '2026-10-30T10:00:00.000Z' } }, halloween_2026: { tier: 1, at: { 1: 'kept' } } });
+    assert.equal(both.stored.halloween_2026.at[1], 'kept', 'the year already earned keeps its own entry');
+    assert.deepEqual(both.moved, { halloween: 'halloween_2026' });
+    assert.deepEqual(mergeUnlocks({ rater: { tier: 1, at: {} } }, []).removedIds, []);
+    assert.deepEqual(topAchievements(legacy).map(item => item.def.id), ['halloween_2026', 'rater'], 'the showcase reads the old id as its year');
+}
 
 // Streak: consecutive days, gaps reset it.
 assert.equal(longestStreak([day(2026, 0, 1), day(2026, 0, 1, 20), day(2026, 0, 2), day(2026, 0, 3), day(2026, 0, 5)]), 3);
@@ -179,8 +310,9 @@ assert.ok(maxPoints() > 0);
 for (const def of ACHIEVEMENTS) {
     assert.ok(BADGE_ICONS.includes(def.icon), `${def.id} icon ${def.icon}`);
     for (const lang of ['ru', 'en']) {
-        const item = locales[lang].achievements.items[def.id];
+        const item = locales[lang].achievements.items[textKey(def)];
         assert.ok(item && item.name && item.condition && item.text, `${lang} text for ${def.id}`);
+        if (def.year !== undefined) assert.ok(item.name.includes('{year}'), `${lang} name of ${def.id} shows its year`);
     }
     for (let tier = 1; tier <= def.tiers.length; tier++) {
         const svg = renderBadge(def, tier);
@@ -324,12 +456,29 @@ assert.equal(ruView.seasonChip(newYearDef, at(2027, 1, 14, 23, 59)), chip('До 
 assert.equal(ruView.seasonChip(newYearDef, at(2027, 1, 15, 0, 0)), chip('С 15 декабря'));
 assert.equal(enView.seasonChip(newYearDef, at(2026, 11, 17)), chip('From 15 December'));
 assert.equal(enView.seasonChip(newYearDef, at(2026, 12, 20)), chip('Until 14 January'));
-assert.equal(ruView.item('new_year', 'condition', { n: 10, ...ruView.seasonDates(newYearDef) }), 'Оценить 10 фильмов с 15 декабря по 14 января');
-assert.equal(enView.item('new_year', 'condition', { n: 10, ...enView.seasonDates(newYearDef) }), 'Rate 10 films between 15 December and 14 January');
+assert.equal(ruView.item('new_year_2026', 'condition', { n: 10, ...ruView.seasonDates(newYearDef) }), 'Оценить 10 фильмов с 15 декабря по 14 января');
+assert.equal(enView.item('new_year_2026', 'condition', { n: 10, ...enView.seasonDates(newYearDef) }), 'Rate 10 films between 15 December and 14 January');
 assert.match(ruView.cardHTML(newYearDef), /<span class="ach-chip">(С 15 декабря|До 14 января)<\/span>/);
-assert.equal(ruView.seasonChip(ACHIEVEMENTS_BY_ID.halloween, at(2026, 10, 20)), '', 'a secret achievement keeps its dates');
+assert.equal(ruView.seasonChip(ACHIEVEMENTS_BY_ID.halloween_2026, at(2026, 10, 20)), '', 'a secret achievement keeps its dates');
 assert.equal(ruView.seasonChip(rater, at(2026, 12, 20)), '');
-ruView.stored = { new_year: { tier: 1, at: { 1: '2026-12-20T18:00:00.000Z' } } };
+// A yearly achievement is named with its year and reads its series' texts.
+assert.equal(ruView.item('new_year_2026', 'name'), 'Кино под ёлкой 2026');
+assert.equal(ruView.item('halloween_2027', 'name'), 'Хэллоуин 2027');
+assert.equal(ruView.item('year_review_2026', 'name'), 'Итоги года 2026');
+const reviewDef = ACHIEVEMENTS_BY_ID.year_review_2026;
+assert.equal(ruView.item(reviewDef.id, 'condition', ruView.seasonDates(reviewDef)), 'Сохранить или скопировать карточку «Сеанса года 2026» с 24 декабря по 31 января');
+assert.equal(enView.item(reviewDef.id, 'condition', enView.seasonDates(reviewDef)), 'Save or copy the card of your 2026 in film between 24 December and 31 January');
+assert.equal(enView.item('rater', 'name'), locales.en.achievements.items.rater.name);
+ruView.stored = { new_year_2026: { tier: 1, at: { 1: '2026-12-20T18:00:00.000Z' } } };
 assert.equal(ruView.seasonChip(newYearDef, at(2026, 12, 20)), '', 'an earned achievement needs no dates');
+
+// The page lists every lasting achievement and, of a yearly series, the years earned plus the
+// one that runs now or opens next; a missed year is not listed.
+ruView.stored = { halloween_2026: { tier: 1, at: { 1: '2026-10-30T18:00:00.000Z' } } };
+const yearlyShown = now => ruView.visibleDefs(now).filter(def => def.year !== undefined).map(def => def.id);
+assert.deepEqual(yearlyShown(at(2026, 12, 8)), ['year_review_2026', 'halloween_2027', 'halloween_2026', 'new_year_2026']);
+assert.deepEqual(yearlyShown(at(2027, 1, 20)), ['year_review_2026', 'halloween_2027', 'halloween_2026', 'new_year_2027']);
+assert.deepEqual(yearlyShown(at(2027, 2, 1)), ['year_review_2027', 'halloween_2027', 'halloween_2026', 'new_year_2027']);
+assert.equal(ruView.visibleDefs(at(2026, 12, 8)).filter(def => def.year === undefined).length, ACHIEVEMENTS.filter(def => def.year === undefined).length);
 
 console.log('Achievement engine tests passed');

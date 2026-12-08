@@ -6,6 +6,7 @@ import { SnakeGame } from '../games/SnakeGame.js';
 import { Game2048 } from '../games/Game2048.js';
 import { MovieQuizGame } from '../games/MovieQuizGame.js';
 import { escapeHtml, getGamesLocale, plural, setupHiDpiCanvas, t } from '../games/gamesI18n.js';
+import { SNAKE_FEAT_APPLES, TETRIS_FEAT_LEVEL, recordGameResult } from '../games/gameResults.js';
 
 // Re-exported so existing callers and tests keep importing games from here.
 export { TetrisGame, SnakeGame, Game2048, MovieQuizGame, AudioFx };
@@ -52,6 +53,9 @@ const DOUBLE_TURN_PREFIX_MS = 1500;
 
 const gameKey = id => (id === '2048' ? 'game_2048' : id.replace('-', '_'));
 
+/** Keys the games report under (gameResults.js), by the modal's game names. */
+const RESULT_IDS = { tetris: 'tetris', snake: 'snake', 2048: 'g2048', quiz: 'quiz', 'word-guess': 'wordGuess', rubiks: 'rubiks' };
+
 export class GamesModal {
     static instance = null;
 
@@ -66,6 +70,8 @@ export class GamesModal {
         this.overlay = null;
         this.activeGame = null; // 'tetris' | 'snake' | '2048' | 'quiz' | 'word-guess' | 'rubiks'
         this.game = null;
+        // Game instances whose single result is already reported (2048 counts its win, not its end too).
+        this.reportedGames = new WeakSet();
         this.audio = new AudioFx();
         this.keyHandler = this.handleKeyDown.bind(this);
         this.keyUpHandler = this.handleKeyUp.bind(this);
@@ -957,6 +963,7 @@ ${this.confirmHTML()}
                 else if (this.activeGame !== 'word-guess') subStatEl.textContent = `${stats.level || 1} / ${stats.lines || 0}`;
             },
             onGameOver: (finalScore, { won = false } = {}) => {
+                this.reportEnd({ won });
                 this.showOverlay({
                     title: won ? t('overlay.victory') : t('overlay.game_over'),
                     titleClass: won ? 'is-victory' : '',
@@ -964,6 +971,7 @@ ${this.confirmHTML()}
                 });
             },
             onWin: (score) => {
+                this.reportEnd({ won: true });
                 this.showOverlay({
                     title: t('overlay.win_2048'),
                     titleClass: 'is-victory',
@@ -984,7 +992,10 @@ ${this.confirmHTML()}
                 }
             },
             onRestart: () => this.hideOverlay(),
+            // The quiz and the word game report every finished round of one instance.
+            onResult: ({ won = false } = {}) => this.report({ won }),
             onSolved: ({ moves, time }) => {
+                this.report({ won: true });
                 this.showOverlay({
                     title: t('overlay.cube_solved'),
                     titleClass: 'is-victory',
@@ -1019,6 +1030,26 @@ ${this.confirmHTML()}
 
         this.game.start();
         this.game.render();
+    }
+
+    /** Reports a finished round of the active game for the game achievements. */
+    report(result) {
+        const id = RESULT_IDS[this.activeGame];
+        if (id) recordGameResult(id, result);
+    }
+
+    /**
+     * Reports the end of an arcade run once per game instance. Tetris and Snake cannot be
+     * lost into a win, so their mastery goal is a level or an apple count.
+     */
+    reportEnd({ won = false }) {
+        const game = this.game;
+        if (!game || this.reportedGames.has(game)) return;
+        this.reportedGames.add(game);
+        let feat = won;
+        if (this.activeGame === 'tetris') feat = Number(game.level) >= TETRIS_FEAT_LEVEL;
+        if (this.activeGame === 'snake') feat = won || Number(game.applesEaten) >= SNAKE_FEAT_APPLES;
+        this.report({ won, feat });
     }
 
     close() {

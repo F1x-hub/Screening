@@ -40,9 +40,16 @@ service cloud.firestore {
         && (!keys.hasAny(['displayNameFormat']) || data.displayNameFormat in ['fullname', 'username'])
         // Pinned top-5 favorites shown on the profile.
         && (!keys.hasAny(['pinnedMovies']) || (data.pinnedMovies is list && data.pinnedMovies.size() <= 5))
-        // Achievement tiers and points, recomputed by the owner's client.
-        && (!keys.hasAny(['achievements']) || (data.achievements is map && data.achievements.size() <= 64))
+        // Achievement tiers and points, recomputed by the owner's client. Yearly achievements
+        // (AchievementCatalog YEARLY_SERIES) add up to three entries a year.
+        && (!keys.hasAny(['achievements']) || (data.achievements is map && data.achievements.size() <= 128))
         && (!keys.hasAny(['achievementPoints']) || (data.achievementPoints is int && data.achievementPoints >= 0))
+        // Finished mini-games (gameResults.js): counts per game, bounded like the achievements.
+        && (!keys.hasAny(['gameStats']) || (data.gameStats is map
+          && data.gameStats.keys().hasOnly(['played', 'won', 'feats'])
+          && data.gameStats.get('played', {}) is map && data.gameStats.get('played', {}).size() <= 16
+          && data.gameStats.get('won', {}) is map && data.gameStats.get('won', {}).size() <= 16
+          && data.gameStats.get('feats', {}) is map && data.gameStats.get('feats', {}).size() <= 16))
         && (!keys.hasAny(['showRankFrame']) || data.showRankFrame is bool)
         && (!keys.hasAny(['rankFrameLevel']) || !('rankFrameLevel' in data)
           // -1 is the frame open to everyone; 1-7 are the rank frames.
