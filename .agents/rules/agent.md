@@ -1479,7 +1479,14 @@ checklist; `npm run test:visual-design` enforces much of it.
   reads through the profile's own loaders (`RatedLibrary.js`, `YearReviewExtras.js`); what it
   loaded lives until the page reloads. The stage contract the launcher relies on:
   `openPending({ year, user, opener })`, `open(review, { titles, movies, user, opener, atCard })`,
-  `close()`, `dialog` non-null while the stage is shown, `onCardShared`. Dates live in
+  `close()`, `dialog` non-null while the stage is shown, `toast(...)` (inside the dialog: the
+  page's toasts lie under it), `onFinal` (the last page came up, once per opening) and `onClose`.
+  `open()` builds the pages at once but shows the first one only when the stage can be seen
+  (`revealed`), so read `index`/`playing` rather than assume a page is on. The film leader is one
+  for the waiting stage and the opening scene: the waiting frame comes up only after
+  `--yr-wait-in`, turns at the countdown's pace, and `leaderTurn` starts the countdown as its
+  hand closes a turn; a year ready before that starts from the dark (`.is-opening`). Keep both
+  leaders at the same geometry and sweep period, or the hand-over shows. Dates live in
   `src/shared/utils/yearReviewWindow.js`: the banner, the card and the menu item show from
   24 December to 31 January, the «Статистика» link always offers the last finished year;
   `localStorage` `movieExtensionYearReviewPreviewDate` (YYYY-MM-DD) pins the clock for testing.
@@ -1567,8 +1574,9 @@ checklist; `npm run test:visual-design` enforces much of it.
   the series with `{year}` (`textKey`, `yearLabel`), and the page lists the years earned plus the one
   that runs or opens next. An entry under a series' old single id is moved by `migrateLegacy`
   (`mergeUnlocks` and `earnOneOff` delete the old field), and every reader of a stored map goes through
-  it. «Итоги года <year>» is written only by `YearReviewLauncher.earnAchievement` while `windowYear` is that
-  year. The rules allow 128 achievement entries, room for three a year. «Путешественник»
+  it. «Итоги года <year>» is written only by `YearReviewLauncher.earnAchievement`, on opening the story
+  while `windowYear` is that year; its notice waits for the last page or the closing (`tellNews`), and
+  `earnOneOff` says with `earned` whether the entry is new. The rules allow 128 achievement entries, room for three a year. «Путешественник»
   counts `countryKey` (an ISO code, or the folded name of a historical or unknown country), so
   one country spelled two ways counts once; earned tiers never go down (`mergeUnlocks`).
 - Achievement ranks are fixed points, `RANK_THRESHOLDS` in the catalog (100 … 6200), never shares

@@ -2419,7 +2419,7 @@ export const locales = {
                 first_step: { name: "First step", condition: "Rate your first film", text: "This is where it all begins." },
                 full_spectrum: { name: "Full spectrum", condition: "Reach 50 ratings and use every score from 1 to 10", text: "You know the worth of both a 1 and a 10." },
                 night_owl: { name: "Night owl", condition: "Rate {n} films between 2 and 5 a.m.", text: "The best films are watched at night.", hint: "Some films are best watched while everyone else sleeps." },
-                year_review: { name: "Year in review {year}", condition: "Save or copy the card of your {year} in film between {start} and {end}", text: "A whole year of films in one picture." },
+                year_review: { name: "Year in review {year}", condition: "Open your {year} in film between {start} and {end}", text: "A whole year of films in one sitting." },
                 cat_trail: { name: "His human", condition: "Call the cat, give him a box and pet him", text: "He decided to keep you." },
                 halloween: { name: "Halloween {year}", condition: "Rate {n} horror films between {start} and {end}", text: "Spooky good.", hint: "Late in October, films get scarier." },
                 new_year: { name: "Films under the tree {year}", condition: "Rate {n} films between {start} and {end}", text: "A blanket, tangerines and films all holiday long." }
@@ -6569,7 +6569,7 @@ export const locales = {
                 first_step: { name: "Первый шаг", condition: "Поставить первую оценку", text: "С этого всё начинается." },
                 full_spectrum: { name: "Весь спектр", condition: "Набрать 50 оценок и использовать каждую от 1 до 10", text: "Вы знаете цену и единице, и десятке." },
                 night_owl: { name: "Сова", condition: "Поставить {n} оценок между 2 и 5 часами ночи", text: "Лучшие фильмы смотрятся ночью.", hint: "Говорят, некоторые фильмы лучше смотреть, когда все спят." },
-                year_review: { name: "Итоги года {year}", condition: "Сохранить или скопировать карточку «Сеанса года {year}» с {start} по {end}", text: "Целый год в кино — на одной картинке." },
+                year_review: { name: "Итоги года {year}", condition: "Открыть «Сеанс года {year}» с {start} по {end}", text: "Целый год в кино — за один сеанс." },
                 cat_trail: { name: "Свой человек", condition: "Позвать кота, дать ему коробку и погладить", text: "Он решил, что вас можно оставить." },
                 halloween: { name: "Хэллоуин {year}", condition: "Оценить {n} фильмов ужасов с {start} по {end}", text: "Страшно интересно.", hint: "В конце октября кино становится страшнее." },
                 new_year: { name: "Кино под ёлкой {year}", condition: "Оценить {n} фильмов с {start} по {end}", text: "Плед, мандарины и кино на все праздники." }

@@ -487,8 +487,10 @@ keeps npm-compatible three-component semver metadata.
   сеанс года готов» and «Смотреть») invites signed-in users whose year has a review (at least
   5 ratings) until they open the story; the cross hides it, and the profile banner, until next
   year. A click on the card or on the account menu's «Итоги YYYY» opens the story on the page
-  the user is on, with no trip to the profile: a waiting stage with the film leader shows while
-  the year is collected, nothing is read from Firestore before the click (the card's own check
+  the user is on, with no trip to the profile. A year that is ready at once starts straight from
+  the dark with the 3–2–1 leader; one that takes a while brings the leader's empty frame up
+  first and starts counting as its hand closes a turn, so nothing is swapped in sight, and the
+  countdown never runs before the stage can be seen. Nothing is read from Firestore before the click (the card's own check
   is at most 5 rating documents, kept per account in `chrome.storage.local`), and a second
   opening on the same page reads nothing. The story takes the whole window instead of a
   phone-format column, and all fifteen pages are recomposed for it: the year cut out of a wall
@@ -570,8 +572,9 @@ keeps npm-compatible three-component semver metadata.
   finished game once through `src/shared/games/gameResults.js`, one `FieldValue.increment`
   write to `users/{uid}.gameStats`; online chess, Battleship and Salvo count only an end
   seen live in the page. An arcade run lost within 15 seconds is not counted as played.
-- Yearly achievements: «Итоги года 2026» (save or copy that year's «Сеанс года» card
-  between 24 December and 31 January), «Хэллоуин 2026» and «Кино под ёлкой 2026» are
+- Yearly achievements: «Итоги года 2026» (open that year's «Сеанс года» between
+  24 December and 31 January; the notice comes on the story's last page or when it closes,
+  shown inside the story while it is open), «Хэллоуин 2026» and «Кино под ёлкой 2026» are
   earned anew every year as `<series>_<year>` (`YEARLY_SERIES` in the catalog). The page
   lists the years earned plus the one that runs now or opens next; a missed year is not
   listed. An old single `halloween` entry moves to its year on the owner's next recompute

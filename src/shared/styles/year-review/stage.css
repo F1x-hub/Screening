@@ -76,6 +76,8 @@
     position: absolute;
     inset: 0;
     user-select: none;
+    /* The stage comes up out of the cover once its stylesheets are read. */
+    transition: opacity 240ms ease;
 }
 
 /* The story takes focus so Space pauses; a keyboard ring belongs to its buttons. */
@@ -149,6 +151,7 @@
 
 .yr-top button { pointer-events: auto; }
 .yr-progress { display: flex; gap: 4px; min-height: 3px; }
+.yr-layer:not(.is-pending) .yr-progress { animation: yr-fade 320ms ease both; }
 
 .yr-progress i {
     position: relative;
@@ -364,7 +367,14 @@
 @keyframes yr-grow-x { from { transform: scaleX(0); } }
 @keyframes yr-loop { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-50%, 0, 0); } }
 
-/* ---------- The film leader: the waiting stage and the opening scene ---------- */
+/*
+ * ---------- The film leader: the waiting stage and the opening scene ----------
+ * One leader for both. A year that is ready at once starts from the dark: the frame comes up
+ * already counting (.is-opening). A year that takes a while brings the same frame up empty
+ * after --yr-wait-in, its hand turning at the countdown's pace, and the stage starts the
+ * countdown as that hand closes a turn (YearReviewStory.leaderTurn), so nothing is swapped in
+ * sight.
+ */
 .yr-leader { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: var(--bg); }
 .yr-leader::before, .yr-leader::after { content: ""; position: absolute; background: var(--line); }
 .yr-leader::before { inset: 0 auto 0 50%; width: 2px; margin-left: -1px; }
@@ -373,7 +383,7 @@
 .yr-leader__sweep { position: absolute; inset: 6%; border-radius: var(--radius-lg); background: conic-gradient(var(--line) var(--yr-sweep), transparent 0); }
 .yr-leader b { position: relative; grid-area: 1 / 1; font-size: min(38dvh, 42vw); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; opacity: 0; }
 .yr-slide.is-active .yr-leader__sweep { animation: yr-leader-sweep 800ms linear 3; }
-.yr-slide.is-active .yr-leader--wait .yr-leader__sweep { animation-duration: 1200ms; animation-iteration-count: infinite; }
+.yr-slide.is-active .yr-leader--wait .yr-leader__sweep { animation-delay: var(--yr-wait-in); animation-iteration-count: infinite; }
 .yr-slide.is-active .yr-leader b { animation: yr-leader-digit 800ms linear forwards; }
 .yr-slide.is-active .yr-leader b:nth-of-type(2) { animation-delay: 800ms; }
 .yr-slide.is-active .yr-leader b:nth-of-type(3) { animation-delay: 1600ms; }
@@ -382,8 +392,18 @@
 @keyframes yr-leader-digit { 0%, 99.9% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes yr-leader-out { to { opacity: 0; visibility: hidden; } }
 
-.yr-slide--wait { padding: 0; }
+.yr-slide.is-active.is-opening .yr-leader__frame,
+.yr-slide.is-active.is-opening .yr-leader::before,
+.yr-slide.is-active.is-opening .yr-leader::after { animation: yr-fade 320ms ease both; }
+
+.yr-slide--wait { --yr-wait-in: 600ms; padding: 0; }
 .yr-wait__text { position: absolute; inset: auto 0 var(--yr-pad-bottom); z-index: 4; margin: 0; color: var(--muted); font-size: var(--yr-kicker); font-weight: 600; text-align: center; }
+.yr-slide--wait :is(.yr-leader__frame, .yr-wait__text),
+.yr-slide--wait .yr-leader::before,
+.yr-slide--wait .yr-leader::after { animation: yr-fade 320ms ease var(--yr-wait-in) both; }
+/* The year is ready: the line goes while the hand closes its turn. */
+.yr-slide--wait.is-going .yr-wait__text { animation: yr-wait-out 180ms ease both; }
+@keyframes yr-wait-out { to { opacity: 0; } }
 
 /* ---------- Pause and reduced motion ---------- */
 /* Pause stops everything that moves on the page too: titles, credits, strips, the wall. */

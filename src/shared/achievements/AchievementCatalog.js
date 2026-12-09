@@ -82,8 +82,8 @@ export const ACHIEVEMENTS = [
  * its unlock date falls in (AchievementEngine.migrateLegacy).
  */
 export const YEARLY_SERIES = [
-    // Saving or copying the «Сеанс года» card of that year while its review is offered (YearReviewView).
-    { series: 'year_review', category: 'special', icon: 'ticket', metric: 'yearReviewCard', tiers: [1], oneOff: true, first: 2026,
+    // Opening the «Сеанс года» of that year while its review is offered (YearReviewLauncher).
+    { series: 'year_review', category: 'special', icon: 'ticket', metric: 'yearReviewSeen', tiers: [1], oneOff: true, first: 2026,
         season: { start: OPENS, end: CLOSES } },
     { series: 'halloween', category: 'special', icon: 'pumpkin', metric: 'halloweenHorror', tiers: [5], oneOff: true, hidden: true, first: 2026,
         season: { id: 'halloween', start: { month: 10, day: 17 }, end: { month: 11, day: 7 } } },

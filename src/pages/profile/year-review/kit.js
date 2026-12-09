@@ -38,8 +38,8 @@
  * CTX (enter, leave, click)
  *   key, slide (the <section>), dialog, review, kit, memory, reduced (prefers-reduced-motion),
  *   paused (getter), next(), prev(), restart(), release() (ends `wait`), toast(message, type),
- *   busy(button, asyncAction) (the pending state of a button), shared() (the card was saved or
- *   copied). Attributes the stage handles anywhere in a slide: data-next, data-prev, data-restart.
+ *   busy(button, asyncAction) (the pending state of a button). Attributes the stage handles
+ *   anywhere in a slide: data-next, data-prev, data-restart.
  *   A slide ignores the pointer (clicks fall through to the left and right zones) except on
  *   buttons, links, form fields and elements marked [data-live].
  *

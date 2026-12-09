@@ -264,7 +264,6 @@ function saveCard(button, ctx) {
             link.click();
             setTimeout(() => URL.revokeObjectURL(url), 10000);
             ctx.toast(ctx.kit.t('card_saved'), 'success');
-            ctx.shared();
         } catch (error) {
             console.warn('YearReview: card not saved', error);
             ctx.toast(ctx.kit.t('card_failed'), 'error');
@@ -277,7 +276,6 @@ function copyCard(button, ctx) {
         try {
             await navigator.clipboard.write([new ClipboardItem({ 'image/png': renderCard(ctx) })]);
             ctx.toast(ctx.kit.t('card_copied'), 'success');
-            ctx.shared();
         } catch (error) {
             console.warn('YearReview: card not copied', error);
             ctx.toast(ctx.kit.t('card_copy_failed'), 'error');

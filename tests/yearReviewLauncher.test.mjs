@@ -17,15 +17,18 @@ const ratingsOf = count => Array.from({ length: count }, (_, index) => ({
 const moviesOf = ratings => Object.fromEntries(ratings.map(rating => [String(rating.movieId), { name: `Movie ${rating.movieId}`, posterUrl: `https://img.test/${rating.movieId}.jpg`, year: 2020, movieLength: 100 }]));
 
 const i18n = { currentLocale: 'ru', get: key => key };
+/** Lets what the launcher started without waiting for it (the achievement's write) finish. */
+const settled = () => new Promise(resolve => setTimeout(resolve));
 
 /** A story that records what the launcher asks of it. */
 function fakeStory({ pending = true } = {}) {
     const story = {
         dialog: null,
         calls: [],
-        onCardShared: null,
+        onFinal: null,
+        onClose: null,
         open(review, context) { this.dialog = {}; this.calls.push(['open', review, context]); },
-        close() { this.dialog = null; this.calls.push(['close']); }
+        close() { this.dialog = null; this.calls.push(['close']); this.onClose?.(); }
     };
     if (pending) story.openPending = function openPending(context) { this.dialog = {}; this.calls.push(['pending', context]); };
     return story;
@@ -71,6 +74,8 @@ function setup({ ratings = ratingsOf(8), story = fakeStory(), profile = { firstN
     const counts = { services: 0, profile: 0, stories: 0 };
     const toasts = [];
     const cue = { availability: [], opened: [] };
+    const earned = [];
+    const announced = [];
     const launcher = new YearReviewLauncher({
         i18n,
         createStory: async () => { counts.stories++; return story; },
@@ -85,9 +90,14 @@ function setup({ ratings = ratingsOf(8), story = fakeStory(), profile = { firstN
             recordAvailability: async (...args) => { cue.availability.push(args); },
             recordOpened: async (...args) => { cue.opened.push(args); }
         },
+        earn: async (services, uid, stored, id) => {
+            earned.push([Boolean(services.db), uid, stored, id]);
+            return { stored: { ...stored, [id]: { tier: 1 } }, points: 15, earned: true };
+        },
+        announce: (result, options) => { announced.push([result, options]); },
         ...extra
     });
-    return { launcher, story, profileService, counts, toasts, cue };
+    return { launcher, story, profileService, counts, toasts, cue, earned, announced };
 }
 
 /** A clicked control as the launcher touches it. */
@@ -176,7 +186,8 @@ function fakeOpener(inner = null) {
     assert.equal(context.user.photo, 'https://img.test/me.jpg');
     assert.equal(context.opener, opener);
     assert.equal(context.atCard, false);
-    assert.equal(typeof story.onCardShared, 'function');
+    assert.equal(typeof story.onFinal, 'function');
+    assert.equal(typeof story.onClose, 'function');
     assert.deepEqual(opener.log, ['set aria-busy'], 'the control waited until the stage came up');
     assert.deepEqual(opener.attributes, {});
     assert.equal(opener.classList.has('btn--pending'), false);
@@ -290,7 +301,7 @@ function fakeOpener(inner = null) {
 {
     const ratings = ratingsOf(7);
     const movies = moviesOf(ratings);
-    const { launcher, story, counts, profileService, cue } = setup({ extra: { loadServices: async () => { throw new Error('the page gave its services'); } } });
+    const { launcher, story, counts, profileService, cue, earned, announced } = setup({ extra: { loadServices: async () => { throw new Error('the page gave its services'); } } });
     const profile = { firstName: 'Иракли', lastName: 'Л', photoURL: 'https://img.test/own.jpg', achievements: {} };
     let repainted = 0;
     launcher.handOver({
@@ -307,22 +318,24 @@ function fakeOpener(inner = null) {
     assert.deepEqual(cue.availability, [], 'the profile records availability itself');
     assert.deepEqual(cue.opened, [['me', 2026]]);
 
-    // «Итоги года»: the card saved or copied on any page earns it once.
-    const earned = [];
-    const announced = [];
-    launcher.earn = async (services, uid, stored, id) => {
-        earned.push([Boolean(services.db), uid, id]);
-        return { stored: { ...stored, [id]: { tier: 1 } }, points: 15 };
-    };
-    launcher.announce = (result, options) => announced.push([result, options.onOpen]);
-    await story.onCardShared();
-    assert.deepEqual(earned, [[true, 'me', 'year_review_2026']]);
+    // «Итоги года»: opening the review while it is offered earns it once.
+    await settled();
+    assert.deepEqual(earned, [[true, 'me', {}, 'year_review_2026']]);
     assert.equal(profile.achievementPoints, 15);
     assert.equal(profile.achievements.year_review_2026.tier, 1);
     assert.equal(repainted, 1);
-    assert.deepEqual(announced, [[{ unlocked: [{ id: 'year_review_2026', tier: 1 }] }, null]], 'on the profile the notice has nowhere to lead');
-    await story.onCardShared();
+    assert.deepEqual(announced, [], 'the notice does not cover the opening');
+    story.onFinal();
+    assert.equal(announced.length, 1, 'the last page tells it');
+    assert.deepEqual(announced[0][0], { unlocked: [{ id: 'year_review_2026', tier: 1 }] });
+    assert.equal(announced[0][1].onOpen, null, 'on the profile the notice has nowhere to lead');
+    story.close();
+    assert.equal(announced.length, 1, 'told once');
+    assert.equal(await launcher.open(), 'opened');
+    await settled();
+    story.close();
     assert.equal(earned.length, 1, 'already earned: no second write');
+    assert.equal(announced.length, 1);
 
     // A profile the page could not load: a toast, not a story.
     const failed = setup();
@@ -342,22 +355,55 @@ function fakeOpener(inner = null) {
 // The achievement away from the profile: stored achievements come from the user's document.
 {
     const profile = { firstName: 'Ира', achievements: { ratings_total: { tier: 2 } } };
-    const { launcher, story } = setup({ profile });
-    const earned = [];
-    const announced = [];
-    launcher.earn = async (services, uid, stored, id) => { earned.push([uid, stored, id]); return { stored: { ...stored, [id]: { tier: 1 } }, points: 40 }; };
-    launcher.announce = (result, options) => announced.push(typeof options.onOpen);
+    const { launcher, story, earned, announced, toasts } = setup({ profile });
     assert.equal(await launcher.open(), 'opened');
-    await story.onCardShared();
-    assert.deepEqual(earned, [['me', { ratings_total: { tier: 2 } }, 'year_review_2026']]);
-    assert.deepEqual(announced, ['function'], 'the notice leads to the achievements on the profile');
-    assert.equal(profile.achievementPoints, 40);
+    await settled();
+    assert.deepEqual(earned, [[true, 'me', { ratings_total: { tier: 2 } }, 'year_review_2026']]);
+    assert.equal(profile.achievementPoints, 15);
+    // Closed before the last page: the notice comes with the closing, on the page.
+    story.close();
+    assert.equal(announced.length, 1);
+    assert.equal(typeof announced[0][1].onOpen, 'function', 'the notice leads to the achievements on the profile');
+    announced[0][1].toast('news', 'success');
+    assert.deepEqual(toasts, [['news', 'success']], 'a story without its own toast: the page says it');
+
+    // While the story is open the notice is shown inside it: the page's toasts lie under the dialog.
+    const inside = fakeStory();
+    const shown = [];
+    inside.toast = (...args) => shown.push(args);
+    const staged = setup({ story: inside });
+    assert.equal(await staged.launcher.open(), 'opened');
+    await settled();
+    inside.onFinal();
+    staged.announced[0][1].toast('news', 'success', 7000, {});
+    assert.deepEqual(shown, [['news', 'success', 7000, {}]]);
+    assert.deepEqual(staged.toasts, []);
+
+    // The write that answers after the story closed is told when it answers.
+    let answer = null;
+    const slow = setup({ extra: { earn: (services, uid, stored, id) => new Promise(resolve => { answer = () => resolve({ stored: { ...stored, [id]: { tier: 1 } }, points: 15, earned: true }); }) } });
+    assert.equal(await slow.launcher.open(), 'opened');
+    await settled();
+    slow.story.close();
+    assert.deepEqual(slow.announced, []);
+    answer();
+    await settled();
+    assert.equal(slow.announced.length, 1);
+
+    // Earned before, with the user's document not at hand: the transaction says so, and nothing is told.
+    const again = setup({ profile: null, extra: { earn: async (services, uid, stored, id) => ({ stored: { [id]: { tier: 1 } }, points: 15, earned: false }) } });
+    assert.equal(await again.launcher.open(), 'opened');
+    await settled();
+    again.story.close();
+    assert.deepEqual(again.announced, []);
 
     // Outside the window of that year nothing is earned.
     const late = setup({ now: at(2027, 3, 1), ratings: ratingsOf(6) });
-    late.launcher.earn = async () => { throw new Error('must not be called'); };
     assert.equal(await late.launcher.open(), 'opened');
-    await late.story.onCardShared();
+    await settled();
+    late.story.close();
+    assert.deepEqual(late.earned, []);
+    assert.deepEqual(late.announced, []);
 }
 
 // ---- The services of a page that loads only some of them -----------------------------------

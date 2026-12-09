@@ -280,8 +280,8 @@ export function computeMetrics(data = {}) {
         gamesWon: games.won,
         gamesTried: games.tried,
         gameFeats: games.feats,
-        // Written once a year by YearReviewView when that year's card is saved; the recompute only keeps it.
-        yearReviewCard: Object.fromEntries(ACHIEVEMENTS
+        // Written once a year by YearReviewLauncher when that year's review is opened; the recompute only keeps it.
+        yearReviewSeen: Object.fromEntries(ACHIEVEMENTS
             .filter(def => def.series === 'year_review' && Number(stored[def.id]?.tier) > 0)
             .map(def => [def.year, 1])),
         watchlist: Number(data.watchlistCount) || 0,

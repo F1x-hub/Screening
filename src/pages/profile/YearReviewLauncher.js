@@ -128,7 +128,7 @@ export class YearReviewLauncher {
      * @param {{escape?: Function, safeImageUrl?: Function, movieUrl?: Function}} [options.helpers] -
      *   the page's own HTML escaper, image URL filter and Movie Details address, when it has them
      * @param {function(object, object): Promise<object>} [options.createStory] - makes the page's
-     *   one YearReviewStory (`open`, `close`, `dialog`, `onCardShared`, optional `openPending`)
+     *   one YearReviewStory (`open`, `close`, `dialog`, `toast`, `onFinal`, `onClose`, optional `openPending`)
      * @param {function(): Promise<{db, profileService, userService}>} [options.loadServices]
      * @param {function(): ({uid, name, firstName, photo}|null)} [options.currentUser]
      * @param {function(string, string): void} [options.toast]
@@ -136,7 +136,7 @@ export class YearReviewLauncher {
      * @param {{recordAvailability: Function, recordOpened: Function}} [options.cue]
      * @param {Function} [options.loadLibrary] - RatedLibrary.loadRatedLibrary
      * @param {Function} [options.loadExtras] - YearReviewExtras.loadYearReviewExtras
-     * @param {function({db, profileService}, string, object, string): Promise<{stored, points}>} [options.earn]
+     * @param {function({db, profileService}, string, object, string): Promise<{stored, points, earned}>} [options.earn]
      * @param {Function} [options.announce] - AchievementNotice.announceAchievements
      */
     constructor({
@@ -177,6 +177,9 @@ export class YearReviewLauncher {
         this.earning = false;
         // Whose story is open and of which year: the «Итоги года» achievement is theirs.
         this.shown = null;
+        // The notice of an achievement earned by this opening, until it is told.
+        this.news = null;
+        this.newsDue = false;
     }
 
     get locale() {
@@ -201,7 +204,8 @@ export class YearReviewLauncher {
         if (this.story) return Promise.resolve(this.story);
         if (!this.storyLoading) {
             const loading = Promise.resolve().then(() => this.createStory(this.i18n, this.helpers)).then(story => {
-                story.onCardShared = () => this.earnAchievement();
+                story.onFinal = () => this.tellNews();
+                story.onClose = () => this.tellNews();
                 this.story = story;
                 return story;
             });
@@ -319,6 +323,8 @@ export class YearReviewLauncher {
             const extras = await this.extrasFor(uid, review, library);
             if (cancelled()) return 'cancelled';
             this.shown = { uid, year, profile: library.profile, onAchievements: library.onAchievements, onProfile: Boolean(handed) };
+            this.news = null;
+            this.newsDue = false;
             story.open({ ...review, ...extras }, {
                 titles: library.titles,
                 movies: library.movies,
@@ -326,7 +332,10 @@ export class YearReviewLauncher {
                 opener,
                 atCard
             });
-            if (offered) void this.cue.recordOpened(uid, year);
+            if (offered) {
+                void this.cue.recordOpened(uid, year);
+                void this.earnAchievement();
+            }
             return 'opened';
         } catch (error) {
             console.warn('YearReview: the story could not open', error?.code || error);
@@ -340,10 +349,10 @@ export class YearReviewLauncher {
     }
 
     /**
-     * «Итоги года <year>»: the first saved or copied card of one's own review earns it while
-     * that review is offered (24 December – 31 January, the window of windowYear). Only that
-     * entry is written, in a transaction that reads the stored achievements itself; the
-     * profile's next recompute keeps it and checks the points.
+     * «Итоги года <year>»: opening one's own review earns it while that review is offered
+     * (24 December – 31 January, the window of windowYear). Only that entry is written, in a
+     * transaction that reads the stored achievements itself; the profile's next recompute
+     * keeps it and checks the points. The notice waits for tellNews().
      */
     async earnAchievement() {
         const shown = this.shown;
@@ -360,16 +369,34 @@ export class YearReviewLauncher {
                 profile.achievementPoints = result.points;
             }
             shown.onAchievements?.();
-            // The same notice as the achievements page gives a one-off; away from the profile it leads there.
-            this.announce({ unlocked: [{ id: def.id, tier: 1 }] }, {
-                i18n: this.i18n,
-                onOpen: shown.onProfile ? null : () => window.location.assign(`${new URL('./profile.html', import.meta.url).href}?tab=achievements`)
-            });
+            // The transaction found it earned already (the document was not at hand): no news.
+            if (!result.earned || this.shown !== shown) return;
+            this.news = { result: { unlocked: [{ id: def.id, tier: 1 }] }, onProfile: shown.onProfile };
+            if (this.newsDue) this.tellNews();
         } catch (error) {
             console.warn('YearReview: achievement not saved', error?.code || error);
         } finally {
             this.earning = false;
         }
+    }
+
+    /**
+     * Tells the achievement this opening earned, once: when the last page comes up or the
+     * story closes, never over the opening countdown. The same notice as the achievements
+     * page gives a one-off, shown inside the story while it is open (the page's own toast
+     * layer lies under the dialog); away from the profile it leads there.
+     */
+    tellNews() {
+        this.newsDue = true;
+        const news = this.news;
+        if (!news) return;
+        this.news = null;
+        const story = this.story;
+        this.announce(news.result, {
+            i18n: this.i18n,
+            onOpen: news.onProfile ? null : () => window.location.assign(`${new URL('./profile.html', import.meta.url).href}?tab=achievements`),
+            toast: typeof story?.toast === 'function' ? (...args) => story.toast(...args) : this.toast
+        });
     }
 }
 

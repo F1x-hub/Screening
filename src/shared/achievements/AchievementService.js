@@ -192,8 +192,9 @@ export class AchievementService {
             const record = snapshot.exists ? snapshot.data()?.achievements : null;
             // The caller keeps what this returns, so an old id is moved here too, not left for the recompute.
             const { stored: current, moved } = migrateLegacy(record && typeof record === 'object' ? record : stored);
-            if (Number(current[id]?.tier) >= 1 && !Object.keys(moved).length) return { stored: current, points: totalPoints(current) };
-            const entry = Number(current[id]?.tier) >= 1 ? current[id] : { tier: 1, at: { 1: new Date().toISOString() }, ...extra };
+            const had = Number(current[id]?.tier) >= 1;
+            if (had && !Object.keys(moved).length) return { stored: current, points: totalPoints(current), earned: false };
+            const entry = had ? current[id] : { tier: 1, at: { 1: new Date().toISOString() }, ...extra };
             const next = { ...current, [id]: entry };
             const points = totalPoints(next);
             transaction.update(ref, {
@@ -205,7 +206,7 @@ export class AchievementService {
                 achievementPoints: points,
                 updatedAt: firebase.firestore.FieldValue.serverTimestamp()
             });
-            return { stored: next, points };
+            return { stored: next, points, earned: !had };
         });
     }
 

@@ -106,7 +106,7 @@ assert.equal(metrics.accountDays, 365);
 assert.equal(metrics.distinctScores, 0, `«Весь спектр» waits for ${SPECTRUM_MIN_RATINGS} ratings`);
 assert.equal(metrics.marathonWins, 0, 'no scores of the company, no win');
 assert.deepEqual([metrics.gamesPlayed, metrics.gamesWon, metrics.gamesTried, metrics.gameFeats], [0, 0, 0, 0]);
-assert.deepEqual(metrics.yearReviewCard, {});
+assert.deepEqual(metrics.yearReviewSeen, {});
 
 // Reviews: the longer field decides, and a comment needs a few letters to be a review.
 {
@@ -206,7 +206,7 @@ assert.equal(evaluate(ACHIEVEMENTS_BY_ID.perfect, 50).tier, 5);
     assert.deepEqual(gameTotals(undefined), { played: 0, won: 0, tried: 0, feats: 0 });
     const gameMetrics = computeMetrics({ gameStats: stats, stored: { year_review_2026: { tier: 1 } } });
     assert.deepEqual([gameMetrics.gamesPlayed, gameMetrics.gamesWon, gameMetrics.gamesTried, gameMetrics.gameFeats], [16, 3, 3, 2]);
-    assert.deepEqual(gameMetrics.yearReviewCard, { 2026: 1 }, 'the stored year review stays earned, for its year only');
+    assert.deepEqual(gameMetrics.yearReviewSeen, { 2026: 1 }, 'the stored year review stays earned, for its year only');
     const results = evaluateAll(gameMetrics);
     assert.equal(results.find(result => result.id === 'gamer').tier, 1);
     assert.equal(results.find(result => result.id === 'game_winner').tier, 1);
@@ -543,8 +543,8 @@ assert.equal(ruView.item('new_year_2026', 'name'), 'Кино под ёлкой 2
 assert.equal(ruView.item('halloween_2027', 'name'), 'Хэллоуин 2027');
 assert.equal(ruView.item('year_review_2026', 'name'), 'Итоги года 2026');
 const reviewDef = ACHIEVEMENTS_BY_ID.year_review_2026;
-assert.equal(ruView.item(reviewDef.id, 'condition', ruView.seasonDates(reviewDef)), 'Сохранить или скопировать карточку «Сеанса года 2026» с 24 декабря по 31 января');
-assert.equal(enView.item(reviewDef.id, 'condition', enView.seasonDates(reviewDef)), 'Save or copy the card of your 2026 in film between 24 December and 31 January');
+assert.equal(ruView.item(reviewDef.id, 'condition', ruView.seasonDates(reviewDef)), 'Открыть «Сеанс года 2026» с 24 декабря по 31 января');
+assert.equal(enView.item(reviewDef.id, 'condition', enView.seasonDates(reviewDef)), 'Open your 2026 in film between 24 December and 31 January');
 assert.equal(enView.item('rater', 'name'), locales.en.achievements.items.rater.name);
 ruView.stored = { new_year_2026: { tier: 1, at: { 1: '2026-12-20T18:00:00.000Z' } } };
 assert.equal(ruView.seasonChip(newYearDef, at(2026, 12, 20)), '', 'an earned achievement needs no dates');

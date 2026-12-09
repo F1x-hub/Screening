@@ -27,6 +27,10 @@ const FONT_WEIGHT = 800;
 const FONT_HREF = 'https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap';
 /** The first page waits for the font no longer than this; later it swaps in and the lines refit. */
 const FONT_WAIT_MS = 900;
+/** The waiting line gets this long to fade before the countdown takes the leader over. */
+const WAIT_OUT_MS = 180;
+/** A waiting leader whose turn never ends (a tab in the background) is not waited for longer. */
+const TURN_LIMIT_MS = 1800;
 
 let stylesReady = null;
 
@@ -109,8 +113,10 @@ export class YearReviewStory {
         this.waiting = false;
         // What a scene keeps between openings (the card style), by scene key.
         this.memory = {};
-        /** Called after the card was saved or copied: the «Итоги года» achievement. */
-        this.onCardShared = null;
+        /** Called when the last page comes up, once per opening. */
+        this.onFinal = null;
+        /** Called after the stage closed, however it did. */
+        this.onClose = null;
         this.onVisibility = () => { if (document.hidden) this.setPaused(true); };
     }
 
@@ -127,6 +133,11 @@ export class YearReviewStory {
     /** A text whose noun form follows the number: `key_one`, `key_few`, `key_many`, `key_other`. */
     tn(key, n, params = {}) {
         return this.kit.tn(key, n, params);
+    }
+
+    /** A page is on: the keys and the taps page through the story. */
+    get playing() {
+        return Boolean(this.list) && this.index >= 0;
     }
 
     // ---- Opening and closing -----------------------------------------------------------
@@ -161,10 +172,10 @@ export class YearReviewStory {
         this.user = user;
         this.kit.use({ titles, movies, user });
         this.released = new Set();
+        this.finalShown = false;
         this.list = this.pages(review);
 
         const dialog = this.dialog;
-        dialog.classList.remove('is-pending');
         dialog.setAttribute('aria-label', this.t('dialog_label', { year: review.year }));
         dialog.querySelector('.yr-meta__who').innerHTML = this.who(review.year, user);
         dialog.querySelector('.yr-progress').innerHTML = this.list.map(() => '<i></i>').join('');
@@ -174,12 +185,42 @@ export class YearReviewStory {
         this.bars = [...dialog.querySelectorAll('.yr-progress i')];
         this.index = -1;
         this.setPaused(false);
-        // The opening scene starts with the same film leader the waiting scene shows: no cut.
-        this.show(atCard ? this.list.length - 1 : 0, { cut: continued && atCard ? undefined : 'none' });
         cancelAnimationFrame(this.raf);
         this.last = 0;
         this.raf = requestAnimationFrame(now => this.tick(now));
         document.addEventListener('visibilitychange', this.onVisibility);
+        // The first page starts once the stage can be seen, so its countdown is never played
+        // behind the cover. Over a waiting leader that is already up it starts as the hand
+        // closes a turn: the same leader goes on and begins to count.
+        this.revealed
+            .then(() => (this.dialog === dialog && this.index < 0 && continued && !atCard ? this.leaderTurn(dialog) : false))
+            .then(led => {
+                if (this.dialog !== dialog || this.index >= 0) return;
+                this.show(atCard ? this.list.length - 1 : 0, { cut: continued && atCard ? undefined : 'none', opening: !led });
+            });
+    }
+
+    /**
+     * Resolves when the countdown may take over from the waiting stage: at once (false) while
+     * the waiting leader has not come up yet, else (true) at the end of its hand's turn.
+     */
+    leaderTurn(dialog) {
+        const wait = dialog.querySelector('[data-wait]');
+        const frame = wait?.querySelector('.yr-leader__frame');
+        const sweep = wait?.querySelector('.yr-leader__sweep');
+        if (this.reduced || !sweep || !(Number(getComputedStyle(frame).opacity) > 0)) return Promise.resolve(false);
+        wait.classList.add('is-going');
+        return new Promise(resolve => {
+            const since = performance.now();
+            const done = () => {
+                clearTimeout(limit);
+                sweep.removeEventListener('animationiteration', turn);
+                resolve(true);
+            };
+            const turn = () => { if (performance.now() - since >= WAIT_OUT_MS) done(); };
+            const limit = setTimeout(done, TURN_LIMIT_MS);
+            sweep.addEventListener('animationiteration', turn);
+        });
     }
 
     close() {
@@ -200,6 +241,7 @@ export class YearReviewStory {
         if (dialog.open) dialog.close();
         dialog.remove();
         if (this.opener?.isConnected) this.opener.focus({ preventScroll: true });
+        this.onClose?.();
     }
 
     /** «Сеанс 2026 · 1 янв — 31 дек» with the viewer's avatar, when there is a viewer. */
@@ -250,7 +292,7 @@ export class YearReviewStory {
         // cannot take focus, and the keys would go to the page under the dialog.
         this.story.focus({ preventScroll: true });
         this.layout();
-        loadStyles().then(() => {
+        this.revealed = loadStyles().then(() => {
             if (this.dialog !== dialog) return;
             dialog.style.cssText = '';
             this.story.style.opacity = '';
@@ -304,8 +346,7 @@ export class YearReviewStory {
             restart: () => this.show(0),
             release: () => this.release(page),
             toast: (message, type) => this.toast(message, type),
-            busy: (button, action) => this.withPending(button, action),
-            shared: () => this.onCardShared?.()
+            busy: (button, action) => this.withPending(button, action)
         };
         return page.context;
     }
@@ -342,6 +383,11 @@ export class YearReviewStory {
 
     tick(now) {
         if (!this.dialog || !this.list) return;
+        // Before the first page is up there is nothing to time.
+        if (this.index < 0) {
+            this.raf = requestAnimationFrame(next => this.tick(next));
+            return;
+        }
         const passed = Math.min(now - (this.last || now), 100);
         this.last = now;
         if (!this.paused) this.clock += passed;
@@ -357,14 +403,16 @@ export class YearReviewStory {
      * @param {number} target
      * @param {object} [options]
      * @param {'wipe'|'fade'|'none'} [options.cut] - instead of the page's own cut
+     * @param {boolean} [options.opening] - the page comes up out of the dark, not after a leader
      */
-    show(target, { cut } = {}) {
+    show(target, { cut, opening = false } = {}) {
         if (!this.list) return;
         const index = Math.max(0, Math.min(this.list.length - 1, target));
         if (index === this.index) return;
         // Moving to another page plays it: a paused page would stay blank before its entrance.
         this.setPaused(false);
         this.leaveScene();
+        this.dialog.classList.remove('is-pending');
         const wait = this.dialog.querySelector('[data-wait]');
         const before = this.index >= 0 ? this.slides[this.index] : wait;
         const back = index < this.index;
@@ -385,7 +433,8 @@ export class YearReviewStory {
             if (kind === 'none' || wait !== before) wait.remove();
             else wait.classList.add('is-leaving');
         }
-        slide.classList.remove('is-active', 'is-leaving', 'is-entering', 'is-fade', 'is-back');
+        slide.classList.remove('is-active', 'is-leaving', 'is-entering', 'is-fade', 'is-back', 'is-opening');
+        slide.classList.toggle('is-opening', opening);
         slide.style.setProperty('--yr-in', kind === 'none' ? '0ms' : `${CUT_DELAY_MS}ms`);
         void slide.offsetWidth;
         slide.classList.add('is-active');
@@ -409,6 +458,10 @@ export class YearReviewStory {
         this.prepare(slide);
         this.callScene('enter');
         this.paint();
+        if (index === this.list.length - 1 && !this.finalShown) {
+            this.finalShown = true;
+            this.onFinal?.();
+        }
     }
 
     /** The cut is over: the page under it leaves the stage. */
@@ -480,8 +533,8 @@ export class YearReviewStory {
     }
 
     /** The shared toast, moved into the dialog: the page's own layer lies under the stage. */
-    toast(message, type = 'info') {
-        globalThis.Utils?.showToast?.(message, type);
+    toast(message, type = 'info', ...rest) {
+        globalThis.Utils?.showToast?.(message, type, ...rest);
         const toast = document.querySelector('.utils-toast');
         if (toast && this.dialog) this.dialog.append(toast);
     }
@@ -514,7 +567,7 @@ export class YearReviewStory {
             }
             const target = event.target;
             if (target.closest('[data-close]')) { this.close(); return; }
-            if (!this.list) return;
+            if (!this.playing) return;
             // A mouse click leaves focus on the story, where Space still pauses.
             if (event.detail > 0 && target.closest('[data-prev], [data-next], [data-pause]')) queueMicrotask(() => this.story?.focus({ preventScroll: true }));
             if (target.closest('.yr-slide') && this.callScene('click', undefined, event)) return;
@@ -526,7 +579,7 @@ export class YearReviewStory {
         });
         const slides = dialog.querySelector('.yr-slides');
         slides.addEventListener('pointerdown', event => {
-            if (!this.list || event.button !== 0 || event.target.closest('button, a, input, select, textarea, [data-live]')) return;
+            if (!this.playing || event.button !== 0 || event.target.closest('button, a, input, select, textarea, [data-live]')) return;
             clearTimeout(this.holdTimer);
             this.holdTimer = setTimeout(() => {
                 held = true;
@@ -548,7 +601,7 @@ export class YearReviewStory {
             if (event.target.classList?.contains('is-entering') && event.animationName.startsWith('yr-cut')) this.settle(event.target);
         });
         dialog.addEventListener('keydown', event => {
-            if (!this.list) return;
+            if (!this.playing) return;
             if (event.target.closest?.('button') && (event.key === ' ' || event.key === 'Enter')) return;
             if (event.key === 'ArrowRight') { event.preventDefault(); this.show(this.index + 1); }
             else if (event.key === 'ArrowLeft') { event.preventDefault(); this.show(this.index - 1); }
