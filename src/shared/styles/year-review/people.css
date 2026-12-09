@@ -1,0 +1,74 @@
+/*
+ * The actor or the director of the year (scenes/people.js). Two columns: the name in giant
+ * lines with the films and the director of the year, and the portrait, a framed picture kept
+ * near the photo's own size. The same photo lies blurred under the page (kit.backdrop), let
+ * through on the portrait's side. Without a photo (.yr-people--plain) the text takes the whole
+ * width.
+ */
+
+/* In a narrow landscape window the side arrows are wider than the page's padding: keep the posters and the portrait clear of them. */
+.yr-slide--people { flex-direction: row; gap: var(--yr-gap); padding-inline: max(var(--yr-pad-x), clamp(10px, 1.4vw, 28px) + 52px); }
+.yr-people__text { display: flex; flex: 1 1 0; flex-direction: column; gap: clamp(8px, 1.6dvh, 20px); min-width: 0; }
+/* The margin keeps the descenders of the last line (д, р, у) off the sentence under it. */
+.yr-people__name { min-width: 0; margin-bottom: 0.07em; }
+/* A one-word name has the height of two lines to itself. */
+.yr-people__name.is-single { font-size: min(30dvh, 14vw); }
+/* The blurred photo shows through beside the portrait and stays under a veil behind the text. */
+.yr-slide--people .yr-backdrop::after { background: linear-gradient(90deg, color-mix(in srgb, var(--bg) var(--veil, 86%), transparent) 42%, color-mix(in srgb, var(--bg) 46%, transparent)); }
+.yr-people__name > * + * { margin-top: 0.02em; }
+.yr-people__text > .yr-lead { max-width: 30em; }
+
+/* ---------- The portrait ---------- */
+.yr-people__portrait {
+    flex: none;
+    align-self: center;
+    /* As tall as the stage allows, but never far above the photo's own size: --own is its width,
+       set by the scene once it has loaded (a Kinopoisk photo is 360px wide). */
+    width: min(36vw, (100dvh - var(--yr-pad-top) - var(--yr-pad-bottom)) * 2 / 3, var(--own, 360px) * 1.3);
+    aspect-ratio: 2 / 3;
+    border-radius: var(--radius-xl);
+    background: var(--soft);
+    box-shadow: var(--elevation-3);
+    overflow: hidden;
+}
+
+.yr-people__portrait img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 20%; }
+.yr-slide.is-active .yr-people__portrait { animation: yr-people-stand 900ms cubic-bezier(.2, .8, .2, 1) both; animation-delay: var(--yr-in, 0ms); }
+.yr-slide.is-active .yr-people__portrait img { animation: yr-people-settle 1800ms cubic-bezier(.2, .8, .2, 1) both; animation-delay: var(--yr-in, 0ms); }
+@keyframes yr-people-stand { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0); } }
+@keyframes yr-people-settle { from { transform: scale(1.12); } }
+
+/* ---------- The films and the director of the year ---------- */
+.yr-people__foot { display: flex; flex: 1 1 auto; flex-direction: column; gap: clamp(12px, 2.4dvh, 28px); min-height: 0; margin-top: clamp(4px, 1dvh, 12px); }
+.yr-people__films { --poster: clamp(60px, min(14.5dvh, 8.4vw), 200px); display: flex; gap: clamp(8px, 0.9vw, 18px); }
+.yr-people__films > div { flex: none; width: var(--poster); }
+.yr-people__films .yr-poster--empty { font-size: var(--yr-note); }
+
+.yr-people__second { display: flex; align-items: center; gap: clamp(12px, 1.2vw, 22px); margin-top: auto; padding-top: clamp(12px, 2dvh, 22px); border-top: 1px solid var(--line); }
+.yr-people__face { flex: none; width: clamp(52px, 9dvh, 104px); aspect-ratio: 1; border-radius: var(--radius-md); object-fit: cover; object-position: center 20%; }
+.yr-people__second > div { display: grid; gap: clamp(2px, 0.5dvh, 6px); min-width: 0; }
+.yr-people__second b { font-size: var(--yr-figure); font-weight: 800; line-height: 1.05; letter-spacing: -0.025em; text-wrap: balance; }
+
+/* ---------- Without a photo: the name across the stage ---------- */
+.yr-people--plain .yr-people__name { font-size: min(21dvh, 12.5vw); }
+.yr-people--plain .yr-people__foot { flex-direction: row; align-items: flex-end; justify-content: space-between; gap: var(--yr-gap); }
+.yr-people--plain .yr-people__films { --poster: clamp(72px, min(17dvh, 9vw), 220px); }
+.yr-people--plain .yr-people__second { flex: 0 1 44%; margin-top: 0; }
+
+@media (width < 768px) {
+    /* One column: the portrait takes the free height between the kicker and the name. */
+    .yr-slide--people { flex-direction: column; gap: 10px; padding-inline: var(--yr-pad-x); }
+    .yr-people__text { display: contents; }
+    .yr-slide--people .yr-backdrop::after { background: color-mix(in srgb, var(--bg) 78%, transparent); }
+    /* The portrait takes the free height, still no wider than the photo allows. */
+    .yr-people__portrait { flex: 1 1 0; align-self: center; order: 1; width: auto; max-width: min(100%, var(--own, 360px) * 1.3); min-height: 0; }
+    .yr-people__name, .yr-people__name.is-single, .yr-people--plain .yr-people__name { order: 2; margin-bottom: 0; font-size: var(--yr-display); }
+    .yr-people__text > .yr-lead { order: 3; }
+    .yr-people__foot, .yr-people--plain .yr-people__foot { flex: none; flex-direction: column; align-items: stretch; gap: 12px; order: 4; margin-top: 2px; }
+    .yr-people__films, .yr-people--plain .yr-people__films { --poster: min(15vw, 9dvh); }
+    .yr-people__second, .yr-people--plain .yr-people__second { flex: none; padding-top: 10px; }
+    .yr-people__second b { font-size: var(--font-size-xl); }
+    /* Without the portrait the foot keeps to the bottom of the page and the three posters span its width. */
+    .yr-people--plain .yr-people__foot { gap: 16px; margin-top: auto; }
+    .yr-people--plain .yr-people__films { --poster: min((100vw - var(--yr-pad-x) * 2 - 16px) / 3, 18dvh); gap: 8px; }
+}

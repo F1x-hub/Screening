@@ -18,6 +18,7 @@ import { ProfileCountriesPanel } from './ProfileCountriesPanel.js';
 import { countryName } from '../../shared/data/countries.js';
 import { setMarkup } from '../../shared/utils/setMarkup.js';
 import { loadMarathonItems, summarizePerson } from '../../shared/utils/marathonHistory.js';
+import { buildTitleIndex, loadRatedMovies } from './RatedLibrary.js';
 
 // Firestore `in` queries accept at most 30 values; only existing documents are billed.
 const IN_QUERY_CHUNK = 30;
@@ -140,10 +141,9 @@ export class ProfileInsightsView {
         }
         if (stale()) return;
 
-        const movieIds = [...new Set(ratings.map(rating => rating.movieId).filter(Boolean).map(String))];
         let movies = {};
         try {
-            movies = movieIds.length ? await this.profileService.movieCacheService.getBatchCachedMovies(movieIds, { localMaxAgeMs: this.profileService.constructor.MOVIE_LOCAL_MAX_AGE_MS }) : {};
+            movies = await loadRatedMovies(this.profileService, ratings);
         } catch (error) {
             console.warn('ProfileInsights: movie metadata unavailable', error);
         }
@@ -204,18 +204,7 @@ export class ProfileInsightsView {
     }
 
     buildTitleIndex(ratings, movies) {
-        const index = new Map();
-        for (const rating of ratings) {
-            const movieId = String(rating.movieId ?? '');
-            if (!movieId) continue;
-            const movie = movies[movieId] || movies[Number(movieId)] || {};
-            index.set(movieId, {
-                title: movie.name || movie.alternativeName || rating.movieTitle || this.i18n.get('profile.unknown_title'),
-                posterUrl: this.safeImageUrl(movie.posterUrl || movie.posterPath || rating.posterPath || ''),
-                year: movie.year || null
-            });
-        }
-        return index;
+        return buildTitleIndex(ratings, movies, { safeImageUrl: this.safeImageUrl, unknownTitle: this.i18n.get('profile.unknown_title') });
     }
 
     // ---- Ratings by day ------------------------------------------------------------

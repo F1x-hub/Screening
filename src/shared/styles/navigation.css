@@ -1009,59 +1009,6 @@ button.nav-dropdown-item {
     display: none;
 }
 
-/* ===== «Итоги YYYY»: the year in review, in the profile banner's reversed colours, so it
-   reads as an offer rather than one more section (Navigation.refreshYearReviewCue) ===== */
-.nav-group--year[hidden] {
-    display: none;
-}
-
-.nav-year-cue {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 32px;
-    padding: 0 12px 0 10px;
-    border-radius: var(--radius-md);
-    background: var(--ui-color-content);
-    color: var(--theme-bg-primary);
-    font-family: var(--font-family);
-    font-size: var(--font-size-sm);
-    font-weight: 600;
-    line-height: 1;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    text-decoration: none;
-    cursor: var(--cursor-pointer, pointer);
-    transition: opacity var(--motion-duration-base) var(--ease-out);
-}
-
-.nav-year-cue:hover {
-    opacity: 0.88;
-}
-
-.nav-year-cue:focus-visible {
-    outline: 2px solid var(--theme-text-primary, currentColor);
-    outline-offset: 2px;
-}
-
-.nav-year-cue .nav-icon svg {
-    width: 16px;
-    height: 16px;
-}
-
-/* Narrow bars keep the mark and lose the words; the title and the label still name it. */
-@media (width < 1100px) {
-    .nav-year-cue {
-        justify-content: center;
-        width: 32px;
-        padding: 0;
-    }
-
-    .nav-year-cue__label {
-        display: none;
-    }
-}
-
 /* The account name shows when there is room for it. */
 @media (width < 1280px) {
     .nav-user-name {
@@ -1157,6 +1104,203 @@ button.nav-dropdown-item {
 /* Menu rows run edge to edge: their ring goes inside. */
 .nav-dropdown-item:focus-visible {
     outline-offset: -2px;
+}
+
+/* ===== Year in review card (YearReviewInvite.js): a frame of film in the bottom-left corner,
+   in the theme's reversed colours like the profile banner. The holes are the page showing
+   through; they run while the pointer is on the card. ===== */
+.year-invite {
+    --year-invite-ink: var(--theme-bg-primary);
+    --year-invite-paper: var(--ui-color-content);
+    --year-invite-pitch: 18px;
+    position: fixed;
+    left: 20px;
+    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    z-index: var(--z-popover);
+    width: min(300px, calc(100vw - 32px));
+    border-radius: var(--radius-lg);
+    background: var(--year-invite-paper);
+    color: var(--year-invite-ink);
+    box-shadow: var(--elevation-3);
+    overflow: hidden;
+    opacity: 1;
+    transform: none;
+    transition: opacity 420ms var(--ease-out), transform 420ms var(--ease-out), box-shadow var(--motion-duration-base) var(--ease-out);
+}
+
+@starting-style {
+    .year-invite {
+        opacity: 0;
+        transform: translateY(24px);
+    }
+}
+
+.year-invite:hover {
+    transform: translateY(-3px);
+}
+
+.year-invite.is-leaving {
+    opacity: 0;
+    transform: translateY(16px);
+    pointer-events: none;
+}
+
+/* The card's ink stays: the page's link colours (`a:hover` in common.css) are for the
+   page's own pole and fade on this reversed one. */
+.year-invite__open,
+.year-invite__open:hover,
+.year-invite__open:focus-visible {
+    display: flex;
+    flex-direction: column;
+    color: var(--year-invite-ink);
+    text-decoration: none;
+    cursor: var(--cursor-pointer, pointer);
+}
+
+.year-invite__open:focus-visible {
+    outline: 2px solid var(--year-invite-ink);
+    outline-offset: -6px;
+    border-radius: var(--radius-lg);
+}
+
+/* Perforation: rounded-square holes in the page's own colour, one row at each edge. */
+.year-invite__strip {
+    display: block;
+    height: 22px;
+    padding: 7px 0;
+    overflow: hidden;
+}
+
+.year-invite__strip > span {
+    display: flex;
+    gap: calc(var(--year-invite-pitch) - 10px);
+    width: max-content;
+    margin-left: -4px;
+}
+
+.year-invite__strip i {
+    flex: none;
+    width: 10px;
+    height: 8px;
+    border-radius: var(--radius-xs);
+    background: var(--year-invite-ink);
+}
+
+.year-invite:hover .year-invite__strip > span {
+    animation: year-invite-film 700ms linear infinite;
+}
+
+@keyframes year-invite-film {
+    to { transform: translateX(calc(-1 * var(--year-invite-pitch))); }
+}
+
+.year-invite__body {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 6px 20px 10px;
+    border-block: 1px solid color-mix(in srgb, var(--year-invite-ink) 14%, transparent);
+}
+
+.year-invite__year {
+    margin-left: -3px;
+    font-size: 64px;
+    font-weight: 800;
+    line-height: 0.9;
+    letter-spacing: -0.05em;
+    font-variant-numeric: tabular-nums;
+}
+
+.year-invite__title {
+    margin-top: 10px;
+    font-size: var(--font-size-md);
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.year-invite__text {
+    margin-top: 4px;
+    font-size: var(--font-size-sm);
+    line-height: 1.45;
+    color: color-mix(in srgb, var(--year-invite-ink) 72%, var(--year-invite-paper));
+}
+
+.year-invite__action {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 14px;
+    padding: 8px 14px 8px 11px;
+    border-radius: var(--radius-md);
+    background: var(--year-invite-ink);
+    color: var(--year-invite-paper);
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    line-height: 1;
+    transition: transform var(--motion-duration-base) var(--ease-out);
+}
+
+.year-invite__action svg {
+    width: 14px;
+    height: 14px;
+}
+
+.year-invite:hover .year-invite__action {
+    transform: translateX(2px);
+}
+
+/* The story is loading after a click (`.btn--pending` from components.css on the action):
+   its spinner stands alone, and a second click waits for the first. */
+.year-invite__action.btn--pending svg {
+    visibility: hidden;
+}
+
+.year-invite__open[aria-busy="true"] {
+    pointer-events: none;
+}
+
+.year-invite__close {
+    position: absolute;
+    top: 30px;
+    right: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: color-mix(in srgb, var(--year-invite-ink) 60%, var(--year-invite-paper));
+    cursor: var(--cursor-pointer, pointer);
+    transition: background-color var(--motion-duration-base) var(--ease-out), color var(--motion-duration-base) var(--ease-out);
+}
+
+.year-invite__close:hover {
+    background: color-mix(in srgb, var(--year-invite-ink) 10%, transparent);
+    color: var(--year-invite-ink);
+}
+
+.year-invite__close:focus-visible {
+    outline: 2px solid var(--year-invite-ink);
+    outline-offset: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .year-invite,
+    .year-invite__action {
+        transition: none;
+    }
+
+    .year-invite:hover,
+    .year-invite:hover .year-invite__action {
+        transform: none;
+    }
+
+    .year-invite:hover .year-invite__strip > span {
+        animation: none;
+    }
 }
 
 /* Reaction notifications: one card under the header on extension open. */

@@ -1,0 +1,63 @@
+/*
+ * The genre of the year (scenes/genre.js). The word is fitted to the width of the stage
+ * ([data-fit]); under it lies a trail of its own copies, each a step lower and paler, in solid
+ * tones of the page's two poles. The trail takes the free height: one step is that height
+ * divided by the number of copies. The evidence stands at the foot.
+ */
+
+.yr-slide--genre { gap: clamp(8px, 1.6dvh, 20px); }
+
+/* ---------- The word and its trail ---------- */
+/* The free height of the page; `cqh` below is this block's height. */
+.yr-genre__stack { flex: 1 1 0; min-height: 0; container-type: size; }
+
+.yr-genre__word {
+    /* What is left under the word, shared between the copies; never more than a line apart. */
+    --step: clamp(0px, (100cqh - 1.02em) / var(--trail, 6), 0.78em);
+    display: grid;
+    min-width: 0;
+    font-size: min(40dvh, 30vw);
+    font-weight: 800;
+    line-height: 0.86;
+    letter-spacing: -0.045em;
+    text-transform: uppercase;
+}
+
+.yr-genre__word > * { grid-area: 1 / 1; }
+/* Room above the capitals for the breve of «Й», which the mask would cut off. */
+.yr-genre__top { position: relative; margin-top: -0.2em; padding-top: 0.2em; }
+.yr-genre__echo { color: color-mix(in srgb, var(--fg) var(--tone), var(--bg)); transform: translateY(calc(var(--n) * var(--step))); }
+.yr-genre__echo:nth-last-of-type(2) { --tone: 50%; }
+.yr-genre__echo:nth-last-of-type(3) { --tone: 34%; }
+.yr-genre__echo:nth-last-of-type(4) { --tone: 23%; }
+.yr-genre__echo:nth-last-of-type(5) { --tone: 15%; }
+.yr-genre__echo:nth-last-of-type(6) { --tone: 10%; }
+.yr-genre__echo:nth-last-of-type(n+7) { --tone: 6%; }
+/* The copies drop out from under the word one after another, the nearest first. */
+.yr-slide.is-active .yr-genre__echo { animation: yr-genre-drop 900ms cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--yr-in, 0ms) + 760ms + var(--n) * 90ms); }
+@keyframes yr-genre-drop { from { opacity: 0; transform: translateY(0); } }
+
+/* ---------- The evidence ---------- */
+.yr-genre__proof { flex: none; }
+.yr-genre__share { display: flex; align-items: flex-end; gap: clamp(12px, 1.6vw, 32px); min-width: 0; }
+.yr-genre__pct { flex: none; margin-left: -0.04em; font-size: calc(var(--yr-figure) * 2.4); font-weight: 800; line-height: 0.8; letter-spacing: -0.05em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.yr-genre__text { display: grid; gap: clamp(6px, 1dvh, 12px); min-width: 0; }
+
+.yr-genre__others { display: grid; gap: clamp(8px, 1.5dvh, 18px); min-width: 0; font-size: var(--yr-lead); line-height: 1.2; }
+.yr-genre__others > div { display: grid; grid-template-columns: minmax(0, 9em) minmax(0, 1fr) 3.2em; align-items: center; gap: clamp(10px, 1.2vw, 24px); }
+.yr-genre__others > div > span:first-child { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.yr-genre__others b { font-weight: 800; text-align: right; font-variant-numeric: tabular-nums; }
+.yr-genre__bar { height: clamp(8px, 1.5dvh, 16px); border-radius: var(--radius-xs); background: var(--soft); overflow: hidden; }
+.yr-genre__bar i { display: block; width: var(--w); height: 100%; border-radius: inherit; background: var(--fg); transform-origin: left; }
+.yr-slide.is-active .yr-genre__bar i { animation: yr-grow-x 800ms cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--yr-in, 0ms) + 1300ms + var(--i, 0) * 110ms); }
+
+@media (width < 768px) {
+    /* One column: the word is as wide as the window, so the trail does the filling. */
+    .yr-genre__word { font-size: min(30dvh, 34vw); }
+    .yr-genre__proof { gap: 16px; }
+    .yr-genre__share { gap: 12px; }
+    .yr-genre__pct { font-size: calc(var(--yr-figure) * 2); }
+    .yr-genre__others { gap: 8px; font-size: var(--font-size-sm); }
+    .yr-genre__others > div { grid-template-columns: minmax(0, 7em) minmax(0, 1fr) 3em; }
+    .yr-genre__bar { height: 8px; }
+}

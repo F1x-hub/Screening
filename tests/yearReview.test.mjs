@@ -237,10 +237,12 @@ for (const key of Object.keys(en)) {
 }
 assert.ok(locales.ru.navbar.year_review.includes('{year}'));
 assert.ok(locales.en.navbar.year_review.includes('{year}'));
-assert.ok(locales.ru.navbar.year_review_hint.includes('{year}'));
-assert.ok(locales.en.navbar.year_review_hint.includes('{year}'));
+for (const key of ['banner_title', 'invite_text', 'banner_watch', 'banner_hide', 'banner_hidden', 'open_failed']) {
+    assert.ok(locales.ru.profile.year_review[key], `ru profile.year_review.${key}`);
+    assert.ok(locales.en.profile.year_review[key], `en profile.year_review.${key}`);
+}
 
-// ---- The bar's «Итоги YYYY» (yearReviewCue.js) -------------------------------------
+// ---- The year-in-review card over the pages (yearReviewCue.js, YearReviewInvite.js) ----
 {
     const area = (initial = {}) => {
         const data = { ...initial };

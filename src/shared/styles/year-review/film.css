@@ -1,0 +1,134 @@
+/*
+ * The film of the year (scenes/film.js), dark in both themes. Three layers: the poster blurred
+ * under the whole stage (kit.backdrop), a strip of film on the right that stops at the film's
+ * frame between the frames of the runners-up, and the copy on the left: the title as a title
+ * card in giant capitals, fitted to the column by the stage ([data-fit]), over the ticket.
+ */
+
+.yr-slide--film {
+    /* Over a picture the quiet tones are see-through, not mixed with the ground. */
+    --muted: color-mix(in srgb, var(--fg) 76%, transparent);
+    --line: color-mix(in srgb, var(--fg) 24%, transparent);
+    --soft: color-mix(in srgb, var(--fg) 9%, transparent);
+    /* The strip's width; a frame is 2:3 between the two perforated margins. */
+    --strip: min(31vw, 50dvh);
+    --perf: calc(var(--strip) * 0.085);
+    --frame: calc((var(--strip) - var(--perf) * 2) * 1.5);
+    --frame-gap: calc(var(--strip) * 0.04);
+    --strip-right: calc(var(--yr-pad-x) + 1.5vw);
+}
+
+/* ---------- The strip ---------- */
+.yr-film__strip {
+    position: absolute;
+    top: 50%;
+    right: var(--strip-right);
+    width: var(--strip);
+    padding: 0 var(--perf);
+    background: color-mix(in srgb, var(--bg) 82%, transparent);
+    transform: translateY(-50%) rotate(-3deg);
+}
+
+/* Perforation along both edges. */
+.yr-film__strip::before,
+.yr-film__strip::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: calc(var(--perf) * 0.42);
+    background: repeating-linear-gradient(180deg, var(--line) 0 calc(var(--perf) * 0.62), transparent 0 calc(var(--perf) * 1.3));
+}
+
+.yr-film__strip::before { left: calc(var(--perf) * 0.29); }
+.yr-film__strip::after { right: calc(var(--perf) * 0.29); }
+.yr-film__reel { display: grid; gap: var(--frame-gap); padding: var(--frame-gap) 0; }
+.yr-film__frame { height: var(--frame); border-radius: var(--radius-sm); background: var(--soft); overflow: hidden; }
+.yr-film__frame .yr-poster { width: 100%; height: 100%; border-radius: 0; background: transparent; }
+.yr-film__frame .yr-poster--empty { padding: 12%; font-size: var(--yr-note); font-weight: 600; line-height: 1.3; }
+/* The frames beside the film stay in the dark. */
+.yr-film__frame:not(.is-main) { opacity: 0.4; }
+.yr-film__frame.is-main { box-shadow: var(--elevation-3); }
+
+/* Without a poster: a frame of film leader, the score where the countdown would be. */
+.yr-film__frame.is-leader { position: relative; display: grid; place-items: center; }
+.yr-film__frame.is-leader::before, .yr-film__frame.is-leader::after { content: ""; position: absolute; background: var(--line); }
+.yr-film__frame.is-leader::before { inset: 0 auto 0 50%; width: 2px; margin-left: -1px; }
+.yr-film__frame.is-leader::after { inset: 50% 0 auto 0; height: 2px; margin-top: -1px; }
+.yr-film__frame.is-leader b { position: relative; z-index: 1; display: grid; place-items: center; width: 62%; aspect-ratio: 1; border: clamp(3px, 0.5dvh, 6px) solid var(--fg); border-radius: var(--radius-xl); background: var(--bg); font-size: calc(var(--strip) * 0.3); font-weight: 800; line-height: 1; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
+
+/* The film runs one frame and stops; the picture in the frame settles for the whole page. */
+.yr-slide.is-active .yr-film__reel { animation: yr-film-advance 1500ms cubic-bezier(.2, .8, .2, 1) both; animation-delay: var(--yr-in, 0ms); }
+.yr-slide.is-active .yr-film__frame.is-main > img { animation: yr-film-zoom 10s ease-out both; }
+@keyframes yr-film-advance { from { transform: translateY(calc(var(--frame) + var(--frame-gap))); } }
+@keyframes yr-film-zoom { from { transform: scale(1.1); } }
+
+/* The meta row above and the foot stay readable where the strip runs under them. */
+.yr-film__shade { position: absolute; inset: 0; background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 72%, transparent), transparent 20%, transparent 84%, color-mix(in srgb, var(--bg) 60%, transparent)); }
+
+/* ---------- The copy ---------- */
+.yr-film__copy {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-end;
+    gap: clamp(10px, 2dvh, 26px);
+    min-width: 0;
+    min-height: 0;
+    /* Clear of the strip, which leans towards the copy at the top. */
+    margin-right: calc(var(--strip) + 1.5vw + var(--yr-gap));
+}
+
+.yr-film__title {
+    /* The height the lines share; a page without a quote gives them more. */
+    --h: 38dvh;
+    align-self: stretch;
+    min-width: 0;
+    font-size: min(calc(var(--h) / var(--lines, 2) / 0.9), 15vw);
+    font-weight: 800;
+    line-height: 0.9;
+    letter-spacing: -0.035em;
+    text-transform: uppercase;
+}
+
+.yr-film--terse .yr-film__title { --h: 50dvh; }
+.yr-film__title > * + * { margin-top: 0.03em; }
+
+.yr-film__quote {
+    display: -webkit-box;
+    max-width: 62ch;
+    margin: 0;
+    overflow: hidden;
+    font-size: var(--yr-lead);
+    line-height: 1.4;
+    text-wrap: pretty;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+}
+
+/* ---------- The ticket ---------- */
+.yr-film__ticket { display: grid; grid-template-columns: minmax(0, 1fr) auto; max-width: 100%; border-radius: var(--radius-lg); background: var(--fg); color: var(--bg); overflow: hidden; }
+.yr-film__ticket-main { display: grid; align-content: center; gap: clamp(2px, 0.6dvh, 8px); min-width: 0; padding: clamp(12px, 2.2dvh, 28px) clamp(32px, 4vw, 88px) clamp(12px, 2.2dvh, 28px) clamp(16px, 1.8vw, 34px); }
+.yr-film__ticket small { font-size: var(--yr-note); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.62; }
+.yr-film__ticket-main b { overflow: hidden; font-size: calc(var(--yr-lead) * 1.4); font-weight: 800; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
+.yr-film__ticket-main span { font-size: var(--yr-note); line-height: 1.3; opacity: 0.72; }
+.yr-film__ticket-stub { display: grid; align-content: center; justify-items: center; gap: clamp(2px, 0.4dvh, 5px); padding: 0 clamp(20px, 2.6vw, 56px); border-left: 2px dashed color-mix(in srgb, var(--bg) 28%, transparent); }
+.yr-film__ticket-stub b { font-size: calc(var(--yr-figure) * 1.6); font-weight: 800; line-height: 0.9; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+
+.yr-film__runners { display: -webkit-box; max-width: 72ch; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.yr-film__runners b { margin-right: 0.5em; color: var(--fg); font-weight: 700; }
+
+@media (width < 768px) {
+    /* One column: the strip stands in the upper half, the copy lies over its foot. */
+    .yr-slide--film { --strip: min(56vw, 33dvh); }
+    .yr-film__strip { top: calc(var(--yr-pad-top) + var(--frame) * 0.5 + 6px); right: 50%; transform: translate(50%, -50%) rotate(-3deg); }
+    .yr-film__shade { background: linear-gradient(to top, var(--bg) 8%, color-mix(in srgb, var(--bg) 90%, transparent) 36%, transparent 62%, transparent 78%, color-mix(in srgb, var(--bg) 88%, transparent)); }
+    .yr-film__copy { gap: 12px; margin-right: 0; }
+    .yr-film__title, .yr-film--terse .yr-film__title { --h: 21dvh; }
+    .yr-film__quote { -webkit-line-clamp: 3; }
+    .yr-film__ticket { align-self: stretch; }
+    .yr-film__ticket-main { padding-right: 14px; }
+    .yr-film__runners { -webkit-line-clamp: 1; }
+}

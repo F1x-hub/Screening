@@ -1,0 +1,401 @@
+/*
+ * The stage of the year in review («Сеанс года»): the full-screen dialog, its chrome, the
+ * primitives and the type scale every scene uses, the entrances and the cuts between scenes.
+ * YearReviewStory.js links this file and one <key>.css per scene itself, on any page; nothing
+ * here may lean on a page's own stylesheet or on a body class. The authoring contract is the
+ * comment at the top of src/pages/profile/year-review/kit.js.
+ * Two poles only: a plain page is the page colour with content-coloured ink, a `.yr-ink` page
+ * the reverse, a `.yr-dark` page is dark in both themes (--ui-broadcast-*). Colour comes only
+ * from posters and photos.
+ */
+
+/* The film leader's sweep: a wedge that grows around the frame. */
+@property --yr-sweep {
+    syntax: "<angle>";
+    inherits: false;
+    initial-value: 0deg;
+}
+
+/* The story takes the whole window: no page scrollbar beside it. */
+:root:has(.yr-layer[open]) {
+    overflow: hidden;
+}
+
+/* ---------- The dialog and the scale ---------- */
+.yr-layer {
+    /* Clears the side arrows (1.4vw from the edge, 44px wide) in windows under about 1130px. */
+    --yr-pad-x: min(max(6vw, 1.4vw + 56px), 128px);
+    --yr-pad-top: clamp(76px, 10.5dvh, 124px);
+    --yr-pad-bottom: clamp(26px, 6dvh, 72px);
+    --yr-gap: clamp(20px, 3.2vw, 72px);
+    --yr-hero: clamp(112px, min(46dvh, 29vw), 720px);
+    --yr-display: clamp(48px, min(17dvh, 9.5vw), 240px);
+    --yr-title: clamp(26px, min(6.2dvh, 3.6vw), 88px);
+    --yr-figure: clamp(26px, min(5.4dvh, 3.2vw), 76px);
+    --yr-lead: clamp(15px, min(2.7dvh, 1.55vw), 32px);
+    --yr-kicker: clamp(13px, min(2.1dvh, 1.2vw), 26px);
+    --yr-note: clamp(12px, min(1.7dvh, 1vw), 19px);
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: var(--theme-bg-primary);
+    color: var(--ui-color-content);
+    font-family: var(--font-family);
+    overflow: hidden;
+}
+
+.yr-layer::backdrop {
+    background: var(--theme-bg-primary);
+}
+
+@media (width < 768px) {
+    .yr-layer {
+        --yr-pad-x: 24px;
+        --yr-pad-top: 84px;
+        --yr-pad-bottom: 26px;
+        --yr-gap: 20px;
+        --yr-hero: min(44vw, 30dvh);
+        --yr-display: min(15vw, 12dvh);
+        --yr-title: clamp(26px, 7.6vw, 40px);
+        --yr-figure: clamp(24px, 6.4vw, 34px);
+        --yr-lead: 16px;
+        --yr-kicker: 13px;
+        --yr-note: 12px;
+    }
+}
+
+.yr-story {
+    --bg: var(--theme-bg-primary);
+    --fg: var(--ui-color-content);
+    position: absolute;
+    inset: 0;
+    user-select: none;
+}
+
+/* The story takes focus so Space pauses; a keyboard ring belongs to its buttons. */
+.yr-story:focus {
+    outline: none;
+}
+
+.yr-slides {
+    position: absolute;
+    inset: 0;
+}
+
+/* ---------- Slides ---------- */
+.yr-slide {
+    --muted: color-mix(in srgb, var(--fg) 62%, var(--bg));
+    --line: color-mix(in srgb, var(--fg) 16%, var(--bg));
+    --soft: color-mix(in srgb, var(--fg) 7%, var(--bg));
+    position: absolute;
+    inset: 0;
+    display: none;
+    flex-direction: column;
+    padding: var(--yr-pad-top) var(--yr-pad-x) var(--yr-pad-bottom);
+    background: var(--bg);
+    color: var(--fg);
+    isolation: isolate;
+    overflow: hidden;
+    /* Clicks fall through to the left and right zones under the slides. */
+    pointer-events: none;
+}
+
+.yr-slide.yr-ink { --bg: var(--ui-color-content); --fg: var(--theme-bg-primary); }
+.yr-slide.yr-dark { --bg: var(--ui-broadcast-bg); --fg: var(--ui-broadcast-content); }
+.yr-slide.is-active { display: flex; }
+.yr-slide.yr-bleed { padding: 0; }
+.yr-slide :is(button, a, input, select, textarea, [data-live]) { pointer-events: auto; }
+
+.yr-tap {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 28%;
+    cursor: var(--cursor-pointer, pointer);
+}
+
+.yr-tap--prev { left: 0; }
+.yr-tap--next { right: 0; }
+
+/* ---------- Cuts between scenes ---------- */
+/* The page before stays under the new one, which wipes across it or comes up from black. */
+.yr-slide.is-leaving { z-index: 1; animation: yr-cut-leave 620ms cubic-bezier(.76, 0, .24, 1) both; }
+.yr-slide.is-entering { z-index: 2; animation: yr-cut-wipe 620ms cubic-bezier(.76, 0, .24, 1) both; }
+.yr-slide.is-entering.is-back { animation-name: yr-cut-wipe-back; }
+.yr-slide.is-entering.is-fade { animation: yr-cut-fade 760ms cubic-bezier(.3, 0, .2, 1) both; }
+@keyframes yr-cut-wipe { from { clip-path: inset(0 0 0 100%); } to { clip-path: inset(0); } }
+@keyframes yr-cut-wipe-back { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes yr-cut-fade { from { filter: brightness(0); } to { filter: brightness(1); } }
+@keyframes yr-cut-leave { to { filter: brightness(.72); } }
+
+/* ---------- Chrome: progress, who and when, pause, close, arrows ---------- */
+.yr-top {
+    position: absolute;
+    inset: 0 0 auto 0;
+    z-index: 5;
+    display: grid;
+    gap: clamp(8px, 1.4dvh, 14px);
+    padding: clamp(12px, 2dvh, 22px) clamp(14px, 2vw, 36px) 0;
+    color: var(--yr-top, var(--ui-color-content));
+    transition: color var(--motion-duration-base) var(--motion-ease-standard);
+    pointer-events: none;
+}
+
+.yr-top button { pointer-events: auto; }
+.yr-progress { display: flex; gap: 4px; min-height: 3px; }
+
+.yr-progress i {
+    position: relative;
+    flex: 1;
+    height: 3px;
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, currentColor 25%, transparent);
+    overflow: hidden;
+}
+
+.yr-progress i::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform-origin: left;
+    transform: scaleX(var(--fill, 0));
+    background: currentColor;
+}
+
+.yr-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 32px;
+    font-size: clamp(13px, 1.5dvh, 16px);
+}
+
+.yr-meta__who { display: flex; align-items: center; gap: 10px; min-width: 0; white-space: nowrap; }
+.yr-meta b { font-weight: 600; }
+.yr-meta__who > span:not(.yr-avatar) { opacity: 0.66; overflow: hidden; text-overflow: ellipsis; }
+.yr-grow { flex: 1; }
+
+.yr-avatar {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+    border-radius: var(--radius-circle);
+    background: transparent;
+    color: inherit;
+    font-size: var(--font-size-3xs);
+    font-weight: 700;
+    overflow: hidden;
+}
+
+.yr-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.yr-icon-btn {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: inherit;
+    cursor: var(--cursor-pointer, pointer);
+}
+
+.yr-icon-btn:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+.yr-icon-btn svg { width: 20px; height: 20px; }
+
+.yr-side {
+    position: absolute;
+    top: 50%;
+    z-index: 5;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-top: -22px;
+    border: 1px solid color-mix(in srgb, var(--yr-top, var(--ui-color-content)) 22%, transparent);
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--yr-top, var(--ui-color-content));
+    cursor: var(--cursor-pointer, pointer);
+    transition: color var(--motion-duration-base) var(--motion-ease-standard), background-color var(--motion-duration-base) var(--motion-ease-standard);
+}
+
+.yr-side:hover { background: color-mix(in srgb, var(--yr-top, var(--ui-color-content)) 12%, transparent); }
+.yr-side:disabled { opacity: 0.3; cursor: var(--cursor-default, default); }
+.yr-side--prev { left: clamp(10px, 1.4vw, 28px); }
+.yr-side--next { right: clamp(10px, 1.4vw, 28px); }
+
+.yr-paused {
+    position: absolute;
+    bottom: 10px;
+    left: 50%;
+    z-index: 7;
+    display: none;
+    padding: 3px 8px;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--ui-broadcast-bg) 70%, transparent);
+    color: var(--ui-broadcast-content);
+    font-size: var(--font-size-2xs);
+    font-weight: 600;
+    transform: translateX(-50%);
+}
+
+.yr-story.is-paused .yr-paused { display: block; }
+.yr-layer .btn--pending svg { visibility: hidden; }
+
+/* The waiting stage: nothing to page through yet. */
+.yr-layer.is-pending :is(.yr-tap, .yr-side, .yr-progress, [data-pause]) { display: none; }
+
+@media (width < 768px) {
+    .yr-side { display: none; }
+}
+
+/* ---------- Type scale ---------- */
+.yr-kicker { color: var(--muted); font-size: var(--yr-kicker); font-weight: 600; line-height: 1.25; }
+.yr-hero { margin-left: -0.04em; font-size: var(--yr-hero); font-weight: 800; line-height: 0.8; letter-spacing: -0.065em; font-variant-numeric: tabular-nums; }
+.yr-display { font-size: var(--yr-display); font-weight: 800; line-height: 0.95; letter-spacing: -0.045em; }
+.yr-title { margin: 0; font-size: var(--yr-title); font-weight: 800; line-height: 1.05; letter-spacing: -0.025em; text-wrap: balance; }
+.yr-figure { font-size: var(--yr-figure); font-weight: 800; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.yr-lead { margin: 0; color: var(--muted); font-size: var(--yr-lead); line-height: 1.45; text-wrap: pretty; }
+.yr-lead b { color: var(--fg); font-weight: 700; }
+.yr-note { margin: 0; color: var(--muted); font-size: var(--yr-note); line-height: 1.4; }
+/* Paragraphs keep the page's own pole: the theme's `.light-theme p` colour would vanish on reversed pages. */
+.yr-layer :is(.yr-lead, .yr-note, .yr-quote) { color: var(--muted); }
+.yr-push { margin-top: auto; }
+.yr-center { text-align: center; }
+
+/* ---------- Layout primitives ---------- */
+/* A statement and its evidence side by side; one column in a narrow window. */
+.yr-split { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: end; gap: var(--yr-gap); }
+
+@media (width < 768px) {
+    .yr-split { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* [data-fit]: whole lines; the stage shrinks the font-size until the widest one fits. */
+.yr-fit > * { display: block; width: max-content; white-space: nowrap; }
+
+/* kit.count(): the final value holds the width while the number counts up. */
+.yr-count { display: inline-grid; }
+.yr-count > * { grid-area: 1 / 1; }
+.yr-count__ghost { visibility: hidden; }
+
+/* kit.backdrop(): a blurred picture under a veil of the page's own pole. */
+.yr-backdrop { position: absolute; inset: 0; z-index: -1; overflow: hidden; }
+.yr-backdrop img { width: 100%; height: 100%; object-fit: cover; filter: blur(clamp(24px, 4vw, 72px)); transform: scale(1.2); }
+.yr-backdrop::after { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--bg) var(--veil, 78%), transparent); }
+
+.yr-poster {
+    display: block;
+    flex: none;
+    width: 100%;
+    aspect-ratio: 2 / 3;
+    object-fit: cover;
+    border-radius: var(--radius-lg);
+    background: var(--soft, var(--ui-color-surface-muted));
+}
+
+.yr-poster--empty {
+    display: grid;
+    place-items: center;
+    padding: 6px;
+    overflow: hidden;
+    color: var(--muted, var(--ui-color-content-muted));
+    font-size: var(--font-size-3xs);
+    text-align: center;
+}
+
+.yr-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: clamp(40px, 5dvh, 52px);
+    padding: 8px clamp(14px, 1.4vw, 22px);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--fg);
+    font: inherit;
+    font-size: clamp(13px, 1.6dvh, 17px);
+    font-weight: 500;
+    line-height: 1.2;
+    cursor: var(--cursor-pointer, pointer);
+}
+
+.yr-btn:hover { background: var(--soft); }
+.yr-btn svg { flex: none; width: 20px; height: 20px; }
+.yr-btn--primary { border-color: var(--fg); background: var(--fg); color: var(--bg); font-weight: 600; }
+.yr-btn--primary:hover { background: var(--fg); opacity: 0.9; }
+
+.yr-seg { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: var(--radius-md); }
+.yr-seg button { padding: 6px clamp(10px, 1vw, 16px); border: 0; border-radius: calc(var(--radius-md) - 3px); background: transparent; color: var(--muted); font: inherit; font-size: clamp(13px, 1.5dvh, 16px); font-weight: 500; line-height: 1.3; cursor: var(--cursor-pointer, pointer); }
+.yr-seg button:hover { color: var(--fg); }
+.yr-seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+
+/* ---------- Entrances: one after another (--d), like a title sequence ---------- */
+.yr-slide.is-active .yr-rise { animation: yr-rise 620ms cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--yr-in, 0ms) + var(--d, 0) * 110ms); }
+.yr-slide.is-active .yr-fade { animation: yr-fade 620ms ease both; animation-delay: calc(var(--yr-in, 0ms) + var(--d, 0) * 110ms); }
+.yr-slide.is-active .yr-pop { animation: yr-pop 720ms cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--yr-in, 0ms) + var(--d, 0) * 110ms); }
+/* A clipped line: its child wipes up into it. The padding keeps descenders and the last glyph whole. */
+.yr-mask { display: block; padding: 0 0.08em 0.16em 0; margin-bottom: -0.16em; overflow: hidden; }
+.yr-mask > * { display: block; }
+.yr-slide.is-active .yr-mask > * { animation: yr-wipe 760ms cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--yr-in, 0ms) + var(--d, 0) * 110ms); }
+@keyframes yr-rise { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: none; } }
+@keyframes yr-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes yr-pop { from { opacity: 0; transform: translateY(24px) scale(.94); } to { opacity: 1; transform: none; } }
+@keyframes yr-wipe { from { transform: translateY(130%); } to { transform: none; } }
+/* For scene rules: bars from their base, and a strip that holds its content twice. */
+@keyframes yr-grow-y { from { transform: scaleY(0); } }
+@keyframes yr-grow-x { from { transform: scaleX(0); } }
+@keyframes yr-loop { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-50%, 0, 0); } }
+
+/* ---------- The film leader: the waiting stage and the opening scene ---------- */
+.yr-leader { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: var(--bg); }
+.yr-leader::before, .yr-leader::after { content: ""; position: absolute; background: var(--line); }
+.yr-leader::before { inset: 0 auto 0 50%; width: 2px; margin-left: -1px; }
+.yr-leader::after { inset: 50% 0 auto 0; height: 2px; margin-top: -1px; }
+.yr-leader__frame { position: relative; z-index: 1; display: grid; place-items: center; width: min(56dvh, 62vw); aspect-ratio: 1; border: clamp(3px, 0.5dvh, 6px) solid var(--fg); border-radius: var(--radius-xl); }
+.yr-leader__sweep { position: absolute; inset: 6%; border-radius: var(--radius-lg); background: conic-gradient(var(--line) var(--yr-sweep), transparent 0); }
+.yr-leader b { position: relative; grid-area: 1 / 1; font-size: min(38dvh, 42vw); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; opacity: 0; }
+.yr-slide.is-active .yr-leader__sweep { animation: yr-leader-sweep 800ms linear 3; }
+.yr-slide.is-active .yr-leader--wait .yr-leader__sweep { animation-duration: 1200ms; animation-iteration-count: infinite; }
+.yr-slide.is-active .yr-leader b { animation: yr-leader-digit 800ms linear forwards; }
+.yr-slide.is-active .yr-leader b:nth-of-type(2) { animation-delay: 800ms; }
+.yr-slide.is-active .yr-leader b:nth-of-type(3) { animation-delay: 1600ms; }
+.yr-slide.is-active .yr-leader:not(.yr-leader--wait) { animation: yr-leader-out 260ms ease 2.4s both; }
+@keyframes yr-leader-sweep { to { --yr-sweep: 360deg; } }
+@keyframes yr-leader-digit { 0%, 99.9% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes yr-leader-out { to { opacity: 0; visibility: hidden; } }
+
+.yr-slide--wait { padding: 0; }
+.yr-wait__text { position: absolute; inset: auto 0 var(--yr-pad-bottom); z-index: 4; margin: 0; color: var(--muted); font-size: var(--yr-kicker); font-weight: 600; text-align: center; }
+
+/* ---------- Pause and reduced motion ---------- */
+/* Pause stops everything that moves on the page too: titles, credits, strips, the wall. */
+.yr-story.is-paused .yr-slide,
+.yr-story.is-paused .yr-slide *,
+.yr-story.is-paused .yr-slide *::before,
+.yr-story.is-paused .yr-slide *::after { animation-play-state: paused !important; }
+
+@media (prefers-reduced-motion: reduce) {
+    .yr-slide,
+    .yr-slide *,
+    .yr-slide *::before,
+    .yr-slide *::after { animation: none !important; transition: none !important; }
+    .yr-leader:not(.yr-leader--wait) { display: none; }
+}

@@ -1,0 +1,81 @@
+/*
+ * The opening title card (scenes/open.js). Three layers: the wall of the year's posters, a
+ * plate of the page's pole that blends with it so that the wall shows only inside the giant
+ * numerals, and the readable copy in the same layout above. After the film leader the wall is
+ * seen whole for a moment, then the plate floods in.
+ */
+
+/* ---------- The wall ---------- */
+.yr-open__wall {
+    /* By the larger side: one run of a column is always taller than the stage. */
+    --w: clamp(72px, max(8.4vw, 13dvh), 260px);
+    --gap: clamp(6px, 0.75vw, 16px);
+    position: absolute;
+    inset: -16% -8%;
+    display: flex;
+    justify-content: center;
+    gap: var(--gap);
+    transform: rotate(-8deg);
+    /* The gaps are not the page's ground, so the numerals keep their shape between posters. */
+    background: color-mix(in srgb, var(--fg) 20%, var(--bg));
+}
+
+.yr-open__col { display: flex; flex: none; flex-direction: column; align-self: flex-start; gap: var(--gap); width: var(--w); padding-bottom: var(--gap); }
+.yr-open__col:nth-child(even) { margin-top: calc(var(--w) * -0.75); }
+.yr-open__col .yr-poster { border-radius: var(--radius-md); }
+/* A column holds its posters twice and drifts by one run, odd columns up, even ones down. */
+.yr-slide.is-active .yr-open__col { animation: yr-open-drift 80s linear infinite; }
+.yr-slide.is-active .yr-open__col:nth-child(even) { animation-direction: reverse; }
+@keyframes yr-open-drift { to { transform: translate3d(0, -50%, 0); } }
+
+/* While the wall is seen whole, the progress bar and the names above it stay readable. */
+.yr-open__shade { position: absolute; inset: 0 0 auto; height: 24%; background: linear-gradient(var(--bg), transparent); }
+
+/* ---------- The plate and the copy: one layout, twice ---------- */
+.yr-open__plate,
+.yr-open__copy {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    padding: var(--yr-pad-top) var(--yr-pad-x) var(--yr-pad-bottom);
+}
+
+/*
+ * The plate is the page's pole with the numerals in the opposite one. On a dark pole it
+ * multiplies the wall (the light numerals let it through), on a light pole it screens it.
+ */
+.yr-open__plate { background: var(--bg); color: var(--fg); mix-blend-mode: multiply; }
+.yr-slide--open.yr-ink .yr-open__plate,
+.light-theme .yr-slide--open:not(.yr-ink) .yr-open__plate { mix-blend-mode: screen; }
+.light-theme .yr-slide--open.yr-ink .yr-open__plate { mix-blend-mode: multiply; }
+.yr-open__plate :is(.yr-kicker, .yr-title, .yr-note) { visibility: hidden; }
+/* In the copy the numerals only hold their place: what is seen is the plate's cut-out. */
+.yr-open__copy .yr-open__year { color: transparent; }
+.yr-slide.is-active .yr-open__plate { animation: yr-open-flood 900ms cubic-bezier(.5, 0, .2, 1) 3.1s both; }
+@keyframes yr-open-flood { from { opacity: 0; } to { opacity: 1; } }
+
+.yr-open__year {
+    margin: clamp(6px, 1.4dvh, 18px) 0 clamp(12px, 2.6dvh, 32px) -0.045em;
+    font-size: min(62dvh, 34vw);
+    font-weight: 800;
+    line-height: 0.78;
+    letter-spacing: -0.065em;
+    font-variant-numeric: tabular-nums;
+}
+
+.yr-open__block .yr-kicker { color: var(--fg); }
+.yr-open__block .yr-note { margin-top: clamp(10px, 1.8dvh, 20px); }
+.yr-open__hint-taps { display: none; }
+
+/* A year without posters: plain numerals in the page's ink. */
+.yr-open--plain :is(.yr-open__wall, .yr-open__shade, .yr-open__plate) { display: none; }
+.yr-open--plain .yr-open__copy .yr-open__year { color: inherit; }
+
+@media (width < 768px) {
+    .yr-open__wall { inset: -8% -16%; }
+    .yr-open__year { font-size: min(40vw, 32dvh); }
+    .yr-open__hint-keys { display: none; }
+    .yr-open__hint-taps { display: inline; }
+}

@@ -1,0 +1,110 @@
+/*
+ * The viewer against the room (scenes/room.js): two giant numerals facing each other across
+ * the poster and its title, then the room's ten scores as a wide chart with the viewer's column
+ * and the average marked. The numerals keep their size and the chart takes the height that is
+ * left. Without the chart (.yr-room--plain) the numerals and the poster stand alone.
+ */
+
+.yr-slide--room {
+    /* The poster's height, and the width of the column it stands in with its title. */
+    --film: min(33dvh, 19vw);
+    --mid: calc(var(--film) * 0.92);
+    justify-content: space-between;
+    gap: clamp(10px, 2.2dvh, 30px);
+}
+
+.yr-slide--room.yr-room--plain { --film: min(50dvh, 25vw); }
+.yr-slide--room > .yr-kicker { flex: none; }
+
+/* ---------- The two scores and the film between them ---------- */
+.yr-room__duel {
+    /*
+     * One size for both numerals: the scale's hero, unless the stage is too low for it or the
+     * wider numeral (--em, its width in em) would not fit its half beside the film.
+     */
+    --num: min(var(--yr-hero), 40dvh, calc((100vw - var(--yr-pad-x) * 2 - var(--mid) - var(--yr-gap) * 2) / 2 / var(--em, 1.5)));
+    display: grid;
+    flex: none;
+    grid-template-columns: minmax(0, 1fr) var(--mid) minmax(0, 1fr);
+    align-items: start;
+    gap: var(--yr-gap);
+}
+
+.yr-room--plain .yr-room__duel { --num: min(var(--yr-hero), calc((100vw - var(--yr-pad-x) * 2 - var(--mid) - var(--yr-gap) * 2) / 2 / var(--em, 1.5))); margin: auto 0; }
+/* The tail of a decimal comma hangs under the line: the padding keeps it off the chart. */
+.yr-room__side { display: grid; justify-items: start; gap: clamp(8px, 1.8dvh, 22px); min-width: 0; padding-bottom: calc(var(--num) * 0.13); }
+.yr-room__side--room { justify-items: end; text-align: right; }
+.yr-room__score { font-size: var(--num); white-space: nowrap; }
+/* The mask keeps room for the last glyph on its right: the room's numeral gives it back. */
+.yr-room__side--room .yr-room__score { margin-right: -0.08em; margin-left: 0; }
+.yr-room__label { color: var(--muted); font-size: var(--yr-lead); font-weight: 600; line-height: 1.3; }
+.yr-room__film { display: grid; justify-items: center; gap: clamp(3px, 0.6dvh, 8px); min-width: 0; text-align: center; }
+.yr-room__poster { height: var(--film); aspect-ratio: 2 / 3; margin-bottom: clamp(4px, 0.9dvh, 12px); }
+.yr-room__poster .yr-poster { height: 100%; box-shadow: var(--elevation-3); }
+.yr-room__poster .yr-poster--empty { padding: 10%; font-size: var(--yr-kicker); font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.yr-room__title { display: -webkit-box; overflow: hidden; font-size: calc(var(--yr-lead) * 1.12); font-weight: 700; line-height: 1.2; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+
+/* ---------- How the room voted ---------- */
+.yr-room__chart { --g: clamp(4px, 0.6vw, 12px); display: flex; flex: 1 1 0; flex-direction: column; gap: clamp(6px, 1dvh, 10px); min-height: clamp(104px, 20dvh, 240px); max-height: 32dvh; font-size: var(--yr-note); }
+
+.yr-room__hist {
+    position: relative;
+    display: grid;
+    flex: 1 1 0;
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr);
+    gap: var(--g);
+    min-height: 0;
+    /* Two rows of tags above the tallest column: the average's, then the viewer's. */
+    padding-top: 4.4em;
+}
+
+.yr-room__col { position: relative; display: flex; align-items: flex-end; min-width: 0; }
+.yr-room__col i { width: 100%; height: var(--h); min-height: 3px; border-radius: var(--radius-sm); background: var(--line); transform-origin: bottom; }
+.yr-room__col.is-you i { background: var(--fg); }
+/* When the average falls on the viewer's own column, the needle passes behind it and its tag. */
+.yr-room__col.is-you { z-index: 1; }
+.yr-slide.is-active .yr-room__col i { animation: yr-grow-y 800ms cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--yr-in, 0ms) + 750ms + var(--i, 0) * 40ms); }
+
+.yr-room__col b,
+.yr-room__mark {
+    position: absolute;
+    padding: 0.15em 0.6em;
+    border: 1px solid var(--fg);
+    border-radius: var(--radius-sm);
+    font-weight: 700;
+    line-height: 1.3;
+    white-space: nowrap;
+    transform: translateX(-50%);
+}
+
+.yr-room__col b { bottom: calc(max(var(--h), 3px) + 0.5em); left: 50%; background: var(--fg); color: var(--bg); }
+/* A column's middle is its share of the chart plus the gaps before it. */
+.yr-room__needle { position: absolute; top: 1.9em; bottom: 0; left: calc((100% + var(--g)) * var(--p) - var(--g) / 2); width: 2px; margin-left: -1px; background: var(--muted); }
+.yr-room__mark { top: 0; left: clamp(3em, calc((100% + var(--g)) * var(--p) - var(--g) / 2), 100% - 3em); background: var(--bg); color: var(--fg); }
+.yr-room__axis { display: grid; flex: none; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: var(--g); color: var(--muted); font-size: var(--yr-kicker); font-weight: 600; line-height: 1.2; text-align: center; font-variant-numeric: tabular-nums; }
+.yr-room__axis .is-you { color: var(--fg); font-weight: 800; }
+
+/* ---------- What it means ---------- */
+.yr-room__foot { display: flex; flex: none; align-items: baseline; justify-content: space-between; gap: var(--yr-gap); }
+.yr-room__foot .yr-lead { max-width: 46em; }
+.yr-room__foot .yr-note { max-width: 30em; text-align: right; }
+.yr-room__foot .yr-note:only-child { text-align: left; }
+
+@media (width < 768px) {
+    /* One column: the film as a row under the kicker, then the numerals edge to edge. */
+    .yr-slide--room { --film: 108px; gap: 12px; }
+    .yr-room__duel,
+    .yr-room--plain .yr-room__duel { --num: min(22dvh, calc((100vw - var(--yr-pad-x) * 2 - var(--yr-gap)) / 2 / var(--em, 1.5))); grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px var(--yr-gap); margin: 0; }
+    .yr-room__film { grid-column: 1 / -1; grid-row: 1; grid-template-columns: auto minmax(0, 1fr); align-content: center; justify-items: start; gap: 4px 14px; text-align: left; }
+    .yr-room__poster { grid-row: 1 / span 2; margin-bottom: 0; }
+    /* Too small for a title, and the title stands beside it. */
+    .yr-room__poster .yr-poster--empty { font-size: 0; }
+    .yr-room__title { align-self: end; font-size: var(--yr-title); }
+    .yr-room__meta { align-self: start; }
+    .yr-room__side { padding-bottom: calc(var(--num) * 0.08); }
+    .yr-room__label { font-size: var(--yr-kicker); }
+    .yr-room__chart { min-height: 96px; max-height: 30dvh; }
+    .yr-room__foot { display: grid; gap: 8px; }
+    .yr-room__foot .yr-note { text-align: left; }
+}

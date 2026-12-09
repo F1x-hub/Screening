@@ -1,0 +1,50 @@
+/*
+ * The closing credits (scenes/credits.js). The roll is as wide as the stage: the role to the
+ * left of a centre gutter, the name to the right. It starts with its first row at the foot of
+ * the stage and stops with the end card in the middle. The geometry is in dvh and repeats the
+ * constants of credits.js, which sets the duration (--roll) so that the speed stays the same
+ * for any number of rows. `.yr-credits--still` (reduced motion) is the same rows as a sheet.
+ */
+
+.yr-slide--credits {
+    --row: 11dvh;
+    --end: 30dvh;
+    --end-gap: 20dvh;
+    --start: 86dvh;
+}
+
+/* The rows fade out under the top chrome and come in from under the foot. */
+.yr-slide--credits::before,
+.yr-slide--credits::after { content: ""; position: absolute; right: 0; left: 0; z-index: 2; }
+.yr-slide--credits::before { top: 0; height: calc(var(--yr-pad-top) + 12dvh); background: linear-gradient(var(--bg) 46%, transparent); }
+.yr-slide--credits::after { bottom: 0; height: 14dvh; background: linear-gradient(transparent, var(--bg) 88%); }
+
+.yr-credits__roll { position: absolute; inset: 0 0 auto; }
+/* From the first row at the foot of the stage to the end card's middle in the stage's middle. */
+.yr-slide.is-active .yr-credits__roll { animation: yr-credits-roll var(--roll, 16s) linear both; animation-delay: var(--yr-in, 0ms); }
+@keyframes yr-credits-roll { from { transform: translateY(var(--start)); } to { transform: translateY(calc(50dvh + var(--end) / 2 - 100%)); } }
+
+.yr-credits__rows { margin: 0; }
+.yr-credits__row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: baseline; column-gap: clamp(20px, 3.2vw, 64px); min-height: var(--row); padding: 0 var(--yr-pad-x); }
+.yr-credits__row dt { color: var(--muted); font-size: var(--yr-lead); font-weight: 600; line-height: 1.2; letter-spacing: 0.08em; text-align: right; text-transform: uppercase; }
+.yr-credits__row dd { margin: 0; font-size: var(--yr-title); font-weight: 800; line-height: 1.08; letter-spacing: -0.025em; text-wrap: balance; }
+
+.yr-credits__end { display: grid; place-items: center; height: var(--end); margin-top: var(--end-gap); font-size: min(22dvh, 24vw); font-weight: 800; line-height: 1; letter-spacing: -0.05em; white-space: nowrap; }
+
+/* ---------- Reduced motion: one sheet that fits the stage ---------- */
+.yr-credits--still::before,
+.yr-credits--still::after { display: none; }
+.yr-slide.yr-credits--still .yr-credits__roll { position: static; display: flex; flex: 1 1 auto; flex-direction: column; justify-content: center; min-height: 0; padding: var(--yr-pad-top) 0 var(--yr-pad-bottom); animation: none; }
+.yr-credits--still .yr-credits__row { min-height: 0; padding-top: 0.8dvh; padding-bottom: 0.8dvh; }
+.yr-credits--still .yr-credits__row dt { font-size: var(--yr-kicker); }
+.yr-credits--still .yr-credits__row dd { font-size: min(4.2dvh, var(--yr-figure)); }
+.yr-credits--still .yr-credits__end { height: auto; margin-top: 3dvh; font-size: min(12dvh, 16vw); }
+
+@media (width < 768px) {
+    /* One column: the role over the name, both centred. */
+    .yr-credits__row { grid-template-columns: minmax(0, 1fr); align-content: start; row-gap: 4px; text-align: center; }
+    .yr-credits__row dt { font-size: var(--yr-kicker); text-align: center; }
+    .yr-credits--still .yr-credits__row { padding-top: 0.6dvh; padding-bottom: 0.6dvh; row-gap: 1px; }
+    .yr-credits--still .yr-credits__row dt { font-size: var(--yr-note); }
+    .yr-credits--still .yr-credits__row dd { font-size: min(3dvh, 20px); }
+}

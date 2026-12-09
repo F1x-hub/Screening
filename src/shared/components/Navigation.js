@@ -9,6 +9,15 @@ class Navigation {
     static MEDIA_PLAYER_SETUP_KEY = 'mediaplayer_setup_v1';
     // Setup errors that mean "set up, but the service does not answer right now".
     static MEDIA_PLAYER_TRANSIENT_ERRORS = new Set(['connection_failed', 'timeout', 'torrent_not_configured', 'engine_closed']);
+    // The year-in-review card's texts while i18n has not answered (`profile.year_review.*`).
+    static YEAR_INVITE_FALLBACK = {
+        dialog_label: 'Итоги {year}',
+        banner_title: 'Ваш сеанс года готов',
+        invite_text: 'Любимые фильмы, часы у экрана и ваши оценки за год.',
+        banner_watch: 'Смотреть',
+        banner_hide: 'Скрыть до следующего года',
+        banner_hidden: 'Скрыто до следующего года. Итоги остаются в «Статистике» и в меню аккаунта.'
+    };
     // Networked games with news for other pages. Imports stay literal: the page
     // bundler keeps a script with a relative import() out of a bundle.
     static GAME_NOTIFIERS = [
@@ -447,15 +456,6 @@ class Navigation {
                         </div>
                     </div>
 
-                    <!-- «Итоги YYYY»: the year in review, from 24 December to 31 January, until it is
-                         opened or its profile banner hidden (refreshYearReviewCue, yearReviewCue.js) -->
-                    <div class="nav-group nav-group--year" id="navYearCue" hidden>
-                        <a href="${this.getPageUrl('profile')}?yearReview=open" class="nav-year-cue" id="navYearCueLink">
-                            <span class="nav-icon">${this.icon('MOVIE_CLAPPER')}</span>
-                            <span class="nav-year-cue__label" id="navYearCueLabel"></span>
-                        </a>
-                    </div>
-
                     <!-- User Section -->
                     <div class="nav-user" id="navUser">
                         <!-- User Profile Dropdown -->
@@ -565,18 +565,13 @@ class Navigation {
             });
         });
 
-        // «Итоги YYYY», the bar's and the account menu's: on one's own profile the page opens
-        // the story in place (YearReviewView takes the event); elsewhere the link is followed.
-        [['navYearCueLink', null], ['navDropdownYearReview', 'navUserTrigger']].forEach(([id, openerId]) => {
-            const link = document.getElementById(id);
-            link?.addEventListener('click', (e) => {
-                if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                const opener = openerId ? document.getElementById(openerId) : link;
-                const request = new CustomEvent('yearreview:open', { cancelable: true, detail: { opener } });
-                if (window.dispatchEvent(request)) return;
-                e.preventDefault();
-                this.closeAllDropdowns();
-            });
+        // «Итоги YYYY» in the account menu: a plain click opens the story on this page; the
+        // link itself (the profile with `?yearReview=open`) is for a new tab.
+        document.getElementById('navDropdownYearReview')?.addEventListener('click', (e) => {
+            if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+            e.preventDefault();
+            this.closeAllDropdowns();
+            void this.openYearReviewHere(document.getElementById('navUserTrigger'));
         });
 
         // Logo click - go to popup/home
@@ -694,36 +689,63 @@ class Navigation {
     }
 
     /**
-     * «Итоги YYYY» in the bar while the year in review is offered to this account and not yet
-     * opened (yearReviewCue.js decides; this only draws it). Hidden for guests.
+     * The year-in-review card over the page (YearReviewInvite.js) while the year is offered to
+     * this account and not yet opened; yearReviewCue.js decides. Not on the profile, which has
+     * its own banner, nor in the admin panel. Guests never get it.
      */
     async refreshYearReviewCue(user = this.user) {
-        const cue = document.getElementById('navYearCue');
-        if (!cue) return;
         const token = (this._yearCueToken || 0) + 1;
         this._yearCueToken = token;
+        const onProfileOrAdmin = this.currentPage === 'profile' || this.currentPage === 'admin'
+            || /\/src\/pages\/(?:profile|admin)\//.test(window.location.pathname);
         let year = null;
-        if (user?.uid) {
-            try {
+        try {
+            if (user?.uid && !onProfileOrAdmin) {
                 const { cueYear } = await import('../utils/yearReviewCue.js');
                 year = await cueYear({ uid: user.uid, count: (uid, reviewYear) => this.countYearRatings(uid, reviewYear) });
-            } catch (error) {
-                console.warn('Navigation: year in review cue unavailable', error);
             }
+            if (token !== this._yearCueToken) return;
+            if (year === null && !document.getElementById('yearReviewInvite') && !this._yearInviteLoaded) return;
+            const invite = await import('./YearReviewInvite.js');
+            this._yearInviteLoaded = true;
+            if (token !== this._yearCueToken) return;
+            if (year === null) {
+                invite.removeYearReviewInvite();
+                return;
+            }
+            const t = (key, params = {}) => {
+                const fullKey = `profile.year_review.${key}`;
+                let text = this.i18n?.get(fullKey);
+                if (!text || text === fullKey) text = Navigation.YEAR_INVITE_FALLBACK[key] || '';
+                return Object.entries(params).reduce((result, [name, value]) => result.replaceAll(`{${name}}`, String(value)), text);
+            };
+            invite.showYearReviewInvite({
+                year,
+                href: `${this.getPageUrl('profile')}?yearReview=open`,
+                t,
+                open: opener => { void this.openYearReviewHere(opener); }
+            });
+        } catch (error) {
+            console.warn('Navigation: year in review card unavailable', error);
         }
-        if (token !== this._yearCueToken) return;
-        if (year === null) {
-            cue.hidden = true;
+    }
+
+    /**
+     * Opens the year in review on the page the person is on (YearReviewLauncher.js, imported on
+     * the click; it loads what the page lacks and reads only then). Opening it takes the card
+     * away through `yearReviewOpened`. Without the launcher the profile opens it as before.
+     * @param {Element|null} opener - the clicked control: it waits and gets the focus back
+     */
+    async openYearReviewHere(opener = null) {
+        let launcher;
+        try {
+            launcher = await import('../../pages/profile/YearReviewLauncher.js');
+        } catch (error) {
+            console.warn('Navigation: year in review cannot open here', error);
+            window.location.assign(`${this.getPageUrl('profile')}?yearReview=open`);
             return;
         }
-        const label = this.i18n?.get('navbar.year_review');
-        const hint = this.i18n?.get('navbar.year_review_hint');
-        const text = (label && label !== 'navbar.year_review' ? label : 'Итоги {year}').replace('{year}', year);
-        document.getElementById('navYearCueLabel').textContent = text;
-        const link = document.getElementById('navYearCueLink');
-        link?.setAttribute('title', (hint && hint !== 'navbar.year_review_hint' ? hint : 'Ваш {year} в кино готов: посмотреть итоги').replace('{year}', year));
-        link?.setAttribute('aria-label', text);
-        cue.hidden = false;
+        await launcher.openYearReview({ opener });
     }
 
     /**

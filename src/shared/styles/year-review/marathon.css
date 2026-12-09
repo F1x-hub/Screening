@@ -1,0 +1,72 @@
+/*
+ * The marathons of the year (scenes/marathon.js): the wins on the left over the viewer's best
+ * film, and on the right the year's podium, which rises from the foot of the stage. A step is
+ * a share of the podium's height (--h); the solid one is the viewer's.
+ */
+
+.yr-marathon__top {
+    display: grid;
+    flex: 1 1 0;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: var(--yr-gap);
+    min-height: 0;
+}
+
+.yr-marathon--plain .yr-marathon__top { grid-template-columns: minmax(0, 1fr); }
+/* Nothing to show beside it: the number takes the stage. */
+.yr-marathon--plain .yr-hero { font-size: min(60dvh, 34vw); }
+.yr-marathon__main { display: grid; align-content: end; gap: clamp(6px, 1.4dvh, 16px); min-width: 0; }
+
+/* ---------- The best film the viewer brought ---------- */
+.yr-marathon__best { display: flex; align-items: center; gap: clamp(12px, 1.4vw, 28px); margin-top: clamp(6px, 1.6dvh, 22px); padding-top: clamp(12px, 2.2dvh, 28px); border-top: 2px solid var(--fg); }
+.yr-marathon__best .yr-poster { width: auto; height: clamp(72px, 15dvh, 190px); box-shadow: var(--elevation-2); }
+.yr-marathon__best .yr-lead { min-width: 0; max-width: 34ch; }
+
+/* ---------- The podium ---------- */
+.yr-marathon__podium {
+    display: grid;
+    grid-template-columns: repeat(var(--places, 3), minmax(0, 1fr));
+    gap: clamp(6px, 0.9vw, 18px);
+    min-width: 0;
+    min-height: 0;
+    /* The steps stand on the foot of the stage. */
+    margin-bottom: calc(var(--yr-pad-bottom) * -1);
+}
+
+.yr-marathon__place { display: flex; flex-direction: column; justify-content: flex-end; gap: clamp(8px, 1.6dvh, 18px); min-width: 0; min-height: 0; }
+.yr-marathon__who { display: grid; justify-items: center; gap: clamp(2px, 0.5dvh, 6px); min-width: 0; text-align: center; }
+.yr-marathon__who .yr-avatar { width: clamp(48px, 10.5dvh, 124px); height: clamp(48px, 10.5dvh, 124px); margin-bottom: clamp(4px, 0.8dvh, 10px); background: var(--soft); color: var(--fg); font-size: clamp(14px, 2.6dvh, 30px); }
+.yr-marathon__place.is-solid .yr-avatar { border: clamp(2px, 0.4dvh, 4px) solid var(--fg); }
+.yr-marathon__who b { max-width: 100%; overflow: hidden; font-size: calc(var(--yr-lead) * 1.1); font-weight: 800; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
+.yr-marathon__who span { color: var(--muted); font-size: var(--yr-note); line-height: 1.3; }
+
+.yr-marathon__step {
+    flex: none;
+    height: var(--h);
+    padding: clamp(8px, 1.8dvh, 24px) clamp(10px, 1.3vw, 26px);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    background: var(--line);
+    overflow: hidden;
+    transform-origin: bottom;
+}
+
+.yr-marathon__step b { display: block; font-size: calc(var(--yr-display) * 0.86); font-weight: 800; line-height: 0.82; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
+.yr-marathon__place.is-solid .yr-marathon__step { background: var(--fg); color: var(--bg); }
+.yr-slide.is-active .yr-marathon__step { animation: yr-grow-y 900ms cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--yr-in, 0ms) + 250ms + var(--i, 0) * 130ms); }
+
+/* ---------- Without a podium: the best film's poster ---------- */
+.yr-marathon__sheet { display: grid; place-items: end center; min-width: 0; min-height: 0; }
+.yr-marathon__sheet .yr-poster { width: auto; height: min(100%, 62dvh); box-shadow: var(--elevation-3); }
+
+@media (width < 768px) {
+    /* One column: the statement, then the podium in the free height. */
+    .yr-marathon__top { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 16px; }
+    .yr-marathon--plain .yr-marathon__top { grid-template-rows: minmax(0, 1fr); }
+    .yr-marathon__main { align-content: start; gap: 6px; }
+    .yr-marathon__best { margin-top: 6px; padding-top: 12px; border-top-width: 1px; border-top-color: var(--line); }
+    .yr-marathon__best .yr-poster { height: 64px; }
+    .yr-marathon__best .yr-lead { font-size: var(--font-size-sm); }
+    .yr-marathon__who .yr-avatar { width: 44px; height: 44px; }
+    .yr-marathon__sheet .yr-poster { height: min(100%, 40dvh); }
+}

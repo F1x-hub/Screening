@@ -1442,29 +1442,60 @@ checklist; `npm run test:visual-design` enforces much of it.
   a page that needs a dropped field must not use that option. Uploads use versioned names, and the old object is deleted only after the
   document points to the new one. A GIF becomes an animated WebP in the browser
   (`src/shared/utils/animatedWebp.js`, no encoder library) only when that is smaller.
-- Year in review («Сеанс года», own profile only): `YearReview.js` holds the pure counts,
-  `YearReviewStory.js` the full-screen `<dialog>`, `YearReviewView.js` the banner, the
-  «Статистика» link and `?yearReview=open|card` from the account menu. Dates live in
-  `src/shared/utils/yearReviewWindow.js`: the banner and menu item show from 24 December to
-  31 January, the link always offers the last finished year. The bar's «Итоги YYYY»
-  (`Navigation.refreshYearReviewCue`, every page) is decided by `yearReviewCue.js`: signed in,
-  in the window, the year has `MIN_YEAR_RATINGS` (owned there, re-exported by `YearReview.js`),
-  not opened (`yearReviewOpened`) and banner not hidden; availability is cached per uid and year
-  (`yearReviewAvailable`, written by the profile or by one `limit(5)` ratings query); Navigation
-  refreshes on any `yearReview*` storage change, so keep that prefix for these keys. Bar and
-  menu clicks fire a cancelable `yearreview:open`, which the own profile takes to open in place; `localStorage`
-  `movieExtensionYearReviewPreviewDate` (YYYY-MM-DD) pins the clock for testing. «Зал» is the
-  extension's own viewers, never Kinopoisk: room average `(ratingsSum − own)/(ratingsCount − 1)`,
-  only with at least 5 others. A page without data is left out, never shown empty. Audience
-  numbers come only from `yearReviews/{year}` and `yearReviews/{year}/viewers/{uid}`, written by
-  `buildYearReviewAudience` (`functions/yearReviewAudience.js`; hourly, but it builds only when the
-  newest reviewable year has no document, or once a day from 24 December to 31 January); never
-  count users in the client. Its hours must use the same `movieLength`/`duration` and series rule
-  as `computeWatchTime`, or the percentile drifts. No page ends in a blank half: echo lines, stamps, podium and poster hand take the free
-  height, but bar charts (months, hours) keep a fixed height (stretched bars read as columns),
-  so a page with a chart gets extra facts instead; the story
-  shows no arrow inside it, only the side buttons. Story paragraphs need `.yr-layer`-scoped colours: `.light-theme p` beats a single
-  class and vanishes on reversed pages.
+- Year in review («Сеанс года», the signed-in user's own year): `YearReview.js` holds the pure
+  counts. `YearReviewStory.js` is the stage: one full-window modal `<dialog>`, the timer, keys
+  and cuts; it links its own stylesheets (`src/shared/styles/year-review/stage.css` and one
+  `<key>.css` per scene) and the Outfit font where the page has none, so it opens on any page
+  and must not depend on `profile.css`. Each page is a scene, `year-review/scenes/<key>.js`,
+  registered in `year-review/scenes.js`; the contract a scene follows (page fields, `ctx`, the
+  two colour poles, the `--yr-*` size scale, motion, the harness) is the comment at the top of
+  `year-review/kit.js`: read it before touching a scene. A new scene needs its stylesheet
+  classified in `tests/visualDesignContract.test.js`. Scene pitfalls: nothing scrolls and a
+  page without data is left out, never shown empty; `[data-fit]` only fits inside a
+  `minmax(0, 1fr)` track (an auto track grows with the line); `-webkit-text-stroke` draws seams
+  inside Outfit glyphs; story paragraphs need `.yr-layer`-scoped colours (`.light-theme p`
+  beats a single class and vanishes on reversed pages); a control that must work on pause
+  uses a transition, since the stage pauses animations; `--yr-pad-x` already clears the side
+  arrows. A real browser window is about 2:1 (2560×1225, 1920×940, 1366×650), lower than 16:9:
+  a page whose `dvh` sizes add up past the stage's height runs under its foot there, so give
+  one block the height that is left (`flex: 1 1 0; min-height: 0; container-type: size`) and
+  size its content in `cqh`, and check a page at those sizes, not only at 1920×1080. A picture
+  shown far above its own size is soft: `kit.larger()` asks TMDB and Google for a larger copy,
+  and a Kinopoisk person photo (360px wide, no larger copy) keeps a frame capped near its own
+  width (`--own` in `people.css`). The share card exists twice, the replica in `final.css` and
+  the canvas in `scenes/final.js` (`renderCard`), by the same measures: change both.
+  `scratch/year-review-harness/` plays the story from a fixture without Firebase (`?real=1` a
+  heavy viewer's year, `?long=1` the longest texts); its `shots.cjs` writes full-size stills
+  of every page at the given window sizes with a layout audit, and `card.cjs` saves the card's
+  replica and its PNG side by side.
+  Every entry point opens it through `openYearReview({ opener, atCard })` in
+  `YearReviewLauncher.js` (one launcher and one story per page): the card and the account menu
+  item through `Navigation.openYearReviewHere`, which imports the launcher on the click with a
+  literal relative `import()` and falls back to `profile.html?yearReview=open`; the profile's
+  banner, «Статистика» link and `?yearReview=open|card` through `YearReviewView.js`, which hands
+  over what the page already loaded (`launcher.handOver`). Nothing is read on page load. On
+  another page the launcher loads the classic service scripts the page lacks, including
+  `kinopoisk.config.js` (without `KINOPOISK_CONFIG` `getBatchCachedMovies` returns `{}`), and
+  reads through the profile's own loaders (`RatedLibrary.js`, `YearReviewExtras.js`); what it
+  loaded lives until the page reloads. The stage contract the launcher relies on:
+  `openPending({ year, user, opener })`, `open(review, { titles, movies, user, opener, atCard })`,
+  `close()`, `dialog` non-null while the stage is shown, `onCardShared`. Dates live in
+  `src/shared/utils/yearReviewWindow.js`: the banner, the card and the menu item show from
+  24 December to 31 January, the «Статистика» link always offers the last finished year;
+  `localStorage` `movieExtensionYearReviewPreviewDate` (YYYY-MM-DD) pins the clock for testing.
+  The film-frame card over the page (`YearReviewInvite.js`, styles in `navigation.css`, shown
+  by `Navigation.refreshYearReviewCue` on every page but profile and admin) is decided by
+  `yearReviewCue.js`: signed in, in the window, the year has `MIN_YEAR_RATINGS` (owned there,
+  re-exported by `YearReview.js`), not opened (`yearReviewOpened`) and banner not hidden;
+  availability is cached per uid and year (`yearReviewAvailable`, written by the profile, the
+  launcher or one `limit(5)` ratings query); Navigation refreshes on any `yearReview*` storage
+  change, so keep that prefix for these keys. «Зал» is the extension's own viewers, never
+  Kinopoisk: room average `(ratingsSum − own)/(ratingsCount − 1)`, only with at least 5 others.
+  Audience numbers come only from `yearReviews/{year}` and `yearReviews/{year}/viewers/{uid}`,
+  written by `buildYearReviewAudience` (`functions/yearReviewAudience.js`; hourly, but it builds
+  only when the newest reviewable year has no document, or once a day from 24 December to
+  31 January); never count users in the client. Its hours must use the same
+  `movieLength`/`duration` and series rule as `computeWatchTime`, or the percentile drifts.
 - Admin: hidden until the Firestore admin check passes; user-facing copy is Russian; «Проверка ID» is
   one queue (`IdentityAiJudgeService.buildQueueTasks`): Home's local unmapped TMDB titles and the
   Firestore `tmdbFallbackQueue` (Kinopoisk films without an IMDb ID); a manual link is inspect
@@ -1536,7 +1567,7 @@ checklist; `npm run test:visual-design` enforces much of it.
   the series with `{year}` (`textKey`, `yearLabel`), and the page lists the years earned plus the one
   that runs or opens next. An entry under a series' old single id is moved by `migrateLegacy`
   (`mergeUnlocks` and `earnOneOff` delete the old field), and every reader of a stored map goes through
-  it. «Итоги года <year>» is written only by `YearReviewView.earnAchievement` while `windowYear` is that
+  it. «Итоги года <year>» is written only by `YearReviewLauncher.earnAchievement` while `windowYear` is that
   year. The rules allow 128 achievement entries, room for three a year. «Путешественник»
   counts `countryKey` (an ISO code, or the folded name of a historical or unknown country), so
   one country spelled two ways counts once; earned tiers never go down (`mergeUnlocks`).

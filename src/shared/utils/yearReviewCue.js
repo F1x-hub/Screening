@@ -1,12 +1,13 @@
 /**
- * «Итоги YYYY» in the navigation bar on every extension page (Navigation.refreshYearReviewCue).
- * It shows while the year in review is offered (windowYear), to a signed-in user whose year
- * has a review (MIN_YEAR_RATINGS ratings first given in it), until that user opens the story
- * or hides the profile banner; the account menu item stays the whole window.
+ * Whether the year-in-review card (YearReviewInvite.js, shown by Navigation.refreshYearReviewCue
+ * over every page but the profile and admin) is offered. It is while the year in review is
+ * offered (windowYear), to a signed-in user whose year has a review (MIN_YEAR_RATINGS ratings
+ * first given in it), until that user opens the story or hides the card or the profile banner;
+ * the account menu item stays the whole window.
  *
  * Whether the year has a review is kept in chrome.storage.local per account and year: a yes
  * for good, a no for RECHECK_MS. The profile records it whenever it builds the review, and
- * otherwise the bar asks Firestore for at most MIN_YEAR_RATINGS rating documents. Every key
+ * otherwise Navigation asks Firestore for at most MIN_YEAR_RATINGS rating documents. Every key
  * here starts with `yearReview`: Navigation follows changes to such keys from other tabs.
  */
 

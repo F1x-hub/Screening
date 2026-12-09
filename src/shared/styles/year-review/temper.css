@@ -1,0 +1,74 @@
+/*
+ * Kinder or stricter than the room (scenes/temper.js): the signed average gap on the left with
+ * its sentence, on the right the agreement as forty seats and the title furthest against the
+ * room, and along the foot the scale: the year's titles spread from «строже» to «добрее» and a
+ * needle where the viewer's average falls.
+ */
+
+.yr-slide--temper { gap: clamp(14px, 3dvh, 40px); }
+.yr-temper__top { flex: 1 1 auto; min-height: 0; }
+/* One track as wide as the column: the stage fits the numeral to it ([data-fit]). */
+.yr-temper__main { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(6px, 1.4dvh, 16px); min-width: 0; }
+/* The numeral always has a decimal comma, and its tail hangs under the line. */
+.yr-temper__main .yr-hero { margin-bottom: 0.14em; }
+.yr-temper__side { display: grid; gap: clamp(14px, 2.8dvh, 34px); min-width: 0; }
+
+/* ---------- Agreement: forty seats ---------- */
+.yr-temper__agree { display: grid; gap: clamp(8px, 1.4dvh, 14px); }
+.yr-temper__agree .yr-kicker { color: var(--fg); }
+.yr-temper__seats { display: grid; grid-template-columns: repeat(20, minmax(0, 1fr)); gap: clamp(3px, 0.35vw, 7px); }
+.yr-temper__seats i { aspect-ratio: 1; border-radius: var(--radius-xs); background: var(--line); }
+.yr-temper__seats i.is-on { background: var(--fg); }
+
+/* ---------- The title furthest against the room ---------- */
+.yr-temper__film { display: grid; grid-template-columns: clamp(56px, min(11dvh, 6.2vw), 132px) minmax(0, 1fr); align-items: center; gap: clamp(12px, 1.4vw, 28px); padding-top: clamp(12px, 2.2dvh, 24px); border-top: 2px solid var(--fg); }
+.yr-temper__film .yr-poster { border-radius: var(--radius-md); }
+/* Too small for a title, and the title stands beside it. */
+.yr-temper__film .yr-poster--empty { font-size: 0; }
+.yr-temper__film div { display: grid; gap: clamp(4px, 0.8dvh, 10px); min-width: 0; }
+.yr-temper__film b { display: -webkit-box; overflow: hidden; font-size: var(--yr-lead); font-weight: 700; line-height: 1.25; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.yr-temper__film span { color: var(--muted); font-size: var(--yr-note); line-height: 1.4; }
+
+/* ---------- The scale ---------- */
+.yr-temper__scale { display: grid; flex: none; gap: clamp(8px, 1.5dvh, 16px); font-size: var(--yr-note); }
+
+.yr-temper__field {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    height: clamp(84px, 19dvh, 230px);
+    /* The needle's tag stands above the tallest column. */
+    padding-top: 2.4em;
+    border-bottom: 2px solid var(--fg);
+}
+
+.yr-temper__field--plain { height: clamp(56px, 9dvh, 110px); }
+.yr-temper__columns { display: grid; flex: 1; grid-template-columns: repeat(8, minmax(0, 1fr)); align-items: end; gap: clamp(4px, 0.6vw, 12px); height: 100%; }
+.yr-temper__columns i { height: var(--h); border-radius: var(--radius-sm) var(--radius-sm) 0 0; background: var(--line); transform-origin: bottom; }
+.yr-temper__columns i.is-near { background: color-mix(in srgb, var(--fg) 36%, var(--bg)); }
+.yr-slide.is-active .yr-temper__columns i { animation: yr-grow-y 800ms cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--yr-in, 0ms) + 750ms + var(--i, 0) * 45ms); }
+/* Where the viewer and the room agree: a tick under the middle, between the two halves. */
+.yr-temper__zero { position: absolute; top: 100%; left: 50%; width: 2px; height: clamp(6px, 1.1dvh, 12px); margin-left: -1px; background: var(--fg); }
+.yr-temper__pin { position: absolute; top: 0; bottom: 0; left: var(--x); width: clamp(4px, 0.5vw, 8px); border-radius: var(--radius-xs) var(--radius-xs) 0 0; background: var(--fg); transform: translateX(-50%); transform-origin: bottom; }
+.yr-temper__pin b { position: absolute; top: 0; left: 50%; padding: 0.15em 0.7em; border-radius: var(--radius-sm); background: var(--fg); color: var(--bg); font-weight: 700; line-height: 1.4; white-space: nowrap; transform: translateX(-50%); }
+.yr-temper__axis { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; color: var(--muted); font-size: var(--yr-kicker); font-weight: 600; line-height: 1.25; }
+.yr-temper__axis span:last-child { text-align: right; }
+
+@media (width < 768px) {
+    /* One column: the number and its sentence, the scale, then the proof at the foot. */
+    .yr-slide--temper { gap: 14px; }
+    .yr-temper__top { display: contents; }
+    .yr-temper__main { order: 1; }
+    .yr-temper__scale { order: 2; margin-top: auto; }
+    .yr-temper__side { order: 3; gap: 14px; }
+    .yr-temper__field { height: clamp(84px, 15dvh, 150px); }
+    .yr-temper__film { grid-template-columns: 48px minmax(0, 1fr); padding-top: 12px; }
+}
+
+@media (width < 768px) and (height < 720px) {
+    /* A low narrow window: the seats go (their share stays in the line above them), the rest tightens. */
+    .yr-temper__main .yr-hero { font-size: min(var(--yr-hero), 21dvh); }
+    .yr-temper__seats { display: none; }
+    .yr-temper__field { height: 72px; }
+    .yr-temper__film { grid-template-columns: 40px minmax(0, 1fr); }
+}

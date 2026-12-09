@@ -481,12 +481,28 @@ keeps npm-compatible three-component semver metadata.
 
 ### Features
 
-- «Итоги YYYY» in the navigation bar on every extension page from 24 December to 31 January:
-  a button in the profile banner's reversed colours (icon only below 1100px) for signed-in
-  users whose year has a review (at least 5 ratings), until they open the story or hide the
-  profile banner; the account menu item stays all window. On one's own profile it opens the
-  story in place. Whether the year has a review is read once (at most 5 rating documents) and
-  kept per account in `chrome.storage.local`.
+- Year in review («Сеанс года») rebuilt for the whole screen and offered on every page. From
+  24 December to 31 January a card in the bottom-left corner of every extension page except
+  the profile and admin (a frame of film in the theme's reversed colours with the year, «Ваш
+  сеанс года готов» and «Смотреть») invites signed-in users whose year has a review (at least
+  5 ratings) until they open the story; the cross hides it, and the profile banner, until next
+  year. A click on the card or on the account menu's «Итоги YYYY» opens the story on the page
+  the user is on, with no trip to the profile: a waiting stage with the film leader shows while
+  the year is collected, nothing is read from Firestore before the click (the card's own check
+  is at most 5 rating documents, kept per account in `chrome.storage.local`), and a second
+  opening on the same page reads nothing. The story takes the whole window instead of a
+  phone-format column, and all fifteen pages are recomposed for it: the year cut out of a wall
+  of the user's posters after a 3–2–1 leader; the hours over a strip of film by month; the
+  calendar of the year across the stage; the genre as a giant word with a trail of repeats;
+  the actor's portrait as a framed picture beside a giant name; the guess with three large posters
+  and the verdict in place of the question; the user's score against the room's in two giant
+  numerals over the room's histogram; the temper as a signed numeral over a scale; the film of
+  the year on a strip of film over its blurred poster; countries as a ranked wall of names;
+  the closest friend as a percentage over a strip of shared films; the marathon podium at full
+  height; the viewer type; credits in two columns ending on «Конец»; and the share card beside
+  its controls (the year, the viewer type, a fan of the best-rated posters around the film of
+  the year, that film's title, three figures and «Сеанс · оценки фильмов с друзьями»). Under
+  768px wide each page folds into one column.
 - Movie Details lower part redesigned: one «Видео и кадры» block (`media-block.css`) replaces
   the trailer card by the hero buttons, the videos grid and the frames row — tabs «Трейлеры» /
   «Кадры», the main trailer large with the other videos beside it, a frames mosaic with «+N все
@@ -604,6 +620,28 @@ keeps npm-compatible three-component semver metadata.
 
 ### Fixes
 
+- Year in review: a failed load ends in a toast with nothing left open instead of a dead click;
+  ← → and Space work right after the story opens; the genre page no longer draws outlined
+  letters with seams and round dots; the credits stay on screen as long as their list needs
+  (they always took 23 s) and stand as one sheet under reduced motion; the decades band has a
+  label for screen readers; hours with four or more digits shrink to fit; the Russian line on
+  the friend page no longer needs the name in another case («совпадение вкусов: …»); and the
+  story links its own Outfit font, so its numerals look the same on pages that do not load it.
+- Year in review in a real browser window, which is about 2:1 and lower than the 16:9 the
+  pages were first checked at: the viewer type page no longer runs under the foot of the
+  window (its fan of posters is sized by the height and the column it is given); the actor's
+  portrait is a framed picture kept near the photo's own size instead of a 360px photo
+  stretched over the stage and running off its foot, and it, the main poster of the film page
+  and the large avatars of the friend and marathon pages ask TMDB or Google for a larger copy
+  when the address allows; the peak month of the hours strip is a bar inside its frame, not a
+  frame filled edge to edge; the hours line reads as one sentence («637 часов — это 26 суток
+  без сна»); the calendar keeps to the text column and the strip of shared films to the foot
+  margin; a small decade keeps its caption in a narrow window. The share card is recomposed:
+  no empty band, the posters stand as a fan inside the margins with the film of the year in
+  the middle, the user's photo is drawn in the saved picture when it can be read, three
+  figures stand in one row, and the card is signed with the product's name instead of «Movie
+  Rating Extension»; the saved 1080×1920 picture and the card on the page are set by the same
+  measures.
 - Random Marathon wheel no longer spoils the rolled movie in the background while spinning: live
   Firestore snapshot updates are deferred while `rollAnimRunning` is active and flushed once the
   wheel modal closes, and the spinning backdrop deepens to keep focus on the wheel.
@@ -672,6 +710,13 @@ keeps npm-compatible three-component semver metadata.
 
 ### Refactor
 
+- Year in review split into a stage (`YearReviewStory.js`), a scene kit with the contract
+  every scene follows (`year-review/kit.js`) and one module and one stylesheet per page
+  (`year-review/scenes/<key>.js`, `src/shared/styles/year-review/<key>.css`); the stage links
+  its own stylesheets, so it no longer depends on the profile page's CSS. Every entry point
+  goes through `openYearReview({ opener, atCard })` (`YearReviewLauncher.js`); the profile and
+  the launcher share one loader of ratings, movie documents and titles (`RatedLibrary.js`) and
+  one implementation of the audience parts (`YearReviewExtras.js`).
 - Badge and rank-frame metalwork draws same-fill shapes as one path: about 25% fewer SVG nodes
   on the achievements tab and 80% fewer per rank frame.
 - Cat den: split into `StrokeMeter.js`, `CatDenClock.js`, `CatDenFx.js`, `CatDenReward.js` and

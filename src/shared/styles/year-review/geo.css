@@ -1,0 +1,91 @@
+/*
+ * The countries of the year (scenes/geo.js): the number on the left, the countries on the
+ * right as a ranked wall of names, and the release decades along the foot. A row of the wall
+ * is its own size container: its share of the wall's height (--s) sets its type, so the wall
+ * fills the column whether the year had three countries or thirty.
+ */
+
+.yr-slide--geo { gap: clamp(14px, 3dvh, 40px); }
+
+.yr-geo__top {
+    display: grid;
+    flex: 1 1 0;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: var(--yr-gap);
+    min-height: 0;
+}
+
+.yr-geo__main { display: grid; align-content: end; gap: clamp(6px, 1.4dvh, 16px); min-width: 0; }
+.yr-geo__main .yr-lead { margin-top: clamp(2px, 0.6dvh, 8px); }
+
+/* ---------- The wall ---------- */
+.yr-geo__wall { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; min-height: 0; }
+
+.yr-geo__row {
+    display: flex;
+    flex: var(--s, 1) 1 0;
+    flex-direction: column;
+    justify-content: flex-end;
+    /* A year of two or three countries: large rows, not a wall of one word. */
+    max-height: calc(var(--yr-display) * 1.15 * var(--s, 1));
+    min-height: 0;
+    container-type: size;
+}
+
+.yr-geo__line {
+    display: flex;
+    align-items: baseline;
+    gap: 0.32em;
+    min-width: 0;
+    /* By the row's height, and by its width for a long name (--len letters). */
+    font-size: max(13px, 30cqh, min(52cqh, calc(72cqw / var(--len, 8) / 0.6)));
+    line-height: 1.1;
+}
+
+.yr-geo__name { min-width: 0; overflow: hidden; font-weight: 800; letter-spacing: -0.03em; text-overflow: ellipsis; white-space: nowrap; }
+.yr-geo__n { flex: none; margin-left: auto; padding-left: 0.4em; color: var(--muted); font-size: max(12px, min(0.52em, 5.4cqw)); font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Seen for the first time: a stamp beside the name. */
+.yr-geo__new { flex: none; align-self: center; padding: 0.22em 0.5em; border: 1.5px dashed currentColor; border-radius: var(--radius-sm); font-size: max(12px, 0.34em); font-style: normal; font-weight: 700; letter-spacing: 0.06em; line-height: 1; text-transform: uppercase; white-space: nowrap; transform: rotate(-4deg); }
+.yr-geo__bar { flex: none; height: max(3px, 7cqh); margin: 5cqh 0 9cqh; border-radius: var(--radius-xs); background: var(--line); overflow: hidden; }
+.yr-geo__bar i { display: block; width: var(--w); height: 100%; background: var(--fg); transform-origin: left; }
+.yr-geo__row--more .yr-geo__line { color: var(--muted); font-size: min(58cqh, 6cqw); }
+.yr-geo__row--more .yr-geo__name { font-weight: 600; letter-spacing: 0; }
+.yr-slide.is-active .yr-geo__bar i { animation: yr-grow-x 900ms cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--yr-in, 0ms) + 500ms + var(--i, 0) * 70ms); }
+
+/* ---------- The decades ---------- */
+.yr-geo__eras { display: grid; flex: none; gap: clamp(8px, 1.4dvh, 14px); }
+.yr-geo__decades { display: flex; gap: clamp(3px, 0.4vw, 6px); height: clamp(52px, 10.5dvh, 124px); border-radius: var(--radius-lg); overflow: hidden; }
+
+.yr-geo__decades div {
+    display: flex;
+    flex: var(--w) 1 0;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 2px;
+    /* A small share is still as wide as its own caption. */
+    min-width: min-content;
+    padding: clamp(6px, 1.2dvh, 14px) clamp(8px, 1vw, 18px);
+    background: color-mix(in srgb, var(--fg) var(--k), var(--bg));
+    color: var(--bg);
+    white-space: nowrap;
+    overflow: hidden;
+}
+
+.yr-geo__decades div:nth-child(n+3) { color: var(--fg); }
+.yr-geo__decades b { font-size: var(--yr-figure); font-weight: 800; line-height: 0.95; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.yr-geo__decades span { font-size: var(--yr-note); font-weight: 600; line-height: 1.2; }
+.yr-slide.is-active .yr-geo__decades div { transform-origin: bottom; animation: yr-grow-y 800ms cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--yr-in, 0ms) + 700ms + var(--i, 0) * 80ms); }
+
+@media (width < 768px) {
+    /* One column: the number, then the wall in the free height, the decades at the foot. */
+    .yr-geo__top { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 14px; }
+    .yr-geo__main { align-content: start; gap: 6px; }
+    .yr-geo__main .yr-lead { display: none; }
+    .yr-geo__row { flex: 1 1 0; max-height: 64px; }
+    .yr-geo__line { font-size: max(13px, 30cqh, min(50cqh, calc(70cqw / var(--len, 8) / 0.6))); }
+    .yr-geo__bar { margin: 4cqh 0 12cqh; }
+    .yr-geo__decades { height: 58px; }
+    .yr-geo__decades div { padding: 6px 8px; }
+    .yr-geo__decades b { font-size: var(--font-size-md); }
+}
