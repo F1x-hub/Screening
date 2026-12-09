@@ -89,15 +89,22 @@
     margin-top: calc(-1 * var(--profile-avatar-size) / 2);
 }
 
-/* Rank frame: its ring's inner edge (radius 39 of 120) meets the avatar edge, so the overlay is 120/78 of the avatar. */
+/*
+ * Rank frame: its ring's inner edge (radius 39 of 120) meets the avatar edge, so the overlay is 120/78 of the avatar.
+ * The frame's moving parts are drawn in layers that begin one frame's size away from its corner (RankFrameArt.js),
+ * and a layer that begins between two pixels is drawn blurred. So the size is taken down to a multiple of 4 px,
+ * which is a whole number of screen pixels at the 125, 150 and 175 % display scales too (down, so that the ring
+ * never leaves a gap around the photo), and the frame is centred by its offsets, which the browser puts on whole
+ * pixels, not by a transform.
+ */
 .profile-rank-frame {
+    --rank-frame-size: round(down, var(--profile-avatar-size) * 120 / 78, 4px);
     position: absolute;
-    top: 50%;
-    left: 50%;
+    top: calc(50% - var(--rank-frame-size) / 2);
+    left: calc(50% - var(--rank-frame-size) / 2);
     z-index: 3;
-    width: calc(var(--profile-avatar-size) * 120 / 78);
-    height: calc(var(--profile-avatar-size) * 120 / 78);
-    transform: translate(-50%, -50%);
+    width: var(--rank-frame-size);
+    height: var(--rank-frame-size);
     pointer-events: none;
 }
 

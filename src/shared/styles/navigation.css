@@ -336,15 +336,37 @@
     display: none;
 }
 
+/* The zoom takes the display's scale back out of the picture, which keeps the glint below off the page's thread at
+   125 % too (the why is with the frames' motion in achievements.css); a size in percent is left as it is. */
 .nav-rank-frame svg {
     overflow: visible;
     display: block;
     width: 100%;
     height: 100%;
+    zoom: calc(1 / var(--display-scale, 1));
 }
 
 .nav-user-avatar-wrap:has(.nav-rank-frame:not([hidden])) .nav-user-avatar {
     border-color: transparent;
+}
+
+/* The gold ranks' ring catches the light now and then: a glint leaves the reel, runs over the top of the ring and
+   dies out on its right side, a second and a half in every twelve. The frame draws it hidden, so with motion off
+   there is nothing to see. The navbar is on every page, so the glint must cost nothing while it rests: the turn
+   is written as `transform`, which Chrome animates off the page's own thread for a part of an SVG; the `rotate`
+   property it recalculates there on every frame. */
+@media (prefers-reduced-motion: no-preference) {
+    .nav-rank-frame .rank-frame__glint {
+        transform-origin: 50% 50%;
+        animation: nav-rank-glint 12s linear 1.2s infinite;
+    }
+}
+
+@keyframes nav-rank-glint {
+    0% { transform: rotate(-219deg); opacity: 0; }
+    1.5% { opacity: 0.9; }
+    11% { opacity: 0.9; }
+    12.5%, 100% { transform: rotate(25deg); opacity: 0; }
 }
 
 .light-theme .nav-user-avatar {

@@ -161,6 +161,141 @@
     height: 100%;
 }
 
+/*
+ * Illustrated rank frames (RankFrameArt.js): the idle motion of a picture's parts, in
+ * the header and in the picker alike. Lengths are the frame's own 120 units. Without
+ * motion every bulb is lit and nothing moves; the navbar's compact picture has no parts.
+ */
+.rf-float,
+.rf-pop,
+.rf-twinkle,
+.rf-star,
+.rf-spin {
+    transform-box: fill-box;
+    transform-origin: center;
+}
+
+/*
+ * Chrome runs a transform animation of an SVG's part off the page's thread only where the zoom is exactly 1. On a
+ * display at 125 % the whole page has a zoom of 1.25, and the page would recalculate the styles on every frame as
+ * if the keyframes moved `rotate`. The picture takes the scale back out of itself (tokens.css names it): its size
+ * is a percentage of its holder, which zoom leaves alone, so it is drawn exactly as it was.
+ */
+.rank-frame {
+    zoom: calc(1 / var(--display-scale, 1));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    /*
+     * Chrome draws a part it animates once, at the largest size the animation's keyframes name, and from then on
+     * only moves that drawing; turned or shifted by a part of a pixel, the drawing comes out blurred. The group
+     * around the frame's moving parts names twice their size and never gets there (its only step falls on the end
+     * of an iteration, where the next one starts), so the parts are drawn with four times the pixels and stay as
+     * sharp as when the page drew them itself.
+     */
+    .rf-crisp {
+        animation: rf-crisp 3600s step-end infinite;
+    }
+
+    /* Marquee bulbs: the dark third of them moves one bulb on at each step. */
+    .rf-chase {
+        opacity: 1;
+        transform-origin: 50% 50%;
+        animation: rf-chase 1.2s steps(3) infinite;
+    }
+
+    /* A glint crosses the gold band now and then; it turns about the photo's centre. */
+    .rf-gleam {
+        transform-origin: 50% 50%;
+        animation: rf-gleam 6.4s linear infinite;
+    }
+
+    .rf-spin {
+        animation: rf-spin 16s linear infinite;
+    }
+
+    .rf-beam {
+        animation: rf-beam 3.8s ease-in-out infinite alternate;
+    }
+
+    .rf-star {
+        animation: rf-star 3.2s ease-in-out infinite;
+    }
+
+    .rf-float {
+        animation: rf-float 4.2s ease-in-out infinite alternate;
+    }
+
+    .rf-twinkle {
+        animation: rf-twinkle 2.8s ease-in-out infinite;
+    }
+
+    .rf-pop {
+        animation: rf-pop 5.6s linear infinite;
+    }
+
+    .rf-d2 { animation-delay: -1.5s; }
+    .rf-d3 { animation-delay: -2.9s; }
+    .rf-d4 { animation-delay: -0.7s; }
+}
+
+/*
+ * The keyframes move `transform` and `opacity` and nothing else. Chrome animates those two off the page's own
+ * thread for a part of an SVG; the `rotate`, `translate` and `scale` properties it recalculates there on every
+ * frame, which kept the page busy for as long as a frame was on screen.
+ */
+
+@keyframes rf-crisp {
+    from { transform: scale(1); }
+    to { transform: scale(2); }
+}
+
+/* 42 bulbs, so three of them are a fourteenth of the turn. */
+@keyframes rf-chase {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(calc(360deg / 14)); }
+}
+
+@keyframes rf-float {
+    from { transform: translate(0, 0.7px) rotate(-5deg); }
+    to { transform: translate(0, -1.5px) rotate(6deg); }
+}
+
+@keyframes rf-twinkle {
+    0%, 100% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(0.5); opacity: 0.5; }
+}
+
+/* From the ring's left round its top to the right in a second and a half, then a pause. */
+@keyframes rf-gleam {
+    0% { transform: rotate(-200deg); opacity: 0; }
+    4% { opacity: 0.7; }
+    22% { opacity: 0.7; }
+    26%, 100% { transform: rotate(20deg); opacity: 0; }
+}
+
+@keyframes rf-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+@keyframes rf-beam {
+    from { opacity: 1; }
+    to { opacity: 0.55; }
+}
+
+@keyframes rf-star {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.16); }
+}
+
+/* A kernel hops out of the tub with a flip and lands where it was. */
+@keyframes rf-pop {
+    0%, 72% { transform: translate(0, 0) rotate(0deg); animation-timing-function: cubic-bezier(0.2, 0.7, 0.4, 1); }
+    86% { transform: translate(-1px, -7px) rotate(-200deg); animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.3); }
+    100% { transform: translate(0, 0) rotate(-360deg); }
+}
+
 .ach-stat__label {
     color: var(--theme-text-muted);
     font-size: var(--font-size-xs);

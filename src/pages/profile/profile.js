@@ -1579,7 +1579,11 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
             frame.hidden = !visible;
             // The ribbon hangs below the photo: keep it clear of the name.
             frame.parentElement?.classList.toggle('has-rank-frame', visible);
-            setMarkup(frame, visible ? renderAvatarFrame(shownLevel) : '');
+            // A rank's frame carries that rank's name on its ticket; the cat's has its own lettering.
+            const words = shownLevel > 0 ? i18n.get('achievements.rank_' + shownLevel) : true;
+            // Keyed by the level and the words: an illustrated frame's markup differs on every call (its gradient
+            // ids), and painting it again would restart its motion.
+            setMarkup(frame, visible ? renderAvatarFrame(shownLevel, { label: words }) : '', `frame:${visible ? `${shownLevel}:${words}` : 0}`);
             // The frame is decorative; the rank is spelled out in the header metadata.
             const label = document.getElementById('profileRank');
             const text = document.getElementById('profileRankText');

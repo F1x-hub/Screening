@@ -13,6 +13,7 @@
 
 import { renderScene } from './AchievementScenes.js';
 import { CAT_FRAME } from './catTrail.js';
+import { rankFrameArt } from './RankFrameArt.js';
 
 const PALETTES = [
     ['#F2C091', '#C9824A', '#8E5428', '#4A2A12'],
@@ -142,17 +143,6 @@ function badgeRibbon(ink, p, text, last) {
     if (text) ink.raw(`<text x="${CX}" y="${f(y + 5.3)}" text-anchor="middle" font-family="Outfit, system-ui, sans-serif" font-size="15" font-weight="700" fill="${p[3]}">${text}</text>`);
 }
 
-/** The avatar frame's ribbon, sized to sit under the photo. */
-function frameRibbon(ink, p, level, label, y) {
-    const w = level >= 6 ? 32 : 28;
-    for (const d of [-1, 1]) {
-        ink.poly([[CX + d * w, y - 3], [CX + d * (w + 10), y - 3], [CX + d * (w + 5), y + 3], [CX + d * (w + 10), y + 9], [CX + d * w, y + 9]], fill(p[2]));
-    }
-    ink.poly([[CX - w, y - 7], [CX + w, y - 7], [CX + w, y + 6], [CX - w, y + 6]], fill(p[1]));
-    ink.poly([[CX - w, y - 7], [CX + w, y - 7], [CX + w, y - 4], [CX - w, y - 4]], fill(p[0]));
-    if (label) ink.raw(`<text x="${CX}" y="${y + 3.5}" text-anchor="middle" font-family="Outfit, system-ui, sans-serif" font-size="10" font-weight="600" fill="${p[3]}">${label}</text>`);
-}
-
 function laurel(ink, p) {
     const stems = [], leaves = [[], [], []], veins = [];
     for (const d of [-1, 1]) {
@@ -207,33 +197,17 @@ function wings(ink, p, big) {
     }
 }
 
-/** Wings for the avatar frame: rooted at the ring so the feathers stay outside the photo. */
-function frameWings(ink, p, big) {
-    const n = big ? 5 : 4;
-    for (let j = n - 1; j >= 0; j--) {
-        const by = CY - 22 + j * 8, len = (big ? 19 : 15) - j * 2.2, ty = by - 9 + j * 2;
-        for (const d of [-1, 1]) {
-            const bx = CX + d * 40, tx = CX + d * (40 + len);
-            ink.poly([[bx, by - 3.2], [tx, ty], [tx - d * 3, ty + 4.5], [bx, by + 3.2]], `${fill(j % 2 ? p[2] : p[1])} stroke="${p[3]}" stroke-width="0.4" stroke-opacity=".5"`);
-        }
-        for (const d of [-1, 1]) {
-            const bx = CX + d * 40, tx = CX + d * (40 + len);
-            ink.poly([[bx, by - 3.2], [tx, ty], [bx + d * len * 0.5, by - 0.8]], fill(p[0]));
-        }
-    }
-}
-
-function rays(ink, p, inner = 20) {
-    const w = inner > 20 ? 0.05 : 0.12;
+function rays(ink, p) {
     for (const tone of [0, 1]) {
         for (let i = tone; i < 16; i += 2) {
             const a = i * Math.PI / 8;
-            ink.poly([[CX + inner * Math.cos(a - w), CY + inner * Math.sin(a - w)], [CX + 58 * Math.cos(a), CY + 58 * Math.sin(a)], [CX + inner * Math.cos(a + w), CY + inner * Math.sin(a + w)]], `${fill(p[tone])} fill-opacity="0.55"`);
+            ink.poly([[CX + 20 * Math.cos(a - 0.12), CY + 20 * Math.sin(a - 0.12)], [CX + 58 * Math.cos(a), CY + 58 * Math.sin(a)], [CX + 20 * Math.cos(a + 0.12), CY + 20 * Math.sin(a + 0.12)]], `${fill(p[tone])} fill-opacity="0.55"`);
         }
     }
 }
 
-function crown(ink, p, sideGems, y = CY - 41) {
+function crown(ink, p, sideGems) {
+    const y = CY - 41;
     ink.poly([[CX - 15, y], [CX - 17, y - 13], [CX - 8, y - 6], [CX, y - 17], [CX + 8, y - 6], [CX + 17, y - 13], [CX + 15, y]], `${fill(p[1])} stroke="${p[2]}" stroke-width="0.8" stroke-linejoin="round"`);
     ink.poly([[CX - 15, y], [CX + 15, y], [CX + 15, y - 3], [CX - 15, y - 3]], fill(p[2]));
     gem(ink, CX, y - 17, 4);
@@ -393,52 +367,20 @@ export function renderBadge(def, tier, { title = '', label = true, secret = fals
 }
 
 /**
- * Profile rank frame around the avatar: the same metals and ornaments as the
- * badge looks drawn as a ring. The ring's inner edge (radius 39 of 120) sits
- * on the avatar's edge, so the overlay is sized 120/78 of the avatar.
+ * Profile rank frame around the avatar: the rank's illustrated frame from
+ * RankFrameArt. The photo's edge is the circle of radius 39 of 120, so the
+ * overlay is sized 120/78 of the avatar.
  * @param {number} level - rank 1..7, or CAT_FRAME for the cat's
- * @param {{label?: boolean, compact?: boolean}} [options] - label: false leaves
- *   the ribbon blank for small previews; compact: no rays and wings, which
- *   reach past the ring, and a firmer outline, for a small avatar next to text
- *   (the cat's frame is one picture and stays whole)
+ * @param {{label?: boolean|string, compact?: boolean}} [options] - label: the
+ *   rank's name for the frame's ticket (true keeps the ticket's own words),
+ *   false leaves the words out for small previews; compact: the ring and its
+ *   main ornament only, still and with a firmer outline, for a small avatar
+ *   next to text (the cat's frame is one picture and stays whole)
  */
 export function renderAvatarFrame(level, { label = true, compact = false } = {}) {
     if (Number(level) === CAT_FRAME) return kittyFrame(label);
     const rank = Math.max(1, Math.min(7, Number(level) || 1));
-    const p = PALETTES[rank - 1];
-    const ink = new Ink();
-    // The frame sits above the photo, so rays and wings start outside the ring.
-    if (!compact && rank === 7) rays(ink, p, 45);
-    if (!compact && rank >= 5) frameWings(ink, p, rank >= 6);
-    if (rank === 4) laurel(ink, p);
-    bevel(ink, ringPts(46, 40), 0.85, p, '');
-    // A dark outline keeps pale metals (silver, platinum) visible on the light theme.
-    ink.circle(CX, CY, 46, line(p[3], compact ? 2 : 0.9, 'opacity=".7"'));
-    ink.circle(CX, CY, 39.2, line(p[3], 0.7, 'opacity=".7"'));
-    // II: a second, inner band.
-    if (rank >= 2) {
-        ink.circle(CX, CY, 40.7, line(p[0], 2.2));
-        ink.circle(CX, CY, 42, line(p[2], 0.6));
-    }
-    // III: notches around the rim and rivets.
-    if (rank >= 3) {
-        let notches = '';
-        for (let i = 0; i < 40; i++) {
-            const a = i * Math.PI / 20;
-            notches += `M${f(CX + 43.6 * Math.cos(a))} ${f(CY + 43.6 * Math.sin(a))}L${f(CX + 45.6 * Math.cos(a))} ${f(CY + 45.6 * Math.sin(a))}`;
-        }
-        ink.path(notches, line(p[2], 0.7));
-        for (let i = 0; i < 8; i++) {
-            const a = -Math.PI / 2 + Math.PI / 8 + i * Math.PI / 4;
-            ink.circle(CX + 43.6 * Math.cos(a), CY + 43.6 * Math.sin(a), 2.3, `${fill(p[0])} stroke="${p[3]}" stroke-width="0.6"`);
-        }
-    }
-    if (rank === 4 || rank === 5) gem(ink, CX, CY - 47, 6);
-    if (rank === 5) for (const d of [-1, 1]) gem(ink, CX + d * 46, CY, 4.2);
-    // The crown rests on the ring; higher, its centre gem (17 + 4 units above the base) leaves the viewBox.
-    if (rank >= 6) crown(ink, p, rank === 7, CY - 37);
-    frameRibbon(ink, p, rank, label ? (rank === 7 ? '★ VII ★' : ROMAN[rank - 1]) : '', CY + 41);
-    return `<svg class="rank-frame${compact ? ' rank-frame--compact' : ''}" viewBox="0 0 120 120" aria-hidden="true">${ink}</svg>`;
+    return `<svg class="rank-frame${compact ? ' rank-frame--compact' : ''}" data-rank="${rank}" viewBox="0 0 120 120" aria-hidden="true">${rankFrameArt(rank, { label, compact })}</svg>`;
 }
 
 /**

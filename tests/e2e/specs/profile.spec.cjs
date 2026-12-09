@@ -661,3 +661,151 @@ test('a frame chosen without the trail is not shown', async ({ page, extension }
     await expect(page.locator('#profileName')).toContainText('second');
     await expect(page.locator('#profileRankFrame')).toBeHidden();
 });
+
+// Rank frames: one cinema frame that grows up with the rank. The first and the last are opened here; the
+// five between are built of the same parts (tests/achievementBadge.test.mjs).
+const FIRST_RANK = { rater: { tier: 3 }, perfect: { tier: 2 } };
+/** Every tiered achievement at its last tier: far past the last rank's 6200 points. */
+async function everyTier() {
+    const { pathToFileURL } = require('node:url');
+    const { ACHIEVEMENTS } = await import(pathToFileURL(require('node:path').resolve(__dirname, '../../../src/shared/achievements/AchievementCatalog.js')).href);
+    return Object.fromEntries(ACHIEVEMENTS.filter(def => !def.oneOff && !def.hidden).map(def => [def.id, { tier: def.tiers.length }]));
+}
+
+for (const theme of ['dark', 'light']) {
+    for (const [rank, words] of [[1, 'НОВИЧОК'], [7, 'ЛЕГЕНДА']]) {
+        test(`rank ${rank} wears its illustrated frame in the header, the picker and the bar (${theme})`, async ({ page, extension }, testInfo) => {
+            // 120 points are past the first rank's 100 and short of the second's 400.
+            await emulator.putDocument(`users/${extension.user.uid}`, {
+                displayName: extension.user.displayName, email: extension.user.email, approvalStatus: 'approved', isAdmin: false,
+                achievements: rank === 1 ? FIRST_RANK : await everyTier()
+            });
+            const errors = [];
+            page.on('pageerror', error => errors.push(error.message));
+            await open(page, extension, theme, '?tab=achievements');
+            const header = page.locator('#profileRankFrame .rank-frame');
+            await expect(header).toHaveAttribute('data-rank', String(rank));
+            // The ticket carries the rank's name; the picker's small preview and the bar carry no words.
+            await expect(header.locator('text')).toHaveText(words);
+            await expect(page.locator('#achFrameName')).toHaveText(`Рамка: ${words[0]}${words.slice(1).toLowerCase()}`);
+            await expect(page.locator('#achRankFrame .rank-frame')).toHaveAttribute('data-rank', String(rank));
+            await expect(page.locator('#achRankFrame text')).toHaveCount(0);
+            await expect(page.locator('#navRankFrame .rank-frame--compact')).toHaveAttribute('data-rank', String(rank));
+            // The bar's picture has none of the profile's motion; the last rank's gold ring has a glint of its own.
+            await expect(page.locator('#navRankFrame [class^="rf-"]')).toHaveCount(0);
+            if (rank === 7) await expect.poll(() => page.locator('#navRankFrame .rank-frame__glint').evaluate(node => getComputedStyle(node).animationName)).toBe('nav-rank-glint');
+            else await expect(page.locator('#navRankFrame .rank-frame__glint')).toHaveCount(0);
+
+            // The three drawings share no gradient, and every fill finds its own.
+            const paint = await page.evaluate(() => {
+                const ids = [...document.querySelectorAll('.rank-frame [id]')].map(node => node.id);
+                const broken = [...document.querySelectorAll('.rank-frame [fill^="url("], .rank-frame [stroke^="url("]')].filter(node => {
+                    const id = /url\(#([^)]+)\)/.exec(node.getAttribute('fill') + node.getAttribute('stroke'))[1];
+                    return !node.closest('svg').querySelector(`[id="${id}"]`);
+                }).length;
+                return { ids: ids.length, unique: new Set(ids).size, broken };
+            });
+            expect(paint.ids).toBeGreaterThan(0);
+            expect(paint.unique).toBe(paint.ids);
+            expect(paint.broken).toBe(0);
+
+            // The ring sits on the photo and the ticket is clear of the name.
+            const box = selector => page.locator(selector).first().boundingBox();
+            const [photo, overlay, name, ticket] = await Promise.all([box('.profile-photo'), box('#profileRankFrame svg'), box('.profile-name'), box('#profileRankFrame text')]);
+            expect(Math.abs(photo.x + photo.width / 2 - overlay.x - overlay.width / 2)).toBeLessThan(1);
+            expect(Math.abs(photo.y + photo.height / 2 - overlay.y - overlay.height / 2)).toBeLessThan(1);
+            // A multiple of 4 px, placed by its offsets and not by a transform: the layers of the frame's moving
+            // parts then begin on whole pixels. The picture's zoom takes the display's scale back out of it, so its
+            // parts' motion stays off the page's thread at 125 % too.
+            expect(overlay.width % 4).toBe(0);
+            expect(overlay.height).toBe(overlay.width);
+            expect(await page.locator('#profileRankFrame').evaluate(node => getComputedStyle(node).transform)).toBe('none');
+            expect(await page.locator('#profileRankFrame svg').evaluate(node => Number(getComputedStyle(node).zoom) * devicePixelRatio)).toBeCloseTo(1, 5);
+            expect(ticket.x + ticket.width).toBeLessThanOrEqual(name.x);
+            // Whatever a rank adds stays off the name too. The light behind the ring (its glow and its rays)
+            // is not a thing with an edge, and a box around a whole ring or strip says nothing: only parts
+            // that lie wholly beside the photo's lower half are measured.
+            const over = await page.evaluate(() => {
+                const name = document.querySelector('.profile-name').getBoundingClientRect();
+                const photo = document.querySelector('.profile-photo').getBoundingClientRect();
+                return [...document.querySelectorAll('#profileRankFrame svg :is(path, rect, circle, text)')]
+                    .filter(node => !node.closest('.rf-beam, .rf-gleam') && !/^url\(#rf\d+g\)$/.test(node.getAttribute('fill') || ''))
+                    .map(node => node.getBoundingClientRect())
+                    .filter(rect => rect.width > 0 && rect.left > photo.left + photo.width / 2 && rect.top > photo.top + photo.height / 2)
+                    .filter(rect => rect.right > name.left && rect.bottom > name.top && rect.top < name.bottom).length;
+            });
+            expect(over).toBe(0);
+
+            // The bar's picture is drawn for its 26 px: the crown, the rays and the film stand out past the ring,
+            // and still stay inside the bar and off the name beside the photo.
+            const bar = await page.evaluate(() => {
+                const header = document.querySelector('.nav-header').getBoundingClientRect();
+                const name = document.getElementById('navUserName').getBoundingClientRect();
+                // The box of a rotated part (the tub) overstates it, so the outlines themselves are walked.
+                let parts = 0, top = Infinity, right = -Infinity, bottom = -Infinity;
+                for (const node of document.querySelectorAll('#navRankFrame svg :is(path, rect, circle)')) {
+                    if (node.closest('defs') || /^url\(#rf\d+g\)$/.test(node.getAttribute('fill') || '')) continue;
+                    const matrix = node.getScreenCTM(), length = node.getTotalLength();
+                    if (!length) continue;
+                    parts++;
+                    for (let i = 0; i <= 120; i++) {
+                        const point = node.getPointAtLength(length * i / 120).matrixTransform(matrix);
+                        top = Math.min(top, point.y);
+                        right = Math.max(right, point.x);
+                        bottom = Math.max(bottom, point.y);
+                    }
+                }
+                return { parts, inside: top >= header.top && bottom <= header.bottom, offName: name.width === 0 || right < name.left };
+            });
+            expect(bar.parts).toBeGreaterThan(rank === 7 ? 15 : 5);
+            expect(bar.inside).toBe(true);
+            expect(bar.offName).toBe(true);
+
+            // The first rank's bulbs are lit and still, and its kernel hops; from the second they run, in the header
+            // and in the picker. The last rank's reel turns and its stars pulse.
+            for (const place of ['#profileRankFrame', '#achRankFrame']) {
+                if (rank === 1) {
+                    await expect(page.locator(`${place} .rf-chase`)).toHaveCount(0);
+                    await expect.poll(() => page.locator(`${place} .rf-pop`).evaluate(node => getComputedStyle(node).animationName)).toBe('rf-pop');
+                } else await expect.poll(() => page.locator(`${place} .rf-chase`).evaluate(node => getComputedStyle(node).animationName)).toBe('rf-chase');
+                // The parts move with `transform` and `opacity` alone, which Chrome animates off the page's own thread,
+                // and the group around them asks for a finer drawing.
+                await expect.poll(() => page.locator(`${place} .rf-crisp`).first().evaluate(node => getComputedStyle(node).animationName)).toBe('rf-crisp');
+                const animated = await page.locator(`${place} .rank-frame`).evaluate(node => [...new Set(node.getAnimations({ subtree: true })
+                    .flatMap(animation => animation.effect.getKeyframes().flatMap(Object.keys)))].filter(key => !['offset', 'easing', 'composite', 'computedOffset'].includes(key)).sort());
+                expect(animated).toEqual(['opacity', 'transform']);
+            }
+            if (rank === 7) {
+                for (const part of ['spin', 'star', 'beam', 'gleam']) {
+                    await expect.poll(() => page.locator(`#profileRankFrame .rf-${part}`).first().evaluate(node => getComputedStyle(node).animationName)).toBe(`rf-${part}`);
+                }
+            }
+            await page.evaluate(() => scrollTo(0, 0));
+            await page.waitForTimeout(700);
+            await page.screenshot({ path: testInfo.outputPath(`rank-frame-${rank}-${theme}.png`) });
+            expect(errors).toEqual([]);
+        });
+    }
+}
+
+test('a rank frame stands still without motion', async ({ page, extension }) => {
+    await emulator.putDocument(`users/${extension.user.uid}`, {
+        displayName: extension.user.displayName, email: extension.user.email, approvalStatus: 'approved', isAdmin: false,
+        achievements: await everyTier()
+    });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await open(page, extension, 'dark');
+    const header = page.locator('#profileRankFrame .rank-frame');
+    await expect(header).toHaveAttribute('data-rank', '7');
+    // Every bulb is lit and the gold has no glint: both belong to the motion only.
+    const still = await header.evaluate(node => ({
+        chase: getComputedStyle(node.querySelector('.rf-chase')).opacity,
+        gleam: getComputedStyle(node.querySelector('.rf-gleam')).opacity,
+        moving: [...node.querySelectorAll('[class^="rf-"]')].filter(part => getComputedStyle(part).animationName !== 'none').length
+    }));
+    expect(still).toEqual({ chase: '0', gleam: '0', moving: 0 });
+    // The bar's glint is drawn hidden, and nothing shows it.
+    await expect(page.locator('#navRankFrame .rank-frame--compact')).toHaveAttribute('data-rank', '7');
+    const glint = await page.locator('#navRankFrame .rank-frame__glint').evaluate(node => ({ opacity: getComputedStyle(node).opacity, animation: getComputedStyle(node).animationName }));
+    expect(glint).toEqual({ opacity: '0', animation: 'none' });
+});

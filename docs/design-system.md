@@ -99,12 +99,33 @@ Color is allowed only when it carries content or an unavoidable semantic:
    its buttons and the menu paint over it and stay neutral, it carries no meaning, and
    «Подсветка» in the player menu turns it off. The same in both themes, since the
    scrim is dark in both.
-11. achievement badges and rank frames (`AchievementBadge.js`): metal from bronze to
+11. achievement badges (`AchievementBadge.js`): metal from bronze to
    the full parade with a small scene inside, the same in both themes. The metal is
    never the only sign of a tier: the shape changes with it (round, eight-sided,
    shield, laurel, wings, crown, rays), the ribbon carries the tier numeral, and the
    card and the dialog say «Ступень N из M». A locked badge is grayscale and faded
-   in both themes, a secret one a single steel «?» medal. Everything around them on
+   in both themes, a secret one a single steel «?» medal. Rank frames
+   (`RankFrameArt.js`) are pictures, in the manner of the cat's frame, and one
+   picture for all seven ranks: a cinema marquee ring with bulbs, a tub of
+   popcorn on its upper right and a ticket with the rank's name where a medal's
+   ribbon would hang. The first rank is the plain one; each next keeps what the
+   rank below has and adds its own: running bulbs with their light, a soda cup and
+   a second ticket; a strip of film; its reel; projector light; laurels and five
+   stars; and for the last a crown on the ring, rubies and a sunburst. The ring's
+   red lacquer turns to gold on the way, from its outer edge inwards. So the rank
+   reads from the shape, not from the colour alone, and it is still spelled out
+   beside the name. A step up must show at every size the frame is worn at, and
+   first in the navbar, where the photo is 26 px: the picture there is drawn for
+   that size (plain ring, bulbs and light, film, a gold reel, a gold band, rays
+   with laurels and a star, a crown), and a change to a rank is judged there
+   before the profile. The pictures keep fixed colours and a dark outline of their
+   own, so they read on any cover and in both themes. Their parts move a little
+   (`.rf-*` in `achievements.css`): under reduced motion they stand still with
+   every bulb lit. A moving part must look as sharp as when it stands still, at
+   any display scale. The navbar's small picture stands still but for one thing: on
+   the gold ring of the last two ranks a glint runs round, a second and a half in
+   every twelve, and not at all under reduced motion. Everything
+   around them on
    the achievements tab stays neutral: `.ach-chip` is a neutral label; `--ok` (all
    tiers earned) is the only coloured one, the success colour with its word;
    `--rare` and `--new` are a stronger neutral fill with heavier text, and `--live`

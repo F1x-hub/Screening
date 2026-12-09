@@ -481,6 +481,24 @@ keeps npm-compatible three-component semver metadata.
 
 ### Features
 
+- Profile rank frames are redrawn as one cinema frame that grows with the rank, in place of
+  the seven metal rings: a marquee ring with bulbs around the photo, a tub of popcorn on its
+  upper right and a ticket with the rank's name below («НОВИЧОК» … «ЛЕГЕНДА», in the
+  interface language). The first rank is the plain one, and each next keeps what the rank
+  below has and adds its own: II running bulbs with their light, a soda cup and a second
+  ticket; III a strip of film down the left side; IV the reel it winds onto and the first
+  gold; V a gold band and projector light behind the ring; VI gold all through, laurels and
+  five stars; VII a crown on the ring, rubies, a sunburst, a golden tub and a golden ticket
+  on a velvet ribbon. The navbar's small frame is drawn for its 26 px rather than scaled
+  down, so every rank-up shows there too: a plain ring, bulbs and light, film, a gold reel,
+  a gold band, rays with laurels and a star, a crown. The parts move a little (a kernel hops
+  out of the tub, the reel turns, a glint crosses the gold) and stand still under reduced
+  motion. The motion runs off the page's main thread, on displays at 125, 150 or 175 % too,
+  and the moving parts stay as sharp as still ones. The navbar's frame stands still but for
+  a glint on the gold ring of the last two ranks: every twelve seconds it leaves the reel,
+  passes behind the crown and the tub and dies out on the ring's right side; it runs off the
+  page's main thread and not at all under reduced motion. The frames live in `RankFrameArt.js`; the metal ring frames are removed
+  from `AchievementBadge.js`.
 - Year in review («Сеанс года») rebuilt for the whole screen and offered on every page. From
   24 December to 31 January a card in the bottom-left corner of every extension page except
   the profile and admin (a frame of film in the theme's reversed colours with the year, «Ваш

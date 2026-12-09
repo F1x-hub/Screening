@@ -88,3 +88,23 @@
     --ui-button-primary-border: rgba(0, 0, 0, 0.1);
     --ui-button-primary-shadow-hover: 0 6px 20px rgba(9, 9, 11, 0.2);
 }
+
+/*
+ * The scale that the display or the page's zoom puts on everything (Windows at 125 %, Ctrl + to 150 %). CSS cannot
+ * read the number, so the usual ones are named here and any other counts as 1. It is for the few things that have
+ * to take the scale back out of themselves: Chrome runs a transform animation of an SVG's part off the page's
+ * thread only where the zoom is exactly 1 (the rank frames, achievements.css and navigation.css).
+ */
+:root { --display-scale: 1; }
+@media (resolution: 0.5dppx) { :root { --display-scale: 0.5; } }
+@media (resolution: 0.75dppx) { :root { --display-scale: 0.75; } }
+@media (resolution: 0.8dppx) { :root { --display-scale: 0.8; } }
+@media (resolution: 0.9dppx) { :root { --display-scale: 0.9; } }
+@media (resolution: 1.1dppx) { :root { --display-scale: 1.1; } }
+@media (resolution: 1.25dppx) { :root { --display-scale: 1.25; } }
+@media (resolution: 1.5dppx) { :root { --display-scale: 1.5; } }
+@media (resolution: 1.75dppx) { :root { --display-scale: 1.75; } }
+@media (resolution: 2dppx) { :root { --display-scale: 2; } }
+@media (resolution: 2.25dppx) { :root { --display-scale: 2.25; } }
+@media (resolution: 2.5dppx) { :root { --display-scale: 2.5; } }
+@media (resolution: 3dppx) { :root { --display-scale: 3; } }
