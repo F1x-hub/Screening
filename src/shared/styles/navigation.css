@@ -443,6 +443,13 @@ button.nav-dropdown-item {
     align-items: center;
 }
 
+/* Every item's mark at the menu's size: some icons (the clapper) are drawn at 40px for placeholders. */
+.nav-dropdown-icon svg {
+    width: 20px;
+    height: 20px;
+    flex: none;
+}
+
 /* Theme: the choice is right in the menu. Settings has the same three with previews. */
 .nav-theme {
     display: grid;

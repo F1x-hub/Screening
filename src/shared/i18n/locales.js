@@ -1764,7 +1764,6 @@ export const locales = {
         },
         navbar: {
             year_review: "Year in review {year}",
-            achievements: "Achievements",
             home: "Home",
             open_menu: "Open menu",
             random: "Random",
@@ -5905,7 +5904,6 @@ export const locales = {
         },
         navbar: {
             year_review: "Итоги {year}",
-            achievements: "Достижения",
             home: "Главная",
             open_menu: "Открыть меню",
             random: "Случайный",

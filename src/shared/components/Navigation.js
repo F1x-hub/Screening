@@ -472,10 +472,6 @@ class Navigation {
                                     <span class="nav-dropdown-icon">${this.icon('USER')}</span>
                                     <span data-i18n="navbar.view_profile">View Profile</span>
                                 </a>
-                                <a href="${this.getPageUrl('profile')}?tab=achievements" class="nav-dropdown-item" id="navDropdownAchievements">
-                                    <span class="nav-dropdown-icon">${this.icon('TROPHY')}</span>
-                                    <span data-i18n="navbar.achievements">Достижения</span>
-                                </a>
                                 <!-- «Итоги года»: from 24 December to 31 January (yearReviewWindow.js) -->
                                 <a href="${this.getPageUrl('profile')}?yearReview=open" class="nav-dropdown-item" id="navDropdownYearReview" style="display: none;">
                                     <span class="nav-dropdown-icon">${this.icon('MOVIE_CLAPPER')}</span>

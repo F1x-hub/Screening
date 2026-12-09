@@ -593,8 +593,8 @@ keeps npm-compatible three-component semver metadata.
 - New achievements get noticed. A rating, bookmark, collection change or game result marks
   the profile for a recompute: the profile recomputes at once, and any other extension page
   recomputes in the background a few seconds after the last change (at most every 3 minutes,
-  30 minutes after a failure) and shows one toast «Новое достижение: «…»» with «Открыть». The
-  account menu has an «Достижения» item that opens the tab.
+  30 minutes after a failure) and shows one toast «Новое достижение: «…»» with «Открыть».
+  Achievements stay in the profile: the account menu has no item of its own for them.
 - Achievements tab: an intro says what points, ranks and frames are; earned tiers carry
   «Новое» for a week; shares read «Есть у N% зрителей», «Редкое» at 10% and below, «Пока
   только у вас»; a running season is marked «Идёт до …», one to come reads «Откроется …»;
@@ -620,6 +620,8 @@ keeps npm-compatible three-component semver metadata.
 
 ### Fixes
 
+- The account menu's «Итоги YYYY» has an icon of the same 20px as the other items instead of
+  the clapper's 40px placeholder size, which made the row twice as tall.
 - Year in review: a failed load ends in a toast with nothing left open instead of a dead click;
   ← → and Space work right after the story opens; the genre page no longer draws outlined
   letters with seams and round dots; the credits stay on screen as long as their list needs

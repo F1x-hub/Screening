@@ -132,7 +132,7 @@ test('a change on another page is counted there and announced with a way to the 
     await page.waitForURL(/profile\.html\?tab=achievements/);
     await expect(page.locator('#profileTabAchievements')).toBeVisible();
     await expect(page.locator('[data-id="rater"]')).toBeVisible();
-    // The account menu leads to the same tab.
-    await expect(page.locator('#navDropdownAchievements')).toHaveAttribute('href', /profile\.html\?tab=achievements/);
+    // Achievements live in the profile only: the account menu has no item of its own for them.
+    await expect(page.locator('#navDropdownAchievements')).toHaveCount(0);
     expect(errors).toEqual([]);
 });
