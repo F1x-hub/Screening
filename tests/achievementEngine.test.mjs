@@ -432,7 +432,7 @@ for (let level = 1; level <= 7; level++) assert.match(renderAvatarFrame(level), 
 
 // The cat's frame comes first and needs its trail, not a rank; without a choice nothing changes.
 assert.deepEqual(frameChoices(0), [CAT_FRAME, 0]);
-assert.deepEqual(frameChoices(3), [CAT_FRAME, 1, 2, 3]);
+assert.deepEqual(frameChoices(3), [CAT_FRAME, 0, 1, 2, 3], 'no frame sits between the cat and the first rank');
 assert.equal(frameLevel(0, CAT_FRAME, true), CAT_FRAME);
 assert.equal(frameLevel(4, CAT_FRAME, true), CAT_FRAME);
 assert.equal(frameLevel(0, CAT_FRAME), 0);
@@ -442,6 +442,9 @@ assert.equal(frameLevel(4, null), 4);
 assert.equal(frameLevel(4, 2), 2);
 assert.equal(frameLevel(2, 5), 2, 'a rank not reached falls back to the current one');
 assert.equal(frameLevel(2, -2), 2);
+assert.equal(frameLevel(4, 0), 0, 'an explicit no-frame choice is kept');
+assert.equal(frameLevel(4, 0, true), 0);
+assert.equal(frameLevel(4, '0'), 4, 'only the number 0 means no frame');
 assert.match(renderAvatarFrame(CAT_FRAME), /assets\/frames\/kitty-label\.webp/);
 assert.match(renderAvatarFrame(CAT_FRAME, { label: false }), /assets\/frames\/kitty\.webp/);
 for (const name of ['kitty', 'kitty-label']) assert.ok(existsSync(new URL(`../src/shared/assets/frames/${name}.webp`, import.meta.url)), name);

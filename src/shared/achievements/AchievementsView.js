@@ -17,6 +17,9 @@ import { CatPeek } from './CatPeek.js';
 import { CAT_FRAME, TRAIL_ID, TRAIL_STEPS, catFrameUnlocked, trailSteps } from './catTrail.js';
 
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
+const NO_FRAME_MARK = '<span class="ach-frame-none"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true">'
+    + '<path stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg></span>';
+
 const ELEMENT_IDS = ['achIntro', 'achFramePrev', 'achFrameNext', 'achFrameName', 'achRankFrame', 'achRankName', 'achRankNext', 'achRankBar',
     'achEarned', 'achTiers', 'achTiersBar', 'achFilters', 'achFilterProgress', 'achNote', 'achSections', 'achEmpty', 'achLoader',
     'achMessage', 'achMessageText', 'achRetry', 'achModal', 'achClose', 'achPrev', 'achNext', 'achDialogTags', 'achDialogBadge',
@@ -361,7 +364,8 @@ export class AchievementsView {
         } else {
             this.peek?.dispose();
             this.peek = null;
-            this.el.achRankFrame.innerHTML = shown ? renderAvatarFrame(shown, { label: false }) : '';
+            // No frame: a crossed-out empty slot, so the choice reads as a choice and not as a blank.
+            this.el.achRankFrame.innerHTML = shown ? renderAvatarFrame(shown, { label: false }) : NO_FRAME_MARK;
         }
         this.el.achRankFrame.ariaHidden = String(!peeking);
         const choices = frameChoices(rankLevel);

@@ -154,6 +154,22 @@
     cursor: var(--cursor-pointer, pointer);
 }
 
+/* The picker's «no frame» choice: an empty slot with a cross where a frame would hang. */
+.ach-frame-none {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    border: 2px dashed var(--theme-border);
+    border-radius: var(--radius-lg);
+    color: var(--theme-text-muted);
+}
+
+.ach-stat__frame .ach-frame-none svg {
+    width: 36px;
+    height: 36px;
+}
+
 .ach-stat__frame svg {
     overflow: visible;
     display: block;

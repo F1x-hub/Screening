@@ -481,6 +481,11 @@ keeps npm-compatible three-component semver metadata.
 
 ### Features
 
+- Achievements frame picker: a «Без рамки» choice between Kitty's frame and the first rank's,
+  shown as a crossed-out empty slot. It is stored as `rankFrameLevel: 0` (allowed by the
+  Firestore rules), hides the frame around the profile photo and in the navbar, and stays
+  chosen when the rank grows.
+
 - Automatic client diagnostics (`TelemetryService.js`) and the admin «Диагностика» section
   (`AdminDiagnostics.js`): extension pages, the popup, and the background service worker
   automatically collect, deduplicate, and batch image loading failures, video source failures

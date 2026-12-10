@@ -809,3 +809,39 @@ test('a rank frame stands still without motion', async ({ page, extension }) => 
     const glint = await page.locator('#navRankFrame .rank-frame__glint').evaluate(node => ({ opacity: getComputedStyle(node).opacity, animation: getComputedStyle(node).animationName }));
     expect(glint).toEqual({ opacity: '0', animation: 'none' });
 });
+
+for (const theme of ['dark', 'light']) {
+    test(`a ranked owner can wear no frame, between the cat and the first rank (${theme})`, async ({ page, extension }, testInfo) => {
+        const { uid } = extension.user;
+        await emulator.putDocument(`users/${uid}`, {
+            displayName: extension.user.displayName, email: extension.user.email, approvalStatus: 'approved', isAdmin: false,
+            achievements: FIRST_RANK
+        });
+        const user = async () => (await emulator.listDocuments('users')).find(item => item.id === uid);
+        const label = page.locator('#achFrameName');
+        const errors = [];
+        page.on('pageerror', error => errors.push(error.message));
+        await open(page, extension, theme, '?tab=achievements');
+        await expect(label).toHaveText('Рамка: Новичок');
+        await page.locator('#achFramePrev').click();
+        await expect(label).toHaveText('Без рамки');
+        await expect(page.locator('#achRankFrame .ach-frame-none svg')).toBeVisible();
+        await expect.poll(async () => (await user()).rankFrameLevel).toBe(0);
+        await expect(page.locator('#profileRankFrame')).toBeHidden();
+        await expect(page.locator('#navRankFrame .rank-frame')).toHaveCount(0);
+        await page.locator('#achRankFrame').scrollIntoViewIfNeeded();
+        await page.screenshot({ path: testInfo.outputPath(`no-frame-${theme}.png`) });
+        // The choice outlives a reload and a rank of the future; the cat's silhouette is still one step left.
+        await page.reload();
+        await expect(label).toHaveText('Без рамки');
+        await page.locator('#achFramePrev').click();
+        await expect(page.locator('#achFramePrev')).toBeDisabled();
+        await expect(page.locator('.cat-peek')).toBeVisible();
+        await page.locator('#achFrameNext').click();
+        await page.locator('#achFrameNext').click();
+        await expect(label).toHaveText('Рамка: Новичок');
+        await expect.poll(async () => (await user()).rankFrameLevel).toBeUndefined();
+        await expect(page.locator('#profileRankFrame .rank-frame')).toHaveAttribute('data-rank', '1');
+        expect(errors).toEqual([]);
+    });
+}

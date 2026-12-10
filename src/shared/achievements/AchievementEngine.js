@@ -364,20 +364,24 @@ export function maxPoints() {
     return ACHIEVEMENTS.reduce((sum, def) => sum + (def.season || def.bonus ? 0 : pointsFor(def, def.tiers.length)), 0);
 }
 
+/** The stored choice of no frame at all; a missing choice (null) follows the current rank instead. */
+export const NO_FRAME = 0;
+
 /**
- * Frame shown for a rank: the owner may pick any unlocked rank's frame, or the
- * cat's once its trail is done; any other choice falls back to the current rank.
+ * Frame shown for a rank: the owner may pick no frame, any unlocked rank's frame, or
+ * the cat's once its trail is done; any other choice falls back to the current rank.
  */
 export function frameLevel(rankLevel, chosen, catUnlocked = false) {
     const rank = Math.max(0, Number(rankLevel) || 0);
+    if (chosen === NO_FRAME) return NO_FRAME;
     const pick = Math.floor(Number(chosen) || 0);
     return (catUnlocked && pick === CAT_FRAME) || (pick >= 1 && pick <= rank) ? pick : rank;
 }
 
-/** Frames the owner pages through, in order: the cat's (a silhouette until earned), then every reached rank (or none at all). */
+/** Frames the owner pages through, in order: the cat's (a silhouette until earned), no frame, then every reached rank. */
 export function frameChoices(rankLevel) {
     const rank = Math.max(0, Number(rankLevel) || 0);
-    return [CAT_FRAME, ...(rank ? Array.from({ length: rank }, (_, index) => index + 1) : [0])];
+    return [CAT_FRAME, NO_FRAME, ...Array.from({ length: rank }, (_, index) => index + 1)];
 }
 
 /** Point thresholds of ranks I–VII: fixed numbers, so a new achievement never lowers a rank. */
