@@ -5,6 +5,8 @@
 - [Audit: source/player plans — 2026-10-15](work/2026-10-15-pro-player-and-sources/00-plan-audit.md)
 - [Implementation checkpoint: source/player work — 2026-10-16](work/2026-10-15-pro-player-and-sources/CHECKPOINT.md)
 - [Current implementation, checks and remaining gates — 2026-10-16](work/2026-10-15-pro-player-and-sources/90-current-status.md)
+- [Archive: first agent execution plan (v5), superseded by v6 — 2026-10-15](plans/2026-10-15-pro-player-agent-execution-plan.md)
+- [Archive: E1 prototype evidence, patch and lab — 2026-10-15](work/2026-10-15-pro-player-and-sources/90-evidence.md)
 
 - [Plan: GitHub ZIP + Native Messaging updater — 2026-09-08](plans/2026-09-08-github-native-updater.md)
 
