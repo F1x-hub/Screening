@@ -1,5 +1,16 @@
 export const whatsNew = [
     {
+        id: '1.6.1', version: '1.6.1', date: '2026-12-10',
+        highlights: [
+            { id: 'achievements-reworked', title: { ru: 'Достижения по-новому', en: 'Reworked achievements' }, text: { ru: 'Ранги дают за постоянное число очков, появились достижения за мини-игры и ежегодные: «Хэллоуин», «Кино под ёлкой» и «Итоги года». О новом достижении сообщит уведомление на любой странице.', en: 'Ranks take a fixed number of points, and there are new achievements for mini-games and yearly ones: Halloween, Christmas films and the year in review. A toast tells you about a new one on any page.' } },
+            { id: 'cinema-rank-frames', title: { ru: 'Рамка-кинозал', en: 'A cinema frame' }, text: { ru: 'Рамка вокруг фото в профиле растёт вместе с рангом: лампочки, попкорн, плёнка, золото, а на последнем ранге корона. Можно выбрать и «Без рамки».', en: 'The frame around your profile photo grows with your rank: bulbs, popcorn, film, gold and a crown on the last rank. You can also pick «No frame».' } },
+            { id: 'year-review-anywhere', title: { ru: '«Сеанс года» на весь экран', en: 'Your year in film, full screen' }, text: { ru: 'С 24 декабря история года открывается на весь экран прямо на той странице, где вы сейчас: из карточки в углу или из меню аккаунта.', en: 'From 24 December your year in film opens full screen on whatever page you are on, from the card in the corner or the account menu.' } },
+            { id: 'film-page-redesign', title: { ru: 'Страница фильма', en: 'The film page' }, text: { ru: 'Трейлеры и кадры собраны в один блок с просмотрщиком, вся франшиза идёт одной лентой по годам, а кнопки «Смотреть» и «Скачать» занимают не больше двух рядов.', en: 'Trailers and stills share one block with a viewer, the whole franchise sits in one row by year, and the Watch and Download buttons take two rows at most.' } },
+            { id: 'random-wheel', title: { ru: 'Новое колесо', en: 'A new wheel' }, text: { ru: 'Колесо в «Случайном» крутится по законам физики, щёлкает на штырьках и до последнего не выдаёт победителя. Его можно раскрутить рукой.', en: 'The Random wheel spins by real physics, clicks on its pegs and keeps the winner hidden to the last peg. You can flick it by hand.' } },
+            { id: 'faster-failover', title: { ru: 'Быстрее к запасному источнику', en: 'Faster to a backup source' }, text: { ru: 'Если сайт источника отвечает ошибкой, плеер переходит к следующему примерно за секунду, а не через 15.', en: 'When a source’s site answers with an error, the player moves on to the next one in about a second instead of fifteen.' } }
+        ]
+    },
+    {
         id: '1.6.0', version: '1.6.0', date: '2026-12-07',
         highlights: [
             { id: 'year-in-review', title: { ru: '«Сеанс года»', en: 'Your year in film' }, text: { ru: 'В профиле появилась история вашего года в кино: часы, жанры, любимые актёры, фильм года и ваши оценки рядом с оценками других зрителей. В конце карточка, которую можно сохранить картинкой. Баннер на «Обзоре» появится 24 декабря.', en: 'Your profile now tells the story of your year in film: hours, genres, favourite actors, the film of the year and your scores next to other viewers’. It ends with a card you can save as a picture. The banner on Overview appears on 24 December.' } },

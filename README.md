@@ -11,7 +11,7 @@ the extension follow the language chosen in its settings.
 
 <p>
   <img src="https://img.shields.io/badge/MANIFEST-V3-1687c9?style=flat-square&logo=googlechrome&logoColor=white" alt="Manifest V3">
-  <img src="https://img.shields.io/badge/VERSION-1.6.0-69b500?style=flat-square" alt="Version 1.6.0">
+  <img src="https://img.shields.io/badge/VERSION-1.6.1-69b500?style=flat-square" alt="Version 1.6.1">
   <img src="https://img.shields.io/badge/JAVASCRIPT-ES6%2B-f0d000?style=flat-square&logo=javascript&logoColor=111827" alt="JavaScript ES6+">
   <img src="https://img.shields.io/badge/VANILLA-ES6%2B-e2c400?style=flat-square" alt="Vanilla ES6+">
   <img src="https://img.shields.io/badge/AUTHOR-FIX-f47721?style=flat-square" alt="Author Fix">
@@ -476,8 +476,8 @@ Release entries are intentionally collapsed to keep this page readable.
 The extension manifest is the source of truth for the Chrome build version; `package.json`
 keeps npm-compatible three-component semver metadata.
 
-<details open>
-<summary><strong>Unreleased</strong></summary>
+<details>
+<summary><strong>1.6.1</strong> — reworked achievements with cinema rank frames, «Сеанс года» on every page, a redesigned film page, a physics Random wheel and client diagnostics</summary>
 
 ### Features
 
@@ -493,7 +493,7 @@ keeps npm-compatible three-component semver metadata.
   Firestore `clientDiagnostics` with `userId` and `movieId`, enforcing strict per-event schema
   validation (up to 10 events per batch) and admin-only read/delete rules in
   `rules/firestore.rules`. Also expanded `SourceHealthReport.js` and its Firestore rules to
-  cover `aniliberty`, `dreamcast`, `animevost`, `vidlink`, and `vidfast`.
+  cover `aniliberty`, `dreamcast`, `animevost`, `vidlink`, and `vidfast`. Deployed.
 - Profile rank frames are redrawn as one cinema frame that grows with the rank, in place of
   the seven metal rings: a marquee ring with bulbs around the photo, a tub of popcorn on its
   upper right and a ticket with the rank's name below («НОВИЧОК» … «ЛЕГЕНДА», in the
@@ -745,7 +745,7 @@ keeps npm-compatible three-component semver metadata.
   with a mouse and motion allowed, and the «Знаток классики» scene no longer emits a
   negative-width rectangle (a console error on tier IV and up).
 
-- Profile statistics («Киномарафоны») now falls back to the cached movie poster and Kinopoisk poster by ID (with `<img>` error failover) when a marathon item has no saved `poster`, and `functions/randomMarathon.js` now accepts `*.svc.cdn.yandex.net/get-kinopoisk-image/` poster URLs in step with `PosterUrl`.
+- Profile statistics («Киномарафоны») now falls back to the cached movie poster and Kinopoisk poster by ID (with `<img>` error failover) when a marathon item has no saved `poster`, and `functions/randomMarathon.js` now accepts `*.svc.cdn.yandex.net/get-kinopoisk-image/` poster URLs in step with `PosterUrl`. Deployed.
 - In-player credits rating prompt (`.player-rating-prompt` in windowed mode and `.player-rating-inline` in fullscreen) now gives immediate visual feedback when submitting a score: highlights the chosen rating, shows a spinner on the clicked button and next to «Сохраняем…», locks duplicate clicks, keeps the prompt open until the save settles, and reports save failures back to the fullscreen overlay.
 - Faster player fail-over and Allplay single-point-of-failure mitigation: `player-cleaner.js` now detects HTTP `5xx` gateway errors (`500`/`502`/`503`/`504`/`520`–`526`) and static `404`/`410`/`422` stubs inside provider frames (leaving Cloudflare/DDoS challenges and mounted players untouched) and fails over within ~1 s via `provider-http-error` instead of waiting for the 15 s no-playback timer; `BaseParserService` tracks recently-failed embed hosts per session (fed by Alloha `5xx` responses and in-frame `provider-http-error`/`cdn-forbidden`) so `renderPlayer` and `KinogoParser` skip downed Allplay hosts and automatically switch KinoGo to an independent mirror (`kinogo.film` → `cinemar.cc`), while fixing `KinogoParser.extractKinogoDirectSources` dropping `.online/` (`allarknow.online`) embeds.
 
@@ -767,6 +767,7 @@ keeps npm-compatible three-component semver metadata.
 ### Docs
 
 - `docs/TASKS.md` reviewed on 2026-12-08: a new «Achievements» section keeps a list of achievement ideas for the newer features (the «Десятка», marathon, mini-game and yearly items planned there are done); entries already done (the passing player audit test, the Collection redirect, the removed `?sourceUrl=` view) are gone, and the narrow film-page tab row is marked as probably fixed.
+- The early pro-player materials from the `claude/elegant-galileo-ltuk2k` cloud branch are archived in master: the first agent execution plan (v5, superseded by v6) and the E1 prototype evidence, patch, DNR test extension and lab under `docs/aegis/work/2026-10-15-pro-player-and-sources/`, listed in `docs/aegis/INDEX.md`. The later revision of the plan in master is kept.
 
 </details>
 
