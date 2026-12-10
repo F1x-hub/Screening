@@ -53,8 +53,8 @@ service cloud.firestore {
         && (!keys.hasAny(['showRankFrame']) || data.showRankFrame is bool)
         && (!keys.hasAny(['rankFrameLevel']) || !('rankFrameLevel' in data)
           // -1 is the cat's frame (CAT_FRAME): clients draw it only for a user whose stored cat
-          // trail is complete, whatever is stored here. 1-7 are the rank frames.
-          || (data.rankFrameLevel is int && data.rankFrameLevel in [-1, 1, 2, 3, 4, 5, 6, 7]));
+          // trail is complete, whatever is stored here. 0 is no frame (NO_FRAME), 1-7 the rank frames.
+          || (data.rankFrameLevel is int && data.rankFrameLevel in [-1, 0, 1, 2, 3, 4, 5, 6, 7]));
     }
 
     // Helper function to check if user is admin
@@ -735,7 +735,8 @@ service cloud.firestore {
     // day with per-provider counters, no user, film or free text. Approved users may only
     // create one of this exact shape; only admins read it (the admin page's 7-day block).
     function sourceHealthProviderIds() {
-      return ['animego', 'seasonvar', 'exfs', 'kinogo', 'rutube', 'officialyt', 'hdrezka',
+      return ['animego', 'aniliberty', 'dreamcast', 'animevost', 'vidlink', 'vidfast',
+        'seasonvar', 'exfs', 'kinogo', 'rutube', 'officialyt', 'hdrezka',
         'collaps', 'alloha', 'veoveo', 'kodik', 'torrent'];
     }
 
@@ -758,9 +759,14 @@ service cloud.firestore {
     }
 
     function isSourceHealthProviders(providers) {
-      return providers is map && providers.size() >= 1 && providers.size() <= 12
+      return providers is map && providers.size() >= 1 && providers.size() <= 17
         && providers.keys().hasOnly(sourceHealthProviderIds())
         && (!('animego' in providers) || isSourceHealthEntry(providers.animego))
+        && (!('aniliberty' in providers) || isSourceHealthEntry(providers.aniliberty))
+        && (!('dreamcast' in providers) || isSourceHealthEntry(providers.dreamcast))
+        && (!('animevost' in providers) || isSourceHealthEntry(providers.animevost))
+        && (!('vidlink' in providers) || isSourceHealthEntry(providers.vidlink))
+        && (!('vidfast' in providers) || isSourceHealthEntry(providers.vidfast))
         && (!('seasonvar' in providers) || isSourceHealthEntry(providers.seasonvar))
         && (!('exfs' in providers) || isSourceHealthEntry(providers.exfs))
         && (!('kinogo' in providers) || isSourceHealthEntry(providers.kinogo))
@@ -788,6 +794,53 @@ service cloud.firestore {
 
     match /sourceHealthReports/{reportId} {
       allow create: if isApprovedUser() && isValidSourceHealthReport(reportId, request.resource.data);
+      allow read, delete: if isAdmin();
+      allow update: if false;
+    }
+
+    // Client diagnostic error batches: approved users may only append strictly
+    // shaped reports scoped to their own uid; only admins may read or delete them.
+    function isValidClientDiagnosticEvent(ev) {
+      return ev is map
+        && ev.keys().hasAll(['category', 'target', 'reason', 'count'])
+        && ev.keys().hasOnly(['category', 'target', 'reason', 'count', 'httpStatus', 'movieId', 'subType', 'detail', 'stack'])
+        && ev.category in ['image', 'source', 'api', 'runtime']
+        && ev.target is string && ev.target.size() >= 1 && ev.target.size() <= 120
+        && ev.reason is string && ev.reason.size() >= 1 && ev.reason.size() <= 64
+        && ev.count is int && ev.count >= 1 && ev.count <= 1000
+        && (!('httpStatus' in ev) || (ev.httpStatus is int && ev.httpStatus >= 100 && ev.httpStatus <= 599))
+        && (!('movieId' in ev) || (ev.movieId is int && ev.movieId > 0 && ev.movieId <= 2147483647))
+        && (!('subType' in ev) || (ev.subType is string && ev.subType.size() <= 40))
+        && (!('detail' in ev) || (ev.detail is string && ev.detail.size() <= 240))
+        && (!('stack' in ev) || (ev.stack is string && ev.stack.size() <= 400));
+    }
+
+    function isValidClientDiagnostic(data) {
+      let today = math.floor(request.time.toMillis() / 86400000);
+      return data.keys().hasAll(['schema', 'userId', 'createdAt', 'day', 'ver', 'page', 'online', 'events'])
+        && data.keys().hasOnly(['schema', 'userId', 'createdAt', 'day', 'ver', 'page', 'online', 'events'])
+        && data.schema == 1
+        && data.userId == request.auth.uid
+        && data.createdAt == request.time
+        && data.day is int && data.day >= today - 1 && data.day <= today + 1
+        && data.ver is string && data.ver.matches('^[0-9]{1,4}([.][0-9]{1,6}){1,3}$')
+        && data.page is string && data.page.size() >= 1 && data.page.size() <= 48
+        && data.online is bool
+        && data.events is list && data.events.size() >= 1 && data.events.size() <= 10
+        && isValidClientDiagnosticEvent(data.events[0])
+        && (data.events.size() <= 1 || isValidClientDiagnosticEvent(data.events[1]))
+        && (data.events.size() <= 2 || isValidClientDiagnosticEvent(data.events[2]))
+        && (data.events.size() <= 3 || isValidClientDiagnosticEvent(data.events[3]))
+        && (data.events.size() <= 4 || isValidClientDiagnosticEvent(data.events[4]))
+        && (data.events.size() <= 5 || isValidClientDiagnosticEvent(data.events[5]))
+        && (data.events.size() <= 6 || isValidClientDiagnosticEvent(data.events[6]))
+        && (data.events.size() <= 7 || isValidClientDiagnosticEvent(data.events[7]))
+        && (data.events.size() <= 8 || isValidClientDiagnosticEvent(data.events[8]))
+        && (data.events.size() <= 9 || isValidClientDiagnosticEvent(data.events[9]));
+    }
+
+    match /clientDiagnostics/{reportId} {
+      allow create: if isApprovedUser() && isValidClientDiagnostic(request.resource.data);
       allow read, delete: if isAdmin();
       allow update: if false;
     }

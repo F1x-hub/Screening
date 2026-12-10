@@ -18,7 +18,8 @@
     const START_DELAY_MS = 20000;
     const MAX_COUNT = 10000;
     // The providers the rules accept, in the order of PlayerMetrics' vocabulary.
-    const PROVIDERS = Object.freeze(['animego', 'seasonvar', 'exfs', 'kinogo', 'rutube', 'officialyt', 'hdrezka',
+    const PROVIDERS = Object.freeze(['animego', 'aniliberty', 'dreamcast', 'animevost', 'vidlink', 'vidfast',
+        'seasonvar', 'exfs', 'kinogo', 'rutube', 'officialyt', 'hdrezka',
         'collaps', 'alloha', 'veoveo', 'kodik', 'torrent']);
     const TYPES = Object.freeze({ resolveOk: 'ok', resolveFail: 'fail', searchFail: 'searchFail', fallback: 'fallback' });
     const REASON = /^[a-z][a-z-]{1,31}$/;

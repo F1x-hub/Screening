@@ -200,6 +200,12 @@ class KinopoiskService {
             });
         } catch (netErr) {
             if (netErr?.name === 'AbortError') throw netErr;
+            globalThis.TelemetryService?.recordApiError?.({
+                provider: 'kinopoisk',
+                endpoint: targetUrl.pathname,
+                reason: netErr instanceof KinopoiskAuthError ? 'auth' : 'network',
+                message: netErr?.message || ''
+            });
             throw netErr instanceof KinopoiskAuthError
                 ? netErr
                 : new KinopoiskNetworkError(netErr.message, netErr);
@@ -207,6 +213,12 @@ class KinopoiskService {
 
         const proxyErrorCode = await getKinopoiskProxyErrorCode(response);
         if (response.status === 401 || proxyErrorCode === 'AUTH_REQUIRED') {
+            globalThis.TelemetryService?.recordApiError?.({
+                provider: 'kinopoisk',
+                endpoint: targetUrl.pathname,
+                httpStatus: response.status || 401,
+                reason: 'auth'
+            });
             throw new KinopoiskAuthError(response.status || 401);
         }
 
@@ -214,16 +226,34 @@ class KinopoiskService {
             if (typeof quotaState?.markQuotaExhausted === 'function') {
                 await quotaState.markQuotaExhausted();
             }
+            globalThis.TelemetryService?.recordApiError?.({
+                provider: 'kinopoisk',
+                endpoint: targetUrl.pathname,
+                httpStatus: 503,
+                reason: 'quota-exhausted'
+            });
             throw new QuotaExhaustedError();
         }
 
         if (response.status === 429) {
             const retryAfter = Number.parseInt(response.headers?.get?.('Retry-After'), 10);
             const delay = Number.isFinite(retryAfter) ? retryAfter * 1000 : null;
+            globalThis.TelemetryService?.recordApiError?.({
+                provider: 'kinopoisk',
+                endpoint: targetUrl.pathname,
+                httpStatus: 429,
+                reason: 'rate-limit'
+            });
             throw new KinopoiskRateLimitError(delay);
         }
 
         if (response.status >= 500) {
+            globalThis.TelemetryService?.recordApiError?.({
+                provider: 'kinopoisk',
+                endpoint: targetUrl.pathname,
+                httpStatus: response.status,
+                reason: 'http'
+            });
             throw new KinopoiskServerError(response.status);
         }
 

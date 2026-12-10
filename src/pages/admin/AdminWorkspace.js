@@ -17,6 +17,7 @@
         'tmdb-fallbacks': 'Проверка ID',
         ratings: 'Оценки',
         'live-channel': 'Эфир',
+        diagnostics: 'Диагностика',
         usage: 'Firestore',
         'provider-keys': 'API-ключи'
     };
@@ -29,6 +30,7 @@
         'tmdb-fallbacks': 'tmdb кинопоиск imdb связь маппинг',
         ratings: 'фильмы кэш каталог',
         'live-channel': 'программа передача трансляция',
+        diagnostics: 'ошибки телеметрия картинки источники логи сбои',
         usage: 'чтения записи лимит квота хранилище здоровье источников',
         'provider-keys': 'ключ квота кинопоиск tmdb'
     };
@@ -86,6 +88,7 @@
     proto.reloadWorkspace = function reloadWorkspace() {
         if (!this.workspaceReady) return;
         this.loadedSections.clear();
+        this.diagnosticsLoaded = false;
         const section = this.currentSection || 'overview';
         this.currentSection = null;
         this.showSection(section, { replaceHistory: true });
@@ -131,6 +134,10 @@
 
     proto.ensureSectionLoaded = function ensureSectionLoaded(section) {
         // These three cache their own data and redraw from it.
+        if (section === 'diagnostics') {
+            this.loadDiagnostics?.().catch(() => {});
+            return;
+        }
         if (section === 'usage') {
             this.loadFirestoreUsage().catch(() => {});
             this.loadSourceHealth().catch(() => {});

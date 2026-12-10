@@ -20,6 +20,49 @@ if (typeof CalendarReminders !== 'undefined') {
     CalendarReminders.register(chrome);
 }
 
+// Capture uncaught service-worker errors into chrome.storage.local so any open
+// extension page running TelemetryService drains and reports them to Firestore.
+(function registerBackgroundTelemetry() {
+    const BG_QUEUE_KEY = 'telemetryBgQueueV1';
+    const MAX_ITEMS = 10;
+    const EXT_RE = /chrome-extension:\/\/[a-z]{32}\//gi;
+    const SECRET_RE = /([?&](?:api_key|token|auth|key|access_token|signature|sig|alt)=)[^&#]*/gi;
+    const clean = (value, max) => String(value || '')
+        .replace(SECRET_RE, '$1[redacted]')
+        .replace(EXT_RE, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, max);
+
+    function recordBgError(subType, message, stack, filename) {
+        if (!chrome?.storage?.local) return;
+        const entry = {
+            target: clean(filename || 'background.js', 120) || 'background.js',
+            reason: subType === 'unhandledrejection' ? 'unhandled-rejection' : 'uncaught-error',
+            subType: 'background',
+            detail: clean(message || 'Background error', 240),
+            stack: clean(stack || '', 400)
+        };
+        chrome.storage.local.get(BG_QUEUE_KEY).then(stored => {
+            const list = Array.isArray(stored?.[BG_QUEUE_KEY]) ? stored[BG_QUEUE_KEY] : [];
+            if (list.length >= MAX_ITEMS) return;
+            list.push(entry);
+            return chrome.storage.local.set({ [BG_QUEUE_KEY]: list });
+        }).catch(() => {});
+    }
+
+    self.addEventListener('error', (event) => {
+        if (!event?.message) return;
+        recordBgError('error', event.message, event.error?.stack, event.filename);
+    });
+    self.addEventListener('unhandledrejection', (event) => {
+        const reason = event?.reason;
+        if (reason?.name === 'AbortError') return;
+        const msg = typeof reason === 'string' ? reason : (reason?.message || String(reason || 'Unhandled rejection'));
+        recordBgError('unhandledrejection', msg, reason?.stack, 'background.js');
+    });
+})();
+
 // Hidden HTML discovery is separate from the closed CDN resolver. Only the
 // provider homepage, embedded by this extension, needs its X-Frame-Options
 // removed; other pages, CSP, origins and playback policies are unchanged.

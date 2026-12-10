@@ -79,6 +79,11 @@
                             <span class="admin-nav-count" id="adminNavLiveState"></span>
                         </button>
                         <p class="admin-nav-group">Система</p>
+                        <button class="sidebar-link" data-target="diagnostics" type="button">
+                            <span class="icon" aria-hidden="true"><svg data-icon="SHIELD_ALERT" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 2.4C11.8 3.7 13.8 4.4 16 4.5V9.6C16 13.2 13.8 15.9 10 17.6C6.2 15.9 4 13.2 4 9.6V4.5C6.2 4.4 8.2 3.7 10 2.4Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6.6V9.6"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 11.55A1.25 1.25 0 1 0 10 14.05A1.25 1.25 0 1 0 10 11.55Z"/></svg></span>
+                            <span class="sidebar-link-label">Диагностика</span>
+                            <span class="admin-nav-count" id="adminNavDiagnosticsCount"></span>
+                        </button>
                         <button class="sidebar-link" data-target="usage" type="button">
                             <span class="icon" aria-hidden="true"><svg data-icon="CHART_LINE" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3V15A2 2 0 0 0 5 17H17M7 12.4L10 8.6L12.6 11L17 5.6"/></svg></span>
                             <span class="sidebar-link-label">Firestore</span>
@@ -943,6 +948,98 @@
                             </div>
                         </div>
                         
+                        <!-- Diagnostics Pane -->
+                        <div class="settings-pane" id="pane-diagnostics">
+                            <div class="pane-header admin-pane-header">
+                                <div>
+                                    <h2>Автоматическая диагностика</h2>
+                                    <p>Ошибки загрузки картинок, видеоисточников, API и скриптов у пользователей.</p>
+                                </div>
+                                <div class="pane-actions">
+                                    <label class="diagnostics-period-field" for="diagnosticsDaysSelect">
+                                        <span class="admin-visually-hidden">Период</span>
+                                        <select id="diagnosticsDaysSelect" class="admin-input diagnostics-period-select" aria-label="Период диагностики">
+                                            <option value="1">За 24 часа</option>
+                                            <option value="7" selected>За 7 дней</option>
+                                            <option value="14">За 14 дней</option>
+                                        </select>
+                                    </label>
+                                    <button id="cleanupDiagnosticsBtn" class="btn btn-secondary admin-btn-sm" type="button">Очистить &gt;14 дн.</button>
+                                    <button id="refreshDiagnosticsBtn" class="button-refresh" type="button">
+                                        <span class="refresh-icon"><svg data-icon="REFRESH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg></span> Обновить
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="diagnostics-summary-grid" aria-label="Сводка диагностики">
+                                <div class="diagnostics-stat-card">
+                                    <span class="diagnostics-stat-label">Всего сбоев</span>
+                                    <strong class="diagnostics-stat-value" id="diagStatTotal">0</strong>
+                                </div>
+                                <div class="diagnostics-stat-card">
+                                    <span class="diagnostics-stat-label">Картинки</span>
+                                    <strong class="diagnostics-stat-value" id="diagStatImage">0</strong>
+                                </div>
+                                <div class="diagnostics-stat-card">
+                                    <span class="diagnostics-stat-label">Источники</span>
+                                    <strong class="diagnostics-stat-value" id="diagStatSource">0</strong>
+                                </div>
+                                <div class="diagnostics-stat-card">
+                                    <span class="diagnostics-stat-label">API</span>
+                                    <strong class="diagnostics-stat-value" id="diagStatApi">0</strong>
+                                </div>
+                                <div class="diagnostics-stat-card">
+                                    <span class="diagnostics-stat-label">JS-ошибки</span>
+                                    <strong class="diagnostics-stat-value" id="diagStatRuntime">0</strong>
+                                </div>
+                                <div class="diagnostics-stat-card">
+                                    <span class="diagnostics-stat-label">Пользователей</span>
+                                    <strong class="diagnostics-stat-value" id="diagStatUsers">0</strong>
+                                </div>
+                            </div>
+
+                            <section class="admin-panel-card diagnostics-top-card" aria-labelledby="diagnosticsTopTitle">
+                                <div class="admin-panel-card-head">
+                                    <h3 id="diagnosticsTopTitle">Частые проблемные домены и источники</h3>
+                                    <span class="admin-panel-card-meta" id="diagnosticsMeta" aria-live="polite">Ещё не загружено</span>
+                                </div>
+                                <div class="diagnostics-top-list" id="diagnosticsTopTargets"></div>
+                            </section>
+
+                            <section class="admin-panel-card diagnostics-table-card" aria-labelledby="diagnosticsEventsTitle">
+                                <div class="diagnostics-toolbar">
+                                    <h3 id="diagnosticsEventsTitle" class="admin-visually-hidden">Журнал событий</h3>
+                                    <div class="diagnostics-category-tabs" id="diagnosticsCategoryTabs" role="group" aria-label="Фильтр по категории">
+                                        <button type="button" class="diagnostics-tab active" data-diag-category="all" aria-pressed="true">Все</button>
+                                        <button type="button" class="diagnostics-tab" data-diag-category="image" aria-pressed="false">Картинки</button>
+                                        <button type="button" class="diagnostics-tab" data-diag-category="source" aria-pressed="false">Источники</button>
+                                        <button type="button" class="diagnostics-tab" data-diag-category="api" aria-pressed="false">API</button>
+                                        <button type="button" class="diagnostics-tab" data-diag-category="runtime" aria-pressed="false">JS-ошибки</button>
+                                    </div>
+                                    <label class="diagnostics-search-field" for="diagnosticsSearchInput">
+                                        <span class="admin-visually-hidden">Поиск по событиям диагностики</span>
+                                        <input type="search" id="diagnosticsSearchInput" class="admin-input diagnostics-search-input" placeholder="Поиск: userId, movieId, домен, провайдер, ошибка" autocomplete="off">
+                                    </label>
+                                </div>
+                                <div class="users-table-container" tabindex="0" role="region" aria-label="Таблица диагностики">
+                                    <table class="users-table diagnostics-table">
+                                        <thead>
+                                            <tr>
+                                                <th scope="col">Время</th>
+                                                <th scope="col">Тип</th>
+                                                <th scope="col">Источник / Домен</th>
+                                                <th scope="col">Причина</th>
+                                                <th scope="col">Пользователь</th>
+                                                <th scope="col">Фильм</th>
+                                                <th scope="col">Детали</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="diagnosticsRows"></tbody>
+                                    </table>
+                                </div>
+                            </section>
+                        </div>
+
                     </div>
                 </section>
             </div>
@@ -1034,6 +1131,7 @@
     <script src="/libs/firebase-auth-compat.js"></script>
     <script src="/src/shared/services/CommentReactionService.js"></script>
     <script src="/src/shared/firestore.js"></script>
+    <script src="/src/shared/services/TelemetryService.js"></script>
     <script src="/src/shared/config/kinopoisk.config.js"></script>
     <script src="/src/shared/services/UserService.js"></script>
     <script src="/src/shared/services/WatchlistService.js"></script>
@@ -1070,6 +1168,7 @@
     <script src="../../shared/services/player/SourceHealthReport.js"></script>
     <script src="admin.js"></script>
     <script src="AdminWorkspace.js"></script>
+    <script src="AdminDiagnostics.js"></script>
     <script src="AdminIdentityAi.js"></script>
     <script src="admin-live.js"></script>
     <script defer src="../../shared/components/ReportWidget.js"></script>

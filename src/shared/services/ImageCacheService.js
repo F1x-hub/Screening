@@ -202,11 +202,31 @@ class ImageCacheService {
         if (!url) return;
         try {
             const response = await fetch(url);
-            if (!response.ok) return;
+            if (!response.ok) {
+                globalThis.TelemetryService?.recordImageError?.({
+                    url,
+                    role: type || 'image',
+                    reason: 'http',
+                    httpStatus: response.status
+                });
+                return;
+            }
             const blob = await response.blob();
-            if (!/^image\//i.test(blob.type || '')) return;
+            if (!/^image\//i.test(blob.type || '')) {
+                globalThis.TelemetryService?.recordImageError?.({
+                    url,
+                    role: type || 'image',
+                    reason: 'non-image-response'
+                });
+                return;
+            }
             await this.cacheImage(userId, type, blob, url);
         } catch (error) {
+            globalThis.TelemetryService?.recordImageError?.({
+                url,
+                role: type || 'image',
+                reason: error?.name === 'AbortError' ? 'aborted' : 'network'
+            });
             console.error(`Error fetching image to cache (${type}):`, error);
         }
     }

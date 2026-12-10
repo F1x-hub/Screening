@@ -5028,6 +5028,220 @@ body.admin-page-body {
     font-weight: 600;
 }
 
+/* «Диагностика» (pane-diagnostics) */
+.diagnostics-period-select {
+    min-width: 132px;
+    padding: 6px 10px;
+    font-size: 0.85rem;
+}
+
+.diagnostics-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 10px;
+    margin-bottom: 16px;
+}
+
+.diagnostics-stat-card {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.diagnostics-stat-label {
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+}
+
+.diagnostics-stat-value {
+    font-size: 1.35rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+}
+
+.diagnostics-top-card,
+.diagnostics-table-card {
+    margin-bottom: 16px;
+}
+
+.diagnostics-top-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.diagnostics-top-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-tertiary, var(--bg-primary));
+    color: var(--text-primary);
+    font-size: 0.82rem;
+    cursor: var(--cursor-pointer, pointer);
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.diagnostics-top-chip:hover {
+    border-color: var(--text-secondary);
+}
+
+.diagnostics-top-chip-name {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.diagnostics-top-chip-count {
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+    font-weight: 600;
+}
+
+.diagnostics-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+.diagnostics-category-tabs {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.diagnostics-tab {
+    padding: 6px 11px;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 0.82rem;
+    font-weight: 500;
+    cursor: var(--cursor-pointer, pointer);
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.diagnostics-tab:hover {
+    color: var(--text-primary);
+    border-color: var(--text-secondary);
+}
+
+.diagnostics-tab.active {
+    background: var(--text-primary);
+    color: var(--bg-primary);
+    border-color: var(--text-primary);
+}
+
+.diagnostics-search-field {
+    flex: 1 1 240px;
+    max-width: 380px;
+}
+
+.diagnostics-search-input {
+    width: 100%;
+    padding: 7px 10px;
+    font-size: 0.85rem;
+}
+
+.diagnostics-table td {
+    vertical-align: top;
+}
+
+.diagnostics-cell-primary {
+    font-size: 0.84rem;
+    color: var(--text-primary);
+    line-height: 1.35;
+}
+
+.diagnostics-cell-sub {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    margin-top: 2px;
+}
+
+.diagnostics-mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.diagnostics-badge {
+    display: inline-block;
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    border: 1px solid var(--border-color);
+    background: var(--bg-tertiary, var(--bg-primary));
+    color: var(--text-primary);
+    white-space: nowrap;
+}
+
+.diagnostics-badge--image {
+    border-color: var(--warning, #f59e0b);
+}
+
+.diagnostics-badge--source {
+    border-color: var(--danger, #ef4444);
+}
+
+.diagnostics-badge--api {
+    border-color: var(--text-secondary);
+}
+
+.diagnostics-badge--runtime {
+    border-color: var(--danger, #ef4444);
+    color: var(--danger, #ef4444);
+}
+
+.diagnostics-movie-link {
+    color: var(--text-primary);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: var(--cursor-pointer, pointer);
+}
+
+.diagnostics-details summary {
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+    cursor: var(--cursor-pointer, pointer);
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.diagnostics-pre {
+    margin: 6px 0 0;
+    padding: 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-size: 0.72rem;
+    line-height: 1.4;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-width: 340px;
+    max-height: 180px;
+    overflow: auto;
+}
+
+.diagnostics-empty {
+    text-align: center;
+    padding: 28px 16px;
+    color: var(--text-secondary);
+    font-size: 0.88rem;
+}
+
 /* «Доли достижений» (pane-usage): the server rebuild of the «Есть у N%» counters */
 .achievement-stats-card {
     margin-top: 16px;

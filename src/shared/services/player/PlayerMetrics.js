@@ -91,6 +91,11 @@
         const quality = typeof duration !== 'number' || !Number.isFinite(duration) || duration < 0 ? 'unknown' : own(options, 'approximate') === true ? 'approximate' : 'exact';
         const elapsed = bounded(duration, MAX_TIME_MS);
         if (type === 'stall' && quality === 'unknown') return Promise.resolve(false);
+        if ((type === 'resolveFail' || type === 'searchFail' || type === 'decodeFailed'
+            || (type === 'fallback' && reason !== 'explicit-alternative'))
+            && typeof global.TelemetryService?.recordSourceError === 'function') {
+            global.TelemetryService.recordSourceError({ providerId: provider, type, reason });
+        }
         return serial(async () => {
             const storage = global.chrome?.storage?.local;
             if (!storage) return false;

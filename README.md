@@ -481,6 +481,14 @@ keeps npm-compatible three-component semver metadata.
 
 ### Features
 
+- Automatic client diagnostics (`TelemetryService.js`) and the admin «Диагностика» section
+  (`AdminDiagnostics.js`): extension pages, the popup, and the background service worker
+  automatically collect, deduplicate, and batch image loading failures, video source failures
+  (hooked via `PlayerMetrics`), TMDB/Kinopoisk API errors, and uncaught JS runtime errors into
+  Firestore `clientDiagnostics` with `userId` and `movieId`, enforcing strict per-event schema
+  validation (up to 10 events per batch) and admin-only read/delete rules in
+  `rules/firestore.rules`. Also expanded `SourceHealthReport.js` and its Firestore rules to
+  cover `aniliberty`, `dreamcast`, `animevost`, `vidlink`, and `vidfast`.
 - Profile rank frames are redrawn as one cinema frame that grows with the rank, in place of
   the seven metal rings: a marquee ring with bulbs around the photo, a tub of popcorn on its
   upper right and a ticket with the rank's name below («НОВИЧОК» … «ЛЕГЕНДА», in the

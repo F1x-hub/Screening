@@ -139,13 +139,32 @@ class TMDBService {
         // The request timeout starts once a slot is free, not while queued.
         await acquireTmdbProxySlot();
         try {
-            return await fetch(proxyUrl.toString(), this._withRequestTimeout({
+            const response = await fetch(proxyUrl.toString(), this._withRequestTimeout({
                 ...options,
                 headers: {
                     Accept: 'application/json',
                     ...options.headers
                 }
             }));
+            if (!response.ok && response.status !== 404) {
+                globalThis.TelemetryService?.recordApiError?.({
+                    provider: 'tmdb-proxy',
+                    endpoint: url,
+                    httpStatus: response.status,
+                    reason: response.status === 429 ? 'rate-limit' : 'http'
+                });
+            }
+            return response;
+        } catch (error) {
+            if (error?.name !== 'AbortError') {
+                globalThis.TelemetryService?.recordApiError?.({
+                    provider: 'tmdb-proxy',
+                    endpoint: url,
+                    reason: error?.name === 'TimeoutError' ? 'timeout' : 'network',
+                    message: error?.message || ''
+                });
+            }
+            throw error;
         } finally {
             releaseTmdbProxySlot();
         }
@@ -205,7 +224,18 @@ class TMDBService {
             }
         }
 
-        throw lastError || new Error('TMDB request failed');
+        const finalError = lastError || new Error('TMDB request failed');
+        if (finalError?.name !== 'AbortError') {
+            const statusMatch = String(finalError?.message || '').match(/TMDB HTTP error:\s*(\d{3})/);
+            globalThis.TelemetryService?.recordApiError?.({
+                provider: 'tmdb',
+                endpoint: url,
+                httpStatus: statusMatch ? Number(statusMatch[1]) : null,
+                reason: statusMatch ? 'http' : (finalError?.name === 'TimeoutError' ? 'timeout' : 'network'),
+                message: finalError?.message || ''
+            });
+        }
+        throw finalError;
     }
 
     /**
