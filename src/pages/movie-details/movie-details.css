@@ -243,6 +243,28 @@
     box-shadow: var(--elevation-3);
 }
 
+/* Override the card-level absolute overlay from poster-fixes.css so the detail
+   placeholder occupies only the 250x375 poster slot instead of covering ratings,
+   watch actions, and the trailer below it. */
+.movie-detail-poster-container > .movie-poster-placeholder {
+    position: static;
+    inset: auto;
+    width: 250px;
+    height: 375px;
+    border-radius: var(--radius-lg);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: var(--theme-bg-tertiary);
+    color: var(--theme-text-muted);
+    opacity: 1;
+    box-shadow: var(--elevation-3);
+    flex-shrink: 0;
+}
+
+.light-theme .movie-detail-poster-container > .movie-poster-placeholder {
+    border-color: rgba(9, 9, 11, 0.08);
+    box-shadow: var(--elevation-1);
+}
+
 .movie-detail-info-container {
     flex: 1;
     display: flex;

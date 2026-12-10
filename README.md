@@ -641,6 +641,11 @@ keeps npm-compatible three-component semver metadata.
 
 ### Fixes
 
+- Movie details poster error handling: when a TMDB poster fails to load, the page now falls back
+  to Kinopoisk poster URLs (updating the poster glow in sync) before showing the placeholder; when
+  all poster sources fail, `.movie-detail-poster-container > .movie-poster-placeholder` stays
+  contained to the `250×375px` poster slot instead of overlaying the ratings, watch actions, and
+  trailer below it.
 - The account menu's «Итоги YYYY» has an icon of the same 20px as the other items instead of
   the clapper's 40px placeholder size, which made the row twice as tall.
 - Year in review: a failed load ends in a toast with nothing left open instead of a dead click;

@@ -506,4 +506,93 @@ console.log('--- 19: Testing Phase UI-1 / UI-2 Presentation Contracts ---');
     console.log('  ✅ 19. Hero mask, responsive height, original logo pixels, and fallback contract verified');
 }
 
+// =========================================================================
+// TEST 20: Movie Detail Poster Fallback & Placeholder Slot Containment
+// =========================================================================
+console.log('--- 20: Testing Movie Detail Poster Fallback & Placeholder Containment ---');
+{
+    const css = readText('src/pages/movie-details/movie-details.css');
+    assert(css.includes('.movie-detail-poster-container > .movie-poster-placeholder {'),
+        'Detail poster placeholder overrides card-level absolute overlay styles');
+    assert(css.includes('position: static;\n    inset: auto;\n    width: 250px;\n    height: 375px;'),
+        'Detail poster placeholder occupies the 250x375 poster slot in normal flow');
+
+    const mgr = Object.create(MovieDetailsManager.prototype);
+    mgr.selectedMovie = {
+        kinopoiskId: 1382256,
+        posterUrl: 'https://image.tmdb.org/t/p/w500/ave-maria.jpg',
+        posterPreviewUrl: 'https://image.tmdb.org/t/p/w500/ave-maria.jpg'
+    };
+
+    const fallbacks = Array.from(mgr.getDetailPosterFallbacks(mgr.selectedMovie, mgr.selectedMovie.posterUrl));
+    assert.deepStrictEqual(fallbacks, [
+        'https://st.kp.yandex.net/images/film_big/1382256.jpg',
+        'https://st.kp.yandex.net/images/film_iphone/iphone360_1382256.jpg'
+    ], 'TMDB poster failure skips TMDB preview and falls back to Kinopoisk poster URLs');
+
+    const withKpPreview = mgr.getDetailPosterFallbacks({
+        kinopoiskId: 1382256,
+        posterPreviewUrl: 'https://avatars.mds.yandex.net/get-kinopoisk-image/preview.jpg'
+    }, 'https://image.tmdb.org/t/p/w500/ave-maria.jpg');
+    assert.strictEqual(withKpPreview[0], 'https://avatars.mds.yandex.net/get-kinopoisk-image/preview.jpg',
+        'Non-TMDB posterPreviewUrl is tried before deterministic st.kp.yandex.net fallbacks');
+
+    let errorHandler = null;
+    const prevAddEventListener = documentStub.addEventListener;
+    documentStub.addEventListener = (evt, fn) => {
+        if (evt === 'error') errorHandler = fn;
+    };
+    try {
+        mgr.setupImageErrorHandlers();
+    } finally {
+        documentStub.addEventListener = prevAddEventListener;
+    }
+    assert(typeof errorHandler === 'function', 'setupImageErrorHandlers registers document error handler');
+
+    const glow = { src: mgr.selectedMovie.posterUrl, style: { display: 'none' }, referrerPolicy: '' };
+    const placeholder = {
+        style: { display: 'none' },
+        classList: { contains: (c) => c === 'movie-poster-placeholder' }
+    };
+    const posterImg = {
+        tagName: 'IMG',
+        src: mgr.selectedMovie.posterUrl,
+        currentSrc: mgr.selectedMovie.posterUrl,
+        style: {},
+        referrerPolicy: '',
+        attributes: { 'data-fallback': 'detail', src: mgr.selectedMovie.posterUrl },
+        hasAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attributes, k); },
+        getAttribute(k) { return this.attributes[k] || ''; },
+        removeAttribute(k) { delete this.attributes[k]; },
+        nextElementSibling: placeholder,
+        parentElement: { querySelector: (sel) => (sel === '.movie-detail-poster-glow' ? glow : null) }
+    };
+
+    // 1st error (TMDB failed) -> switches to film_big and syncs glow
+    errorHandler({ target: posterImg });
+    assert.strictEqual(posterImg.src, 'https://st.kp.yandex.net/images/film_big/1382256.jpg');
+    assert.strictEqual(posterImg.referrerPolicy, 'no-referrer');
+    assert.strictEqual(glow.src, 'https://st.kp.yandex.net/images/film_big/1382256.jpg');
+    assert.strictEqual(glow.style.display, '');
+    assert.strictEqual(placeholder.style.display, 'none');
+    assert.strictEqual(posterImg.hasAttribute('data-fallback'), true);
+
+    // 2nd error (film_big failed) -> switches to iphone360
+    posterImg.currentSrc = posterImg.src;
+    errorHandler({ target: posterImg });
+    assert.strictEqual(posterImg.src, 'https://st.kp.yandex.net/images/film_iphone/iphone360_1382256.jpg');
+    assert.strictEqual(glow.src, 'https://st.kp.yandex.net/images/film_iphone/iphone360_1382256.jpg');
+    assert.strictEqual(placeholder.style.display, 'none');
+
+    // 3rd error (all fallbacks exhausted) -> hides poster & glow, shows placeholder, removes data-fallback
+    posterImg.currentSrc = posterImg.src;
+    errorHandler({ target: posterImg });
+    assert.strictEqual(posterImg.style.display, 'none');
+    assert.strictEqual(glow.style.display, 'none');
+    assert.strictEqual(placeholder.style.display, 'flex');
+    assert.strictEqual(posterImg.hasAttribute('data-fallback'), false);
+
+    console.log('  ✅ 20. Detail poster falls back to Kinopoisk URLs and constrains placeholder to poster slot');
+}
+
 console.log('\n🎉 ALL MovieDetails Visual Regression Hardening Tests Passed Successfully!\n');

@@ -3341,7 +3341,7 @@ class MovieDetailsManager {
                 </div>` : ''}
                 <div class="movie-detail-header">
                     <div class="movie-detail-poster-container">
-                        ${/^https?:/.test(String(posterUrl)) ? `<img src="${this.escapeHtml(posterUrl)}" alt="" class="movie-detail-poster-glow" aria-hidden="true" decoding="async">` : ''}
+                        ${/^https?:/.test(String(posterUrl)) ? `<img src="${this.escapeHtml(posterUrl)}" alt="" class="movie-detail-poster-glow" data-fallback="poster-glow" aria-hidden="true" decoding="async">` : ''}
                         <img src="${this.escapeHtml(posterUrl)}" alt="${this.escapeHtml(movieName)}" class="movie-detail-page-poster" data-fallback="detail" decoding="async" fetchpriority="high">
                         <div class="movie-poster-placeholder" style="display: none;"><svg data-icon="FILM" aria-hidden="true" width="40" height="40" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3H15A3 3 0 0 1 18 6V14A3 3 0 0 1 15 17H5A3 3 0 0 1 2 14V6A3 3 0 0 1 5 3ZM7.5 5H12.5A0.5 0.5 0 0 1 13 5.5V8.5A0.5 0.5 0 0 1 12.5 9H7.5A0.5 0.5 0 0 1 7 8.5V5.5A0.5 0.5 0 0 1 7.5 5ZM7.5 11H12.5A0.5 0.5 0 0 1 13 11.5V14.5A0.5 0.5 0 0 1 12.5 15H7.5A0.5 0.5 0 0 1 7 14.5V11.5A0.5 0.5 0 0 1 7.5 11ZM4 5H5A0.5 0.5 0 0 1 5.5 5.5V6.5A0.5 0.5 0 0 1 5 7H4A0.5 0.5 0 0 1 3.5 6.5V5.5A0.5 0.5 0 0 1 4 5ZM4 9H5A0.5 0.5 0 0 1 5.5 9.5V10.5A0.5 0.5 0 0 1 5 11H4A0.5 0.5 0 0 1 3.5 10.5V9.5A0.5 0.5 0 0 1 4 9ZM4 13H5A0.5 0.5 0 0 1 5.5 13.5V14.5A0.5 0.5 0 0 1 5 15H4A0.5 0.5 0 0 1 3.5 14.5V13.5A0.5 0.5 0 0 1 4 13ZM15 5H16A0.5 0.5 0 0 1 16.5 5.5V6.5A0.5 0.5 0 0 1 16 7H15A0.5 0.5 0 0 1 14.5 6.5V5.5A0.5 0.5 0 0 1 15 5ZM15 9H16A0.5 0.5 0 0 1 16.5 9.5V10.5A0.5 0.5 0 0 1 16 11H15A0.5 0.5 0 0 1 14.5 10.5V9.5A0.5 0.5 0 0 1 15 9ZM15 13H16A0.5 0.5 0 0 1 16.5 13.5V14.5A0.5 0.5 0 0 1 16 15H15A0.5 0.5 0 0 1 14.5 14.5V13.5A0.5 0.5 0 0 1 15 13Z"/></svg></div>
                         
@@ -4101,6 +4101,27 @@ class MovieDetailsManager {
             .replace(/'/g, '&#39;');
     }
 
+    getDetailPosterFallbacks(movie, failedUrl) {
+        const candidates = [];
+        const failed = String(failedUrl || '').trim();
+        const failedIsTmdb = /^https?:\/\/image\.tmdb\.org\//i.test(failed);
+
+        const previewUrl = typeof movie?.posterPreviewUrl === 'string' ? movie.posterPreviewUrl.trim() : '';
+        if (/^https?:\/\//i.test(previewUrl) && previewUrl !== failed && (!failedIsTmdb || !/^https?:\/\/image\.tmdb\.org\//i.test(previewUrl))) {
+            candidates.push(previewUrl);
+        }
+
+        const kinopoiskId = Number(movie?.kinopoiskId || movie?.id);
+        if (Number.isSafeInteger(kinopoiskId) && kinopoiskId > 0) {
+            candidates.push(
+                `https://st.kp.yandex.net/images/film_big/${kinopoiskId}.jpg`,
+                `https://st.kp.yandex.net/images/film_iphone/iphone360_${kinopoiskId}.jpg`
+            );
+        }
+
+        return candidates.filter((url, idx) => url && url !== failed && candidates.indexOf(url) === idx);
+    }
+
     setupImageErrorHandlers() {
         document.addEventListener('error', (event) => {
             if (event.target.tagName === 'IMG' && event.target.hasAttribute('data-fallback')) {
@@ -4120,7 +4141,34 @@ class MovieDetailsManager {
                     
                 } else if (type === 'franchise-poster') {
                     this.showSequelPlaceholder(img);
-                } else if (type === 'detail' || type === 'poster') {
+                } else if (type === 'detail') {
+                    const failedUrl = img.currentSrc || img.getAttribute('src') || img.src || '';
+                    const tried = img._triedPosterUrls || (img._triedPosterUrls = new Set());
+                    if (failedUrl) tried.add(failedUrl);
+
+                    const nextUrl = this.getDetailPosterFallbacks(this.selectedMovie, failedUrl)
+                        .find(url => !tried.has(url));
+                    const glow = img.parentElement?.querySelector?.('.movie-detail-poster-glow') || null;
+
+                    if (nextUrl) {
+                        tried.add(nextUrl);
+                        img.referrerPolicy = 'no-referrer';
+                        img.src = nextUrl;
+                        if (glow) {
+                            glow.referrerPolicy = 'no-referrer';
+                            glow.style.display = '';
+                            glow.src = nextUrl;
+                        }
+                        return;
+                    }
+
+                    img.style.display = 'none';
+                    if (glow) glow.style.display = 'none';
+                    const placeholder = img.nextElementSibling;
+                    if (placeholder?.classList.contains('movie-poster-placeholder')) placeholder.style.display = 'flex';
+                } else if (type === 'poster-glow') {
+                    img.style.display = 'none';
+                } else if (type === 'poster') {
                     img.style.display = 'none';
                     const placeholder = img.nextElementSibling;
                     if (placeholder?.classList.contains('movie-poster-placeholder')) placeholder.style.display = 'flex';
