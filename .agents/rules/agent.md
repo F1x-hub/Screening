@@ -794,7 +794,9 @@ checklist; `npm run test:visual-design` enforces much of it.
   over immediately and `PlayerSources.silenceDeadPlayerFrame` removes the dead iframe.
   `KinogoParser` demotes mirrors whose embeds fail (`demoteMirror`, 10 min session cooldown) and
   proactively switches from a mirror whose embeds are all unhealthy to an independent mirror
-  (`kinogo.film` → `cinemar.cc`); test: `tests/playerHttpErrorAndSpof.test.cjs`. To find the cause
+  (`kinogo.film` → `cinemar.cc`); test: `tests/playerHttpErrorAndSpof.test.cjs`. `getVideoSources`
+  starts an absolute page URL on its own origin, since independent mirrors have their own paths;
+  only a bare path starts on the saved active mirror (`tests/kinogoVerificationReport.js`). To find the cause
   of a 403, vary one thing at a time on one fresh manifest address fetched from Node (`User-Agent`,
   `Origin`), including strings never used before, and keep it to a few requests: two «fixes» were
   built on a single passing string.

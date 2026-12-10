@@ -119,7 +119,7 @@ const kinogoSource = fs.readFileSync(
     'utf8'
 );
 assert.equal(
-    kinogoSource.includes("getMirrors({ mediaType = null } = {})"),
+    /getMirrors\(\{ mediaType = null(?:, [^}]*)? \} = \{\}\)/.test(kinogoSource),
     true,
     'KinoGo mirror selection must accept the requested media type'
 );
@@ -198,7 +198,7 @@ assert.equal(
     'KinoGo content 404s must trigger a bounded fresh-embed recovery'
 );
 assert.equal(
-    movieDetailsSource.includes('maxAttempts: 1'),
+    /maxAttempts: 1\b|const maxAttempts = reason === 'provider-content-not-found' \? 1 : 2;[\s\S]*?attempts >= maxAttempts/.test(movieDetailsSource),
     true,
     'KinoGo fresh-embed recovery must not enter an infinite retry loop'
 );

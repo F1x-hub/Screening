@@ -225,9 +225,11 @@ console.log(`        - Storage active mirror: ${storageData['kinogo_active_mirro
 assert.strictEqual(parser._activeMirror, 'https://kinogo.film');
 assert.strictEqual(storageData['kinogo_active_mirror'], 'https://kinogo.film');
 
-// 2.4 Verify subsequent movie request uses the saved working mirror as attempt #1
+// 2.4 Verify a page path without an origin uses the saved working mirror as attempt #1.
+// An absolute page URL starts on its own origin instead: independent mirrors (kinogo.film)
+// have their own page paths, and the alternate-mirror lookup passes such URLs.
 attempts.length = 0;
-const secondMovieSources = await parser.getVideoSources('https://kinogo.la/6666-next-movie.html');
+await parser.getVideoSources('/6666-next-movie.html');
 console.log(`  [2.4] Subsequent movie request using persisted mirror:`);
 console.log(`        - Attempt 1: ${attempts[0]} -> 200 OK`);
 console.log(`        - Attempts required: ${attempts.length} (Direct hit without re-trying dead kinogo.la)`);

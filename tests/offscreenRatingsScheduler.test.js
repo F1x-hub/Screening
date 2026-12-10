@@ -66,7 +66,8 @@ const context = {
     URL,
     encodeURIComponent,
     decodeURIComponent,
-    self: {}
+    // A service worker's global scope; background.js registers its error telemetry on it.
+    self: { addEventListener() {} }
 };
 vm.runInNewContext(source, context, { filename: 'background.js' });
 assert.ok(listeners.length >= 1, 'background listener should be registered');
