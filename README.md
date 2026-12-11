@@ -512,6 +512,9 @@ keeps npm-compatible three-component semver metadata.
   with snapping eases onto the nearest card instead of jumping to it. A plain click still
   opens what is under it, the click that ends a drag does not, and a drag with Shift, Ctrl
   or Alt held still selects text.
+- The frame picker in «Достижения» now pages through all seven rank frames, not only the
+  ones already earned. A rank not reached yet is shown grey with the points it still needs
+  («Рамка: Зритель — откроется через 280 очков») and cannot be chosen.
 
 ### Fixes
 

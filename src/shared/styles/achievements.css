@@ -132,6 +132,12 @@
     height: 96px;
 }
 
+/* A rank's frame not reached yet: shown grey and faded, as something to aim for. */
+.ach-stat__frame.is-locked svg {
+    filter: grayscale(1);
+    opacity: 0.45;
+}
+
 .ach-frame-toggle {
     display: inline-flex;
     align-items: center;

@@ -9,7 +9,7 @@
  * Cards are built when the data changes; a filter only hides and shows them.
  */
 import { ACHIEVEMENTS, ACHIEVEMENTS_BY_ID, CATEGORIES, clampTier, textKey, yearLabel } from './AchievementCatalog.js';
-import { frameChoices, frameLevel, inSeason, migrateLegacy, rankFor, totalPoints, upcomingSeasonYear } from './AchievementEngine.js';
+import { frameChoices, frameLevel, inSeason, migrateLegacy, rankFor, rankThresholds, totalPoints, upcomingSeasonYear } from './AchievementEngine.js';
 import { renderAvatarFrame, renderBadge } from './AchievementBadge.js';
 import { AchievementService } from './AchievementService.js';
 import { announceAchievements } from './AchievementNotice.js';
@@ -60,8 +60,8 @@ export class AchievementsView {
         this.loadedUid = null;
         this.loading = false;
         this.failed = false;
-        // The locked cat frame is looked at in the picker without being chosen.
-        this.peeking = false;
+        // A frame not yet earned (the cat's, or a rank still ahead) looked at in the picker without being chosen.
+        this.preview = null;
         this.dialog = null;
         this.el = Object.fromEntries(ELEMENT_IDS.map(id => [id, document.getElementById(id)]));
         this.bindEvents();
@@ -106,7 +106,7 @@ export class AchievementsView {
         this.loadedUid = null;
         this.results = null;
         this.stored = {};
-        this.peeking = false;
+        this.preview = null;
         this.failed = false;
         this.closeDialog();
     }
@@ -343,15 +343,28 @@ export class AchievementsView {
     }
 
     /**
-     * Frame preview with arrows: the owner pages through the cat's frame and the
-     * frames of ranks already reached; the arrow past either end stays disabled.
+     * The frame looked at but not owned, or null: a preview the owner has since earned
+     * (the trail finished, the rank reached) falls back to the chosen frame.
+     */
+    lockedPreview(rankLevel, catUnlocked) {
+        const preview = this.preview;
+        if (preview === CAT_FRAME) return catUnlocked ? null : CAT_FRAME;
+        return preview > rankLevel ? preview : null;
+    }
+
+    /**
+     * Frame preview with arrows: the owner pages through the cat's frame, no frame and
+     * every rank's frame; the arrow past either end stays disabled. A rank not yet
+     * reached is shown grey with the points still missing, and is never chosen.
      * Until the cat trail is done its place holds the silhouette that opens the den.
      */
     renderFramePicker(rankLevel) {
         const picker = this.isOwn;
         const unlocked = catFrameUnlocked(this.stored);
-        const peeking = picker && this.peeking && !unlocked;
-        const shown = peeking ? CAT_FRAME : frameLevel(rankLevel, this.profile?.rankFrameLevel, unlocked);
+        const preview = picker ? this.lockedPreview(rankLevel, unlocked) : null;
+        const peeking = preview === CAT_FRAME;
+        const locked = preview !== null && !peeking;
+        const shown = preview ?? frameLevel(rankLevel, this.profile?.rankFrameLevel, unlocked);
         if (peeking) {
             const step = String(trailSteps(this.stored));
             // Kept while it stands for the same step, so focus and the cat's pose survive a re-render.
@@ -368,13 +381,16 @@ export class AchievementsView {
             this.el.achRankFrame.innerHTML = shown ? renderAvatarFrame(shown, { label: false }) : NO_FRAME_MARK;
         }
         this.el.achRankFrame.ariaHidden = String(!peeking);
-        const choices = frameChoices(rankLevel);
+        this.el.achRankFrame.classList.toggle('is-locked', locked);
+        const choices = frameChoices();
         this.el.achFramePrev.hidden = this.el.achFrameNext.hidden = !picker;
         this.el.achFramePrev.disabled = shown === choices[0];
         this.el.achFrameNext.disabled = shown === choices.at(-1);
         const name = shown === CAT_FRAME ? this.t('frame_cat') : this.t('rank_' + shown);
+        const missing = locked ? rankThresholds()[shown - 1] - totalPoints(this.stored) : 0;
         this.el.achFrameName.textContent = !picker ? ''
             : peeking ? this.t(`cat.title_${trailSteps(this.stored)}`)
+            : locked ? this.t('frame_locked', { name, left: this.points(Math.max(1, missing)) })
             : shown === 0 ? this.t('frame_none') : this.t('frame_name', { name });
     }
 
@@ -382,15 +398,16 @@ export class AchievementsView {
         if (!this.isOwn || !this.profile) return;
         const rankLevel = rankFor(totalPoints(this.stored)).level;
         const unlocked = catFrameUnlocked(this.stored);
-        const choices = frameChoices(rankLevel);
+        const choices = frameChoices();
         const chosen = frameLevel(rankLevel, this.profile.rankFrameLevel, unlocked);
-        const next = choices[choices.indexOf(this.peeking && !unlocked ? CAT_FRAME : chosen) + delta];
+        const next = choices[choices.indexOf(this.lockedPreview(rankLevel, unlocked) ?? chosen) + delta];
         if (next === undefined) return;
-        this.peeking = next === CAT_FRAME && !unlocked;
+        const owned = next === CAT_FRAME ? unlocked : next <= rankLevel;
+        this.preview = owned ? null : next;
         if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
             this.el.achRankFrame.animate([{ opacity: 0, transform: `translateX(${delta * 16}px) scale(0.9)` }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
         }
-        if (this.peeking || next === chosen) {
+        if (!owned || next === chosen) {
             this.renderFramePicker(rankLevel);
             return;
         }
@@ -436,7 +453,7 @@ export class AchievementsView {
     }
 
     wearCatFrame() {
-        this.peeking = false;
+        this.preview = null;
         this.profile.rankFrameLevel = CAT_FRAME;
         this.renderFramePicker(rankFor(totalPoints(this.stored)).level);
         this.onFrameChange?.(CAT_FRAME, { show: true });

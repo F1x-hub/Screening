@@ -842,6 +842,25 @@ for (const theme of ['dark', 'light']) {
         await expect(label).toHaveText('Рамка: Новичок');
         await expect.poll(async () => (await user()).rankFrameLevel).toBeUndefined();
         await expect(page.locator('#profileRankFrame .rank-frame')).toHaveAttribute('data-rank', '1');
+        // The ranks still ahead are shown grey with the points they need, up to the last one, and never chosen.
+        await page.locator('#achFrameNext').click();
+        await expect(label).toHaveText(/^Рамка: Зритель — откроется через \d[\d\s]* очк/);
+        await expect(page.locator('#achRankFrame')).toHaveClass(/is-locked/);
+        await expect(page.locator('#achRankFrame .rank-frame')).toHaveAttribute('data-rank', '2');
+        const filter = await page.locator('#achRankFrame svg').evaluate(node => getComputedStyle(node).filter);
+        expect(filter).toContain('grayscale(1)');
+        await page.locator('#achRankFrame').scrollIntoViewIfNeeded();
+        await page.screenshot({ path: testInfo.outputPath(`locked-frame-${theme}.png`) });
+        for (let rank = 3; rank <= 7; rank++) await page.locator('#achFrameNext').click();
+        await expect(label).toHaveText(/^Рамка: Легенда — откроется через/);
+        await expect(page.locator('#achFrameNext')).toBeDisabled();
+        expect((await user()).rankFrameLevel).toBeUndefined();
+        await expect(page.locator('#profileRankFrame .rank-frame')).toHaveAttribute('data-rank', '1');
+        // Back to the reached rank: in colour again, and still the frame worn.
+        for (let rank = 7; rank > 1; rank--) await page.locator('#achFramePrev').click();
+        await expect(label).toHaveText('Рамка: Новичок');
+        await expect(page.locator('#achRankFrame')).not.toHaveClass(/is-locked/);
+        expect((await user()).rankFrameLevel).toBeUndefined();
         expect(errors).toEqual([]);
     });
 }

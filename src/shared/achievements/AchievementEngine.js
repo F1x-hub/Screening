@@ -378,10 +378,12 @@ export function frameLevel(rankLevel, chosen, catUnlocked = false) {
     return (catUnlocked && pick === CAT_FRAME) || (pick >= 1 && pick <= rank) ? pick : rank;
 }
 
-/** Frames the owner pages through, in order: the cat's (a silhouette until earned), no frame, then every reached rank. */
-export function frameChoices(rankLevel) {
-    const rank = Math.max(0, Number(rankLevel) || 0);
-    return [CAT_FRAME, NO_FRAME, ...Array.from({ length: rank }, (_, index) => index + 1)];
+/**
+ * Frames the owner pages through, in order: the cat's (a silhouette until earned), no frame,
+ * then every rank's frame I–VII. The ones not yet reached are only looked at, never chosen.
+ */
+export function frameChoices() {
+    return [CAT_FRAME, NO_FRAME, ...RANK_THRESHOLDS.map((_, index) => index + 1)];
 }
 
 /** Point thresholds of ranks I–VII: fixed numbers, so a new achievement never lowers a rank. */
