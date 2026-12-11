@@ -51,7 +51,7 @@
                 <div class="home-hero__stage" id="home-hero-stage">
                     <!-- Hero cards injected here (HomeRenderer.renderHero) -->
                 </div>
-                <div class="home-top">
+                <div class="home-top" data-snow-surface>
                     <div class="home-top__header">
                         <h2 id="home-top-title" class="home-top__title" data-i18n="home.hero.top_title">Топ недели</h2>
                         <span class="home-top__note" data-i18n="home.hero.top_note">по просмотрам и трендам</span>
@@ -116,7 +116,7 @@
             <!-- Two lists side by side: the box office and the community's picks -->
             <div class="home-panels">
                 <!-- Box office: the weekend's top films (HomeBoxOffice.js); hidden until there is a chart. -->
-                <section id="box-office-section" class="home-panel" aria-labelledby="box-office-title" hidden>
+                <section id="box-office-section" class="home-panel" data-snow-surface aria-labelledby="box-office-title" hidden>
                     <div class="home-panel__header">
                         <h2 id="box-office-title" class="home-panel__title" data-i18n="home.sections.box_office">Сейчас в кино</h2>
                         <a href="../box-office/box-office.html" class="section-see-all">
@@ -129,7 +129,7 @@
                 </section>
 
                 <!-- Community picks and a line of the user's own numbers; signed-in users only -->
-                <section id="dashboard-section" class="home-panel dashboard-section" aria-labelledby="community-title" style="display: none;">
+                <section id="dashboard-section" class="home-panel dashboard-section" data-snow-surface aria-labelledby="community-title" style="display: none;">
                     <!-- Injected dynamically for logged in users -->
                 </section>
             </div>

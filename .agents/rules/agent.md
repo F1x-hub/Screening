@@ -1318,7 +1318,9 @@ checklist; `npm run test:visual-design` enforces much of it.
   at the edge of a sideways-scrolling `.home-row`; `frost.js` skips `.featured-card`, or the
   hero's loading placeholder gets frost that vanishes when the film arrives; and the season's
   solid-card rule is undone for `.home-row .movie-card-component.mc-variant-search`, whose
-  posters have no frame.
+  posters have no frame. Snow lies on Home's panels («Топ недели», «Сейчас в кино», «Выбор
+  сообщества», the invitation and empty strips) because they carry `data-snow-surface`; a new
+  panel needs it too.
 - «Продолжить просмотр» cards are wide: `backdropUrl` and `movieLength` come from the film's copy in
   the local movie cache (`addWatchingArtwork`, no request), and the progress bar shows only when a
   length is known (`watchProgress.duration`, or a film's runtime).

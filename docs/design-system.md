@@ -222,7 +222,8 @@ cinema under the snow at night, and it belongs to this season alone:
   entirely (the «Новости» cards carry it). They are background layers set through `--ny-frost-*`
   (`.ny-frosted`), the panel's own gradient stays beneath them, and the colors are the
   `--ny-frost*` tokens;
-- snow piles on the top edges of Home's hero, movie cards and the sign. They live
+- snow piles on the top edges of Home's hero, movie cards, panels (`data-snow-surface`:
+  «Топ недели», «Сейчас в кино», «Выбор сообщества», the invitation and empty strips) and the sign. They live
   on `.ny-piles`, a layer inside the page's scroll, so they cannot lag behind a poster;
   a row that scrolls sideways (`.home-row`) cuts the snow of the cards it hides.
   Calm scrolling and the page sliding when the sign collapses leave them alone; a

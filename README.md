@@ -515,6 +515,8 @@ keeps npm-compatible three-component semver metadata.
 
 ### Fixes
 
+- In the New Year season snow also lies on Home's panels: «Топ недели», «Сейчас в кино»,
+  «Выбор сообщества» and the invitation strips; it lay only on the hero and posters.
 - The New Year season fits the new Home. Santa's sleigh flies whole again in the band under
   the hero instead of being cut off by its edge, and the tree's star on the wide sign no
   longer covers the corner of «Топ недели». Posters in Home's rows stay without a frame (the

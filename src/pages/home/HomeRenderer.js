@@ -706,7 +706,7 @@ class HomeRenderer {
             }
             this.resetPersonalTier(container);
             container.innerHTML = `
-                <div class="home-cta-card">
+                <div class="home-cta-card" data-snow-surface>
                     <div class="home-cta-content">
                         <div class="home-cta-icon">
                             <svg data-icon="BOOKMARK" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5A2 2 0 0 1 7 3H13A2 2 0 0 1 15 5V17L10 13.6L5 17Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3L10 13.6L15 17L15 5C15 3.9 14.1 3 13 3L10 3Z"/></svg>
@@ -735,7 +735,7 @@ class HomeRenderer {
             if (state?.mode === 'empty' && state.textSignature === textSignature) return;
             this.resetPersonalTier(container);
             container.innerHTML = `
-                <div class="home-empty-personal">
+                <div class="home-empty-personal" data-snow-surface>
                     <div class="home-empty-personal__text">
                         <h2>${this.escapeHtml(titleText)}</h2>
                         <p>${this.escapeHtml(emptyText)}</p>
