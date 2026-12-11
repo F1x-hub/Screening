@@ -114,13 +114,52 @@ async function run() {
     assert.equal(payload.series.length, 12);
     assert.deepEqual(tvPages.slice(0, 3), [1, 2, 3]);
 
+    // A cold load hands over the hero and the first three tabs before «Аниме» is
+    // ranked, and those sections are the same in the final answer.
+    let releaseAnime;
+    const animeHeld = new Promise(resolve => { releaseAnime = resolve; });
+    const staged = new HomeCacheService(null, {}, {
+        ...fakeTmdb,
+        getAiringAnime: async () => { await animeHeld; return []; },
+        getFreshAnime: async page => { await animeHeld; return fakeTmdb.getFreshAnime(page); }
+    });
+    let partial = null;
+    const stagedRun = staged.refreshTmdbOnlyDiscoveryData({ language: 'ru-RU', onPartial: data => { partial = data; } });
+    const early = await Promise.race([
+        stagedRun.then(() => 'finished'),
+        new Promise(resolve => {
+            const started = Date.now();
+            const poll = () => (partial || Date.now() - started > 2000 ? resolve('partial') : setTimeout(poll, 5));
+            poll();
+        })
+    ]);
+    assert.equal(early, 'partial', 'the first sections do not wait for the anime lists');
+    assert.ok(partial, 'onPartial is called while the anime lists are still loading');
+    assert.deepEqual(partial.pending, ['anime']);
+    assert.equal(partial.anime.length, 0);
+    assert.ok(partial.featured.length > 0 && partial.films.length > 0 && partial.series.length > 0 && partial.cartoons.length > 0);
+    releaseAnime();
+    const stagedPayload = await stagedRun;
+    const ids = list => list.map(entry => entry.tmdbId);
+    for (const section of ['featured', 'films', 'series', 'cartoons']) {
+        assert.deepEqual(ids(stagedPayload[section]), ids(partial[section]), `${section} does not change after the partial answer`);
+    }
+    assert.ok(stagedPayload.anime.length > 0, 'anime arrives with the final answer');
+    assert.equal(stagedPayload.pending, undefined, 'the saved payload has no pending sections');
+    // A throwing listener must not break the load.
+    const thrown = await new HomeCacheService(null, {}, fakeTmdb)
+        .refreshTmdbOnlyDiscoveryData({ language: 'ru-RU', onPartial: () => { throw new Error('listener'); } });
+    assert.equal(thrown.series.length, 12);
+
     // Per-language refresh locks: English does not wait behind Russian.
-    let releaseRussian;
+    // The week and the day list both ask for page 1.
+    const heldRussian = [];
+    const releaseRussian = () => heldRussian.splice(0).forEach(resolve => resolve(range(100, 10)));
     const blocking = new HomeCacheService(null, {}, {
         ...fakeTmdb,
         getTrendingMovies(window, page) {
             if (this.defaultLanguage === 'ru-RU' && page === 1) {
-                return new Promise(resolve => { releaseRussian = () => resolve(range(100, 10)); });
+                return new Promise(resolve => { heldRussian.push(resolve); });
             }
             return Promise.resolve(page === 1 ? range(100, 10) : []);
         }

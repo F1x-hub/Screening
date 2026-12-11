@@ -450,9 +450,11 @@ class TMDBService {
      * Get trending TV series / ongoing shows from TMDB.
      * @param {number} [page=1]
      * @param {AbortSignal} [signal=null]
+     * @param {string} [timeWindow='week'] - 'day' or 'week'
      * @returns {Promise<Array<Object>>}
      */
-    async getTrendingTvShows(page = 1, signal = null) {
+    async getTrendingTvShows(page = 1, signal = null, timeWindow = 'week') {
+        const windowKey = timeWindow === 'day' ? 'day' : 'week';
         const params = new URLSearchParams({
             language: this.defaultLanguage,
             page: String(page),
@@ -460,7 +462,7 @@ class TMDBService {
         });
 
         const response = await this._fetchWithRotation(
-            `${this.baseUrl}/trending/tv/week?${params}`,
+            `${this.baseUrl}/trending/tv/${windowKey}?${params}`,
             { method: 'GET', signal }
         );
 
@@ -490,6 +492,48 @@ class TMDBService {
             ...this.normalizeTmdbItem(item, 'tv-series'),
             mediaType: 'tv'
         }));
+    }
+
+    /**
+     * TMDB's mixed trending list: films and series in one order, which is the
+     * only place TMDB compares the two. Unreleased titles lead it for weeks
+     * before a premiere (interest, not viewing), so they are dropped here.
+     * @param {string} [timeWindow='week'] - 'day' or 'week'
+     * @param {number} [page=1]
+     * @param {AbortSignal} [signal=null]
+     * @returns {Promise<Array<Object>>}
+     */
+    async getTrendingAll(timeWindow = 'week', page = 1, signal = null) {
+        const windowKey = timeWindow === 'day' ? 'day' : 'week';
+        const params = new URLSearchParams({
+            language: this.defaultLanguage,
+            page: String(page),
+            include_adult: 'false'
+        });
+        const response = await this._fetchWithRotation(
+            `${this.baseUrl}/trending/all/${windowKey}?${params}`,
+            { method: 'GET', signal }
+        );
+        if (!response.ok) {
+            throw new Error(`TMDB trending request failed: HTTP ${response.status}`);
+        }
+
+        const data = await response.json();
+        const todayStr = new Date().toISOString().split('T')[0];
+        const classifier = (typeof MediaClassifier !== 'undefined')
+            ? MediaClassifier
+            : (typeof globalThis !== 'undefined' && globalThis.MediaClassifier ? globalThis.MediaClassifier : null);
+        return (Array.isArray(data.results) ? data.results : [])
+            .filter(item => {
+                if (item.media_type !== 'movie' && item.media_type !== 'tv') return false;
+                const date = item.media_type === 'tv' ? item.first_air_date : item.release_date;
+                if (item.adult || !date || date > todayStr) return false;
+                if ((Number(item.vote_count) || 0) < 2) return false;
+                return !classifier?.isPromoContent?.(item);
+            })
+            .map(item => (item.media_type === 'tv'
+                ? { ...this.normalizeTmdbItem(item, 'tv-series'), mediaType: 'tv' }
+                : { ...this.normalizeTmdbItem(item, 'movie'), mediaType: 'movie' }));
     }
 
     /**
@@ -1092,17 +1136,8 @@ class TMDBService {
                 detailsCache[show.id] = { seasons: seasonsSource, fetchedAt: now };
                 detailsCacheChanged = true;
             }
-            const seasons = seasonsSource
-                // A season that has not started yet is no «new season»: the label waits for its premiere.
-                .filter(season => season.season_number > 0 && season.air_date && season.air_date <= today)
-                .sort((a, b) => b.air_date.localeCompare(a.air_date));
-            const latest = seasons[0];
-            // Year-round broadcasts keep one huge season (Conan, Doraemon,
-            // One Piece, Pokémon: 150+ episodes). Long seasonal franchises such
-            // as JoJo have many episodes in total but short seasons.
-            if ((Number(latest?.episode_count) || 0) > 100) return;
-            const isNewSeason = Boolean(latest && latest.air_date >= seasonSince && latest.season_number > 1);
-            sequels.push({ show, airingStatus: 'airing', seasonNumber: isNewSeason ? latest.season_number : null });
+            const label = this._airingSeasonLabel(seasonsSource, today, seasonSince);
+            if (label) sequels.push({ show, airingStatus: 'airing', seasonNumber: label.seasonNumber });
         }));
 
         if (detailsCacheChanged) await this._writeAiringDetailsCache(detailsCache);
@@ -1124,6 +1159,65 @@ class TMDBService {
                 airingStatus,
                 seasonNumber
             }));
+    }
+
+    /**
+     * What an older airing series shows on its card, read from its seasons.
+     * @param {Array<{season_number: number, air_date: string|null, episode_count: number}>} seasonsSource
+     * @param {string} today - ISO date
+     * @param {string} seasonSince - ISO date; a numbered season that started after it is «new»
+     * @returns {{seasonNumber: number|null}|null} null for a year-round broadcast
+     */
+    _airingSeasonLabel(seasonsSource, today, seasonSince) {
+        const seasons = (Array.isArray(seasonsSource) ? seasonsSource : [])
+            // A season that has not started yet is no «new season»: the label waits for its premiere.
+            .filter(season => season.season_number > 0 && season.air_date && season.air_date <= today)
+            .sort((a, b) => b.air_date.localeCompare(a.air_date));
+        const latest = seasons[0];
+        // Year-round broadcasts keep one huge season (Conan, Doraemon,
+        // One Piece, Pokémon: 150+ episodes). Long seasonal franchises such
+        // as JoJo have many episodes in total but short seasons.
+        if ((Number(latest?.episode_count) || 0) > 100) return null;
+        const isNewSeason = Boolean(latest && latest.air_date >= seasonSince && latest.season_number > 1);
+        return { seasonNumber: isNewSeason ? latest.season_number : null };
+    }
+
+    /**
+     * Cards for anime series an audience chart names (TMDB TV IDs) and the
+     * airing lists did not return. One details request per ID; the caller
+     * limits how many it asks for. Labels follow getAiringAnime.
+     * @param {number[]} ids
+     * @param {AbortSignal} [signal=null]
+     * @returns {Promise<Array<Object>>}
+     */
+    async getAnimeShowsByIds(ids = [], signal = null) {
+        const dayMs = 24 * 60 * 60 * 1000;
+        const isoDate = offsetDays => new Date(Date.now() + offsetDays * dayMs).toISOString().split('T')[0];
+        const today = isoDate(0);
+        const newSince = isoDate(-120);
+        const seasonSince = isoDate(-270);
+        const results = await Promise.allSettled(ids.map(async id => {
+            const response = await this._fetchWithRotation(
+                `${this.baseUrl}/tv/${Number(id)}?${new URLSearchParams({ language: this.defaultLanguage })}`,
+                { method: 'GET', signal }
+            );
+            if (!response.ok) return null;
+            const details = await response.json();
+            if (!details?.id || details.adult || !details.poster_path
+                || !details.first_air_date || details.first_air_date > today) return null;
+            let airingStatus = 'new';
+            let seasonNumber = null;
+            if (details.first_air_date < newSince) {
+                const label = this._airingSeasonLabel(details.seasons, today, seasonSince);
+                if (!label) return null;
+                airingStatus = 'airing';
+                seasonNumber = label.seasonNumber;
+            }
+            // Details carry genre objects; lists (and the classifier) use IDs.
+            const raw = { ...details, genre_ids: (Array.isArray(details.genres) ? details.genres : []).map(genre => genre.id) };
+            return { ...this.normalizeTmdbItem(raw, 'anime'), mediaType: 'tv', airingStatus, seasonNumber };
+        }));
+        return results.map(result => (result.status === 'fulfilled' ? result.value : null)).filter(Boolean);
     }
 
     /**

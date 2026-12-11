@@ -8,16 +8,27 @@
  * A Kinopoisk ID is optional until the user opens the card.
  * 
  * SEMANTIC CONTRACT:
- *  - featured: Trending movies of the week (up to 10)
+ *  - featured: «Топ недели», the head of the charts, films and series together (up to 10)
  *  - films:    Live-action movies (media_type = movie AND !animation)
  *  - series:   Live-action TV series (media_type = tv AND !animation)
  *  - cartoons: Non-Japanese animation (isAnimation AND !isAnime) [movies & TV]
  *  - anime:    Japanese animation (isAnimation AND isAnime) [movies & TV]
+ *
+ * RANKING: every section merges several charts (HomePopularityRanker): what an
+ * audience watches (HomeChartsService: an online cinema's views, anime list
+ * members) leads, TMDB's trending day and week confirm it, freshness lowers old
+ * titles, and catalogue lists only fill the places left. Without the audience
+ * charts the same code ranks from TMDB alone. The four tabs never share a title;
+ * the hero may repeat the leaders of a tab.
  */
 
 const _ClassifierModule = (typeof require !== 'undefined')
     ? (() => { try { return require('../utils/MediaClassifier.js'); } catch { return null; } })()
     : (typeof window !== 'undefined' ? window.MediaClassifier : (typeof globalThis !== 'undefined' ? globalThis.MediaClassifier : null));
+
+const _RankerModule = (typeof require !== 'undefined')
+    ? (() => { try { return require('../utils/HomePopularityRanker.js'); } catch { return null; } })()
+    : (typeof window !== 'undefined' ? window.HomePopularityRanker : null);
 
 const SECTION_TARGETS = Object.freeze({
     featured: 10,
@@ -32,19 +43,57 @@ const SECTION_TARGETS = Object.freeze({
 // now_playing and trending/tv otherwise surface obscure titles with a
 // handful of votes ahead of recognisable releases.
 const SECTION_MIN_VOTES = Object.freeze({
-    featured: 5,
+    featured: 20,
     films: 100,
     series: 50,
     cartoons: 30,
     anime: 30
 });
+// A title an audience chart names (views, list members) has its viewers; the
+// TMDB floor then only keeps out records nobody has opened.
+const CHARTED_MIN_VOTES = Object.freeze({
+    featured: 5,
+    films: 10,
+    series: 10,
+    cartoons: 5,
+    anime: 0
+});
+
+// How much each chart's vote counts in the Home ranking (HomePopularityRanker.rank).
+const HOME_SIGNAL_WEIGHTS = Object.freeze({
+    views: 1,              // the online cinema's views over 90 days
+    viewsSeriesInTop: 0.9, // its series chart inside the mixed «Топ недели»
+    week: 0.7,             // TMDB trending, week
+    day: 0.5,              // TMDB trending, day
+    shikimori: 1,          // anime airing now, by list members
+    anilist: 0.8,          // anime airing now, by recent activity
+    airing: 0.5,           // TMDB's own list of airing anime
+    filler: 0.3            // catalogue lists that only fill free places
+});
+// TMDB TV genres that are broadcasts, not series: News, Reality, Soap, Talk.
+const SERIES_BROADCAST_GENRES = Object.freeze([10763, 10764, 10766, 10767]);
+// TMDB search answers for chart rows: a found title for two weeks, a miss for three days.
+const CHART_MATCHES_CACHE_PREFIX = 'home_chart_matches_v1_';
+const CHART_MATCH_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+const CHART_MISS_TTL_MS = 3 * 24 * 60 * 60 * 1000;
+const CHART_MAX_SEARCHES = 24;
+const CHART_MAX_ANIME_LOOKUPS = 12;
+// A chart that has not answered by then is left out of this refresh: Home does not
+// wait for a hanging source. Its request goes on and its copy serves the next refresh.
+const CHART_WAIT_MS = 4000;
+// The first page of a TMDB trending list is the trend; further pages are its long
+// tail, where evergreen titles (The Simpsons, Game of Thrones) sit all year.
+const TRENDING_CHART_DEPTH = 20;
 
 // Titles must contain Latin or Cyrillic letters. TMDB returns the original
 // CJK title when no Russian translation exists, which users cannot read.
 const READABLE_TITLE_PATTERN = /[A-Za-z\u0400-\u04FF]/;
-// Older payloads, newest first. v14 lacks the hero's backdrop and overview (the hero shows
-// the poster until the refresh); v13 also lacks the currently-airing Anime pool.
+// Older payloads, newest first. v15 is ranked by TMDB lists alone; v14 also lacks the hero's
+// backdrop and overview (the hero shows the poster until the refresh); v13 also lacks the
+// currently-airing Anime pool.
 const LEGACY_TMDB_ONLY_CACHE_KEYS = Object.freeze([
+    'home_discovery_cache_v15',
+    'home_discovery_cache_v15_en-US',
     'home_discovery_cache_v14',
     'home_discovery_cache_v14_en-US',
     'home_discovery_cache_v13',
@@ -59,15 +108,19 @@ class HomeCacheService {
      * @param {Object} [firebaseManager] - Instance of FirebaseManager
      * @param {Object} [idMappingService] - Instance of IdMappingService
      * @param {Object} [tmdbService] - Instance of TMDBService
+     * @param {Object|false} [chartsService] - HomeChartsService; `false` ranks from TMDB alone
      */
-    constructor(firebaseManager = null, idMappingService = null, tmdbService = null) {
+    constructor(firebaseManager = null, idMappingService = null, tmdbService = null, chartsService = null) {
         this.firebaseManager = firebaseManager;
         this.idMappingService = idMappingService || (firebaseManager?.getIdMappingService?.()) || (typeof IdMappingService !== 'undefined' ? new IdMappingService() : null);
         this.tmdbService = tmdbService || (firebaseManager?.getTMDBService?.()) || (typeof TMDBService !== 'undefined' ? new TMDBService() : null);
         
+        this.chartsService = chartsService;
+        this.chartWaitMs = CHART_WAIT_MS;
+
         this.CACHE_KEY = 'home_discovery_cache_v10';
-        // v15: featured cards keep the backdrop and overview the Home hero shows.
-        this.TMDB_ONLY_CACHE_KEY = 'home_discovery_cache_v15';
+        // v16: sections are ranked by merged popularity charts and cards carry chartSources.
+        this.TMDB_ONLY_CACHE_KEY = 'home_discovery_cache_v16';
         this.CACHE_DURATION = 4 * 60 * 60 * 1000; // 4 hours Content Cache TTL
         this.isRefreshing = false;
         this.tmdbOnlyRefreshPromises = new Map();
@@ -112,15 +165,17 @@ class HomeCacheService {
      * Check whether a TMDB candidate is good enough for a Home section.
      * @param {Object} item
      * @param {string} section
+     * @param {{charted?: boolean}} [info] - whether an audience chart names the title
      * @returns {boolean}
      */
-    _passesQualityGate(item, section) {
+    _passesQualityGate(item, section, { charted = false } = {}) {
         if (!item) return false;
         const title = item.name || item.title || '';
         if (!READABLE_TITLE_PATTERN.test(title)) return false;
         // Currently airing anime passed its own audience check in
         // TMDBService.getAiringAnime; new series rarely have 30 votes yet.
-        const minVotes = item.airingStatus ? 0 : (SECTION_MIN_VOTES[section] || 0);
+        let minVotes = item.airingStatus ? 0 : (SECTION_MIN_VOTES[section] || 0);
+        if (charted) minVotes = Math.min(minVotes, CHARTED_MIN_VOTES[section] ?? minVotes);
         const votes = Number(item.voteCount ?? item.vote_count) || 0;
         return votes >= minVotes;
     }
@@ -144,8 +199,8 @@ class HomeCacheService {
     }
 
     /**
-     * Read a pre-v13 TMDB-only cache so upgraded users see cards immediately
-     * while the quality-gated payload is fetched.
+     * Read an older TMDB-only cache so upgraded users see cards immediately
+     * while the current payload is fetched.
      * @returns {Promise<Object|null>}
      */
     async _takeLegacyTmdbOnlyCache(language = 'ru-RU') {
@@ -399,7 +454,10 @@ class HomeCacheService {
             }
 
             console.log('[HomeCacheService] Cold cache; fetching TMDB-only discovery data');
-            return { data: await this.refreshTmdbOnlyDiscoveryData({ language }), isFromCache: false };
+            return {
+                data: await this.refreshTmdbOnlyDiscoveryData({ language, onPartial: options.onPartial }),
+                isFromCache: false
+            };
         } catch (error) {
             console.error('[HomeCacheService] Error loading TMDB-only discovery data:', error);
             throw error;
@@ -411,6 +469,123 @@ class HomeCacheService {
             const section = Array.isArray(data?.[sectionName]) ? data[sectionName] : [];
             section.forEach(() => globalThis.quotaTracker?.track('HomeCacheService', 'cacheHit'));
         }
+    }
+
+    /**
+     * The audience charts, when the page loaded HomeChartsService. Pass `false`
+     * to the constructor to rank from TMDB alone.
+     * @returns {Object|null}
+     */
+    _getChartsService() {
+        if (this.chartsService === null && typeof HomeChartsService !== 'undefined') {
+            this.chartsService = new HomeChartsService();
+        }
+        return this.chartsService || null;
+    }
+
+    _chartMatchesKey(language) {
+        return `${CHART_MATCHES_CACHE_PREFIX}${language}`;
+    }
+
+    /**
+     * TMDB search answers for chart rows, per language (titles are localized).
+     * @returns {Promise<Object>} row id -> { at, item|null }
+     */
+    async _readChartMatches(language) {
+        const stored = await this._getRawCache(this._chartMatchesKey(language));
+        const entries = stored?.data && typeof stored.data === 'object' ? stored.data : {};
+        const now = Date.now();
+        const live = {};
+        for (const [rowId, entry] of Object.entries(entries)) {
+            const age = now - Number(entry?.at || 0);
+            if (age >= 0 && age < (entry?.item ? CHART_MATCH_TTL_MS : CHART_MISS_TTL_MS)) live[rowId] = entry;
+        }
+        return live;
+    }
+
+    async _writeChartMatches(language, entries) {
+        const newest = Object.entries(entries)
+            .sort((a, b) => Number(b[1]?.at || 0) - Number(a[1]?.at || 0))
+            .slice(0, 200);
+        await this._saveRawCache(Object.fromEntries(newest), this._chartMatchesKey(language));
+    }
+
+    /**
+     * Ask TMDB which title a chart row is about. Only an exact title of the
+     * row's year is accepted (HomePopularityRanker.pickSearchResult).
+     * @returns {Promise<Object|null>} a normalized item, or null when nothing matches
+     */
+    async _searchChartRow(row, mediaTypes, tmdb, language, ranker) {
+        const queries = [...new Set([row.originals?.[0], row.titles?.[0]].filter(Boolean))];
+        const today = new Date().toISOString().split('T')[0];
+        for (const mediaType of mediaTypes) {
+            for (const query of queries) {
+                const results = await tmdb.searchByTitleYearCandidates(query, row.year, mediaType, { language });
+                const released = (Array.isArray(results) ? results : []).filter(result => {
+                    const date = result?.release_date || result?.first_air_date;
+                    return Boolean(date) && date <= today;
+                });
+                const hit = ranker.pickSearchResult(row, released);
+                if (!hit) continue;
+                const item = tmdb.normalizeTmdbItem(hit, mediaType === 'tv' ? 'tv-series' : 'movie');
+                return { ...item, mediaType, description: String(item.description || '').slice(0, 600) };
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Turn the online cinema's chart rows into title keys, in chart order.
+     * A row is matched with the cards already loaded first; the rest are looked
+     * up in TMDB, at most CHART_MAX_SEARCHES rows per refresh, and the answers
+     * are kept so the next refresh asks only about new rows. A row that matches
+     * nothing keeps its place as `null`.
+     * @returns {Promise<{films: Array<string|null>, series: Array<string|null>, cartoons: Array<string|null>}>}
+     */
+    async _resolveViewCharts(charts, { pool, addToPool, identityKey, tmdb, language, ranker }) {
+        const resolved = { films: [], series: [], cartoons: [] };
+        if (!charts) return resolved;
+
+        const mediaTypes = { films: ['movie'], series: ['tv'], cartoons: ['movie', 'tv'] };
+        const loaded = { movie: [], tv: [] };
+        for (const item of pool.values()) loaded[item.mediaType === 'tv' ? 'tv' : 'movie'].push(item);
+        const canSearch = typeof tmdb.searchByTitleYearCandidates === 'function' && typeof tmdb.normalizeTmdbItem === 'function';
+        const matches = canSearch ? await this._readChartMatches(language) : {};
+        let matchesChanged = false;
+        let searches = 0;
+        const pending = [];
+
+        for (const section of Object.keys(resolved)) {
+            const rows = Array.isArray(charts[section]) ? charts[section] : [];
+            resolved[section] = rows.map(() => null);
+            rows.forEach((row, index) => {
+                const local = ranker.matchChartRow(row, mediaTypes[section].flatMap(type => loaded[type]));
+                if (local) {
+                    resolved[section][index] = identityKey(local);
+                    return;
+                }
+                if (!canSearch || !row?.id) return;
+                const known = matches[row.id];
+                if (known) {
+                    if (known.item) resolved[section][index] = addToPool(known.item);
+                    return;
+                }
+                if (searches >= CHART_MAX_SEARCHES) return;
+                searches += 1;
+                pending.push(this._searchChartRow(row, mediaTypes[section], tmdb, language, ranker).then(item => {
+                    matches[row.id] = { at: Date.now(), item };
+                    matchesChanged = true;
+                    if (item) resolved[section][index] = addToPool(item);
+                }, error => {
+                    // A failed search says nothing about the row: no miss is written.
+                    console.warn('[HomeCacheService] Chart row lookup failed:', error?.message || error);
+                }));
+            });
+        }
+
+        await Promise.all(pending);
+        if (matchesChanged) await this._writeChartMatches(language, matches);
+        return resolved;
     }
 
     async refreshTmdbOnlyDiscoveryData(options = {}) {
@@ -438,68 +613,109 @@ class HomeCacheService {
             if (!tmdb || typeof tmdb.isConfigured !== 'function' || !tmdb.isConfigured()) {
                 throw new Error('TMDB service is not configured for Home discovery');
             }
+            const ranker = _RankerModule || (typeof HomePopularityRanker !== 'undefined' ? HomePopularityRanker : null);
+            if (!ranker) throw new Error('HomePopularityRanker is not loaded');
+            const charts = this._getChartsService();
 
-            // Trending TV page 3 is requested up front: the Series vote floor
-            // exhausted pages 1-2 on every refresh, adding a sequential step.
-            const [feat1, feat2, film1, film2, ser1, ser2, ser3, cart1, cart2, ani1, ani2, airingAnime] = await Promise.allSettled([
-                tmdb.getTrendingMovies?.('week', 1) || Promise.resolve([]),
-                tmdb.getTrendingMovies?.('week', 2) || Promise.resolve([]),
-                tmdb.getNowPlayingMovies?.(1) || Promise.resolve([]),
-                tmdb.getNowPlayingMovies?.(2) || Promise.resolve([]),
-                tmdb.getTrendingTvShows?.(1) || Promise.resolve([]),
-                tmdb.getTrendingTvShows?.(2) || Promise.resolve([]),
-                tmdb.getTrendingTvShows?.(3) || Promise.resolve([]),
-                tmdb.getFreshAnimation?.(1) || Promise.resolve([]),
-                tmdb.getFreshAnimation?.(2) || Promise.resolve([]),
-                tmdb.getFreshAnime?.(1) || Promise.resolve([]),
-                tmdb.getFreshAnime?.(2) || Promise.resolve([]),
-                tmdb.getAiringAnime?.() || Promise.resolve([])
+            const now = Date.now();
+            const isoDate = offsetDays => new Date(now + offsetDays * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+            const list = async (method, ...args) => (typeof tmdb[method] === 'function' ? tmdb[method](...args) : []);
+            // The animation catalogue only fills places the charts leave, so it
+            // reaches back a year and a half, not three years.
+            const animationWindow = { minReleaseDate: isoDate(-540) };
+            const chart = method => new Promise(resolve => {
+                const timer = setTimeout(() => resolve(null), this.chartWaitMs);
+                const done = value => { clearTimeout(timer); resolve(value); };
+                Promise.resolve().then(() => charts[method]()).then(done, () => done(null));
+            });
+
+            // The lists come in two groups. The first is everything the hero and
+            // the «Фильмы», «Сериалы» and «Мультфильмы» tabs are ranked from; the
+            // second is asked only for «Аниме» (the airing list alone costs a
+            // request per series). A cold load passes `onPartial`: it gets the
+            // first four sections as soon as they are ranked, and the second group
+            // starts after the first so it does not queue ahead of it at the
+            // proxy. A background refresh sends both in one parallel batch.
+            // Trending TV page 3 is in the first group: the Series vote floor
+            // exhausted pages 1-2 on every refresh. The audience charts load
+            // alongside and never fail a batch.
+            const staged = typeof options.onPartial === 'function';
+            const viewChartsPromise = charts ? chart('getViewCharts') : Promise.resolve(null);
+            const animeChartPromise = charts ? chart('getAnimeChart') : Promise.resolve(null);
+            let animeLists = null;
+            const loadAnimeLists = () => {
+                animeLists ||= Promise.allSettled([
+                    list('getAiringAnime'),
+                    list('getFreshAnime', 1),
+                    list('getFreshAnime', 2)
+                ]);
+                return animeLists;
+            };
+            const firstGroup = Promise.allSettled([
+                list('getTrendingMovies', 'week', 1),
+                list('getTrendingMovies', 'week', 2),
+                list('getTrendingMovies', 'day', 1),
+                list('getNowPlayingMovies', 1),
+                list('getTrendingTvShows', 1),
+                list('getTrendingTvShows', 2),
+                list('getTrendingTvShows', 3),
+                list('getTrendingTvShows', 1, null, 'day'),
+                list('getFreshAnimation', 1, animationWindow),
+                list('getFreshAnimation', 2, animationWindow),
+                list('getTrendingAll', 'week', 1),
+                list('getTrendingAll', 'day', 1)
             ]);
+            if (!staged) loadAnimeLists();
+            const [
+                weekMovies1, weekMovies2, dayMovies, nowPlaying,
+                weekTv1, weekTv2, weekTv3, dayTv, animation1, animation2,
+                mixedWeek, mixedDay
+            ] = await firstGroup;
+            loadAnimeLists();
 
-            const mergeCandidates = (...results) => {
-                const seen = new Set();
-                const merged = [];
-                for (const result of results) {
-                    const items = result.status === 'fulfilled' && Array.isArray(result.value) ? result.value : [];
-                    for (const item of items) {
-                        if (item?.adult === true) continue;
-                        if (!(item?.posterUrl || item?.posterPath || item?.poster)) continue;
-                        const tmdbId = Number(item?.tmdbId || item?.id);
-                        if (!Number.isSafeInteger(tmdbId) || tmdbId <= 0) continue;
-                        // TMDB movie and TV ids are separate namespaces.
-                        const key = `${item.mediaType === 'tv' ? 'tv' : 'movie'}:${tmdbId}`;
-                        if (seen.has(key)) continue;
-                        seen.add(key);
-                        merged.push({ ...item, tmdbId });
-                    }
+            // Every loaded title, once, under `movie:<id>` / `tv:<id>` (TMDB
+            // movie and TV ids are separate namespaces). The first list to bring
+            // a title defines its card; `prefer` lets a list with labels (the
+            // airing anime) define it although it is collected later.
+            const pool = new Map();
+            const identityKey = item => `${item.mediaType === 'tv' ? 'tv' : 'movie'}:${item.tmdbId}`;
+            const collect = (source, { mediaType = null, fallbackMediaType = 'movie', type = null, prefer = false } = {}) => {
+                const items = Array.isArray(source)
+                    ? source
+                    : (source?.status === 'fulfilled' && Array.isArray(source.value) ? source.value : []);
+                const keys = [];
+                for (const item of items) {
+                    if (item?.adult === true) continue;
+                    if (!(item?.posterUrl || item?.posterPath || item?.poster)) continue;
+                    const tmdbId = Number(item?.tmdbId || item?.id);
+                    if (!Number.isSafeInteger(tmdbId) || tmdbId <= 0) continue;
+                    const candidate = {
+                        ...item,
+                        tmdbId,
+                        mediaType: mediaType || item.mediaType || fallbackMediaType,
+                        ...(type ? { type } : {})
+                    };
+                    const key = identityKey(candidate);
+                    if (prefer || !pool.has(key)) pool.set(key, candidate);
+                    keys.push(key);
                 }
-                return merged;
+                return keys;
+            };
+            const addToPool = item => collect([item])[0] || null;
+
+            const keysOf = {
+                mixedWeek: collect(mixedWeek),
+                mixedDay: collect(mixedDay),
+                weekMovies: [...collect(weekMovies1, { mediaType: 'movie' }), ...collect(weekMovies2, { mediaType: 'movie' })],
+                dayMovies: collect(dayMovies, { mediaType: 'movie' }),
+                weekTv: [...collect(weekTv1, { mediaType: 'tv' }), ...collect(weekTv2, { mediaType: 'tv' }), ...collect(weekTv3, { mediaType: 'tv' })],
+                dayTv: collect(dayTv, { mediaType: 'tv' }),
+                nowPlaying: collect(nowPlaying, { mediaType: 'movie' }),
+                animation: [...collect(animation1, { type: 'cartoon' }), ...collect(animation2, { type: 'cartoon' })]
             };
 
-            const featuredCandidates = mergeCandidates(feat1, feat2);
-            const filmsCandidates = mergeCandidates(film1, film2).map(item => ({ ...item, mediaType: 'movie' }));
-            const seriesCandidates = mergeCandidates(ser1, ser2, ser3).map(item => ({ ...item, mediaType: 'tv' }));
-            const cartoonsCandidates = mergeCandidates(cart1, cart2).map(item => ({
-                ...item,
-                mediaType: item.mediaType || 'movie',
-                type: 'cartoon'
-            }));
-            // Trending TV anime first: long-running shows such as One Piece
-            // fall outside the fresh-anime date window but are what people
-            // watch this week. Non-anime trending series fail the anime gate.
-            // Anime is what is coming out now: new series and series with
-            // episodes airing this week. The popular-in-3-years pool only fills
-            // remaining slots (it made the section look like a list of 2023
-            // hits). Trending TV is no longer used: it surfaced year-round
-            // long-runners such as One Piece and Detective Conan.
-            const animeCandidates = [
-                ...mergeCandidates(airingAnime).map(item => ({ ...item, mediaType: 'tv', type: 'anime' })),
-                ...mergeCandidates(ani1, ani2).map(item => ({
-                    ...item,
-                    mediaType: item.mediaType || 'tv',
-                    type: 'anime'
-                }))
-            ];
+            const viewCharts = await viewChartsPromise;
+            const views = await this._resolveViewCharts(viewCharts, { pool, addToPool, identityKey, tmdb, language, ranker });
 
             const currentYear = new Date().getFullYear();
             const minFilmsReleaseDate = `${currentYear - 2}-01-01`;
@@ -509,8 +725,9 @@ class HomeCacheService {
                 if (item?.year) return Number(item.year) >= currentYear - 2;
                 return true;
             };
+            const isBroadcastSeries = item => (item.genreIds || item.genre_ids || []).some(id => SERIES_BROADCAST_GENRES.includes(id));
 
-            const toCard = (item, defaultType, section) => {
+            const toCard = (item, defaultType, section, ranked = null) => {
                 const tmdbId = Number(item?.tmdbId || item?.id);
                 if (!Number.isSafeInteger(tmdbId) || tmdbId <= 0) return null;
                 const mediaType = item.mediaType || (defaultType === 'movie' ? 'movie' : 'tv');
@@ -542,39 +759,87 @@ class HomeCacheService {
                         backdrop: item.backdrop || item.backdropUrl || '',
                         description: String(item.description || item.overview || '').slice(0, 600)
                     } : {}),
+                    // Which charts placed the card, for diagnostics; nothing renders them.
+                    ...(ranked?.sources?.length ? {
+                        chartSources: ranked.sources,
+                        chartScore: Math.round(ranked.score * 1000) / 1000
+                    } : {}),
                     isTmdbOnly: true,
                     source: 'tmdb-only'
                 };
             };
 
-            const usedTmdbIds = new Set();
-            const identityKey = item => `${item.mediaType === 'tv' ? 'tv' : 'movie'}:${item.tmdbId}`;
-            const takeSection = (candidates, section, defaultType, predicate = () => true, limit = SECTION_TARGETS[section]) => {
+            // The four tabs never repeat a title. The hero may: «Топ недели» is
+            // the head of the same charts, and taking its titles out of the tabs
+            // left «Фильмы» without the films everyone watches.
+            const usedKeys = new Set();
+            const takeRanked = (section, defaultType, signals, { accept = () => true, unique = true, limit = SECTION_TARGETS[section] } = {}) => {
+                const ranked = ranker.rank({
+                    candidates: pool,
+                    signals,
+                    now,
+                    accept: (item, info) => !(unique && usedKeys.has(identityKey(item)))
+                        && accept(item, info)
+                        && this.isCandidateForSection(item, section)
+                        && this._passesQualityGate(item, section, info)
+                });
+                const result = [];
+                for (const entry of ranked) {
+                    if (result.length >= limit) break;
+                    const type = typeof defaultType === 'function' ? defaultType(entry.item) : defaultType;
+                    const card = toCard(entry.item, type, section, entry);
+                    if (!card) continue;
+                    if (unique) usedKeys.add(entry.key);
+                    result.push(card);
+                }
+                return result;
+            };
+            // Extra TMDB pages, in TMDB's order, for a tab the charts did not fill.
+            const takeMore = (candidates, section, defaultType, predicate, limit) => {
                 const result = [];
                 for (const item of candidates) {
                     if (result.length >= limit) break;
                     if (!predicate(item) || !this.isCandidateForSection(item, section)) continue;
                     if (!this._passesQualityGate(item, section)) continue;
                     const card = toCard(item, defaultType, section);
-                    if (!card || usedTmdbIds.has(identityKey(card))) continue;
-                    usedTmdbIds.add(identityKey(card));
+                    if (!card || usedKeys.has(identityKey(card))) continue;
+                    usedKeys.add(identityKey(card));
                     result.push(card);
                 }
                 return result;
             };
 
-            const featured = [];
-            for (const item of featuredCandidates) {
-                if (featured.length >= SECTION_TARGETS.featured) break;
-                if (!this.isCandidateForSection(item, 'featured')) continue;
-                if (!this._passesQualityGate(item, 'featured')) continue;
-                const card = toCard(item, item.mediaType || 'movie', 'featured');
-                if (!card || usedTmdbIds.has(identityKey(card))) continue;
-                usedTmdbIds.add(identityKey(card));
-                featured.push(card);
-            }
+            const weight = HOME_SIGNAL_WEIGHTS;
+            // The mixed list is the only place TMDB compares films with series;
+            // without it both lists vote and their leaders alternate.
+            const mixedSignals = (name, mixedKeys, movieKeys, tvKeys, value) => (mixedKeys.length > 0
+                ? [
+                    { name, weight: value, keys: mixedKeys, depth: TRENDING_CHART_DEPTH },
+                    // The mixed list loses its unreleased titles and can come short of the hero.
+                    { name: `${name}-films`, weight: weight.filler, keys: movieKeys, filler: true },
+                    { name: `${name}-tv`, weight: weight.filler, keys: tvKeys, filler: true }
+                ]
+                : [
+                    { name, weight: value, keys: movieKeys, depth: TRENDING_CHART_DEPTH },
+                    { name: `${name}-tv`, weight: value, keys: tvKeys, depth: TRENDING_CHART_DEPTH }
+                ]);
 
-            let films = takeSection(filmsCandidates, 'films', 'movie', isFreshMovie);
+            const featured = takeRanked('featured', item => (item.mediaType === 'tv' ? 'tv-series' : 'movie'), [
+                { name: 'views', weight: weight.views, keys: views.films, audience: true },
+                { name: 'views-tv', weight: weight.viewsSeriesInTop, keys: views.series, audience: true },
+                ...mixedSignals('week', keysOf.mixedWeek, keysOf.weekMovies, keysOf.weekTv, weight.week),
+                ...mixedSignals('day', keysOf.mixedDay, keysOf.dayMovies, keysOf.dayTv, weight.day)
+            ], { unique: false, accept: item => !(item.mediaType === 'tv' && isBroadcastSeries(item)) });
+
+            const films = takeRanked('films', 'movie', [
+                { name: 'views', weight: weight.views, keys: views.films, audience: true },
+                { name: 'week', weight: weight.week, keys: keysOf.weekMovies, depth: TRENDING_CHART_DEPTH },
+                { name: 'day', weight: weight.day, keys: keysOf.dayMovies },
+                { name: 'theatres', weight: weight.filler, keys: keysOf.nowPlaying, filler: true }
+            ], {
+                // A re-release must not bring an old film in through the cinema listing.
+                accept: (item, info) => !info.fillerOnly || isFreshMovie(item)
+            });
             if (films.length < SECTION_TARGETS.films && typeof tmdb.getFreshMovies === 'function') {
                 for (let page = 1; page <= 3 && films.length < SECTION_TARGETS.films; page++) {
                     const extra = await tmdb.getFreshMovies(page, {
@@ -583,23 +848,98 @@ class HomeCacheService {
                         minVotes: SECTION_MIN_VOTES.films
                     });
                     const extraCandidates = Array.isArray(extra) ? extra.map(item => ({ ...item, tmdbId: Number(item.tmdbId || item.id), mediaType: 'movie' })) : [];
-                    films.push(...takeSection(extraCandidates, 'films', 'movie', isFreshMovie, SECTION_TARGETS.films - films.length));
+                    films.push(...takeMore(extraCandidates, 'films', 'movie', isFreshMovie, SECTION_TARGETS.films - films.length));
                 }
             }
 
-            const series = takeSection(seriesCandidates, 'series', 'tv-series');
+            const series = takeRanked('series', 'tv-series', [
+                { name: 'views', weight: weight.views, keys: views.series, audience: true },
+                { name: 'week', weight: weight.week, keys: keysOf.weekTv, depth: TRENDING_CHART_DEPTH },
+                { name: 'day', weight: weight.day, keys: keysOf.dayTv }
+            ], { accept: item => !isBroadcastSeries(item) });
             if (series.length < SECTION_TARGETS.series && typeof tmdb.getTrendingTvShows === 'function') {
-                // The vote floor can exhaust the first two trending pages.
+                // The vote floor can exhaust the first three trending pages.
                 for (let page = 4; page <= 5 && series.length < SECTION_TARGETS.series; page++) {
                     const extra = await tmdb.getTrendingTvShows(page);
                     const extraCandidates = Array.isArray(extra)
                         ? extra.map(item => ({ ...item, tmdbId: Number(item.tmdbId || item.id), mediaType: 'tv' }))
                         : [];
-                    series.push(...takeSection(extraCandidates, 'series', 'tv-series', undefined, SECTION_TARGETS.series - series.length));
+                    series.push(...takeMore(extraCandidates, 'series', 'tv-series', item => !isBroadcastSeries(item), SECTION_TARGETS.series - series.length));
                 }
             }
-            const cartoons = takeSection(cartoonsCandidates, 'cartoons', 'cartoon');
-            const anime = takeSection(animeCandidates, 'anime', 'anime');
+
+            // Animated films and series trend in the same lists as live action;
+            // the section gate picks them out.
+            const cartoons = takeRanked('cartoons', 'cartoon', [
+                { name: 'views', weight: weight.views, keys: views.cartoons, audience: true },
+                { name: 'week', weight: weight.week, keys: keysOf.weekMovies, depth: TRENDING_CHART_DEPTH },
+                { name: 'week-tv', weight: weight.week, keys: keysOf.weekTv, depth: TRENDING_CHART_DEPTH },
+                { name: 'day', weight: weight.day, keys: keysOf.dayMovies },
+                { name: 'day-tv', weight: weight.day, keys: keysOf.dayTv },
+                { name: 'catalogue', weight: weight.filler, keys: keysOf.animation, filler: true }
+            ]);
+
+            // The first four sections are final here: nothing below changes them,
+            // so a cold load can show them while «Аниме» is still loading.
+            if (staged && featured.length > 0 && films.length > 0) {
+                const partial = { featured, films, series, cartoons, anime: [], shows: [], pending: ['anime'] };
+                if (russianTitles) this._attachSearchTitles(partial, russianTitles);
+                try {
+                    options.onPartial(partial);
+                } catch (error) {
+                    console.warn('[HomeCacheService] Partial discovery handler failed:', error?.message || error);
+                }
+            }
+
+            // The second group: the airing list defines the cards it names (their
+            // «новые серии» labels), also for a series a trending list brought first.
+            const [airingAnime, anime1, anime2] = await loadAnimeLists();
+            keysOf.airing = collect(airingAnime, { mediaType: 'tv', type: 'anime', prefer: true });
+            keysOf.freshAnime = [...collect(anime1, { fallbackMediaType: 'tv', type: 'anime' }), ...collect(anime2, { fallbackMediaType: 'tv', type: 'anime' })];
+
+            // Anime charts name TMDB series; the ones no TMDB list returned are
+            // fetched by id, the highest places first.
+            const animeChart = await animeChartPromise;
+            const chartKeys = ids => (Array.isArray(ids) ? ids : []).map(id => `tv:${Number(id)}`);
+            const animeCharts = { shikimori: chartKeys(animeChart?.shikimori), anilist: chartKeys(animeChart?.anilist) };
+            const loadChartAnime = async () => {
+                if (typeof tmdb.getAnimeShowsByIds !== 'function') return [];
+                const place = new Map();
+                for (const keys of Object.values(animeCharts)) {
+                    keys.forEach((key, index) => { if (!pool.has(key)) place.set(key, Math.min(index, place.get(key) ?? Infinity)); });
+                }
+                const missing = [...place.entries()]
+                    .sort((a, b) => a[1] - b[1])
+                    .slice(0, CHART_MAX_ANIME_LOOKUPS)
+                    .map(([key]) => Number(key.slice(3)));
+                if (missing.length === 0) return [];
+                try {
+                    return await tmdb.getAnimeShowsByIds(missing);
+                } catch (error) {
+                    console.warn('[HomeCacheService] Chart anime lookup failed:', error?.message || error);
+                    return [];
+                }
+            };
+            collect(await loadChartAnime(), { mediaType: 'tv', type: 'anime' });
+            // Both anime charts list only series that are airing, so a title
+            // they name gets the «новые серии» label even when TMDB's airing
+            // list missed it.
+            for (const key of [...animeCharts.shikimori, ...animeCharts.anilist]) {
+                const item = pool.get(key);
+                if (item && !item.airingStatus) pool.set(key, { ...item, airingStatus: 'airing' });
+            }
+
+            // Anime is what is coming out now. Trending TV is not a source: it
+            // surfaced year-round long-runners such as One Piece and Detective
+            // Conan, which the audience charts and getAiringAnime both leave out.
+            // The popular-in-3-years catalogue only fills remaining places.
+            const anime = takeRanked('anime', 'anime', [
+                { name: 'shikimori', weight: weight.shikimori, keys: animeCharts.shikimori, audience: true },
+                { name: 'anilist', weight: weight.anilist, keys: animeCharts.anilist, audience: true },
+                { name: 'airing', weight: weight.airing, keys: keysOf.airing },
+                { name: 'catalogue', weight: weight.filler, keys: keysOf.freshAnime, filler: true }
+            ]);
+
             const discoveryPayload = { featured, films, series, cartoons, anime, shows: anime };
             if (russianTitles) this._attachSearchTitles(discoveryPayload, russianTitles);
 
@@ -608,7 +948,7 @@ class HomeCacheService {
             }
 
             await this._saveRawCache(discoveryPayload, cacheKey);
-            // Any successful refresh retires pre-v13 data, whatever the language.
+            // Any successful refresh retires older payloads, whatever the language.
             this._removeLegacyTmdbOnlyCaches();
             if (language !== 'ru-RU' && !russianTitles) this._backfillSearchTitles(language);
             console.log('[HomeCacheService] TMDB-only discovery refresh completed:', {
@@ -616,7 +956,9 @@ class HomeCacheService {
                 films: films.length,
                 series: series.length,
                 cartoons: cartoons.length,
-                anime: anime.length
+                anime: anime.length,
+                viewCharts: Boolean(viewCharts),
+                animeChart: Boolean(animeChart)
             });
             return discoveryPayload;
         } finally {
@@ -1224,7 +1566,11 @@ class HomeCacheService {
     async clearCache() {
         if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
             return new Promise((resolve) => {
-                chrome.storage.local.remove([this.CACHE_KEY, this.TMDB_ONLY_CACHE_KEY, this._tmdbOnlyCacheKey('en-US'), ...LEGACY_TMDB_ONLY_CACHE_KEYS], () => {
+                chrome.storage.local.remove([
+                    this.CACHE_KEY, this.TMDB_ONLY_CACHE_KEY, this._tmdbOnlyCacheKey('en-US'),
+                    this._chartMatchesKey('ru-RU'), this._chartMatchesKey('en-US'),
+                    ...LEGACY_TMDB_ONLY_CACHE_KEYS
+                ], () => {
                     console.log('[HomeCacheService] Discovery cache cleared');
                     resolve();
                 });

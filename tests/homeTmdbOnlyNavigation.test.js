@@ -58,7 +58,7 @@ home.isCandidateForSection = (item, section) => section === 'featured' || item.s
 const discovery = await home.getDiscoveryData(null, { tmdbOnly: true });
 assert.equal(discovery.isFromCache, false);
 assert.equal(globalThis.chrome.storage.local.store.home_discovery_cache_v10, undefined);
-assert.ok(globalThis.chrome.storage.local.store.home_discovery_cache_v15);
+assert.ok(globalThis.chrome.storage.local.store.home_discovery_cache_v16);
 
 for (const section of ['featured', 'films', 'series', 'cartoons', 'anime']) {
     assert.ok(discovery.data[section].length >= 3);

@@ -233,7 +233,7 @@ async function run() {
         await h.page.updatePersonalTier({ uid: 'a' });
         h.page.renderer.renderDashboard({
             isAuthenticated: true, userId: 'a', communityTop: [],
-            stats: { totalRatings: 77, averageRating: '9.0', watchingCount: 1, watchlistCount: 1 }
+            stats: { totalRatings: 77, averageRating: '9.0', watchingCount: 1 }
         }, section);
         assert.match(section.textContent, /77/);
         await h.page.updatePersonalTier({ uid: 'b' });

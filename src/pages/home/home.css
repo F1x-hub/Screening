@@ -56,6 +56,10 @@
     margin-bottom: 40px;
 }
 
+.home-hero[hidden] {
+    display: none;
+}
+
 .home-hero__stage {
     position: relative;
     min-width: 0;
@@ -512,9 +516,12 @@
     color: var(--theme-text-primary);
 }
 
+/* The ring is drawn inside the tab: the list scrolls sideways, and a box that
+   scrolls on one axis clips the other too, so a ring outside the tab lost its top
+   and bottom. */
 .home-tab:focus-visible {
     outline: 2px solid var(--ui-color-interactive, var(--theme-text-primary));
-    outline-offset: 2px;
+    outline-offset: -2px;
 }
 
 /* ==========================================================================
@@ -682,40 +689,13 @@
 }
 
 /* ==========================================================================
-   5. Discrete Responsive Grid (Zero Ragged Ends)
+   5. Rows
    ========================================================================== */
-.grid-container {
-    display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 20px;
-}
-
-@media (max-width: 1279px) {
-    .grid-container {
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 16px;
-    }
-}
-
-@media (max-width: 1023px) {
-    .grid-container {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 14px;
-    }
-}
-
-@media (max-width: 639px) {
-    .grid-container {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 12px;
-    }
-}
-
-/* One row that scrolls sideways: seven posters in view on a wide screen. */
+/* Every list on Home is one row that scrolls sideways: seven posters in view on a wide screen. */
 .grid-container.home-row {
     --home-row-count: 7;
     --home-row-gap: 16px;
-    grid-template-columns: none;
+    display: grid;
     grid-auto-flow: column;
     grid-auto-columns: calc((100% - (var(--home-row-count) - 1) * var(--home-row-gap)) / var(--home-row-count));
     gap: var(--home-row-gap);
@@ -725,6 +705,9 @@
     /* Room for the lifted card on hover and for the bar under the row. */
     padding: 8px 2px 10px;
     margin: -8px -2px 0;
+    /* The snap line stands at the padding, not at the row's edge: without this the row
+       rests 2px in and the first card's focus ring loses its left side. */
+    scroll-padding-inline: 2px;
 }
 
 .grid-container.home-row > * {
@@ -783,10 +766,22 @@
     padding: 8px 2px 0;
 }
 
+/* A frameless poster has no light card under it to fade into: the light theme keeps the
+   dark shade, so the picture and the progress bar look the same in both themes. */
+.light-theme .home-row .mc-variant-search .mc-poster-overlay {
+    background: linear-gradient(to top, rgba(18, 18, 20, 0.75) 0%, rgba(18, 18, 20, 0) 100%);
+}
+
 /* The frameless body is 14px shorter (8px of padding instead of 22px); the
    placeholder follows it. Checked by tests/e2e/specs/home-placeholders.spec.cjs. */
 .home-row > .home-skeleton-card {
     padding-bottom: 22.69px;
+}
+
+/* «Продолжить просмотр» is a row of 16:9 frames, and so is its placeholder: a 2:3
+   one was twice the row's height and dropped the page by 300px when the cards came. */
+.home-row--wide > .home-skeleton-card .home-skeleton-poster {
+    aspect-ratio: 16 / 9;
 }
 
 
@@ -1285,9 +1280,15 @@
         grid-template-columns: minmax(0, 1fr);
     }
 
+    /* Under the hero the five films stand in one row that scrolls sideways, like the rows
+       below: columns that wrap left the fifth film alone on a second line. */
     .home-top__list {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(220px, 1fr);
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        padding-bottom: 6px;
     }
 }
 

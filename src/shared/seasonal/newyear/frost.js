@@ -20,7 +20,8 @@
     const CONTROLS = new Set(['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'A', 'LABEL', 'IMG', 'VIDEO', 'CANVAS', 'IFRAME', 'svg', 'NAV']);
     // Posters, the sign and the season's own layers carry their own winter; menus, popovers
     // and the navigation never take seasonal decoration (docs/design-system.md).
-    const SKIP = '#seasonalDecor, .ny-marquee, .ny-strip, .ny-reveal, .movie-card-component, .nav-header, '
+    // Home's hero is a poster too; its loading placeholder is not clickable and would pass for a panel.
+    const SKIP = '#seasonalDecor, .ny-marquee, .ny-strip, .ny-reveal, .movie-card-component, .featured-card, .nav-header, '
         + '[class*="dropdown"], [class*="popover"], [class*="menu"], [class*="tooltip"], [class*="toast"], '
         + '[role="button"], [role="menu"], [role="listbox"], [role="combobox"], [role="option"], [role="tooltip"], [data-no-frost]';
 

@@ -40,8 +40,7 @@ function card(document, grid, movieId = null) {
         const page = Object.create(HomePage.prototype);
         page.categoryElements = {
             filmsGrid: document.getElementById('films-grid'),
-            seriesGrid: document.getElementById('series-grid'),
-            tvShowsTitle: document.getElementById('tvShows-title')
+            seriesGrid: document.getElementById('series-grid')
         };
         page.dataController = { firebaseManager: { getRatingService: () => ({
             async getUserRatingsForMovies(uid, ids) {

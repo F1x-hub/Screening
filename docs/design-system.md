@@ -200,13 +200,17 @@ cinema under the snow at night, and it belongs to this season alone:
   the navigation and in place of the big app icon on Random (`data-seasonal-logo`);
 - behind the content, on `z-index: -1`: stars, a northern-lights canvas and, on
   Home only, Santa's sleigh and six reindeer crossing the free band of sky between
-  the hero and the sign, passing behind posters and the tree's star. A pass waits
-  while that band has scrolled away, and the next one comes 45 seconds after the last;
+  the hero and the sign, passing behind posters and the tree's star. The hero is a
+  solid card to its last pixel, so the band is its seasonal bottom margin, 98px (the
+  sleigh needs about that much), and the wide sign adds 26px above itself so its tree's
+  star stays clear of «Топ недели». A pass waits while that band has scrolled away, a
+  page scrolled during a pass takes Santa along with his band, and the next pass comes
+  45 seconds after the last;
 - a snowy forest in the page margins at 1640px and wider, with pointer parallax;
 - in `#seasonalDecor`: falling snow in three depths that the cursor pushes aside;
 - hoarfrost on the left and right edges of panels. `src/shared/seasonal/newyear/frost.js`
   finds them (a neutral solid or gradient fill, rounded corners, at least 160×34, not
-  clickable, not a menu, popover, poster card or the sign, not inside a frosted panel) and
+  clickable, not a menu, popover, poster card, Home's hero or the sign, not inside a frosted panel) and
   gives each its own frost: which sides, how many patches, which of the nine pre-rendered
   patches per side (`frost-{l,r}{0-8}-{dark,light}.webp`: three cling to the top corner,
   three to the bottom, three to the middle), how wide (at most 26% and 200px), how tall and
@@ -218,8 +222,9 @@ cinema under the snow at night, and it belongs to this season alone:
   entirely (the «Новости» cards carry it). They are background layers set through `--ny-frost-*`
   (`.ny-frosted`), the panel's own gradient stays beneath them, and the colors are the
   `--ny-frost*` tokens;
-- snow piles on the top edges of slider cards, movie cards and the sign. They live
-  on `.ny-piles`, a layer inside the page's scroll, so they cannot lag behind a poster.
+- snow piles on the top edges of Home's hero, movie cards and the sign. They live
+  on `.ny-piles`, a layer inside the page's scroll, so they cannot lag behind a poster;
+  a row that scrolls sideways (`.home-row`) cuts the snow of the cards it hides.
   Calm scrolling and the page sliding when the sign collapses leave them alone; a
   card's own hover lift or a fast fling knocks some off, a fling never more than half.
   Below a pixel of height nothing is drawn;
@@ -262,7 +267,8 @@ draws a single still frame under reduced motion. The live broadcast page keeps t
 forest and a still sky, but no falling snow or moving aurora, because the video is
 part of that page. A page root that paints the theme background hides the sky, so such
 a root goes on the transparent list in `seasonal-newyear.css`. Text never lies on the
-bright aurora: surfaces with a translucent tint go on the solid list there, the profile
+bright aurora: surfaces with a translucent tint go on the solid list there (Home's rows
+are the exception: their posters have no frame, and the season adds none), the profile
 lies on one sheet, and in the dark theme the aurora dims to a quarter over the first
 320px of scrolling, because the sky stays in place while the page moves over it. Side art
 is sized from the page content: 1440px, and 1552px on Bookmarks and Downloads, where it is

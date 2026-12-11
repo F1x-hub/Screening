@@ -489,6 +489,17 @@ keeps npm-compatible three-component semver metadata.
 - The four category rows are now one «Популярное» shelf with tabs. Rows scroll sideways
   instead of wrapping into grids, with both Kinopoisk and IMDb ratings on the posters.
   «Продолжить просмотр» and «Буду смотреть» show up to 14 films instead of 6.
+- «Топ недели» and the «Популярное» tabs show what people are watching now instead of one
+  TMDB list each. Every tab merges several charts: views over 90 days from the Ex-FS online
+  cinema (films, series, cartoons), anime airing now by Shikimori list members and AniList
+  activity, and TMDB's trending day and week. A title several charts agree on leads, older
+  titles lose weight, and catalogue lists only fill the places left. «Топ недели» is the head
+  of the same charts, films and series together, and no longer takes its films out of
+  «Фильмы»; talk and reality shows and the evergreen tail of TMDB's trending list are left
+  out of «Сериалы» and «Мультфильмы». A chart that does not answer is skipped (its last copy
+  serves for three days) and Home is then ranked from TMDB alone. No new permission or API
+  key; the cache is `home_discovery_cache_v16`. A refresh with no remembered title lookups
+  took about 4.6 s instead of 2.4 s in a local Node measurement; lookups are kept for two weeks.
 - «Сейчас в кино» and «Выбор сообщества» are compact lists side by side at the bottom. The
   four statistic boxes became one line with a link to the profile.
 - A new user with no lists gets a short strip about what Home becomes, with a link to the
@@ -501,6 +512,62 @@ keeps npm-compatible three-component semver metadata.
   with snapping eases onto the nearest card instead of jumping to it. A plain click still
   opens what is under it, the click that ends a drag does not, and a drag with Shift, Ctrl
   or Alt held still selects text.
+
+### Fixes
+
+- The New Year season fits the new Home. Santa's sleigh flies whole again in the band under
+  the hero instead of being cut off by its edge, and the tree's star on the wide sign no
+  longer covers the corner of «Топ недели». Posters in Home's rows stay without a frame (the
+  season painted a dark or white slab under each), snow on a poster half hidden by a row's
+  edge is cut with it instead of sticking out to the window's edge, the hero's loading
+  placeholder gets no frost, and Santa moves with the page when it is scrolled during his
+  pass instead of showing behind headings and between posters. Home outside the season is
+  unchanged.
+- The hero's «Буду смотреть» shows the signed-in user's list: it stays «В списке» after a
+  reload or a language change, follows a change made on another page, and resets on
+  sign-out instead of passing its state to the next account. A press now acts on the
+  bookmark as it is: a film already in the list is not written again, and taking out a
+  bookmark that carries a note or a heart asks first instead of deleting it on the second
+  press.
+- The hero's «Смотреть» opens the film's lookup page when the Kinopoisk search did not
+  finish or could not choose between same-name films, as a click on the card does, instead
+  of saying the film was not found; «Буду смотреть» then says the search failed.
+- A failed load of Home's selections shows its message and «Повторить» on every
+  «Популярное» tab, not only «Фильмы», and hides the hero instead of leaving an empty
+  «Топ недели» heading.
+- The loading placeholder of «Продолжить просмотр» is a row of 16:9 frames like the row
+  itself; it was twice as tall and dropped the page by about 300px when the cards arrived.
+- «Назад» from a film page returns Home to the same «Популярное» tab, hero film and scroll
+  position.
+- The focus ring of a «Популярное» tab is drawn whole; its top and bottom were cut off.
+- Home's first screen on a cold load no longer waits for the anime lists: the hero and the
+  «Фильмы», «Сериалы» and «Мультфильмы» tabs are drawn as soon as their own lists and the
+  views chart answer, «Аниме» keeps its placeholder until it is ranked, and what is already
+  on screen does not move. If the rest fails, only «Аниме» shows «Повторить».
+- «Продолжить просмотр» loads 780px frames for its ~330px cards instead of the film page's
+  1280px or original ones.
+- The English interface names genres on the hero and in «Топ недели»; the line was empty
+  there.
+- The hero no longer keeps a blurred poster and no description after an update: a card
+  saved without them is drawn again when the refreshed list brings them.
+- The hero's «Буду смотреть» waits for the saved session instead of showing the sign-in
+  window when pressed right after the page opens, stores the film's genres and description
+  in a new bookmark, and, when Kinopoisk gave no single match, its message has «Открыть
+  фильм», which leads to the page that asks which of the same-name films is meant.
+- Under the hero (windows up to 1100px wide) «Топ недели» is one row that scrolls sideways;
+  it left the fifth film alone on a second line. Its note reads «по просмотрам и трендам»
+  instead of «в мире, TMDB», which was no longer true.
+- A Home row rests at its start instead of 2px in, so the first card's focus ring is whole;
+  in the light theme the posters of Home's frameless rows no longer fade into white at the
+  bottom; a «Популярное» tab starts loading its posters when pointed at, so they are there
+  when it opens.
+- Removed from Home: the unused «В закладках» count and its text, grid column rules that no
+  row used, and a wrapper inside the «Аниме» tab; the activity line is a labelled group
+  instead of a paragraph with a label screen readers ignored.
+- The browser rig's `home-to-rating` check passes again: its picture of the rating dialog
+  was older than the film page behind the dialog, and Home's pictures follow the row and
+  note changes above. A cold load in two steps and the «Открыть фильм» message have their
+  own rig checks.
 
 </details>
 

@@ -193,4 +193,8 @@ test('TMDB data is not laid over an obscure record of another year or another IM
 test('recommendation cards name TMDB genres', () => {
     assert.deepEqual(RecommendationService.genreNames([12, 14, 10751, 999999]), ['приключения', 'фэнтези', 'семейный']);
     assert.deepEqual(RecommendationService.genreNames(undefined), []);
+    // The English interface names the same genres; any other language keeps the Russian names.
+    assert.deepEqual(RecommendationService.genreNames([12, 14, 10751, 999999], 'en'), ['Adventure', 'Fantasy', 'Family']);
+    assert.deepEqual(RecommendationService.genreNames([28, 10759], 'en-US'), ['Action']);
+    assert.deepEqual(RecommendationService.genreNames([28], 'ru'), ['боевик']);
 });

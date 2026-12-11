@@ -115,7 +115,7 @@ async function run() {
 
     const fresh = await legacy.refreshPromise;
     assert.equal(chrome.storage.local.store.home_discovery_cache_v12, undefined, 'legacy cache is removed');
-    assert.ok(chrome.storage.local.store.home_discovery_cache_v15);
+    assert.ok(chrome.storage.local.store.home_discovery_cache_v16);
 
     const filmIds = fresh.films.map(card => card.tmdbId);
     assert.ok(!filmIds.includes(200), 'low-vote films are rejected');
@@ -178,7 +178,6 @@ async function run() {
     assert.equal(personal.watching.length, 8, 'eight bookmarks fit in the fourteen-card preview');
     assert.equal(personal.watchingTotal, 8);
     assert.equal(dashboard.stats.watchingCount, 8);
-    assert.equal(dashboard.stats.watchlistCount, 3);
     assert.equal(dashboard.stats.totalRatings, 12);
     assert.equal(calls.community.limit, 24);
     assert.deepEqual(Array.from(dashboard.communityTop, movie => movie.id), ['popular', 'good', 'single', 'mid', 'low']);

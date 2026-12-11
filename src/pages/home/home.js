@@ -72,8 +72,64 @@ class HomePage {
         this.personalUid = undefined;
         this.personalSnapshot = null;
         this.personalRequest = null;
+        // What a press of the hero's «Буду смотреть» changed, by `uid:movieId`, so a second
+        // press undoes exactly that. Kept here, not on the button: the hero is drawn again
+        // on a language change and belongs to whoever is signed in.
+        this.heroWatchlistUndo = new Map();
+        // The hero's films as the lists gave them (genres and description for a new bookmark).
+        this.heroFilms = [];
+        this.heroWatchlistGeneration = 0;
+        this.heroWatchlistUid = undefined;
+        // Coming back from a film page loads Home again (extension pages are not kept
+        // in the back/forward cache): the tab, the hero's film and the scroll position
+        // of this history entry are put back.
+        this.restoredView = HomePage.readViewState();
+        this.heroIndex = this.restoredView?.hero || 0;
+        this.popularTab = this.restoredView?.tab || 'films';
 
         this.bindEvents();
+    }
+
+    /**
+     * What the user left on this history entry, or null on a fresh visit. The browser's
+     * own scroll restoration runs before the rows exist and stops short, so it is off.
+     * @returns {{tab: string, hero: number, scrollY: number}|null}
+     */
+    static readViewState() {
+        try {
+            if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual';
+            const view = window.history.state?.homeView;
+            if (!view || typeof view !== 'object') return null;
+            return {
+                tab: String(view.tab || ''),
+                hero: Math.max(0, Math.floor(Number(view.hero) || 0)),
+                scrollY: Math.max(0, Math.round(Number(view.scrollY) || 0))
+            };
+        } catch {
+            return null;
+        }
+    }
+
+    saveViewState() {
+        try {
+            const view = { tab: this.popularTab, hero: this.heroIndex, scrollY: Math.round(window.scrollY || 0) };
+            window.history.replaceState({ ...(window.history.state || {}), homeView: view }, '');
+        } catch {
+            // Without history the page simply opens at its top.
+        }
+    }
+
+    /**
+     * Scroll to where the user was, unless they have already moved the page themselves.
+     * Called as the page fills: an early call may stop short of a page that is not tall yet.
+     * @param {boolean} [last] - nothing more will load; stop restoring after this call
+     */
+    restoreScroll(last = false) {
+        const top = this.restoredView?.scrollY || 0;
+        if (top > 0 && !this.viewTouched && Math.abs((window.scrollY || 0) - top) > 1) {
+            window.scrollTo?.({ top, behavior: 'instant' });
+        }
+        if (last) this.restoredView = null;
     }
 
     static isRatingsTraceEnabled() {
@@ -90,6 +146,13 @@ class HomePage {
         }
         this.bindHeroEvents();
         this.bindPopularTabs();
+        // The scroll position is saved when a scroll ends; the user's own input before
+        // the position is restored cancels the restore.
+        window.addEventListener('scrollend', () => this.saveViewState(), { passive: true });
+        const touched = () => { this.viewTouched = true; };
+        ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(type => {
+            window.addEventListener(type, touched, { capture: true, passive: true, once: true });
+        });
 
         // Listen for cross-tab or in-page auth state changes
         window.addEventListener('authStateChanged', (event) => {
@@ -117,6 +180,8 @@ class HomePage {
             globalThis.chrome?.storage?.onChanged?.removeListener(this.personalStorageListener);
             this.ratedObserver?.disconnect();
             clearTimeout(this.ratedMarkTimer);
+            this.heroIdObserver?.disconnect();
+            clearTimeout(this.heroWatchlistTimer);
             // Hidden Kinopoisk pages queued for these cards must not hold the slots
             // against the film page the user is opening.
             this.ratingEnricher?.dispose();
@@ -149,6 +214,10 @@ class HomePage {
             // Discovery and personal data load independently: a provider
             // failure must not hide the user's own lists.
             const discoveryTask = this.loadDiscovery();
+            // Placeholders already hold the page's height; the later calls correct
+            // whatever was still missing.
+            this.restoreScroll();
+            void discoveryTask.then(() => this.restoreScroll());
             const personalTask = this.resolveInitialUser().then(currentUser => currentUser === undefined
                 ? null : Promise.allSettled([
                     this.updatePersonalTier(currentUser || false),
@@ -156,6 +225,7 @@ class HomePage {
                 ]));
 
             await Promise.allSettled([discoveryTask, personalTask]);
+            this.restoreScroll(true);
             globalThis.quotaTracker?.logSummary('Home page load');
         } catch (error) {
             console.error('HomePage Init Error:', error);
@@ -273,13 +343,23 @@ class HomePage {
         }
     }
 
-    renderDiscovery(discovery) {
-        // An unchanged hero keeps the film the user picked.
-        const featured = Array.isArray(discovery.featured) ? discovery.featured : [];
-        this.renderer.renderHero(featured, this.heroStage, this.topList, this.heroIndex);
-        this.heroIndex = this.renderer.showHero(this.heroStage, this.topList, this.heroIndex);
-        this.renderer.renderCategoryGrids(discovery, this.categoryElements, () => this.loadDiscovery());
+    /**
+     * @param {Object} discovery
+     * @param {Object} [options]
+     * @param {string[]} [options.only] - draw just these tab sections and leave the hero
+     *   and the other tabs as they are (the rest of a cold load arriving)
+     */
+    renderDiscovery(discovery, { only = null } = {}) {
+        if (!only) {
+            // An unchanged hero keeps the film the user picked.
+            const featured = Array.isArray(discovery.featured) ? discovery.featured : [];
+            this.heroFilms = featured;
+            this.renderer.renderHero(featured, this.heroStage, this.topList, this.heroIndex);
+            this.heroIndex = this.renderer.showHero(this.heroStage, this.topList, this.heroIndex);
+        }
+        this.renderer.renderCategoryGrids(discovery, this.categoryElements, () => this.loadDiscovery(), { only });
         this.markRatedCards(this.personalUid);
+        void this.syncHeroWatchlist();
     }
 
     bindHeroEvents() {
@@ -287,6 +367,7 @@ class HomePage {
             const button = event.target.closest('[data-hero-select]');
             if (!button) return;
             this.heroIndex = this.renderer.showHero(this.heroStage, this.topList, Number(button.dataset.heroSelect));
+            this.saveViewState();
         });
         // Capture: these buttons sit inside a card whose clicks open the film page.
         const onAction = event => {
@@ -301,6 +382,60 @@ class HomePage {
         };
         this.heroStage?.addEventListener('click', onAction, true);
         this.heroStage?.addEventListener('auxclick', onAction, true);
+        // Hero cards learn their Kinopoisk ID after they are drawn (rating enrichment,
+        // or a press); only then can «Буду смотреть» show whether the film is in the list.
+        if (this.heroStage && typeof MutationObserver !== 'undefined') {
+            this.heroIdObserver = new MutationObserver(() => {
+                clearTimeout(this.heroWatchlistTimer);
+                this.heroWatchlistTimer = setTimeout(() => void this.syncHeroWatchlist(), 150);
+            });
+            this.heroIdObserver.observe(this.heroStage, { subtree: true, attributes: true, attributeFilter: ['data-movie-id'] });
+        }
+    }
+
+    heroWatchlistButtons() {
+        return Array.from(this.heroStage?.querySelectorAll?.('[data-hero-action="watchlist"]') || []);
+    }
+
+    /**
+     * «Буду смотреть» on the hero cards shows the signed-in user's list: after a reload,
+     * a redraw, a change made on another page, and never the state of a previous account.
+     * A card whose Kinopoisk ID this browser does not know yet stays unpressed; a press
+     * reads the bookmark itself, so a wrong guess here cannot damage it.
+     */
+    async syncHeroWatchlist() {
+        const generation = ++this.heroWatchlistGeneration;
+        const uid = this.personalUid || null;
+        const paint = (button, saved) => {
+            // A press in progress sets its own state when it ends.
+            if (button.disabled) return;
+            if ((button.getAttribute('aria-pressed') === 'true') !== saved) this.renderer.setHeroWatchlistState(button, saved);
+        };
+        const buttons = this.heroWatchlistButtons();
+        if (uid !== this.heroWatchlistUid) {
+            this.heroWatchlistUid = uid;
+            buttons.forEach(button => paint(button, false));
+        }
+        if (!uid || buttons.length === 0) return;
+        let movieIds = [];
+        let saved = null;
+        try {
+            // The card's own ID, or the one this browser has already verified for the film.
+            movieIds = await Promise.all(buttons.map(async button => {
+                const card = button.closest('.featured-card');
+                return Number(card?.dataset?.movieId)
+                    || Number(await this.dataController.findKnownHomeMovieId(this.heroItem(card))) || 0;
+            }));
+            if (!movieIds.some(id => id > 0)) return;
+            saved = await this.dataController.getWatchlistMovieIds(uid);
+        } catch (error) {
+            console.warn('HomePage: hero watchlist state could not be read:', error);
+        }
+        // An unreadable list keeps what is shown; a newer pass or a press owns the buttons.
+        if (!saved || generation !== this.heroWatchlistGeneration || uid !== this.personalUid) return;
+        buttons.forEach((button, index) => {
+            if (button.isConnected !== false) paint(button, movieIds[index] > 0 && saved.has(movieIds[index]));
+        });
     }
 
     /** The film of a hero card, as card navigation and bookmarks read it. */
@@ -322,15 +457,17 @@ class HomePage {
     /**
      * Home's cards know only the TMDB film; the Kinopoisk ID is looked up on demand,
      * as for a click on the card, and kept on the card.
-     * @returns {Promise<number|null>}
+     * @returns {Promise<{movieId: number|null, failed: boolean}>} `failed`: the search did
+     *   not finish (network, the hidden page), which is not «this film is not on Kinopoisk».
      */
-    async resolveHeroMovieId(card) {
+    async resolveHeroMovie(card) {
         const known = Number(card?.dataset?.movieId) || 0;
-        if (known > 0) return known;
-        const resolved = await this.dataController.resolveHomeMovie(this.heroItem(card));
+        if (known > 0) return { movieId: known, failed: false };
+        const resolved = await this.dataController.resolveHomeMovie(this.heroItem(card), { reportFailure: true });
+        if (resolved?.failed) return { movieId: null, failed: true };
         const movieId = Number(resolved?.kinopoiskId || resolved?.movieId || resolved) || 0;
         if (movieId > 0 && card) card.dataset.movieId = String(movieId);
-        return movieId || null;
+        return { movieId: movieId || null, failed: false };
     }
 
     async runHeroAction(button, work) {
@@ -356,70 +493,127 @@ class HomePage {
         await this.runHeroAction(button, async () => {
             let movieId = null;
             try {
-                movieId = await this.resolveHeroMovieId(card);
+                ({ movieId } = await this.resolveHeroMovie(card));
             } catch (error) {
                 console.warn('HomePage: hero film could not be resolved:', error);
             }
+            const item = this.heroItem(card);
             if (!movieId) {
-                Utils.showToast?.(this.heroText('home.hero.not_found', 'Не нашли этот фильм на Кинопоиске'), 'error');
+                // The same page a click on the card opens: it repeats a search that failed,
+                // asks which of two same-name films is meant, and says so when there is none.
+                if (item.tmdbId && Utils.openMovieResolutionPage) Utils.openMovieResolutionPage(item);
+                else Utils.showToast?.(this.heroText('home.hero.not_found', 'Не нашли этот фильм на Кинопоиске'), 'error');
                 return;
             }
-            const item = this.heroItem(card);
             const params = new URLSearchParams({ movieId: String(movieId), autoplay: 'true' });
             if (item.tmdbId) params.set('tmdbId', String(item.tmdbId));
             window.location.href = chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?${params}`);
         });
     }
 
+    /** @returns {Promise<boolean>} whether the user agreed to delete a bookmark with a note or a heart */
+    async confirmHeroWatchlistRemoval() {
+        if (typeof ConfirmDialog === 'undefined' || !ConfirmDialog.confirm) return false;
+        return ConfirmDialog.confirm({
+            title: this.heroText('home.hero.watchlist_remove_title', 'Убрать из закладок?'),
+            message: this.heroText('home.hero.watchlist_remove_message', 'У этой закладки есть заметка или отметка «Избранное». Они удалятся вместе с ней.'),
+            confirmLabel: this.heroText('home.hero.watchlist_remove_confirm', 'Убрать'),
+            danger: true
+        });
+    }
+
     /** «Буду смотреть»: adds the film to the list, or takes it out when pressed again. */
     async toggleHeroWatchlist(card, button) {
-        const uid = this.personalUid || this.dataController.getCurrentUser()?.uid || null;
-        if (!uid) {
-            this.handleAuthModal();
-            return;
-        }
-        const favoriteService = this.dataController.firebaseManager?.getFavoriteService?.()
-            || window.firebaseManager?.getFavoriteService?.();
-        if (!favoriteService) return;
         await this.runHeroAction(button, async () => {
+            let uid = this.personalUid || this.dataController.getCurrentUser()?.uid || null;
+            if (!uid && this.personalUid === undefined) {
+                // Pressed before the saved session came back: wait for it instead of
+                // asking a signed-in user to sign in.
+                const user = await this.dataController.ensureAuthReady(3000).catch(() => null);
+                uid = user?.uid || this.dataController.getCurrentUser()?.uid || null;
+            }
+            if (!uid) {
+                this.handleAuthModal();
+                return;
+            }
+            const favoriteService = this.dataController.firebaseManager?.getFavoriteService?.()
+                || window.firebaseManager?.getFavoriteService?.();
+            if (!favoriteService) return;
             try {
-                const movieId = await this.resolveHeroMovieId(card);
+                const { movieId, failed } = await this.resolveHeroMovie(card);
                 if (!movieId) {
-                    Utils.showToast?.(this.heroText('home.hero.not_found', 'Не нашли этот фильм на Кинопоиске'), 'error');
+                    if (failed) {
+                        Utils.showToast?.(this.heroText('home.hero.search_failed', 'Не удалось найти фильм на Кинопоиске. Попробуйте ещё раз'), 'error');
+                        return;
+                    }
+                    // No single match: none at all, or two films of the same name. The film
+                    // page sorts that out (it asks which one is meant), so the toast leads there.
+                    const item = this.heroItem(card);
+                    const canOpen = Boolean(item.tmdbId && Utils.openMovieResolutionPage);
+                    Utils.showToast?.(this.heroText('home.hero.not_found', 'Не нашли этот фильм на Кинопоиске'), 'error', 3000, canOpen ? {
+                        actionLabel: this.heroText('home.hero.open_film', 'Открыть фильм'),
+                        onAction: () => Utils.openMovieResolutionPage(item)
+                    } : {});
                     return;
                 }
-                // The bookmark may already exist with another status, notes and a heart:
-                // pressing here only moves it into the list, and pressing again puts it back.
+                // What is written follows the bookmark as it is now, not what the button shows:
+                // the button may not have known the film yet, or the list changed elsewhere.
                 const bookmark = await favoriteService.getBookmark(uid, movieId, { throwOnError: true });
-                const saved = button.getAttribute('aria-pressed') === 'true';
-                if (saved) {
-                    const previous = button.dataset.previousStatus || '';
-                    if (bookmark?.status === 'plan_to_watch') {
-                        if (previous) await favoriteService.updateStatus(uid, movieId, previous);
-                        else await favoriteService.removeFromFavorites(uid, movieId);
-                    }
-                    delete button.dataset.previousStatus;
-                } else if (bookmark) {
-                    if (bookmark.status !== 'plan_to_watch') {
-                        await favoriteService.updateStatus(uid, movieId, 'plan_to_watch');
-                        button.dataset.previousStatus = bookmark.status;
-                    }
-                } else {
+                const inList = bookmark?.status === 'plan_to_watch';
+                const add = button.getAttribute('aria-pressed') !== 'true';
+                const undoKey = `${uid}:${movieId}`;
+                const undo = this.heroWatchlistUndo.get(undoKey);
+                let message = add
+                    ? ['home.hero.watchlist_saved', 'Добавлено в «Буду смотреть»']
+                    : ['home.hero.watchlist_removed', 'Убрано из «Буду смотреть»'];
+                if (add && inList) {
+                    message = ['home.hero.watchlist_already', 'Уже в списке «Буду смотреть»'];
+                } else if (add && bookmark) {
+                    // Another status, with its notes and heart: only the status moves,
+                    // and a second press puts it back.
+                    await favoriteService.updateStatus(uid, movieId, 'plan_to_watch');
+                    this.heroWatchlistUndo.set(undoKey, { previousStatus: bookmark.status });
+                } else if (add) {
                     const item = this.heroItem(card);
                     const poster = this.topList?.querySelector(`[data-hero-select="${card.dataset.heroIndex}"] img.home-top__thumb`)?.getAttribute('src') || '';
+                    // The film as the lists gave it: its genres and description go into the
+                    // bookmark, as they do when the film page makes one.
+                    const film = (this.heroFilms || []).find(entry => Number(entry?.tmdbId) === item.tmdbId) || {};
+                    const genres = typeof RecommendationService !== 'undefined' && RecommendationService.genreNames
+                        ? RecommendationService.genreNames(film.genreIds || film.genre_ids || [])
+                        : [];
                     await favoriteService.addToFavorites(uid, {
                         movieId,
                         name: item.name,
                         posterUrl: poster.replace(/\/t\/p\/w\d+\//, '/t/p/w342/'),
                         year: Number(item.year) || null,
+                        genres,
+                        description: String(film.description || '').trim(),
                         type: item.mediaType === 'tv' ? 'tv-series' : 'movie',
                         kpRating: Number(card.dataset.kpRating) || 0,
                         imdbRating: Number(card.dataset.imdbRating) || 0
                     }, 'plan_to_watch');
+                    this.heroWatchlistUndo.set(undoKey, { created: true });
+                } else if (inList) {
+                    if (undo?.previousStatus) {
+                        await favoriteService.updateStatus(uid, movieId, undo.previousStatus);
+                    } else {
+                        // Removing deletes the bookmark. One this button made a moment ago
+                        // goes silently; one that carries a note or a heart is asked about.
+                        const carriesData = !undo?.created
+                            && (String(bookmark.notes || '').trim() !== '' || bookmark.isFavorite === true);
+                        if (carriesData && !(await this.confirmHeroWatchlistRemoval())) return;
+                        await favoriteService.removeFromFavorites(uid, movieId);
+                    }
+                    this.heroWatchlistUndo.delete(undoKey);
+                } else {
+                    // Already taken out of the list elsewhere: nothing to write.
+                    this.heroWatchlistUndo.delete(undoKey);
                 }
-                this.renderer.setHeroWatchlistState(button, !saved);
-                Utils.showToast?.(this.heroText(saved ? 'home.hero.watchlist_removed' : 'home.hero.watchlist_saved',
-                    saved ? 'Убрано из «Буду смотреть»' : 'Добавлено в «Буду смотреть»'), 'success');
+                // A state pass that started before this write must not paint over it.
+                ++this.heroWatchlistGeneration;
+                this.renderer.setHeroWatchlistState(button, add);
+                Utils.showToast?.(this.heroText(message[0], message[1]), 'success');
             } catch (error) {
                 console.warn('HomePage: hero watchlist change failed:', error);
                 Utils.showToast?.(this.heroText('home.hero.watchlist_error', 'Не удалось изменить список'), 'error');
@@ -451,6 +645,7 @@ class HomePage {
                 if (panel) panel.hidden = !active;
             });
             const [category, key, fallback] = links[tab.dataset.popularTab] || links.films;
+            this.popularTab = links[tab.dataset.popularTab] ? tab.dataset.popularTab : 'films';
             if (seeAll) seeAll.href = `../catalog/catalog.html?category=${category}`;
             if (seeAllText) {
                 seeAllText.dataset.i18n = key;
@@ -458,8 +653,20 @@ class HomePage {
             }
             if (focus) tab.focus();
         };
+        // A hidden panel's posters are lazy and start loading only when it opens. Pointing
+        // at a tab starts the first screen of them, so they are there when it is pressed.
+        const warm = tab => {
+            const panel = document.getElementById(tab.getAttribute('aria-controls'));
+            if (!panel?.hidden) return;
+            [...panel.querySelectorAll('img[loading="lazy"]')].slice(0, 8).forEach(image => { image.loading = 'eager'; });
+        };
         tabs.forEach((tab, index) => {
-            tab.addEventListener('click', () => select(tab));
+            tab.addEventListener('pointerenter', () => warm(tab));
+            tab.addEventListener('focus', () => warm(tab));
+            tab.addEventListener('click', () => {
+                select(tab);
+                this.saveViewState();
+            });
             tab.addEventListener('keydown', event => {
                 const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
                 let target = null;
@@ -469,8 +676,12 @@ class HomePage {
                 if (!target) return;
                 event.preventDefault();
                 select(target, true);
+                this.saveViewState();
             });
         });
+        // The tab of this history entry, after «Назад» from a film page.
+        const restored = tabs.find(tab => tab.dataset.popularTab === this.popularTab);
+        if (restored && restored.getAttribute('aria-selected') !== 'true') select(restored);
     }
 
     /**
@@ -618,15 +829,29 @@ class HomePage {
         // Only the latest request may render: a slower response for a
         // previous language must not replace the current titles.
         const generation = ++this.discoveryGeneration;
+        // A cold load shows the hero and the first tabs before «Аниме» is ranked;
+        // what arrives later fills only the tabs that were still loading.
+        let shownPending = null;
         try {
             console.log('HomePage: Loading discovery showcase data...');
-            const discovery = await this.dataController.fetchDiscoveryShowcase();
+            const discovery = await this.dataController.fetchDiscoveryShowcase({
+                onPartial: partial => {
+                    if (generation !== this.discoveryGeneration || !partial?.pending?.length) return;
+                    this.renderDiscovery(partial);
+                    shownPending = partial.pending;
+                }
+            });
             if (generation !== this.discoveryGeneration) return;
-            this.renderDiscovery(discovery);
+            this.renderDiscovery(discovery, shownPending ? { only: shownPending } : {});
             this.applyBackgroundRefresh(discovery.refreshPromise, generation);
         } catch (error) {
             if (generation !== this.discoveryGeneration) return;
             console.error('HomePage: Discovery load failed:', error);
+            if (shownPending) {
+                // What is on screen is good; only the late tabs say they did not load.
+                this.renderDiscovery({}, { only: shownPending });
+                return;
+            }
             this.renderer.renderDiscoveryError(this.heroStage, { ...this.categoryElements, topList: this.topList }, () => this.loadDiscovery());
         }
     }
@@ -662,6 +887,7 @@ class HomePage {
     async updatePersonalTier(userParam = null) {
         const uid = this.dataController.resolveUid(userParam);
         this.selectPersonalUid(uid);
+        void this.syncHeroWatchlist();
         this.markRatedCards(uid);
         this.loadBecauseYouRated(uid);
         if (!uid) {

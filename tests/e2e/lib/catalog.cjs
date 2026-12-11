@@ -116,7 +116,10 @@ function respond(tmdbUrl) {
         const items = path.endsWith('/tv') ? SECTIONS.series : SECTIONS.films;
         return page(studioTitles(items, url.searchParams.get('sort_by')), pageNumber);
     }
-    if (path === '/trending/movie/week') return page(SECTIONS.featured, pageNumber);
+    // «Топ недели» is the head of TMDB's mixed list; «Фильмы» is the week's trending films.
+    // Audience charts are other hosts, blocked here, so Home is ranked from these lists alone.
+    if (path === '/trending/all/week') return page(SECTIONS.featured, pageNumber);
+    if (path === '/trending/movie/week') return page(SECTIONS.films, pageNumber);
     if (path === '/movie/now_playing') return page(SECTIONS.films, pageNumber);
     if (path === '/trending/tv/week') return page(SECTIONS.series, pageNumber);
     if (path === '/discover/movie') {

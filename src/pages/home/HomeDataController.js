@@ -110,16 +110,22 @@ class HomeDataController {
             series: Array.isArray(data.series) ? data.series : [],
             cartoons: Array.isArray(data.cartoons) ? data.cartoons : [],
             anime: animeList,
-            shows: animeList
+            shows: animeList,
+            // Sections a cold load has not ranked yet (see fetchDiscoveryShowcase).
+            ...(Array.isArray(data.pending) && data.pending.length ? { pending: [...data.pending] } : {})
         };
     }
 
     /**
      * Fetch discovery showcase data (Featured, Films, Series, Cartoons, Shows)
+     * @param {Object} [options]
+     * @param {Function} [options.onPartial] - on a cold load, called once with the sections
+     *   that are ready before the rest; `pending` names the ones still loading. Those
+     *   sections do not change in the final answer.
      * @returns {Promise<Object>} Normalized sections, plus `refreshPromise`
      *   resolving to fresh normalized sections when cached data was stale.
      */
-    async fetchDiscoveryShowcase() {
+    async fetchDiscoveryShowcase(options = {}) {
         this.initServices();
 
         if (!this.homeCacheService) {
@@ -129,7 +135,10 @@ class HomeDataController {
         const result = await this.homeCacheService.getDiscoveryData(null, {
             tmdbOnly: true,
             // Titles come from TMDB in the interface language.
-            locale: (typeof window !== 'undefined' && window.i18n?.currentLocale) || 'ru'
+            locale: (typeof window !== 'undefined' && window.i18n?.currentLocale) || 'ru',
+            ...(typeof options.onPartial === 'function'
+                ? { onPartial: partial => options.onPartial(this.normalizeDiscovery(partial || {})) }
+                : {})
         });
 
         return {
@@ -141,9 +150,43 @@ class HomeDataController {
         };
     }
 
-    async resolveHomeMovie(item) {
+    /**
+     * @param {Object} item
+     * @param {Object} [options] - `reportFailure: true` answers `{ failed }` for a search
+     *   that did not finish, instead of the null of a film that is not on Kinopoisk.
+     */
+    async resolveHomeMovie(item, options = {}) {
         this.initServices();
-        return this.homeMovieNavigationService?.resolve(item) || null;
+        return this.homeMovieNavigationService?.resolve(item, options) || null;
+    }
+
+    /**
+     * The Kinopoisk ID this browser has already verified for a Home card, without a search.
+     * @param {Object} item
+     * @returns {Promise<number>} 0 when it is not known yet
+     */
+    async findKnownHomeMovieId(item) {
+        this.initServices();
+        try {
+            return Number(await this.homeMovieNavigationService?.findKnownMapping?.(item)) || 0;
+        } catch {
+            return 0;
+        }
+    }
+
+    /**
+     * Kinopoisk IDs of the user's «Буду смотреть», from the lists the personal tier reads.
+     * @param {string} uid
+     * @returns {Promise<Set<number>|null>} null when the list could not be read
+     */
+    async getWatchlistMovieIds(uid) {
+        this.initServices();
+        if (!uid || !this.favoriteService) return null;
+        const lists = await this.getFavoriteLists(uid);
+        if (lists.watchlistFailed) return null;
+        return new Set(lists.watchlist
+            .map(item => Number(item?.movieId || item?.kinopoiskId))
+            .filter(id => Number.isSafeInteger(id) && id > 0));
     }
 
     resolveUid(userParam) {
@@ -565,8 +608,7 @@ class HomeDataController {
             stats: (ratingStats || lists) ? {
                 totalRatings: ratingStats ? ratingStats.totalRatings : '—',
                 averageRating: ratingStats?.averageRating ? Number(ratingStats.averageRating).toFixed(1) : '—',
-                watchingCount: lists ? countOrDash(lists.watchingFailed, lists.watching) : '—',
-                watchlistCount: lists ? countOrDash(lists.watchlistFailed, lists.watchlist) : '—'
+                watchingCount: lists ? countOrDash(lists.watchingFailed, lists.watching) : '—'
             } : null,
             communityTop: communityRes.status === 'fulfilled' ? communityRes.value : []
         };
@@ -619,7 +661,7 @@ class HomeDataController {
             };
             const items = await this.recommendationService.getRecommendationsForMovie(source, {
                 language: locale === 'en' ? 'en-US' : 'ru-RU',
-                // 12 fills whole rows at every Home grid width (6, 4, 3 or 2 columns).
+                // The row scrolls sideways: twelve is nearly two screens of it at seven in view.
                 targetCount: 12
             }).catch(() => []);
             // Already rated titles are not news; keep the row about discovery.

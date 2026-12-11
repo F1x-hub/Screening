@@ -76,7 +76,8 @@ async function run() {
         defaultLanguage: 'ru-RU',
         isConfigured: () => true,
         getTrendingMovies(window, page) {
-            if (page === 1) languagesSeen.push(this.defaultLanguage);
+            // One mark per refresh: the day list asks for page 1 as well.
+            if (page === 1 && window !== 'day') languagesSeen.push(this.defaultLanguage);
             return Promise.resolve(page === 1 ? Array.from({ length: 10 }, (_, index) => tmdbItem(200 + index)) : []);
         },
         getNowPlayingMovies: async page => page === 1 ? Array.from({ length: 12 }, (_, index) => tmdbItem(300 + index)) : [],
@@ -107,7 +108,7 @@ async function run() {
     assert.ok(ru.data.series.some(card => card.tmdbId === 1), 'live-action trending series stay in Series');
     assert.ok(!ru.data.series.some(card => card.tmdbId === 2 || card.tmdbId === 3), 'animated series stay out of Series');
     assert.ok(ru.data.cartoons.every(card => card.type === 'cartoon'));
-    assert.ok(chrome.storage.local.store.home_discovery_cache_v15, 'Russian keeps the base cache key');
+    assert.ok(chrome.storage.local.store.home_discovery_cache_v16, 'Russian keeps the base cache key');
     assert.deepEqual(languagesSeen, ['ru-RU']);
 
     // English interface requests English TMDB titles into its own cache and
@@ -115,7 +116,7 @@ async function run() {
     await home.getDiscoveryData(null, { tmdbOnly: true, locale: 'en' });
     assert.deepEqual(languagesSeen, ['ru-RU', 'en-US']);
     assert.equal(fakeTmdb.defaultLanguage, 'ru-RU');
-    assert.ok(chrome.storage.local.store['home_discovery_cache_v15_en-US']);
+    assert.ok(chrome.storage.local.store['home_discovery_cache_v16_en-US']);
 
     // Community picks are cached for every user of the browser.
     let poolReads = 0;

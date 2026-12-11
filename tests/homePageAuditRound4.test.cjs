@@ -57,7 +57,9 @@ async function run() {
         home_discovery_cache_v12: { timestamp: 0, data: {} },
         'home_discovery_cache_v13_en-US': { timestamp: 0, data: {} },
         home_discovery_cache_v14: { timestamp: 0, data: {} },
-        'home_discovery_cache_v14_en-US': { timestamp: 0, data: {} }
+        'home_discovery_cache_v14_en-US': { timestamp: 0, data: {} },
+        home_discovery_cache_v15: { timestamp: 0, data: {} },
+        'home_discovery_cache_v15_en-US': { timestamp: 0, data: {} }
     }) } };
     global.MediaClassifier = require('../src/shared/utils/MediaClassifier.js');
     const HomeCacheService = require('../src/shared/services/HomeCacheService.js');
@@ -68,7 +70,8 @@ async function run() {
         defaultLanguage: 'ru-RU',
         isConfigured: () => true,
         getTrendingMovies(window, page) {
-            if (page === 1) trendingLanguages.push(this.defaultLanguage);
+            // One mark per refresh: the day list asks for page 1 as well.
+            if (page === 1 && window !== 'day') trendingLanguages.push(this.defaultLanguage);
             return Promise.resolve(page === 1 ? range(100, this.defaultLanguage, 10) : []);
         },
         getNowPlayingMovies(page) { return Promise.resolve(page === 1 ? range(200, this.defaultLanguage, 12) : []); },
@@ -89,24 +92,28 @@ async function run() {
     const home = new HomeCacheService(null, {}, fakeTmdb);
     const english = await home.getDiscoveryData(null, { tmdbOnly: true, locale: 'en' });
     assert.equal(trendingLanguages[0], 'en-US', 'English data is requested first');
-    assert.equal(english.data.films[0].name, 'Movie 200');
+    // The week's trending films lead «Фильмы»; the cinema listing (200+) only fills it.
+    assert.equal(english.data.films[0].name, 'Movie 100');
+    assert.ok(english.data.films.some(card => card.name === 'Movie 200'));
     assert.equal(english.data.films[0].searchTitle, undefined, 'no Russian cache yet: the page does not wait for one');
     await home.tmdbOnlyRefreshPromises.get('ru-RU');
     await new Promise(resolve => setTimeout(resolve, 20));
     assert.deepEqual(trendingLanguages, ['en-US', 'ru-RU'], 'Russian titles are fetched in the background');
-    const patchedEnglish = chrome.storage.local.store['home_discovery_cache_v15_en-US'].data;
-    assert.equal(patchedEnglish.films[0].searchTitle, 'Фильм 200', 'English cache gains Russian search titles');
+    const patchedEnglish = chrome.storage.local.store['home_discovery_cache_v16_en-US'].data;
+    assert.equal(patchedEnglish.films[0].searchTitle, 'Фильм 100', 'English cache gains Russian search titles');
     assert.ok(patchedEnglish.series.every(card => /^Фильм /.test(card.searchTitle)), 'TV cards match by tv: namespace');
 
     // With a Russian cache present, a fresh English payload has them at once.
     const english2 = await home.refreshTmdbOnlyDiscoveryData({ language: 'en-US' });
-    assert.equal(english2.films[0].searchTitle, 'Фильм 200');
+    assert.equal(english2.films[0].searchTitle, 'Фильм 100');
     assert.equal(trendingLanguages.filter(language => language === 'ru-RU').length, 1, 'no extra Russian fetch');
     assert.equal(chrome.storage.local.store.home_discovery_cache_v12, undefined, 'legacy cache removed after any refresh');
     assert.equal(chrome.storage.local.store['home_discovery_cache_v13_en-US'], undefined);
-    assert.equal(chrome.storage.local.store.home_discovery_cache_v14, undefined, 'the v14 payload goes with the v15 key');
+    assert.equal(chrome.storage.local.store.home_discovery_cache_v14, undefined, 'the v14 payload goes with the v16 key');
     assert.equal(chrome.storage.local.store['home_discovery_cache_v14_en-US'], undefined);
-    const russianCache = chrome.storage.local.store.home_discovery_cache_v15;
+    assert.equal(chrome.storage.local.store.home_discovery_cache_v15, undefined, 'and so does the v15 payload');
+    assert.equal(chrome.storage.local.store['home_discovery_cache_v15_en-US'], undefined);
+    const russianCache = chrome.storage.local.store.home_discovery_cache_v16;
     assert.ok(russianCache.data.films.every(card => card.searchTitle === undefined), 'Russian payload needs no search title');
 
     // Kinopoisk HTML search tries the Russian title first.
@@ -133,7 +140,9 @@ async function run() {
     // Only the latest discovery request renders (language switches).
     const homeJs = read('src/pages/home/home.js');
     assert.match(homeJs, /const generation = \+\+this\.discoveryGeneration;/);
-    assert.match(homeJs, /if \(generation !== this\.discoveryGeneration\) return;\s*this\.renderDiscovery\(discovery\);/);
+    assert.match(homeJs, /if \(generation !== this\.discoveryGeneration\) return;\s*this\.renderDiscovery\(discovery[,)]/);
+    // The early part of a cold load obeys the same rule.
+    assert.match(homeJs, /onPartial: partial => \{\s*if \(generation !== this\.discoveryGeneration \|\| !partial\?\.pending\?\.length\) return;/);
     assert.match(homeJs, /\.then\(fresh => \{\s*if \(generation !== this\.discoveryGeneration\) return;/);
 
     // Heading structure: one h1, no h3 before the first h2.

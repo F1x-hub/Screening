@@ -224,7 +224,7 @@
             for (let i = 0; i < n / 22; i++) drips.push({ c: 3 + r() * (n - 6) | 0, len: 2 + r() * 5, w: 3 + r() * 5 });
             return {
                 el, width, inset, n, h, cap, drips, x: 0, y: 0, w: 0, lastY: null, on: false, near: false,
-                grip: R() * 0.8, clip: el.closest('.home-hero')
+                grip: R() * 0.8, clip: el.closest('.home-row')
             };
         }
 
@@ -374,6 +374,7 @@
         const santa = !quiet && !reduced && opts?.santa && g.NySleigh
             ? g.NySleigh.Flight(santaEl, { W, H, light: isLight, speed: W < 900 ? 92 : 240, pairs: W < 900 ? 2 : 3 })
             : null;
+        let santaScroll = 0, santaShift = 0;
         function santaBandY() {
             const hero = document.querySelector('.home-hero');
             if (!hero) return null;
@@ -389,6 +390,7 @@
             const y = santaBandY();
             /* The sky band has scrolled away: try again rather than fly behind solid content. */
             if (y == null) { later(santaFly, 8000); return; }
+            santaScroll = g.scrollY || 0;
             santa.start(g.NySleigh.route(W, y, W < 900), () => later(santaFly, 45000));
         }
         if (santa) later(santaFly, 3400);
@@ -569,7 +571,7 @@
                     }
                 }
 
-                /* A carousel hides part of its cards; their snow goes with them. */
+                /* A row that scrolls sideways hides part of its cards; their snow goes with them. */
                 pc.save();
                 if (s.clip) {
                     const cr = s.clip.getBoundingClientRect();
@@ -851,8 +853,17 @@
                 ctx.globalCompositeOperation = 'source-over';
             }
 
-            /* Santa flies last: his canvas sits behind the content anyway. */
-            if (santa) santa.update(dt);
+            /* Santa flies last: his canvas sits behind the content anyway. The sky stays in place
+               while the page scrolls, but he keeps to his band of it, so a page scrolled during
+               a pass takes him along instead of leaving him behind headings and poster titles. */
+            if (santa) {
+                const shift = santa.active ? santaScroll - scrollTop : 0;
+                if (shift !== santaShift) {
+                    santaEl.style.transform = shift ? 'translate3d(0,' + shift + 'px,0)' : '';
+                    santaShift = shift;
+                }
+                santa.update(dt);
+            }
         }
         let nextRocket = 0.6;
 

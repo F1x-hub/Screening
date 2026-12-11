@@ -91,6 +91,7 @@ class HomeRenderer {
      * @param {HTMLElement} [list]
      */
     renderHeroSkeleton(stage, list = null) {
+        this.setHeroVisible(stage, true);
         if (stage) {
             stage.setAttribute('aria-busy', 'true');
             stage.innerHTML = '<div class="featured-card featured-card--skeleton home-hero__card" aria-hidden="true"><div class="home-skeleton-block home-hero__skeleton"></div></div>';
@@ -100,6 +101,17 @@ class HomeRenderer {
                 '<li class="home-top__row" aria-hidden="true"><span class="home-top__item home-top__item--skeleton"><span class="home-skeleton-block home-top__thumb"></span><span class="home-top__text"><span class="home-skeleton-line"></span><span class="home-skeleton-line home-skeleton-line--short"></span></span></span></li>'
             )).join('');
         }
+    }
+
+    /**
+     * The hero's section (the stage and «Топ недели») is on the page only while it has
+     * films or their placeholders: a failed or empty load leaves no heading over nothing.
+     * @param {HTMLElement} stage
+     * @param {boolean} visible
+     */
+    setHeroVisible(stage, visible) {
+        const section = stage?.closest?.('.home-hero');
+        if (section && section.hidden === visible) section.hidden = !visible;
     }
 
     /**
@@ -126,13 +138,12 @@ class HomeRenderer {
             featuredContainer.removeAttribute('aria-busy');
         }
         if (elements.topList) elements.topList.innerHTML = '';
+        // Without films the hero would be an empty «Топ недели» heading.
+        this.setHeroVisible(featuredContainer, false);
+        // Every tab's panel says it: the user may be on any of them, or open one next.
         const grids = [elements.filmsGrid, elements.seriesGrid, elements.cartoonsGrid, elements.tvShowsGrid].filter(Boolean);
-        grids.forEach((grid, index) => {
+        grids.forEach(grid => {
             grid.removeAttribute('aria-busy');
-            if (index > 0) {
-                grid.innerHTML = '';
-                return;
-            }
             grid.innerHTML = `
                 <div class="home-section-message" role="alert">
                     <p>${this.escapeHtml(this.t('discovery_error', 'Не удалось загрузить подборки'))}</p>
@@ -157,13 +168,14 @@ class HomeRenderer {
         if (!stage) return false;
         stage.removeAttribute('aria-busy');
         const films = Array.isArray(items) ? items.slice(0, HOME_HERO_COUNT) : [];
+        this.setHeroVisible(stage, films.length > 0);
         if (films.length === 0) {
             stage.innerHTML = '';
             if (list) list.innerHTML = '';
             return true;
         }
 
-        const signatures = films.map(item => this.discoverySignature(item));
+        const signatures = films.map(item => this.heroSignature(item));
         const current = Array.from(stage.children).map(node => node.dataset?.discoverySignature || '');
         if (signatures.length === current.length && signatures.every((signature, index) => signature === current[index])) {
             this.showHero(stage, list, activeIndex);
@@ -220,8 +232,8 @@ class HomeRenderer {
     }
 
     /**
-     * «год · жанр»: Home's TMDB cards carry genre numbers, named here in Russian only,
-     * as Kinopoisk names them on every other card.
+     * «год · жанр»: Home's TMDB cards carry genre numbers, named here in the interface
+     * language (the Russian names are Kinopoisk's, as on every other card).
      * @param {Object} item
      * @returns {string[]}
      */
@@ -230,8 +242,8 @@ class HomeRenderer {
             return item.genres.map(genre => (typeof genre === 'string' ? genre : genre?.name || genre?.genre || '')).filter(Boolean);
         }
         const locale = (typeof window !== 'undefined' && window.i18n?.currentLocale) || 'ru';
-        if (locale !== 'ru' || typeof RecommendationService === 'undefined' || !RecommendationService.genreNames) return [];
-        return RecommendationService.genreNames(item?.genreIds || item?.genre_ids || []);
+        if (typeof RecommendationService === 'undefined' || !RecommendationService.genreNames) return [];
+        return RecommendationService.genreNames(item?.genreIds || item?.genre_ids || [], locale);
     }
 
     /**
@@ -360,7 +372,25 @@ class HomeRenderer {
      * @returns {string}
      */
     discoverySignature(item) {
+        return JSON.stringify(this.discoverySignatureParts(item));
+    }
+
+    /**
+     * A hero card also shows the frame and the description, which a card saved by an older
+     * version lacks: without them here it would keep a blurred poster after the refresh.
+     * @param {Object} item
+     * @returns {string}
+     */
+    heroSignature(item) {
         return JSON.stringify([
+            ...this.discoverySignatureParts(item),
+            typeof item?.backdrop === 'string' ? item.backdrop : '',
+            String(item?.description || '').trim().length
+        ]);
+    }
+
+    discoverySignatureParts(item) {
+        return [
             window.i18n?.currentLocale || '',
             item?.tmdbId || null,
             item?.kinopoiskId || item?.movieId || null,
@@ -370,7 +400,7 @@ class HomeRenderer {
             item?.mediaType || item?.type || '',
             item?.airingStatus || '',
             item?.seasonNumber || ''
-        ]);
+        ];
     }
 
     /** @returns {Map<string, HTMLElement>} This container's discovery cards by signature */
@@ -595,14 +625,21 @@ class HomeRenderer {
      * @param {Object} discoveryData
      * @param {Object} elements
      */
-    renderCategoryGrids(discoveryData = {}, elements = {}, onRetry = null) {
+    renderCategoryGrids(discoveryData = {}, elements = {}, onRetry = null, { only = null } = {}) {
         const { filmsGrid, seriesGrid, cartoonsGrid, tvShowsGrid } = elements;
         const options = { onRetry };
-
-        this.renderCategoryGrid(discoveryData.films, filmsGrid, options);
-        this.renderCategoryGrid(discoveryData.series, seriesGrid, options);
-        this.renderCategoryGrid(discoveryData.cartoons, cartoonsGrid, options);
-        this.renderCategoryGrid(discoveryData.anime || discoveryData.shows || [], tvShowsGrid, options);
+        // A section still loading keeps its placeholder; `only` draws just the named ones.
+        const pending = Array.isArray(discoveryData.pending) ? discoveryData.pending : [];
+        const sections = [
+            ['films', discoveryData.films, filmsGrid],
+            ['series', discoveryData.series, seriesGrid],
+            ['cartoons', discoveryData.cartoons, cartoonsGrid],
+            ['anime', discoveryData.anime || discoveryData.shows || [], tvShowsGrid]
+        ];
+        sections.forEach(([name, items, grid]) => {
+            if (pending.includes(name) || (Array.isArray(only) && !only.includes(name))) return;
+            this.renderCategoryGrid(items, grid, options);
+        });
     }
 
     renderSectionHeader({ icon, title, total, href, linkText }) {
@@ -869,7 +906,10 @@ class HomeRenderer {
     patchWatchArtwork(card, item) {
         const frame = card.querySelector('.mc-poster-container');
         if (!frame) return;
-        const backdrop = item?.backdropUrl || item?.movie?.backdropUrl || '';
+        // The card is about 330px wide: TMDB's w780 covers it at any pixel density, and the
+        // film page's w1280 or original copy is three to ten times the bytes.
+        const backdrop = String(item?.backdropUrl || item?.movie?.backdropUrl || '')
+            .replace(/(image\.tmdb\.org\/t\/p\/)(?:w1280|original)\//, '$1w780/');
         const poster = frame.querySelector('.mc-poster')?.getAttribute('src') || '';
         const url = backdrop || poster;
         // classList writes the attribute even when nothing changes; an unchanged card stays untouched.
@@ -956,12 +996,12 @@ class HomeRenderer {
     getStatsLineMarkup(stats) {
         const part = (label, value) => `<span class="home-stats-line__part">${this.escapeHtml(label)} <strong>${this.escapeHtml(value)}</strong></span>`;
         return `
-            <p class="home-stats-line" aria-label="${this.escapeHtml(this.t('dashboard.activity', 'Ваша активность'))}">
+            <div class="home-stats-line" role="group" aria-label="${this.escapeHtml(this.t('dashboard.activity', 'Ваша активность'))}">
                 ${part(this.t('dashboard.total_ratings', 'Оценок всего'), stats.totalRatings)}
                 ${part(this.t('dashboard.average_rating', 'Средний балл'), this.formatScore(stats.averageRating))}
                 ${part(this.t('dashboard.watching', 'В процессе'), stats.watchingCount)}
                 <a class="home-stats-line__link" href="../profile/profile.html">${this.escapeHtml(this.t('dashboard.profile', 'Профиль'))}${HOME_ARROW_ICON}</a>
-            </p>
+            </div>
         `;
     }
 
@@ -1035,8 +1075,7 @@ class HomeRenderer {
         container.innerHTML = this.getDashboardMarkup({
             totalRatings: pending,
             averageRating: pending,
-            watchingCount: pending,
-            watchlistCount: pending
+            watchingCount: pending
         });
         const list = container.querySelector('#home-community-grid');
         list.setAttribute('aria-busy', 'true');
@@ -1074,8 +1113,7 @@ class HomeRenderer {
         const stats = dashboardData.stats || {
             totalRatings: 0,
             averageRating: '—',
-            watchingCount: 0,
-            watchlistCount: 0
+            watchingCount: 0
         };
 
         const communityDocs = (dashboardData.communityTop || []).slice(0, HOME_COMMUNITY_SKELETON_COUNT);

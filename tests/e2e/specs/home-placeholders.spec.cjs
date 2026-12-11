@@ -54,12 +54,31 @@ test('placeholders hold the height of what replaces them', async ({ page, extens
             const posterPlaceholder = height(placeholder.querySelector('.home-skeleton-poster'));
             grid.replaceChildren(...kept);
             grid.removeAttribute('aria-busy');
-            return { dashboardPlaceholder, dashboard, cardPlaceholder, card, posterPlaceholder, poster };
+
+            // «Продолжить просмотр» is a row of wide frames, with its own placeholder.
+            const watching = renderer.createPersonalSection('watching');
+            grid.closest('section').after(watching.node);
+            renderer.renderGridSkeleton(watching.grid, 1);
+            const widePlaceholderCard = watching.grid.querySelector('.home-skeleton-card');
+            const widePlaceholder = height(widePlaceholderCard);
+            const wideFramePlaceholder = height(widePlaceholderCard.querySelector('.home-skeleton-poster'));
+            renderer.patchPersonalGrid([{ ...movies[0], watchProgress: { timestamp: 1200, duration: 6000 } }],
+                watching, { isWatching: true });
+            const wideCard = watching.grid.querySelector('.movie-card-component');
+            const wide = height(wideCard);
+            const wideFrame = height(wideCard.querySelector('.mc-poster-container'));
+            watching.node.remove();
+            return {
+                dashboardPlaceholder, dashboard, cardPlaceholder, card, posterPlaceholder, poster,
+                widePlaceholder, wide, wideFramePlaceholder, wideFrame
+            };
         }, picks);
         expectSameHeight(`dashboard at ${width}px`, heights.dashboardPlaceholder, heights.dashboard);
         expectSameHeight(`card at ${width}px`, heights.cardPlaceholder, heights.card);
         // Whole cards can agree at 100% by compensating for a poster of another
         // size, and part ways on a scaled display. Only the poster shows it here.
         expectSameHeight(`poster at ${width}px`, heights.posterPlaceholder, heights.poster);
+        expectSameHeight(`wide card at ${width}px`, heights.widePlaceholder, heights.wide);
+        expectSameHeight(`wide frame at ${width}px`, heights.wideFramePlaceholder, heights.wideFrame);
     }
 });

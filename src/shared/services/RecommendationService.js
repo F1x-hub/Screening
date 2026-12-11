@@ -27,13 +27,23 @@ const TMDB_GENRE_NAMES = Object.freeze({
     10762: 'детский', 10763: 'новости', 10764: 'реальное ТВ', 10765: 'фантастика', 10767: 'ток-шоу', 10768: 'военный'
 });
 
+// The same genres for the English interface, folded the same way (TV's double genres to one word).
+const TMDB_GENRE_NAMES_EN = Object.freeze({
+    28: 'Action', 12: 'Adventure', 16: 'Animation', 35: 'Comedy', 80: 'Crime', 99: 'Documentary',
+    18: 'Drama', 10751: 'Family', 14: 'Fantasy', 36: 'History', 27: 'Horror', 10402: 'Music', 9648: 'Mystery',
+    10749: 'Romance', 878: 'Sci-Fi', 53: 'Thriller', 10752: 'War', 37: 'Western', 10759: 'Action',
+    10762: 'Kids', 10763: 'News', 10764: 'Reality', 10765: 'Sci-Fi', 10767: 'Talk show', 10768: 'War'
+});
+
 class RecommendationService {
     /**
      * @param {Array<number|string>} genreIds TMDB genre IDs
+     * @param {string} [language] - 'en' for English names; anything else gives the Russian ones
      * @returns {string[]} their names, without the ones that have none
      */
-    static genreNames(genreIds) {
-        return [...new Set((Array.isArray(genreIds) ? genreIds : []).map(id => TMDB_GENRE_NAMES[id]).filter(Boolean))];
+    static genreNames(genreIds, language = 'ru') {
+        const names = String(language || '').toLowerCase().startsWith('en') ? TMDB_GENRE_NAMES_EN : TMDB_GENRE_NAMES;
+        return [...new Set((Array.isArray(genreIds) ? genreIds : []).map(id => names[id]).filter(Boolean))];
     }
 
     /**

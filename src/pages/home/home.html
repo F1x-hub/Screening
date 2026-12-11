@@ -54,7 +54,7 @@
                 <div class="home-top">
                     <div class="home-top__header">
                         <h2 id="home-top-title" class="home-top__title" data-i18n="home.hero.top_title">Топ недели</h2>
-                        <span class="home-top__note" data-i18n="home.hero.top_note">в мире, TMDB</span>
+                        <span class="home-top__note" data-i18n="home.hero.top_note">по просмотрам и трендам</span>
                     </div>
                     <ol class="home-top__list" id="home-top-list"></ol>
                 </div>
@@ -100,7 +100,7 @@
                         <button type="button" class="home-tab" role="tab" id="popular-tab-films" aria-controls="films-grid" aria-selected="true" data-popular-tab="films" data-i18n="home.sections.films">Фильмы</button>
                         <button type="button" class="home-tab" role="tab" id="popular-tab-series" aria-controls="series-grid" aria-selected="false" tabindex="-1" data-popular-tab="series" data-i18n="home.sections.series">Сериалы</button>
                         <button type="button" class="home-tab" role="tab" id="popular-tab-cartoons" aria-controls="cartoons-grid" aria-selected="false" tabindex="-1" data-popular-tab="cartoons" data-i18n="home.sections.cartoons">Мультфильмы</button>
-                        <button type="button" class="home-tab" role="tab" id="popular-tab-anime" aria-controls="tvShows-grid" aria-selected="false" tabindex="-1" data-popular-tab="anime"><span id="tvShows-title" data-i18n="home.sections.anime">Аниме</span></button>
+                        <button type="button" class="home-tab" role="tab" id="popular-tab-anime" aria-controls="tvShows-grid" aria-selected="false" tabindex="-1" data-popular-tab="anime" data-i18n="home.sections.anime">Аниме</button>
                     </div>
                     <a id="popular-see-all" href="../catalog/catalog.html?category=films" class="section-see-all">
                         <span id="popular-see-all-text" data-i18n="home.see_all.films">Все фильмы</span>
@@ -146,6 +146,8 @@
     <script defer src="../../shared/services/QuotaTrackerService.js"></script>
     <script defer src="../../shared/config/kinopoisk.config.js"></script>
     <script defer src="../../shared/utils/MediaClassifier.js"></script>
+    <script defer src="../../shared/utils/HomePopularityRanker.js"></script>
+    <script defer src="../../shared/services/HomeChartsService.js"></script>
     <script defer src="../../shared/services/TMDBService.js"></script>
     <script defer src="../../shared/services/BoxOfficeService.js"></script>
     <script defer src="../../shared/services/TmdbFallbackQueueService.js"></script>

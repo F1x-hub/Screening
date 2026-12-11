@@ -321,6 +321,11 @@ html.season-newyear .popup-logo-img {
     background-image: none;
 }
 
+/* Home's rows show posters without a frame, and the season adds none under them. */
+:root.season-newyear .home-row .movie-card-component.mc-variant-search {
+    background-color: transparent;
+}
+
 /*
  * Hoarfrost on the left and right edges of panels. frost.js finds the panels and
  * gives each its own patches (which, how many, how big, where) in these variables.
@@ -417,8 +422,12 @@ html.season-newyear .popup-logo-img {
 
 /* ---------- Home: room in the sky for Santa, then the sign ---------- */
 
+/*
+ * The hero is a solid card down to its last pixel, so this margin is the whole band:
+ * the sleigh needs about 98px of it, or the hero's edge cuts Santa off.
+ */
 .season-newyear .home-hero {
-    margin-bottom: 66px;
+    margin-bottom: 98px;
 }
 
 /* The sign and its strip swap places in this box, which eases between their heights. */
@@ -443,6 +452,15 @@ html.season-newyear .popup-logo-img {
     z-index: 2;
     margin: 0 0 56px;
     font-family: var(--font-family, Inter, sans-serif);
+}
+
+/*
+ * The wide sign has the tallest tree: its star rises 116px over the top edge, and the
+ * extra room keeps it off «Топ недели». It belongs to the sign, not to the hero, so
+ * the box that eases between the sign and its strip takes it along.
+ */
+.ny-marquee[data-layout="wide"] {
+    margin-top: 26px;
 }
 
 .ny-marquee__panel {
