@@ -1,9 +1,9 @@
 /**
  * Home: «Сейчас в кино», the weekend's top six from The Numbers (BoxOfficeService).
  *
- * It starts once the page is idle, so it never competes with the catalogue rows, and the
- * section stays hidden until a chart is there (it sits below Films, so nothing above Films
- * moves). A card opens the film page when TMDB knows the film, otherwise the «Прокат» page
+ * A list panel at the bottom of the page, beside «Выбор сообщества». It starts once the
+ * page is idle, so it never competes with the catalogue rows, and stays hidden until a chart
+ * is there. A row opens the film page when TMDB knows the film, otherwise the «Прокат» page
  * with that film marked.
  */
 (() => {
@@ -32,17 +32,18 @@
         return text('home.box_office_weekend', { date });
     }
 
-    function card(film, index, match) {
+    function row(film, index, match) {
         const title = i18n()?.currentLocale !== 'en' && match?.title ? match.title : film.title;
         const href = match ? BoxOfficeService.filmPageUrl(film, match) : BoxOfficeService.pageUrl('now', film.slug);
         const poster = match?.posterPath
-            ? `<img src="https://image.tmdb.org/t/p/w342${escapeHtml(match.posterPath)}" alt="" loading="lazy" decoding="async">`
-            : '';
-        return `<a class="box-office-card" role="listitem" href="${escapeHtml(href)}">
-            <span class="box-office-card__poster">${poster}<span class="box-office-card__rank${index < 3 ? ' box-office-card__rank--top' : ''}">${film.rank ?? index + 1}</span></span>
-            <span class="box-office-card__title" title="${escapeHtml(title)}">${escapeHtml(title)}</span>
-            <span class="box-office-card__gross">${escapeHtml(money(film.gross))} <span>${escapeHtml(text('home.box_office_gross'))}</span></span>
-        </a>`;
+            ? `<img class="home-list__thumb" src="https://image.tmdb.org/t/p/w92${escapeHtml(match.posterPath)}" alt="" loading="lazy" decoding="async">`
+            : '<span class="home-list__thumb"></span>';
+        return `<li><a class="home-list__item" href="${escapeHtml(href)}">
+            <span class="home-list__rank">${film.rank ?? index + 1}</span>
+            ${poster}
+            <span class="home-list__text"><span class="home-list__title" title="${escapeHtml(title)}">${escapeHtml(title)}</span></span>
+            <span class="home-list__value">${escapeHtml(money(film.gross))}</span>
+        </a></li>`;
     }
 
     async function start() {
@@ -65,8 +66,8 @@
         const matches = {};
         let frame = 0;
         const paint = () => {
-            grid.innerHTML = films.map((film, index) => card(film, index, matches[film.slug])).join('');
-            dateLabel.textContent = weekendDate(weekend.date);
+            grid.innerHTML = films.map((film, index) => row(film, index, matches[film.slug])).join('');
+            dateLabel.textContent = [text('home.box_office_region'), weekendDate(weekend.date)].filter(Boolean).join(' · ');
             section.hidden = false;
         };
         const schedule = () => {

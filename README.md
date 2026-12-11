@@ -64,7 +64,7 @@ lists, provider-aware playback, and Firebase synchronization in one interface.
   read use a tab capture, which needs Chrome's optional access to all sites.
 - Follow the box office on the **Прокат** page (a section of the top bar): the current US and
   Canada weekend chart, all-time worldwide and domestic records, genre shares and the top
-  films of each year, read from The Numbers and linked to the films' pages; Home shows the
+  films of each year, read from The Numbers and linked to the films' pages; Home lists the
   weekend's top six, and a film page shows the film's place in the chart or the records.
 - See on a world map where the films and series you rated come from («Страны» in the
   profile's «Статистика»), and open any country's films the way a genre opens them.
@@ -481,6 +481,20 @@ keeps npm-compatible three-component semver metadata.
 
 ### Features
 
+- Home has a new layout. The page starts with one film of the week's top: its backdrop,
+  ratings, a short overview, «Смотреть», «Буду смотреть» and «Подробнее». A «Топ недели» list
+  beside it switches between the top five and replaces the ten-poster slider.
+- «Продолжить просмотр» shows wide frames with the film's picture when the browser already has
+  it, and a progress bar where the length is known.
+- The four category rows are now one «Популярное» shelf with tabs. Rows scroll sideways
+  instead of wrapping into grids, with both Kinopoisk and IMDb ratings on the posters.
+  «Продолжить просмотр» and «Буду смотреть» show up to 14 films instead of 6.
+- «Сейчас в кино» and «Выбор сообщества» are compact lists side by side at the bottom. The
+  four statistic boxes became one line with a link to the profile.
+- A new user with no lists gets a short strip about what Home becomes, with a link to the
+  catalogue.
+- «Буду смотреть» on the Home hero moves an existing bookmark into the list without touching
+  its notes or heart, and a second press gives it back its old status.
 - Every scroll container on every extension page (poster rows, lists, modal bodies, tab
   strips) can be dragged with the mouse, sideways or up and down. A throw carries on in one
   smooth native scroll, a hand that rested before letting go stops where it is, and a row

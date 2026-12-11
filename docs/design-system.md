@@ -200,7 +200,7 @@ cinema under the snow at night, and it belongs to this season alone:
   the navigation and in place of the big app icon on Random (`data-seasonal-logo`);
 - behind the content, on `z-index: -1`: stars, a northern-lights canvas and, on
   Home only, Santa's sleigh and six reindeer crossing the free band of sky between
-  the slider and the sign, passing behind posters and the tree's star. A pass waits
+  the hero and the sign, passing behind posters and the tree's star. A pass waits
   while that band has scrolled away, and the next one comes 45 seconds after the last;
 - a snowy forest in the page margins at 1640px and wider, with pointer parallax;
 - in `#seasonalDecor`: falling snow in three depths that the cursor pushes aside;
@@ -588,7 +588,7 @@ opacity/translate in 180ms, exit in 120ms, with display dwell independent of mot
 Timers own a concrete node, so replacing a toast cannot remove its successor.
 Notifications expose status/alert semantics and polite/assertive live regions.
 
-`Utils.bindImageReveal` reveals MovieCard posters/avatars, Home featured posters
+`Utils.bindImageReveal` reveals MovieCard posters/avatars, Home hero pictures
 and PersonDetails portraits after load/decode without changing their reserved
 geometry. Cached images, decode rejection and errors reach a visible terminal
 state; source generations prevent old decode work from revealing reused images.

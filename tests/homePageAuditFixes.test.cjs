@@ -115,7 +115,7 @@ async function run() {
 
     const fresh = await legacy.refreshPromise;
     assert.equal(chrome.storage.local.store.home_discovery_cache_v12, undefined, 'legacy cache is removed');
-    assert.ok(chrome.storage.local.store.home_discovery_cache_v14);
+    assert.ok(chrome.storage.local.store.home_discovery_cache_v15);
 
     const filmIds = fresh.films.map(card => card.tmdbId);
     assert.ok(!filmIds.includes(200), 'low-vote films are rejected');
@@ -175,13 +175,13 @@ async function run() {
     ]);
     assert.deepEqual([...calls.favorites].sort(), ['plan_to_watch', 'watching'], 'each bookmark list is read once');
     assert.equal(calls.counts, 0, 'dashboard counts come from the shared lists');
-    assert.equal(personal.watching.length, 6);
+    assert.equal(personal.watching.length, 8, 'eight bookmarks fit in the fourteen-card preview');
     assert.equal(personal.watchingTotal, 8);
     assert.equal(dashboard.stats.watchingCount, 8);
     assert.equal(dashboard.stats.watchlistCount, 3);
     assert.equal(dashboard.stats.totalRatings, 12);
     assert.equal(calls.community.limit, 24);
-    assert.deepEqual(Array.from(dashboard.communityTop, movie => movie.id), ['popular', 'good', 'single', 'mid']);
+    assert.deepEqual(Array.from(dashboard.communityTop, movie => movie.id), ['popular', 'good', 'single', 'mid', 'low']);
 
     await controller.fetchDashboardData('user-1');
     assert.equal(calls.ratingStats, 1, 'rating statistics are cached between loads');
@@ -200,36 +200,31 @@ async function run() {
     rendererSandbox.window = rendererSandbox;
     const HomeRenderer = loadClassicScript('src/pages/home/HomeRenderer.js', 'HomeRenderer', rendererSandbox);
     const renderer = new HomeRenderer();
-    const slide = renderer.renderFeaturedSlide({
+    const slide = renderer.renderHeroCard({
         tmdbId: 7,
         name: '<b>x</b>',
         year: '2026"><img>',
         mediaType: 'movie" onclick="x',
-        posterUrl: 'https://image.tmdb.org/t/p/w342/a.jpg"x'
-    }, 6, 10);
+        posterUrl: 'https://image.tmdb.org/t/p/w342/a.jpg"x',
+        description: '<script>x</script>'
+    }, 4, 5);
     assert.ok(!slide.includes('<b>x</b>'));
     assert.ok(!slide.includes('2026"><img>'));
     assert.ok(!slide.includes('movie" onclick'));
     assert.ok(slide.includes('/t/p/w500/a.jpg&quot;x'));
+    assert.ok(!slide.includes('<script>x</script>'), 'the overview is escaped');
+    assert.match(slide, /home-hero__media--poster/, 'without a backdrop the poster fills the frame');
     assert.match(slide, /loading="lazy"/);
-    assert.match(renderer.renderFeaturedSlide({ tmdbId: 8, name: 'n' }, 0, 10), /fetchpriority="high"/);
+    const firstHero = renderer.renderHeroCard({ tmdbId: 8, name: 'n', backdrop: 'https://image.tmdb.org/t/p/w780/b.jpg' }, 0, 5);
+    assert.match(firstHero, /fetchpriority="high"/);
+    assert.match(firstHero, /src="https:\/\/image\.tmdb\.org\/t\/p\/w1280\/b\.jpg"/, 'the backdrop is the hero picture, at the hero\'s size');
+    assert.match(firstHero, /data-hero-action="watch"/);
+    assert.match(firstHero, /data-hero-action="watchlist" aria-pressed="false"/);
+    assert.match(renderer.renderTopItem({ name: '<i>t</i>', posterUrl: 'https://image.tmdb.org/t/p/w342/p.jpg' }, 2),
+        /data-hero-select="2"[\s\S]*\/t\/p\/w92\/p\.jpg[\s\S]*&lt;i&gt;t&lt;\/i&gt;/, 'top rows are buttons with small, escaped posters');
     renderer.createMovieCard({ name: 'n' });
     assert.equal(lastCardOptions.lazyPoster, true, 'grid posters load lazily');
     assert.equal(renderer.escapeHtml(0), '0', 'zero statistics stay visible');
-
-    // Slider pages are buttons and focus follows the end-aligned last page.
-    const sliderSource = read('src/pages/home/FeaturedSliderController.js');
-    assert.match(sliderSource, /document\.createElement\('button'\)/);
-    assert.match(sliderSource, /addEventListener\('focusin', this\.onFocusIn\)/);
-    const FeaturedSliderController = loadClassicScript('src/pages/home/FeaturedSliderController.js', 'FeaturedSliderController', { console, window: {} });
-    const slider = new FeaturedSliderController({});
-    slider.items = new Array(10).fill({});
-    slider.itemsPerPage = 4;
-    slider.totalPages = 3;
-    assert.equal(slider.getPageForIndex(0), 0);
-    assert.equal(slider.getPageForIndex(4), 1);
-    assert.equal(slider.getPageForIndex(6), 2);
-    assert.equal(slider.getPageForIndex(9), 2);
 
     // Static page: connection hints target hosts Home uses; text is localized.
     const html = read('src/pages/home/home.html');

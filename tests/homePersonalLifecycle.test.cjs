@@ -100,8 +100,7 @@ function harness() {
             createPageStateManager: () => ({ showContent() {}, showError() {} }),
             bindMovieCardNavigation() {},
             extractKinopoiskId: item => Number(item?.kinopoiskId || item?.movieId) || null
-        },
-        FeaturedSliderController: class { init() {} }
+        }
     });
     for (const [file, name] of [
         ['src/shared/components/MovieCard.js', 'MovieCard'],
@@ -162,21 +161,21 @@ async function run() {
         h.dispose();
     }
 
-    // The dashboard placeholder is the real frame: same stat boxes, one slot per community pick, no invented totals.
+    // The dashboard placeholder is the real frame: the stats line, one row per community pick, no invented totals.
     {
         const h = harness();
         const section = h.element('dashboard-section');
         h.page.renderer.renderDashboardSkeleton(section);
         assert.equal(section.style.display, 'block', 'The placeholder takes its space');
         assert.equal(section.getAttribute('aria-busy'), 'true');
-        assert.equal(section.querySelectorAll('.home-stat-box').length, 4);
-        assert.equal(section.querySelectorAll('#home-community-grid .home-skeleton-card').length, 4);
-        for (const value of section.querySelectorAll('.home-stat-value')) {
+        assert.equal(section.querySelectorAll('.home-stats-line__part').length, 3);
+        assert.equal(section.querySelectorAll('#home-community-grid .home-list__skeleton').length, 5);
+        for (const value of section.querySelectorAll('.home-stats-line strong')) {
             assert.notEqual(value.textContent.trim(), '0', 'Loading must not claim a zero total');
         }
         h.page.renderer.renderDashboard({ isAuthenticated: true, communityTop: [movie(9)] }, section);
         assert.equal(section.hasAttribute('aria-busy'), false);
-        assert.equal(section.querySelector('.home-skeleton-card'), null);
+        assert.equal(section.querySelector('.home-list__skeleton'), null);
         h.page.renderer.renderDashboardSkeleton(section);
         h.page.renderer.renderDashboard({ isAuthenticated: false }, section);
         assert.equal(section.hasAttribute('aria-busy'), false);
@@ -200,7 +199,7 @@ async function run() {
         reply.resolve({ isAuthenticated: true, userId: 'a', stats: null, communityTop: [] });
         await dashboard;
         assert.equal(section.hasAttribute('aria-busy'), false);
-        assert.equal(section.querySelector('.home-skeleton-card'), null);
+        assert.equal(section.querySelector('.home-list__skeleton'), null);
         h.dispose();
     }
 
@@ -221,7 +220,7 @@ async function run() {
         auth.resolve(null);
         await init;
         assert.equal(section.style.display, 'none');
-        assert.equal(section.querySelector('.home-skeleton-card'), null);
+        assert.equal(section.querySelector('.home-list__skeleton'), null);
         h.dispose();
     }
 
@@ -267,27 +266,27 @@ async function run() {
         h.page.dataController.fetchDashboardData = async () => { throw new Error('down'); };
         await h.page.updateDashboard('a');
         assert.equal(section.style.display, 'block', 'A failed refresh keeps the loaded dashboard');
-        assert.ok(section.querySelector('.home-stats-grid'));
+        assert.ok(section.querySelector('.home-stats-line'));
         h.dispose();
     }
 
-    // Preview persistence projects at most six cards per list and excludes private bookmark notes.
+    // Preview persistence projects at most fourteen cards per list and excludes private bookmark notes.
     {
         const h = harness();
-        const watching = Array.from({ length: 9 }, (_, index) => ({ ...movie(index + 100), notes: 'PRIVATE_NOTES', token: 'AUTH_DATA' }));
-        const watchlist = Array.from({ length: 8 }, (_, index) => movie(index + 200));
+        const watching = Array.from({ length: 17 }, (_, index) => ({ ...movie(index + 100), notes: 'PRIVATE_NOTES', token: 'AUTH_DATA' }));
+        const watchlist = Array.from({ length: 16 }, (_, index) => movie(index + 200));
         const data = personal('a', watching, watchlist);
         await h.page.dataController.savePersonalPreview('a', data);
         const cached = h.store.home_personal_preview_v2_a.data;
-        assert.equal(cached.watching.length, 6);
-        assert.equal(cached.watchlist.length, 6);
-        assert.equal(cached.watchingTotal, 9);
-        assert.equal(cached.watchlistTotal, 8);
+        assert.equal(cached.watching.length, 14);
+        assert.equal(cached.watchlist.length, 14);
+        assert.equal(cached.watchingTotal, 17);
+        assert.equal(cached.watchlistTotal, 16);
         assert.ok(!JSON.stringify(cached).includes('PRIVATE_NOTES'));
         assert.ok(!JSON.stringify(cached).includes('AUTH_DATA'));
         await h.page.dataController.savePersonalPreview('a', { ...data, watchingTotal: Infinity, watchlistTotal: 'bad' });
-        assert.equal(h.store.home_personal_preview_v2_a.data.watchingTotal, 6);
-        assert.equal(h.store.home_personal_preview_v2_a.data.watchlistTotal, 6);
+        assert.equal(h.store.home_personal_preview_v2_a.data.watchingTotal, 14);
+        assert.equal(h.store.home_personal_preview_v2_a.data.watchlistTotal, 14);
         h.dispose();
     }
 
@@ -403,7 +402,7 @@ async function run() {
         h.dispose();
     }
 
-    // The real observer sees both lists after all sections are attached, and Community too.
+    // The real observer sees both lists after all sections are attached; Community rows open the film.
     {
         const h = harness();
         h.page.renderer.renderPersonalTier(personal('a'), h.element('personal-tier'));
@@ -414,14 +413,10 @@ async function run() {
             assert.equal(h.observers.some(observer => observer.targets.has(card)), true);
         }
         h.page.renderer.renderDashboard({ isAuthenticated: true, communityTop: [movie(9)] }, h.element('dashboard-section'));
-        const community = h.cards('dashboard-section');
-        assert.equal(community.length, 1);
-        for (const card of community) {
-            assert.equal(h.page.ratingEnricher.trackedCards.has(card), true, 'Community cards need progressive provider enrichment');
-            assert.equal(h.observers.some(observer => observer.targets.has(card)), true);
-            h.observers.find(observer => observer.targets.has(card)).emit(card, true);
-            assert.equal(h.page.ratingEnricher.pendingCards.has(card), true);
-        }
+        const rows = h.element('dashboard-section').querySelectorAll('#home-community-grid .home-list__item');
+        assert.equal(rows.length, 1);
+        assert.equal(rows[0].dataset.action, 'view-details');
+        assert.equal(rows[0].dataset.movieId, '9', 'a community row carries the Kinopoisk ID it opens');
         h.dispose();
     }
 
@@ -429,6 +424,7 @@ async function run() {
     for (const { data, selector, key } of [
         { data: { isAuthenticated: false }, selector: '.home-cta-text h2', key: 'home.cta.title' },
         { data: personal('a', [], []), selector: '.home-empty-personal p', key: 'home.empty_personal' },
+        { data: personal('a', [], []), selector: '.home-empty-personal h2', key: 'home.empty_personal_title' },
         { data: { isAuthenticated: true, userId: 'a', loadFailed: true }, selector: '.home-section-message p', key: 'home.personal_error' }
     ]) {
         const h = harness();
@@ -883,19 +879,25 @@ async function run() {
         assert.notEqual(cardsOf(grid)[2], first, 'another language draws the cards again');
         h.locale('ru');
 
-        const slider = h.element('featured-slider');
-        const hero = [item(21), item(22), item(23)];
-        assert.equal(renderer.renderFeaturedSlider(hero, slider), true);
-        const [heroFirst, heroSecond, heroThird] = cardsOf(slider);
-        assert.equal(renderer.renderFeaturedSlider([item(21), item(22), item(23)], slider), false, 'an unchanged hero is not touched');
-        assert.deepEqual(cardsOf(slider), [heroFirst, heroSecond, heroThird]);
+        const stage = h.element('home-hero-stage');
+        const topList = h.element('home-top-list');
+        const heroCards = () => Array.from(stage.querySelectorAll(':scope > .featured-card'));
+        const hero = [item(21), item(22), item(23), item(24), item(25), item(26)];
+        assert.equal(renderer.renderHero(hero, stage, topList, 0), true);
+        assert.equal(heroCards().length, 5, 'the hero offers the top five');
+        assert.equal(topList.querySelectorAll('[data-hero-select]').length, 5);
+        assert.deepEqual(heroCards().map(node => node.hidden), [false, true, true, true, true], 'one film at a time');
+        const [heroFirst, , heroThird] = heroCards();
+        assert.equal(renderer.renderHero(hero, stage, topList, 2), false, 'an unchanged hero is not touched');
+        assert.deepEqual(heroCards().map(node => node.hidden), [true, true, false, true, true]);
+        assert.equal(topList.querySelector('[data-hero-select="2"]').getAttribute('aria-pressed'), 'true');
 
-        assert.equal(renderer.renderFeaturedSlider([item(23), item(21), item(30)], slider), true);
-        assert.equal(cardsOf(slider)[0], heroThird);
-        assert.equal(cardsOf(slider)[1], heroFirst);
-        assert.equal(heroThird.dataset.slideIndex, '0', 'a moved slide knows its new place');
-        assert.equal(heroThird.classList.contains('home-hero-animate'), false, 'and does not play its entrance again');
-        assert.equal(cardsOf(slider)[2].dataset.tmdbId, '30');
+        assert.equal(renderer.renderHero([item(23), item(21), item(30)], stage, topList, 0), true);
+        assert.equal(heroCards()[0], heroThird);
+        assert.equal(heroCards()[1], heroFirst);
+        assert.equal(heroThird.dataset.heroIndex, '0', 'a moved card knows its new place');
+        assert.equal(heroThird.querySelector('.home-hero__eyebrow').textContent, renderer.heroEyebrow(0, 3));
+        assert.equal(heroCards()[2].dataset.tmdbId, '30');
         h.dispose();
     }
 

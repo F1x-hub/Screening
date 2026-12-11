@@ -3,8 +3,9 @@
  * Handles all service requests, API fetching, and data preparation without any DOM manipulation.
  */
 
-const HOME_PERSONAL_PREVIEW_LIMIT = 6;
-const HOME_COMMUNITY_TOP_LIMIT = 4;
+// Two screens of a seven-poster row; the rest is behind «Все закладки».
+const HOME_PERSONAL_PREVIEW_LIMIT = 14;
+const HOME_COMMUNITY_TOP_LIMIT = 5;
 // Candidate pool for the weighted community ranking; a plain avgRating sort
 // lets a single 10/10 vote outrank widely rated films.
 const HOME_COMMUNITY_POOL_SIZE = 24;
@@ -22,7 +23,9 @@ const HOME_RATING_STATS_CACHE_PREFIX = 'home_rating_stats_v1_';
 const HOME_PROGRESS_STORAGE_PREFIX = 'watching_progress_';
 // Community picks are the same for every user; reading both candidate pools
 // (~49 documents) on every visit cost ten times the original 5 reads.
-const HOME_COMMUNITY_CACHE_KEY = 'home_community_top_v1';
+const HOME_COMMUNITY_CACHE_KEY = 'home_community_top_v2';
+// v1 held four picks; it goes once v2 is written.
+const HOME_COMMUNITY_LEGACY_KEYS = Object.freeze(['home_community_top_v1']);
 const HOME_COMMUNITY_TTL_MS = 30 * 60 * 1000;
 // "Because you rated": newest ratings scanned for a seed, and seeds tried in turn.
 const HOME_BECAUSE_RATINGS_WINDOW = 20;
@@ -164,7 +167,7 @@ class HomeDataController {
             'englishName', 'searchTitle', 'posterUrl', 'posterPath', 'poster', 'year',
             'releaseYear', 'releaseDate', 'release_date', 'mediaType', 'type', 'kpRating',
             'ratingKp', 'imdbRating', 'ratingImdb', 'rating', 'avgRating', 'averageRating',
-            'ratingsCount', 'ratingId'];
+            'ratingsCount', 'ratingId', 'backdropUrl', 'movieLength'];
         const project = item => {
             if (!item || typeof item !== 'object') return null;
             const result = {};
@@ -180,7 +183,7 @@ class HomeDataController {
             if (item.movie) result.movie = project(item.movie);
             if (item.watchProgress) {
                 result.watchProgress = {};
-                for (const field of ['season', 'episode', 'timestamp', 'updatedAt']) {
+                for (const field of ['season', 'episode', 'timestamp', 'duration', 'updatedAt']) {
                     const value = Number(item.watchProgress[field]);
                     if (Number.isFinite(value)) result.watchProgress[field] = value;
                 }
@@ -370,6 +373,7 @@ class HomeDataController {
                 const record = progress[String(item?.movieId || item?.kinopoiskId || '')];
                 return record ? { ...item, watchProgress: record } : item;
             });
+        await this.addWatchingArtwork(watching);
         const watchingAll = lists.watching;
         const watchlistAll = lists.watchlist;
         const watchlist = watchlistAll.slice(0, HOME_PERSONAL_PREVIEW_LIMIT);
@@ -383,6 +387,31 @@ class HomeDataController {
             watchlistFailed: lists.watchlistFailed,
             partialFailure: lists.watchingFailed || lists.watchlistFailed
         };
+    }
+
+    /**
+     * «Продолжить просмотр» shows a wide frame and, for films, how much is left. Both come
+     * from the film's copy in this browser's movie cache (the film page saved it), so this
+     * costs no request; a film without a copy keeps its poster.
+     * @param {Object[]} items - watching bookmarks, changed in place
+     */
+    async addWatchingArtwork(items = []) {
+        const movieCache = this.firebaseManager?.getMovieCacheService?.();
+        if (!items.length || typeof movieCache?.getLocalCachedMovies !== 'function') return;
+        try {
+            const ids = items.map(item => item?.movieId || item?.kinopoiskId).filter(Boolean).map(String);
+            const cached = await movieCache.getLocalCachedMovies(ids);
+            items.forEach(item => {
+                const movie = cached?.[String(item?.movieId || item?.kinopoiskId || '')];
+                if (!movie) return;
+                const backdrop = movie.backdropUrl || movie.backdrop?.url || movie.backdrop;
+                if (typeof backdrop === 'string' && /^https:\/\//.test(backdrop)) item.backdropUrl = backdrop;
+                const minutes = Number(movie.movieLength || movie.duration);
+                if (Number.isFinite(minutes) && minutes > 0) item.movieLength = minutes;
+            });
+        } catch {
+            // Artwork is decoration: the poster stays.
+        }
     }
 
     async readStorage(key) {
@@ -499,6 +528,7 @@ class HomeDataController {
         // Firestore Timestamps and other class instances become plain data.
         const storable = JSON.parse(JSON.stringify(top));
         await this.writeStorage(HOME_COMMUNITY_CACHE_KEY, { timestamp: Date.now(), movies: storable });
+        try { await chrome.storage.local.remove([...HOME_COMMUNITY_LEGACY_KEYS]); } catch { /* an optimization only */ }
         return top;
     }
 

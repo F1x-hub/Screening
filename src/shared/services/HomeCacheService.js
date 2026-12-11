@@ -42,8 +42,11 @@ const SECTION_MIN_VOTES = Object.freeze({
 // Titles must contain Latin or Cyrillic letters. TMDB returns the original
 // CJK title when no Russian translation exists, which users cannot read.
 const READABLE_TITLE_PATTERN = /[A-Za-z\u0400-\u04FF]/;
-// Older payloads, newest first. v13 lacks the currently-airing Anime pool.
+// Older payloads, newest first. v14 lacks the hero's backdrop and overview (the hero shows
+// the poster until the refresh); v13 also lacks the currently-airing Anime pool.
 const LEGACY_TMDB_ONLY_CACHE_KEYS = Object.freeze([
+    'home_discovery_cache_v14',
+    'home_discovery_cache_v14_en-US',
     'home_discovery_cache_v13',
     'home_discovery_cache_v13_en-US',
     'home_discovery_cache_v12'
@@ -63,8 +66,8 @@ class HomeCacheService {
         this.tmdbService = tmdbService || (firebaseManager?.getTMDBService?.()) || (typeof TMDBService !== 'undefined' ? new TMDBService() : null);
         
         this.CACHE_KEY = 'home_discovery_cache_v10';
-        // v14: Anime shows series airing now (new series and new seasons).
-        this.TMDB_ONLY_CACHE_KEY = 'home_discovery_cache_v14';
+        // v15: featured cards keep the backdrop and overview the Home hero shows.
+        this.TMDB_ONLY_CACHE_KEY = 'home_discovery_cache_v15';
         this.CACHE_DURATION = 4 * 60 * 60 * 1000; // 4 hours Content Cache TTL
         this.isRefreshing = false;
         this.tmdbOnlyRefreshPromises = new Map();
@@ -534,6 +537,11 @@ class HomeCacheService {
                     section,
                     ...(item.airingStatus ? { airingStatus: item.airingStatus } : {}),
                     ...(item.seasonNumber ? { seasonNumber: item.seasonNumber } : {}),
+                    // Only the hero shows these, so only its cards carry them.
+                    ...(section === 'featured' ? {
+                        backdrop: item.backdrop || item.backdropUrl || '',
+                        description: String(item.description || item.overview || '').slice(0, 600)
+                    } : {}),
                     isTmdbOnly: true,
                     source: 'tmdb-only'
                 };

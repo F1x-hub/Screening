@@ -409,7 +409,6 @@ const cursorSources = [...cssFilesInSource, ...fs.readdirSync('src', { recursive
 const BARE_GRAB_PENDING = new Set([
     'src/pages/battleship/battleship.css',
     'src/pages/chess/chess.css',
-    'src/pages/home/home.css',
     'src/pages/random/random.css',
     'src/pages/zalp/zalp.css',
     'src/pages/zalp/zalp.js',

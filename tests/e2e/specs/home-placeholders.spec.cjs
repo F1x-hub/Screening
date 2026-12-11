@@ -11,7 +11,7 @@ const { test, expect, waitForStillness } = require('../lib/fixtures.cjs');
 
 const WIDTHS = [1440, 1100, 800, 500];
 const MAX_GAP_PX = 0.1;
-const picks = [1, 2, 3, 4].map(index => ({
+const picks = [1, 2, 3, 4, 5].map(index => ({
     id: `community-${index}`,
     movieId: 6000 + index,
     kinopoiskId: 6000 + index,

@@ -444,8 +444,8 @@ checklist; `npm run test:visual-design` enforces much of it.
   result with the same id. Cached in `box_office_tmdb_matches_v3` (misses kept 3 days; bump the
   key when the rules change). No match means no poster and no link, never a guess. A match opens the film page by
   `resolveTmdbId`, like Home's TMDB-only cards (`BoxOfficeService.filmPageUrl`).
-  Home's «Сейчас в кино» (`HomeBoxOffice.js`) starts when the page is idle and sits below Films,
-  hidden until a chart is there, because nothing above Films may move. The film page asks
+  Home's «Сейчас в кино» (`HomeBoxOffice.js`) is a list panel at the bottom of the page, beside
+  «Выбор сообщества»; it starts when the page is idle and stays hidden until a chart is there. The film page asks
   `findChartPlace(sourceUrl, { year, titles })` once The Numbers lookup ends, found or not: the
   weekend chart only for this or last year's films, then the worldwide records, matched by The
   Numbers slug, or without one by the same normalized title within a year (The Numbers' own
@@ -1222,7 +1222,8 @@ checklist; `npm run test:visual-design` enforces much of it.
 ### Home and Catalogue
 
 - Home runs the TMDB-only path (`HomeDataController` passes `tmdbOnly: true`; the cache is
-  `home_discovery_cache_v14`, per language): no Kinopoisk API mapping during load. A card click
+  `home_discovery_cache_v15`, per language; bump it when a card's stored fields change): no
+  Kinopoisk API mapping during load. A card click
   opens the internal `resolveTmdbId` route, which finds the KP ID through the browser-context HTML
   search (`HomeMovieNavigationService`) and replaces itself with the canonical route. The older
   KP-mapped path (`CACHE_KEY`, v10) is still in `HomeCacheService`, but Home does not use it.
@@ -1241,6 +1242,26 @@ checklist; `npm run test:visual-design` enforces much of it.
 - Non-Russian payloads carry the Russian `searchTitle` for Kinopoisk searches and never wait for
   Russian data. The personal tier waits for auth and never shows the guest CTA while a session is
   being restored.
+- Layout, top to bottom: the hero (`renderHero`: the first five `featured` films, one shown at a
+  time, picked in «Топ недели»; only `featured` cards carry `backdrop` and `description`), the
+  personal tier, «Потому что вы оценили», «Популярное» (the four discovery grids are tab panels;
+  hidden ones keep their cards), then the box office and community list panels. Rows are
+  `.home-row`: one line that scrolls sideways, never trimmed to full rows. Posters keep both
+  KP and IMDb badges (the owner wants both); the personal rows show up to
+  `HOME_PERSONAL_PREVIEW_LIMIT` (14) films, more than one screen of seven.
+- Hero cards stay `.featured-card`, so `MovieRatingsEnrichmentService.updateFeaturedRatings` fills
+  them; card navigation treats a click anywhere inside one as «open», so «Смотреть» and «Буду
+  смотреть» are handled in a capture listener on the stage that stops the event. Both resolve the
+  KP ID on demand (`resolveHomeMovie`): «Смотреть» opens `movieId=…&autoplay=true` (the
+  `resolveTmdbId` route drops `autoplay`), «Буду смотреть» writes through `FavoriteService`.
+  It reads the bookmark first: an existing one only changes status (`updateStatus`, which keeps
+  notes and the heart) and a second press restores that status; `addToFavorites` is only for a
+  film with no bookmark, because its merge write blanks notes and seasons.
+- The New Year sky (`seasonal/newyear/fx.js`) flies Santa under `.home-hero`; renaming the hero
+  section breaks that silently.
+- «Продолжить просмотр» cards are wide: `backdropUrl` and `movieLength` come from the film's copy in
+  the local movie cache (`addWatchingArtwork`, no request), and the progress bar shows only when a
+  length is known (`watchProgress.duration`, or a film's runtime).
 - The catalogue (`src/pages/catalog/`) is TMDB-only until a click and never resolves KP IDs for a
   whole page; old `search.html?type=...` links redirect to `catalog.html?category=...`.
 

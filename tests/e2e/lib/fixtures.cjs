@@ -40,7 +40,7 @@ async function signIn(page, extensionId, user) {
     // Every journey then starts the way a returning user's does: from the Home
     // cache, with the personal preview and the name already known. The last two
     // come from Firestore, about 400 ms after the sign-in itself.
-    const returningUserKeys = ['authToken', 'home_discovery_cache_v14', `home_personal_preview_v2_${user.uid}`, 'userDisplayCache'];
+    const returningUserKeys = ['authToken', 'home_discovery_cache_v15', `home_personal_preview_v2_${user.uid}`, 'userDisplayCache'];
     for (const key of returningUserKeys) {
         await expect.poll(() => stored(page, key), `${key} is saved`).toBeTruthy();
     }

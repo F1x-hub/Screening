@@ -107,7 +107,7 @@ async function run() {
     assert.ok(ru.data.series.some(card => card.tmdbId === 1), 'live-action trending series stay in Series');
     assert.ok(!ru.data.series.some(card => card.tmdbId === 2 || card.tmdbId === 3), 'animated series stay out of Series');
     assert.ok(ru.data.cartoons.every(card => card.type === 'cartoon'));
-    assert.ok(chrome.storage.local.store.home_discovery_cache_v14, 'Russian keeps the base cache key');
+    assert.ok(chrome.storage.local.store.home_discovery_cache_v15, 'Russian keeps the base cache key');
     assert.deepEqual(languagesSeen, ['ru-RU']);
 
     // English interface requests English TMDB titles into its own cache and
@@ -115,7 +115,7 @@ async function run() {
     await home.getDiscoveryData(null, { tmdbOnly: true, locale: 'en' });
     assert.deepEqual(languagesSeen, ['ru-RU', 'en-US']);
     assert.equal(fakeTmdb.defaultLanguage, 'ru-RU');
-    assert.ok(chrome.storage.local.store['home_discovery_cache_v14_en-US']);
+    assert.ok(chrome.storage.local.store['home_discovery_cache_v15_en-US']);
 
     // Community picks are cached for every user of the browser.
     let poolReads = 0;
@@ -140,7 +140,7 @@ async function run() {
     assert.equal(poolReads, 2, 'both pools are read once, then served from cache');
     assert.deepEqual(Array.from(first, movie => movie.id), ['a', 'b']);
     assert.deepEqual(Array.from(second, movie => movie.id), ['a', 'b']);
-    sandbox.chrome.storage.local.store.home_community_top_v1.timestamp = 0;
+    sandbox.chrome.storage.local.store.home_community_top_v2.timestamp = 0;
     await controller.getCommunityTop();
     assert.equal(poolReads, 4, 'expired community cache is refreshed');
 
@@ -160,7 +160,7 @@ async function run() {
         getKinopoiskService: () => ({})
     });
     assert.deepEqual(Array.from(await failing.getCommunityTop()), []);
-    assert.equal(failSandbox.chrome.storage.local.store.home_community_top_v1, undefined, 'a failed pool read is not cached');
+    assert.equal(failSandbox.chrome.storage.local.store.home_community_top_v2, undefined, 'a failed pool read is not cached');
     poolsFail = false;
     assert.deepEqual(Array.from(await failing.getCommunityTop(), movie => movie.id), ['a'], 'the next visit reads again');
     failing.profileService = {
@@ -180,17 +180,6 @@ async function run() {
     const movieCard = read('src/shared/components/MovieCard.js');
     assert.match(movieCard, /const englishTitle = isEnglish && !movie\.isTmdbOnly/);
     assert.match(movieCard, /\\u3040-\\u30ff\\u3400-\\u9fff\\uac00-\\ud7af/);
-
-    // Slider undoes the native scroll that follows focus.
-    const FeaturedSliderController = loadClassicScript('src/pages/home/FeaturedSliderController.js', 'FeaturedSliderController', { console, window: {} });
-    const listeners = {};
-    const section = { scrollLeft: 0, addEventListener: (type, handler) => { listeners[type] = handler; }, removeEventListener() {} };
-    const sliderElement = { parentElement: section, addEventListener() {}, removeEventListener() {} };
-    const slider = new FeaturedSliderController({ sliderElement });
-    slider.bindDragEvents();
-    section.scrollLeft = 1523;
-    listeners.scroll();
-    assert.equal(section.scrollLeft, 0, 'native section scroll is reset');
 
     // Report widget is a slim handle; Home no longer adds an empty band.
     const widgetCss = read('src/shared/styles/report-widget.css');

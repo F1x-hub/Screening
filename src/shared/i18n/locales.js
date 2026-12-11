@@ -3003,7 +3003,7 @@ export const locales = {
                 box_office: "In cinemas now"
             },
             box_office_weekend: "weekend of {date}",
-            box_office_gross: "this weekend",
+            box_office_region: "US & Canada",
             box_office_label: "Box office: the weekend's top films in the US & Canada",
             see_all: {
                 box_office: "Full box office",
@@ -3012,20 +3012,33 @@ export const locales = {
                 cartoons: "All cartoons",
                 anime: "All anime",
                 watching: "All in progress",
-                watchlist: "All bookmarks"
+                watchlist: "All bookmarks",
+                ratings: "All ratings"
             },
-            slider: {
-                label: "Trending this week",
-                pages: "Carousel pages",
-                page: "Page {index} of {total}",
-                slide_of: "{index} of {total}: {title}"
+            hero: {
+                eyebrow: "Popular this week · {index} of {total}",
+                top_title: "Top of the week",
+                top_note: "worldwide, TMDB",
+                watch: "Watch",
+                watchlist_add: "Plan to watch",
+                watchlist_added: "In your list",
+                watchlist_saved: "Added to Plan to Watch",
+                watchlist_removed: "Removed from Plan to Watch",
+                watchlist_error: "Could not change your list",
+                details: "Details",
+                not_found: "This film was not found on Kinopoisk"
+            },
+            popular: {
+                title: "Popular",
+                tabs_label: "Category"
             },
             cta: {
                 title: "Sync your viewing and lists",
                 text: "Bookmark films, resume watching from anywhere, and share ratings with friends.",
                 button: "Sign in / Sign up"
             },
-            empty_personal: "You have no shows in progress or saved bookmarks yet",
+            empty_personal_title: "Make this page yours",
+            empty_personal: "Rate a few films or bookmark them: your lists and picks based on your taste will appear here.",
             personal_error: "Could not load your bookmarks",
             badges: {
                 new: "New",
@@ -3048,7 +3061,11 @@ export const locales = {
                 watching: "In progress",
                 watchlist: "Bookmarked",
                 community: "Community picks",
-                community_empty: "No rated films yet"
+                community_note: "Rated highest by our users",
+                community_empty: "No rated films yet",
+                profile: "Profile",
+                votes_one: "{n} rating",
+                votes_other: "{n} ratings"
             }
         },
         ratings: {
@@ -7255,7 +7272,7 @@ export const locales = {
                 box_office: "Сейчас в кино"
             },
             box_office_weekend: "уикенд {date}",
-            box_office_gross: "за уикенд",
+            box_office_region: "США и Канада",
             box_office_label: "Прокат: лучшие фильмы уикенда в США и Канаде",
             see_all: {
                 box_office: "Весь прокат",
@@ -7264,20 +7281,33 @@ export const locales = {
                 cartoons: "Все мультфильмы",
                 anime: "Всё аниме",
                 watching: "Все просмотры",
-                watchlist: "Все закладки"
+                watchlist: "Все закладки",
+                ratings: "Все оценки"
             },
-            slider: {
-                label: "Популярное на этой неделе",
-                pages: "Страницы карусели",
-                page: "Страница {index} из {total}",
-                slide_of: "{index} из {total}: {title}"
+            hero: {
+                eyebrow: "Популярное на неделе · {index} из {total}",
+                top_title: "Топ недели",
+                top_note: "в мире, TMDB",
+                watch: "Смотреть",
+                watchlist_add: "Буду смотреть",
+                watchlist_added: "В списке",
+                watchlist_saved: "Добавлено в «Буду смотреть»",
+                watchlist_removed: "Убрано из «Буду смотреть»",
+                watchlist_error: "Не удалось изменить список",
+                details: "Подробнее",
+                not_found: "Не нашли этот фильм на Кинопоиске"
+            },
+            popular: {
+                title: "Популярное",
+                tabs_label: "Категория"
             },
             cta: {
                 title: "Синхронизируйте просмотр и списки",
                 text: "Сохраняйте фильмы в закладки, продолжайте просмотр с любого места и делитесь оценками с друзьями.",
                 button: "Войти / Зарегистрироваться"
             },
-            empty_personal: "У вас пока нет активных просмотров и сохраненных закладок",
+            empty_personal_title: "Сделайте главную своей",
+            empty_personal: "Оцените пару фильмов или добавьте их в закладки: здесь появятся ваши списки и подборки по вашему вкусу.",
             personal_error: "Не удалось загрузить ваши закладки",
             badges: {
                 new: "Новинка",
@@ -7300,7 +7330,13 @@ export const locales = {
                 watching: "В процессе",
                 watchlist: "В закладках",
                 community: "Выбор сообщества",
-                community_empty: "Пока нет оцененных фильмов"
+                community_note: "Лучшее по оценкам пользователей",
+                community_empty: "Пока нет оцененных фильмов",
+                profile: "Профиль",
+                votes_one: "{n} оценка",
+                votes_few: "{n} оценки",
+                votes_many: "{n} оценок",
+                votes_other: "{n} оценки"
             }
         },
         ratings: {

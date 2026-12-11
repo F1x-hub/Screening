@@ -60,7 +60,7 @@ const barJumps = report => report.shifts.jumps.filter(jump => /nav/i.test(jump.w
 // While the page fades in, the browser's layout-shift entries rarely report a move:
 // Films moved in every guest load, and they told of very few. So read the place,
 // and allow no move at all: everything above Films holds its height from the start.
-const trackFilms = page => page.addInitScript(() => globalThis.__e2eMotion.startTrack({ films: '#films-section' }));
+const trackFilms = page => page.addInitScript(() => globalThis.__e2eMotion.startTrack({ films: '#popular-section' }));
 
 async function expectFilmsToStay(page) {
     const { frames } = await page.evaluate(() => globalThis.__e2eMotion.stopTrack());
@@ -116,7 +116,7 @@ for (const theme of THEMES) {
 
         const report = await motion.pageLoad('guest-late-auth', theme, async () => {
             await page.goto(extension.url(HOME));
-            await expect(page.locator('#films-section')).toBeVisible();
+            await expect(page.locator('#popular-section')).toBeVisible();
             await expect(page.locator(invitation), 'Firebase has not answered yet').toHaveCount(0);
             await expect(page.locator('.home-cta-card'), 'nobody is called a guest yet').toBeHidden();
             await expect(page.locator(invitation)).toBeVisible();

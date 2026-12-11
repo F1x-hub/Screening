@@ -1,6 +1,7 @@
 /**
  * HomePage - Main Dashboard Orchestrator for Movie Rating Extension
- * Coordinates HomeDataController, HomeRenderer, and FeaturedSliderController.
+ * Coordinates HomeDataController and HomeRenderer: the hero with the week's top,
+ * the personal shelves, the «Популярное» tabs and the lists at the bottom.
  */
 class HomePage {
     constructor() {
@@ -22,8 +23,9 @@ class HomePage {
         });
 
         // Section Containers
-        this.featuredSlider = document.getElementById('featured-slider');
-        this.sliderPagination = document.getElementById('slider-pagination');
+        this.heroStage = document.getElementById('home-hero-stage');
+        this.topList = document.getElementById('home-top-list');
+        this.heroIndex = 0;
         this.personalTierSection = document.getElementById('personal-tier');
         this.dashboardSection = document.getElementById('dashboard-section');
 
@@ -32,8 +34,7 @@ class HomePage {
             filmsGrid: document.getElementById('films-grid'),
             seriesGrid: document.getElementById('series-grid'),
             cartoonsGrid: document.getElementById('cartoons-grid'),
-            tvShowsGrid: document.getElementById('tvShows-grid'),
-            tvShowsTitle: document.getElementById('tvShows-title')
+            tvShowsGrid: document.getElementById('tvShows-grid')
         };
 
         // Subsystems
@@ -64,12 +65,6 @@ class HomePage {
                 });
             }
         });
-        this.sliderController = new FeaturedSliderController({
-            sliderElement: this.featuredSlider,
-            paginationElement: this.sliderPagination,
-            gap: 20
-        });
-
         this.personalGeneration = 0;
         this.dashboardGeneration = 0;
         this.discoveryGeneration = 0;
@@ -93,6 +88,8 @@ class HomePage {
         if (this.retryBtn) {
             this.retryBtn.addEventListener('click', () => this.init());
         }
+        this.bindHeroEvents();
+        this.bindPopularTabs();
 
         // Listen for cross-tab or in-page auth state changes
         window.addEventListener('authStateChanged', (event) => {
@@ -277,12 +274,203 @@ class HomePage {
     }
 
     renderDiscovery(discovery) {
-        // An unchanged hero stays on the page the user is looking at.
-        if (this.renderer.renderFeaturedSlider(discovery.featured, this.featuredSlider) !== false) {
-            this.sliderController.init(discovery.featured);
-        }
+        // An unchanged hero keeps the film the user picked.
+        const featured = Array.isArray(discovery.featured) ? discovery.featured : [];
+        this.renderer.renderHero(featured, this.heroStage, this.topList, this.heroIndex);
+        this.heroIndex = this.renderer.showHero(this.heroStage, this.topList, this.heroIndex);
         this.renderer.renderCategoryGrids(discovery, this.categoryElements, () => this.loadDiscovery());
         this.markRatedCards(this.personalUid);
+    }
+
+    bindHeroEvents() {
+        this.topList?.addEventListener('click', event => {
+            const button = event.target.closest('[data-hero-select]');
+            if (!button) return;
+            this.heroIndex = this.renderer.showHero(this.heroStage, this.topList, Number(button.dataset.heroSelect));
+        });
+        // Capture: these buttons sit inside a card whose clicks open the film page.
+        const onAction = event => {
+            const button = event.target.closest?.('[data-hero-action]');
+            if (!button || !this.heroStage.contains(button)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (event.type !== 'click' || button.disabled) return;
+            const card = button.closest('.featured-card');
+            if (button.dataset.heroAction === 'watch') void this.watchHeroFilm(card, button);
+            else if (button.dataset.heroAction === 'watchlist') void this.toggleHeroWatchlist(card, button);
+        };
+        this.heroStage?.addEventListener('click', onAction, true);
+        this.heroStage?.addEventListener('auxclick', onAction, true);
+    }
+
+    /** The film of a hero card, as card navigation and bookmarks read it. */
+    heroItem(card) {
+        const data = card?.dataset || {};
+        return {
+            tmdbId: Number(data.tmdbId) || null,
+            kinopoiskId: Number(data.movieId) || null,
+            name: data.movieTitle || '',
+            title: data.movieTitle || '',
+            alternativeName: data.movieOriginalTitle || '',
+            searchTitle: data.movieSearchTitle || '',
+            year: data.movieYear || '',
+            mediaType: data.mediaType || 'movie',
+            isTmdbOnly: data.isTmdbOnly === 'true'
+        };
+    }
+
+    /**
+     * Home's cards know only the TMDB film; the Kinopoisk ID is looked up on demand,
+     * as for a click on the card, and kept on the card.
+     * @returns {Promise<number|null>}
+     */
+    async resolveHeroMovieId(card) {
+        const known = Number(card?.dataset?.movieId) || 0;
+        if (known > 0) return known;
+        const resolved = await this.dataController.resolveHomeMovie(this.heroItem(card));
+        const movieId = Number(resolved?.kinopoiskId || resolved?.movieId || resolved) || 0;
+        if (movieId > 0 && card) card.dataset.movieId = String(movieId);
+        return movieId || null;
+    }
+
+    async runHeroAction(button, work) {
+        button.disabled = true;
+        button.classList.add('btn--pending');
+        button.setAttribute('aria-busy', 'true');
+        try {
+            return await work();
+        } finally {
+            button.disabled = false;
+            button.classList.remove('btn--pending');
+            button.removeAttribute('aria-busy');
+        }
+    }
+
+    heroText(key, fallback) {
+        const value = window.i18n?.get?.(key);
+        return typeof value === 'string' && value !== key ? value : fallback;
+    }
+
+    /** «Смотреть»: the film page, which starts the player at once. */
+    async watchHeroFilm(card, button) {
+        await this.runHeroAction(button, async () => {
+            let movieId = null;
+            try {
+                movieId = await this.resolveHeroMovieId(card);
+            } catch (error) {
+                console.warn('HomePage: hero film could not be resolved:', error);
+            }
+            if (!movieId) {
+                Utils.showToast?.(this.heroText('home.hero.not_found', 'Не нашли этот фильм на Кинопоиске'), 'error');
+                return;
+            }
+            const item = this.heroItem(card);
+            const params = new URLSearchParams({ movieId: String(movieId), autoplay: 'true' });
+            if (item.tmdbId) params.set('tmdbId', String(item.tmdbId));
+            window.location.href = chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?${params}`);
+        });
+    }
+
+    /** «Буду смотреть»: adds the film to the list, or takes it out when pressed again. */
+    async toggleHeroWatchlist(card, button) {
+        const uid = this.personalUid || this.dataController.getCurrentUser()?.uid || null;
+        if (!uid) {
+            this.handleAuthModal();
+            return;
+        }
+        const favoriteService = this.dataController.firebaseManager?.getFavoriteService?.()
+            || window.firebaseManager?.getFavoriteService?.();
+        if (!favoriteService) return;
+        await this.runHeroAction(button, async () => {
+            try {
+                const movieId = await this.resolveHeroMovieId(card);
+                if (!movieId) {
+                    Utils.showToast?.(this.heroText('home.hero.not_found', 'Не нашли этот фильм на Кинопоиске'), 'error');
+                    return;
+                }
+                // The bookmark may already exist with another status, notes and a heart:
+                // pressing here only moves it into the list, and pressing again puts it back.
+                const bookmark = await favoriteService.getBookmark(uid, movieId, { throwOnError: true });
+                const saved = button.getAttribute('aria-pressed') === 'true';
+                if (saved) {
+                    const previous = button.dataset.previousStatus || '';
+                    if (bookmark?.status === 'plan_to_watch') {
+                        if (previous) await favoriteService.updateStatus(uid, movieId, previous);
+                        else await favoriteService.removeFromFavorites(uid, movieId);
+                    }
+                    delete button.dataset.previousStatus;
+                } else if (bookmark) {
+                    if (bookmark.status !== 'plan_to_watch') {
+                        await favoriteService.updateStatus(uid, movieId, 'plan_to_watch');
+                        button.dataset.previousStatus = bookmark.status;
+                    }
+                } else {
+                    const item = this.heroItem(card);
+                    const poster = this.topList?.querySelector(`[data-hero-select="${card.dataset.heroIndex}"] img.home-top__thumb`)?.getAttribute('src') || '';
+                    await favoriteService.addToFavorites(uid, {
+                        movieId,
+                        name: item.name,
+                        posterUrl: poster.replace(/\/t\/p\/w\d+\//, '/t/p/w342/'),
+                        year: Number(item.year) || null,
+                        type: item.mediaType === 'tv' ? 'tv-series' : 'movie',
+                        kpRating: Number(card.dataset.kpRating) || 0,
+                        imdbRating: Number(card.dataset.imdbRating) || 0
+                    }, 'plan_to_watch');
+                }
+                this.renderer.setHeroWatchlistState(button, !saved);
+                Utils.showToast?.(this.heroText(saved ? 'home.hero.watchlist_removed' : 'home.hero.watchlist_saved',
+                    saved ? 'Убрано из «Буду смотреть»' : 'Добавлено в «Буду смотреть»'), 'success');
+            } catch (error) {
+                console.warn('HomePage: hero watchlist change failed:', error);
+                Utils.showToast?.(this.heroText('home.hero.watchlist_error', 'Не удалось изменить список'), 'error');
+            }
+        });
+    }
+
+    /**
+     * «Популярное»: four categories behind tabs; the link beside them follows the tab.
+     * Arrow keys move between tabs, as in any tab list.
+     */
+    bindPopularTabs() {
+        const tabs = [...document.querySelectorAll('[data-popular-tab]')];
+        if (!tabs.length) return;
+        const links = {
+            films: ['films', 'home.see_all.films', 'Все фильмы'],
+            series: ['series', 'home.see_all.series', 'Все сериалы'],
+            cartoons: ['cartoons', 'home.see_all.cartoons', 'Все мультфильмы'],
+            anime: ['anime', 'home.see_all.anime', 'Всё аниме']
+        };
+        const seeAll = document.getElementById('popular-see-all');
+        const seeAllText = document.getElementById('popular-see-all-text');
+        const select = (tab, focus = false) => {
+            tabs.forEach(other => {
+                const active = other === tab;
+                other.setAttribute('aria-selected', active ? 'true' : 'false');
+                other.tabIndex = active ? 0 : -1;
+                const panel = document.getElementById(other.getAttribute('aria-controls'));
+                if (panel) panel.hidden = !active;
+            });
+            const [category, key, fallback] = links[tab.dataset.popularTab] || links.films;
+            if (seeAll) seeAll.href = `../catalog/catalog.html?category=${category}`;
+            if (seeAllText) {
+                seeAllText.dataset.i18n = key;
+                seeAllText.textContent = this.heroText(key, fallback);
+            }
+            if (focus) tab.focus();
+        };
+        tabs.forEach((tab, index) => {
+            tab.addEventListener('click', () => select(tab));
+            tab.addEventListener('keydown', event => {
+                const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+                let target = null;
+                if (step) target = tabs[(index + step + tabs.length) % tabs.length];
+                else if (event.key === 'Home') target = tabs[0];
+                else if (event.key === 'End') target = tabs[tabs.length - 1];
+                if (!target) return;
+                event.preventDefault();
+                select(target, true);
+            });
+        });
     }
 
     /**
@@ -333,25 +521,6 @@ class HomePage {
             : t('home.because.title_generic', 'Похоже на то, что вы высоко оценили');
         this.renderer.renderCategoryGrid(result.items.slice(0, 12), grid);
         section.hidden = false;
-        this.trimToFullRows(grid);
-        if (!this.becauseResizeHandler) {
-            this.becauseResizeHandler = () => this.trimToFullRows(grid);
-            window.addEventListener('resize', this.becauseResizeHandler, { passive: true });
-        }
-    }
-
-    /**
-     * Show only complete rows (6/4/3/2 columns by width) so the row never ends
-     * half empty; with less than one row every card stays visible.
-     * @param {HTMLElement} grid
-     */
-    trimToFullRows(grid) {
-        const cards = [...grid.children].filter(child => child.classList.contains('movie-card-component'));
-        if (!cards.length) return;
-        const template = window.getComputedStyle(grid).gridTemplateColumns || '';
-        const columns = Math.max(1, template.split(' ').filter(Boolean).length);
-        const visible = cards.length >= columns ? cards.length - (cards.length % columns) : cards.length;
-        cards.forEach((card, index) => { card.hidden = index >= visible; });
     }
 
     /**
@@ -441,9 +610,9 @@ class HomePage {
     }
 
     async loadDiscovery() {
-        const hasRenderedDiscovery = Boolean(this.featuredSlider?.querySelector('.featured-card:not(.featured-card--skeleton)'));
+        const hasRenderedDiscovery = Boolean(this.heroStage?.querySelector('.featured-card:not(.featured-card--skeleton)'));
         if (!hasRenderedDiscovery) {
-            this.renderer.renderDiscoverySkeletons(this.featuredSlider, this.categoryElements);
+            this.renderer.renderDiscoverySkeletons(this.heroStage, { ...this.categoryElements, topList: this.topList });
         }
 
         // Only the latest request may render: a slower response for a
@@ -458,8 +627,7 @@ class HomePage {
         } catch (error) {
             if (generation !== this.discoveryGeneration) return;
             console.error('HomePage: Discovery load failed:', error);
-            this.sliderController.init([]);
-            this.renderer.renderDiscoveryError(this.featuredSlider, this.categoryElements, () => this.loadDiscovery());
+            this.renderer.renderDiscoveryError(this.heroStage, { ...this.categoryElements, topList: this.topList }, () => this.loadDiscovery());
         }
     }
 
@@ -480,7 +648,7 @@ class HomePage {
                 const nearTop = (window.scrollY || 0) < 120;
                 const focusInDiscovery = this.contentContainer?.contains(document.activeElement)
                     && document.activeElement !== document.body;
-                if (!nearTop || focusInDiscovery || this.sliderController.isPointerDown) return;
+                if (!nearTop || focusInDiscovery) return;
                 this.renderDiscovery(fresh);
             })
             .catch(() => {

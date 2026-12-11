@@ -224,7 +224,7 @@
             for (let i = 0; i < n / 22; i++) drips.push({ c: 3 + r() * (n - 6) | 0, len: 2 + r() * 5, w: 3 + r() * 5 });
             return {
                 el, width, inset, n, h, cap, drips, x: 0, y: 0, w: 0, lastY: null, on: false, near: false,
-                grip: R() * 0.8, clip: el.closest('.featured-slider-section')
+                grip: R() * 0.8, clip: el.closest('.home-hero')
             };
         }
 
@@ -375,7 +375,7 @@
             ? g.NySleigh.Flight(santaEl, { W, H, light: isLight, speed: W < 900 ? 92 : 240, pairs: W < 900 ? 2 : 3 })
             : null;
         function santaBandY() {
-            const hero = document.querySelector('.featured-poster');
+            const hero = document.querySelector('.home-hero');
             if (!hero) return null;
             const next = document.querySelector('.ny-marquee, .ny-strip') || document.getElementById('personal-tier');
             const a = hero.getBoundingClientRect().bottom;

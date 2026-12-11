@@ -3,11 +3,15 @@
  * Pure DOM generation and template rendering with zero service dependencies.
  */
 
-// Cards visible on the first slider page load eagerly; later slides are lazy.
-const HOME_FEATURED_EAGER_COUNT = 5;
-const HOME_GRID_SKELETON_COUNT = 6;
+// The hero shows one film of the week's top; the list beside it offers this many.
+const HOME_HERO_COUNT = 5;
+const HOME_GRID_SKELETON_COUNT = 7;
 // Community picks shown on Home: HOME_COMMUNITY_TOP_LIMIT in HomeDataController.
-const HOME_COMMUNITY_SKELETON_COUNT = 4;
+const HOME_COMMUNITY_SKELETON_COUNT = 5;
+const HOME_ARROW_ICON = '<svg data-icon="ARROW_RIGHT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10H16M11 5L16 10L11 15"/></svg>';
+const HOME_PLAY_ICON = '<svg data-icon="PLAY" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3.9C5 2.9 5.9 2.3 6.7 2.9L16.2 8.9C17 9.5 17 10.5 16.2 11.1L6.7 17.1C5.9 17.7 5 17.1 5 16.1Z"/></svg>';
+const HOME_BOOKMARK_ICON = '<svg data-icon="BOOKMARK" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5A2 2 0 0 1 7 3H13A2 2 0 0 1 15 5V17L10 13.6L5 17Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3L10 13.6L15 17L15 5C15 3.9 14.1 3 13 3L10 3Z"/></svg>';
+const HOME_BOOKMARK_FILLED_ICON = '<svg data-icon="BOOKMARK_FILLED" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5A2 2 0 0 1 7 3H13A2 2 0 0 1 15 5V17L10 13.6L5 17Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 5A2 2 0 0 1 7 3H13A2 2 0 0 1 15 5V17L10 13.6L5 17Z"/></svg>';
 
 class HomeRenderer {
     constructor(options = {}) {
@@ -81,12 +85,21 @@ class HomeRenderer {
         `).join('');
     }
 
-    renderFeaturedSkeleton(container, count = HOME_FEATURED_EAGER_COUNT) {
-        if (!container) return;
-        container.setAttribute('aria-busy', 'true');
-        container.innerHTML = Array.from({ length: count }, () => (
-            '<div class="featured-card featured-card--skeleton" aria-hidden="true"><div class="featured-poster home-skeleton-block"></div></div>'
-        )).join('');
+    /**
+     * The hero's frame and the top list hold their place while discovery loads.
+     * @param {HTMLElement} stage
+     * @param {HTMLElement} [list]
+     */
+    renderHeroSkeleton(stage, list = null) {
+        if (stage) {
+            stage.setAttribute('aria-busy', 'true');
+            stage.innerHTML = '<div class="featured-card featured-card--skeleton home-hero__card" aria-hidden="true"><div class="home-skeleton-block home-hero__skeleton"></div></div>';
+        }
+        if (list) {
+            list.innerHTML = Array.from({ length: HOME_HERO_COUNT }, () => (
+                '<li class="home-top__row" aria-hidden="true"><span class="home-top__item home-top__item--skeleton"><span class="home-skeleton-block home-top__thumb"></span><span class="home-top__text"><span class="home-skeleton-line"></span><span class="home-skeleton-line home-skeleton-line--short"></span></span></span></li>'
+            )).join('');
+        }
     }
 
     /**
@@ -95,7 +108,7 @@ class HomeRenderer {
      * @param {Object} elements
      */
     renderDiscoverySkeletons(featuredContainer, elements = {}) {
-        this.renderFeaturedSkeleton(featuredContainer);
+        this.renderHeroSkeleton(featuredContainer, elements.topList);
         [elements.filmsGrid, elements.seriesGrid, elements.cartoonsGrid, elements.tvShowsGrid]
             .forEach(grid => this.renderGridSkeleton(grid));
     }
@@ -112,6 +125,7 @@ class HomeRenderer {
             featuredContainer.innerHTML = '';
             featuredContainer.removeAttribute('aria-busy');
         }
+        if (elements.topList) elements.topList.innerHTML = '';
         const grids = [elements.filmsGrid, elements.seriesGrid, elements.cartoonsGrid, elements.tvShowsGrid].filter(Boolean);
         grids.forEach((grid, index) => {
             grid.removeAttribute('aria-busy');
@@ -131,50 +145,212 @@ class HomeRenderer {
     }
 
     /**
-     * Render items in the Featured Hero Slider
-     * @param {Array} items
-     * @param {HTMLElement} container
+     * The hero: the week's top films, one shown at a time, and the list that picks it.
+     * A refresh keeps the cards whose film did not change, with their ratings.
+     * @param {Array} items - featured films; the first HOME_HERO_COUNT are used
+     * @param {HTMLElement} stage
+     * @param {HTMLElement} list
+     * @param {number} [activeIndex]
+     * @returns {boolean} whether anything was drawn again
      */
-    renderFeaturedSlider(items = [], container) {
-        if (!container) return false;
-        container.removeAttribute('aria-busy');
-        if (!Array.isArray(items) || items.length === 0) {
-            container.innerHTML = '';
+    renderHero(items = [], stage, list, activeIndex = 0) {
+        if (!stage) return false;
+        stage.removeAttribute('aria-busy');
+        const films = Array.isArray(items) ? items.slice(0, HOME_HERO_COUNT) : [];
+        if (films.length === 0) {
+            stage.innerHTML = '';
+            if (list) list.innerHTML = '';
             return true;
         }
 
-        const signatures = items.map(item => this.discoverySignature(item));
-        const current = Array.from(container.children).map(node => node.dataset?.discoverySignature || '');
+        const signatures = films.map(item => this.discoverySignature(item));
+        const current = Array.from(stage.children).map(node => node.dataset?.discoverySignature || '');
         if (signatures.length === current.length && signatures.every((signature, index) => signature === current[index])) {
+            this.showHero(stage, list, activeIndex);
             return false;
         }
 
-        const reusable = this.takeDiscoveryCards(container);
+        const reusable = this.takeDiscoveryCards(stage);
         const template = document.createElement('template');
         const fragment = document.createDocumentFragment();
-        items.forEach((item, index) => {
+        films.forEach((item, index) => {
             let node = reusable.get(signatures[index]);
             if (node) {
                 reusable.delete(signatures[index]);
-                node.classList.remove('home-hero-animate');
-                node.style.removeProperty('animation-delay');
-                node.dataset.slideIndex = String(index);
-                node.setAttribute('aria-label', this.t('slider.slide_of', '{index} из {total}: {title}', {
-                    index: index + 1, total: items.length, title: item.name || item.title || ''
-                }));
+                node.dataset.heroIndex = String(index);
+                const eyebrow = node.querySelector('.home-hero__eyebrow');
+                if (eyebrow) eyebrow.textContent = this.heroEyebrow(index, films.length);
             } else {
-                template.innerHTML = this.renderFeaturedSlide(item, index, items.length);
+                template.innerHTML = this.renderHeroCard(item, index, films.length);
                 node = template.content.firstElementChild;
                 node.dataset.discoverySignature = signatures[index];
             }
             fragment.appendChild(node);
         });
-        container.replaceChildren(fragment);
-        if (typeof Utils !== 'undefined') Utils.bindImageReveal?.(container, 'img.featured-poster');
+        stage.replaceChildren(fragment);
+        if (list) list.innerHTML = films.map((item, index) => this.renderTopItem(item, index)).join('');
+        if (typeof Utils !== 'undefined') Utils.bindImageReveal?.(stage, 'img.home-hero__image');
 
-        this.bindMovieCardNavigation(container);
-        this.ratingEnricher?.observe?.(container);
+        this.showHero(stage, list, activeIndex);
+        this.bindMovieCardNavigation(stage);
+        this.ratingEnricher?.observe?.(stage);
         return true;
+    }
+
+    /**
+     * Show one hero card and mark its row in the list.
+     * @returns {number} the index shown
+     */
+    showHero(stage, list, index = 0) {
+        const cards = stage ? Array.from(stage.querySelectorAll(':scope > .featured-card[data-hero-index]')) : [];
+        if (!cards.length) return 0;
+        const active = Math.min(Math.max(0, Number(index) || 0), cards.length - 1);
+        cards.forEach((card, cardIndex) => { card.hidden = cardIndex !== active; });
+        // The next card's picture is fetched now, so switching to it does not flash.
+        const next = cards[(active + 1) % cards.length]?.querySelector('img[loading="lazy"]');
+        if (next) next.loading = 'eager';
+        list?.querySelectorAll('.home-top__item').forEach((button, buttonIndex) => {
+            button.setAttribute('aria-pressed', buttonIndex === active ? 'true' : 'false');
+        });
+        return active;
+    }
+
+    heroEyebrow(index, total) {
+        return this.t('hero.eyebrow', 'Популярное на неделе · {index} из {total}', { index: index + 1, total });
+    }
+
+    /**
+     * «год · жанр»: Home's TMDB cards carry genre numbers, named here in Russian only,
+     * as Kinopoisk names them on every other card.
+     * @param {Object} item
+     * @returns {string[]}
+     */
+    genreNamesFor(item) {
+        if (Array.isArray(item?.genres) && item.genres.length) {
+            return item.genres.map(genre => (typeof genre === 'string' ? genre : genre?.name || genre?.genre || '')).filter(Boolean);
+        }
+        const locale = (typeof window !== 'undefined' && window.i18n?.currentLocale) || 'ru';
+        if (locale !== 'ru' || typeof RecommendationService === 'undefined' || !RecommendationService.genreNames) return [];
+        return RecommendationService.genreNames(item?.genreIds || item?.genre_ids || []);
+    }
+
+    /**
+     * The attributes card navigation and rating enrichment read from a hero card.
+     * @param {Object} item
+     * @returns {{attributes: string, movieId: number|null, title: string}}
+     */
+    heroCardAttributes(item) {
+        const movieId = (typeof Utils !== 'undefined' && Utils.extractKinopoiskId) ? Utils.extractKinopoiskId(item) : (item.kinopoiskId || item.movieId || null);
+        const tmdbId = Number(item.tmdbId) || null;
+        const originalTitle = item.alternativeName || item.originalTitle || item.originalName || item.original_title || item.original_name || item.nameEn || item.englishName || item.movieTitleEn || '';
+        const englishTitle = item.englishTitle || item.nameEn || item.englishName || item.movieTitleEn || item.originalTitle || item.original_title || item.original_name || item.alternativeName || '';
+        const title = item.name || item.movieTitle || item.title || this.t('untitled', 'Без названия');
+        const kpRating = Number(item.kpRating) || 0;
+        const imdbRating = Number(item.imdbRating) || 0;
+        const imdbId = /^tt\d{7,10}$/.test(item.imdbId || '') ? item.imdbId : '';
+        const attributes = [
+            `data-movie-id="${this.escapeHtml(movieId || '')}"`,
+            tmdbId ? `data-tmdb-id="${tmdbId}"` : '',
+            kpRating > 0 ? `data-kp-rating="${kpRating}"` : '',
+            imdbRating > 0 ? `data-imdb-rating="${imdbRating}"` : '',
+            imdbId ? `data-imdb-id="${imdbId}"` : '',
+            `data-is-tmdb-only="${item.isTmdbOnly ? 'true' : 'false'}"`,
+            `data-movie-title="${this.escapeHtml(title)}"`,
+            `data-movie-original-title="${this.escapeHtml(originalTitle)}"`,
+            `data-movie-english-title="${this.escapeHtml(englishTitle)}"`,
+            item.searchTitle ? `data-movie-search-title="${this.escapeHtml(item.searchTitle)}"` : '',
+            `data-movie-year="${this.escapeHtml(item.year || '')}"`,
+            `data-media-type="${this.escapeHtml(item.mediaType || item.type || 'movie')}"`
+        ].filter(Boolean).join(' ');
+        return { attributes, movieId, title };
+    }
+
+    /**
+     * One hero card: the film's frame, its ratings, a short overview and three actions.
+     * The card stays a `.featured-card`, so rating enrichment fills its badges.
+     * @param {Object} item
+     * @param {number} [index=0]
+     * @param {number} [total=1]
+     * @returns {string}
+     */
+    renderHeroCard(item, index = 0, total = 1) {
+        const { attributes, movieId, title } = this.heroCardAttributes(item);
+        const safeTitle = this.escapeHtml(title);
+        const linkUrl = movieId ? chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?movieId=${encodeURIComponent(movieId)}`) : '#';
+        // Lists store w780 frames; the hero is about 1060px wide, so it asks for w1280.
+        const backdrop = typeof item.backdrop === 'string' && item.backdrop ? item.backdrop.replace('/t/p/w780/', '/t/p/w1280/') : '';
+        const poster = this.getFeaturedPosterUrl(item.posterUrl || item.posterPath || item.poster || '');
+        const image = backdrop || poster;
+        const loading = index === 0 ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"';
+        const kpRating = Number(item.kpRating) || 0;
+        const imdbRating = Number(item.imdbRating) || 0;
+        const badges = [
+            kpRating > 0
+                ? `<span class="featured-rating-badge featured-rating-badge--kp" title="${this.escapeHtml(this.t('rating_kp', 'Оценка Кинопоиска'))}">КП ${kpRating.toFixed(1)}</span>`
+                : `<span class="featured-rating-badge featured-rating-badge--loading" aria-label="${this.escapeHtml(this.t('rating_kp_loading', 'Загрузка рейтинга КП'))}"><span>КП</span><i></i></span>`,
+            imdbRating > 0
+                ? `<span class="featured-rating-badge featured-rating-badge--imdb" title="${this.escapeHtml(this.t('rating_imdb', 'Оценка IMDb'))}">IMDb ${imdbRating.toFixed(1)}</span>`
+                : `<span class="featured-rating-badge featured-rating-badge--loading" aria-label="${this.escapeHtml(this.t('rating_imdb_loading', 'Загрузка рейтинга IMDb'))}"><span>IMDb</span><i></i></span>`
+        ].join('');
+        const meta = [item.year, this.genreNamesFor(item).slice(0, 2).join(', ')].filter(Boolean).join(' · ');
+        const overview = String(item.description || '').trim();
+
+        return `
+            <article class="featured-card home-hero__card" data-hero-index="${index}" ${attributes}>
+                <div class="home-hero__media${backdrop ? '' : ' home-hero__media--poster'}" aria-hidden="true">
+                    ${image ? `<img class="home-hero__image" src="${this.escapeHtml(image)}" alt="" draggable="false" ${loading} decoding="async">` : ''}
+                </div>
+                <div class="home-hero__body">
+                    <p class="home-hero__eyebrow">${this.escapeHtml(this.heroEyebrow(index, total))}</p>
+                    <h2 class="home-hero__title"><a href="${linkUrl}" class="featured-title" data-action="view-details">${safeTitle}</a></h2>
+                    <div class="featured-badge-overlay home-hero__ratings">${badges}</div>
+                    ${meta ? `<p class="home-hero__meta">${this.escapeHtml(meta)}</p>` : ''}
+                    ${overview ? `<p class="home-hero__overview">${this.escapeHtml(overview)}</p>` : ''}
+                    <div class="home-hero__actions">
+                        <button type="button" class="btn btn-primary home-hero__action" data-hero-action="watch">${HOME_PLAY_ICON}<span>${this.escapeHtml(this.t('hero.watch', 'Смотреть'))}</span></button>
+                        <button type="button" class="btn btn-secondary home-hero__action" data-hero-action="watchlist" aria-pressed="false">${HOME_BOOKMARK_ICON}<span>${this.escapeHtml(this.t('hero.watchlist_add', 'Буду смотреть'))}</span></button>
+                        <a href="${linkUrl}" class="btn btn-ghost home-hero__action" data-action="view-details">${this.escapeHtml(this.t('hero.details', 'Подробнее'))}</a>
+                    </div>
+                </div>
+            </article>
+        `;
+    }
+
+    /**
+     * «Буду смотреть» on a hero card: pressed once the film is in the list.
+     * @param {HTMLElement} button
+     * @param {boolean} saved
+     */
+    setHeroWatchlistState(button, saved) {
+        if (!button) return;
+        button.setAttribute('aria-pressed', saved ? 'true' : 'false');
+        button.innerHTML = `${saved ? HOME_BOOKMARK_FILLED_ICON : HOME_BOOKMARK_ICON}<span>${this.escapeHtml(saved
+            ? this.t('hero.watchlist_added', 'В списке')
+            : this.t('hero.watchlist_add', 'Буду смотреть'))}</span>`;
+    }
+
+    /**
+     * A row of the «Топ недели» list: it shows its film in the hero.
+     * @param {Object} item
+     * @param {number} index
+     * @returns {string}
+     */
+    renderTopItem(item, index) {
+        const title = item.name || item.movieTitle || item.title || this.t('untitled', 'Без названия');
+        const poster = this.getCardPosterUrl(item.posterUrl || item.posterPath || item.poster || '').replace(/\/t\/p\/w\d+\//, '/t/p/w92/');
+        const meta = [item.year, this.genreNamesFor(item)[0]].filter(Boolean).join(' · ');
+        return `
+            <li class="home-top__row">
+                <button type="button" class="home-top__item" data-hero-select="${index}" aria-pressed="false">
+                    <span class="home-top__rank">${index + 1}</span>
+                    ${poster ? `<img class="home-top__thumb" src="${this.escapeHtml(poster)}" alt="" loading="lazy" decoding="async">` : '<span class="home-top__thumb"></span>'}
+                    <span class="home-top__text">
+                        <span class="home-top__name">${this.escapeHtml(title)}</span>
+                        ${meta ? `<span class="home-top__meta">${this.escapeHtml(meta)}</span>` : ''}
+                    </span>
+                </button>
+            </li>
+        `;
     }
 
     /**
@@ -309,7 +485,8 @@ class HomeRenderer {
         const node = document.createElement('div');
         node.className = 'category-section home-personal-category';
         const header = this.getPersonalSectionHeader(kind);
-        node.innerHTML = `${this.renderSectionHeader(header)}<div class="grid-container" id="home-${kind}-grid"></div>`;
+        const rowClass = kind === 'watching' ? 'home-row home-row--wide' : 'home-row';
+        node.innerHTML = `${this.renderSectionHeader(header)}<div class="grid-container ${rowClass}" id="home-${kind}-grid"></div>`;
         return { node, grid: node.querySelector('.grid-container'), cards: new Map(), header };
     }
 
@@ -324,62 +501,13 @@ class HomeRenderer {
     }
 
     /**
-     * Hero cards are wider than grid cards; use the next TMDB size up.
+     * Hero cards without a backdrop show the poster; use a larger TMDB size.
      * @param {string} url
      * @returns {string}
      */
     getFeaturedPosterUrl(url) {
         if (typeof url !== 'string') return '';
         return url.replace(/\/t\/p\/(?:w342|original)\//, '/t/p/w500/');
-    }
-
-    /**
-     * Generate HTML for a single Hero slider card
-     * @param {Object} item
-     * @param {number} [index=0]
-     * @param {number} [total=0]
-     * @returns {string}
-     */
-    renderFeaturedSlide(item, index = 0, total = 0) {
-        const movieId = (typeof Utils !== 'undefined' && Utils.extractKinopoiskId) ? Utils.extractKinopoiskId(item) : (item.kinopoiskId || item.movieId || null);
-        const tmdbId = Number(item.tmdbId) || null;
-        const originalTitle = item.alternativeName || item.originalTitle || item.originalName || item.original_title || item.original_name || item.nameEn || item.englishName || item.movieTitleEn || '';
-        const englishTitle = item.englishTitle || item.nameEn || item.englishName || item.movieTitleEn || item.originalTitle || item.original_title || item.original_name || item.alternativeName || '';
-        const title = this.escapeHtml(item.name || item.movieTitle || item.title || this.t('untitled', 'Без названия'));
-        const poster = this.escapeHtml(this.getFeaturedPosterUrl(item.posterUrl || item.posterPath || item.poster || '') || '../../shared/assets/icons/app/icon128-black.png');
-        const linkUrl = movieId ? chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?movieId=${encodeURIComponent(movieId)}`) : '#';
-        const providerBadges = [];
-        const kpRating = Number(item.kpRating) || 0;
-        const imdbRating = Number(item.imdbRating) || 0;
-        providerBadges.push(kpRating > 0
-            ? `<span class="featured-rating-badge featured-rating-badge--kp" title="${this.escapeHtml(this.t('rating_kp', 'Оценка Кинопоиска'))}">КП ${kpRating.toFixed(1)}</span>`
-            : `<span class="featured-rating-badge featured-rating-badge--loading" aria-label="${this.escapeHtml(this.t('rating_kp_loading', 'Загрузка рейтинга КП'))}"><span>КП</span><i></i></span>`);
-        providerBadges.push(imdbRating > 0
-            ? `<span class="featured-rating-badge featured-rating-badge--imdb" title="${this.escapeHtml(this.t('rating_imdb', 'Оценка IMDb'))}">IMDb ${imdbRating.toFixed(1)}</span>`
-            : `<span class="featured-rating-badge featured-rating-badge--loading" aria-label="${this.escapeHtml(this.t('rating_imdb_loading', 'Загрузка рейтинга IMDb'))}"><span>IMDb</span><i></i></span>`);
-        const ratingBadge = `<div class="featured-badge-overlay">${providerBadges.join('')}</div>`;
-        const delay = Math.min(index * 40, 400);
-        const isEager = index < HOME_FEATURED_EAGER_COUNT;
-        const loadingAttributes = isEager
-            ? `loading="eager"${index < 2 ? ' fetchpriority="high"' : ''}`
-            : 'loading="lazy"';
-        const year = this.escapeHtml(item.year || '');
-        const mediaType = this.escapeHtml(item.mediaType || item.type || 'movie');
-        const imdbId = /^tt\d{7,10}$/.test(item.imdbId || '') ? item.imdbId : '';
-        const ratingAttributes = `${kpRating > 0 ? ` data-kp-rating="${kpRating}"` : ''}${imdbRating > 0 ? ` data-imdb-rating="${imdbRating}"` : ''}${imdbId ? ` data-imdb-id="${imdbId}"` : ''}`;
-        const slideLabel = total > 0
-            ? ` aria-roledescription="slide" aria-label="${this.escapeHtml(this.t('slider.slide_of', '{index} из {total}: {title}', { index: index + 1, total, title: item.name || item.title || '' }))}"`
-            : '';
-
-        return `
-            <a href="${linkUrl}" class="featured-card home-hero-animate" style="animation-delay: ${delay}ms" data-slide-index="${index}"${slideLabel} data-action="view-details" data-movie-id="${this.escapeHtml(movieId || '')}" ${tmdbId ? `data-tmdb-id="${tmdbId}"` : ''}${ratingAttributes} data-is-tmdb-only="${item.isTmdbOnly ? 'true' : 'false'}" data-movie-title="${title}" data-movie-original-title="${this.escapeHtml(originalTitle)}" data-movie-english-title="${this.escapeHtml(englishTitle)}"${item.searchTitle ? ` data-movie-search-title="${this.escapeHtml(item.searchTitle)}"` : ''} data-movie-year="${year}" data-media-type="${mediaType}">
-                <img class="featured-poster" src="${poster}" alt="${title}" draggable="false" width="256" height="380" ${loadingAttributes} decoding="async">
-                ${ratingBadge}
-                <div class="featured-overlay">
-                    <p class="featured-title">${title}</p>
-                </div>
-            </a>
-        `;
     }
 
     /**
@@ -563,15 +691,19 @@ class HomeRenderer {
         }
 
         if (!personalData.hasContent) {
-            const emptyText = this.t('empty_personal', 'У вас пока нет активных просмотров и сохраненных закладок');
+            const titleText = this.t('empty_personal_title', 'Сделайте главную своей');
+            const emptyText = this.t('empty_personal', 'Оцените пару фильмов или добавьте их в закладки: здесь появятся ваши списки и подборки по вашему вкусу.');
             const exploreText = this.t('explore_catalog', 'Найти фильм в каталоге');
-            const textSignature = JSON.stringify([emptyText, exploreText]);
+            const textSignature = JSON.stringify([titleText, emptyText, exploreText]);
             if (state?.mode === 'empty' && state.textSignature === textSignature) return;
             this.resetPersonalTier(container);
             container.innerHTML = `
                 <div class="home-empty-personal">
-                    <p>${this.escapeHtml(emptyText)}</p>
-                    <a href="../catalog/catalog.html?category=films" class="home-explore-btn">${this.escapeHtml(exploreText)}</a>
+                    <div class="home-empty-personal__text">
+                        <h2>${this.escapeHtml(titleText)}</h2>
+                        <p>${this.escapeHtml(emptyText)}</p>
+                    </div>
+                    <a href="../catalog/catalog.html?category=films" class="btn btn-primary home-explore-btn">${this.escapeHtml(exploreText)}</a>
                 </div>
             `;
             this.personalTierStates.set(container, { mode: 'empty', userId: personalData.userId, textSignature });
@@ -662,8 +794,13 @@ class HomeRenderer {
                 grid.insertBefore(entry.node, anchor);
                 if (retainedFocus) active.focus({ preventScroll: true });
             }
+            const type = item?.type || item?.movie?.type || '';
             this.patchWatchProgress(entry.node, options.isWatching
-                ? this.formatWatchProgress(item?.watchProgress, item?.type || item?.movie?.type || '') : '');
+                ? this.formatWatchProgress(item?.watchProgress, type) : '');
+            if (options.isWatching) {
+                this.patchWatchArtwork(entry.node, item);
+                this.patchWatchBar(entry.node, item, type);
+            }
         });
         cards.forEach((entry, key) => {
             if (!wanted.has(key)) {
@@ -724,6 +861,145 @@ class HomeRenderer {
     }
 
     /**
+     * «Продолжить просмотр» cards are wide: the film's frame when this browser has it,
+     * otherwise the poster over a blurred copy of itself.
+     * @param {HTMLElement} card
+     * @param {Object} item
+     */
+    patchWatchArtwork(card, item) {
+        const frame = card.querySelector('.mc-poster-container');
+        if (!frame) return;
+        const backdrop = item?.backdropUrl || item?.movie?.backdropUrl || '';
+        const poster = frame.querySelector('.mc-poster')?.getAttribute('src') || '';
+        const url = backdrop || poster;
+        // classList writes the attribute even when nothing changes; an unchanged card stays untouched.
+        if (!frame.classList.contains('home-watch-frame')) frame.classList.add('home-watch-frame');
+        if (frame.classList.contains('home-watch-frame--poster') === Boolean(backdrop)) {
+            frame.classList.toggle('home-watch-frame--poster', !backdrop);
+        }
+        let art = frame.querySelector(':scope > .home-watch-art');
+        if (!url) {
+            art?.remove();
+            return;
+        }
+        if (!art) {
+            art = document.createElement('img');
+            art.className = 'home-watch-art';
+            art.alt = '';
+            art.decoding = 'async';
+            art.loading = 'lazy';
+            frame.prepend(art);
+        }
+        if (art.getAttribute('src') !== url) art.src = url;
+    }
+
+    /**
+     * A bar of how much is watched, only where the length is known: saved with the
+     * position, or the film's runtime. A series without it keeps its «S · E» label.
+     * @param {HTMLElement} card
+     * @param {Object} item
+     * @param {string} type
+     */
+    patchWatchBar(card, item, type = '') {
+        const frame = card.querySelector('.mc-poster-container');
+        if (!frame) return;
+        const progress = item?.watchProgress || {};
+        const isMovie = type === 'movie' || type === 'film';
+        const seconds = Number(progress.timestamp) || 0;
+        const runtime = isMovie ? (Number(item?.movieLength || item?.movie?.movieLength) || 0) * 60 : 0;
+        const duration = Number(progress.duration) || runtime;
+        const ratio = duration > 0 && seconds > 0 ? Math.min(1, seconds / duration) : 0;
+        let bar = frame.querySelector(':scope > .home-progress-bar');
+        if (ratio <= 0) {
+            bar?.remove();
+            return;
+        }
+        if (!bar) {
+            bar = document.createElement('span');
+            bar.className = 'home-progress-bar';
+            bar.setAttribute('aria-hidden', 'true');
+            bar.appendChild(document.createElement('span'));
+            frame.appendChild(bar);
+        }
+        const width = `${Math.max(2, Math.round(ratio * 100))}%`;
+        if (bar.firstElementChild.style.width !== width) bar.firstElementChild.style.width = width;
+    }
+
+    /**
+     * «{n} оценок» in the page's language.
+     * @param {string} key - home.* key without the plural suffix
+     * @param {number} count
+     * @param {Object} fallbacks - Russian forms by plural category
+     * @returns {string}
+     */
+    plural(key, count, fallbacks) {
+        const locale = (typeof window !== 'undefined' && window.i18n?.currentLocale) || 'ru';
+        let category = 'other';
+        try { category = new Intl.PluralRules(locale === 'en' ? 'en' : 'ru').select(count); } catch { /* other */ }
+        const fallback = fallbacks[category] || fallbacks.other || fallbacks.many || '{n}';
+        const text = this.t(`${key}_${category}`, fallback, { n: count });
+        return text.includes(`home.${key}`) ? fallback.replace('{n}', count) : text;
+    }
+
+    formatScore(value) {
+        const number = Number(value);
+        if (!Number.isFinite(number) || number <= 0) return String(value ?? '—');
+        const locale = (typeof window !== 'undefined' && window.i18n?.currentLocale) === 'en' ? 'en-US' : 'ru-RU';
+        return new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(number);
+    }
+
+    /**
+     * One line of the user's own numbers, under the community list.
+     * @param {Object} stats
+     * @returns {string}
+     */
+    getStatsLineMarkup(stats) {
+        const part = (label, value) => `<span class="home-stats-line__part">${this.escapeHtml(label)} <strong>${this.escapeHtml(value)}</strong></span>`;
+        return `
+            <p class="home-stats-line" aria-label="${this.escapeHtml(this.t('dashboard.activity', 'Ваша активность'))}">
+                ${part(this.t('dashboard.total_ratings', 'Оценок всего'), stats.totalRatings)}
+                ${part(this.t('dashboard.average_rating', 'Средний балл'), this.formatScore(stats.averageRating))}
+                ${part(this.t('dashboard.watching', 'В процессе'), stats.watchingCount)}
+                <a class="home-stats-line__link" href="../profile/profile.html">${this.escapeHtml(this.t('dashboard.profile', 'Профиль'))}${HOME_ARROW_ICON}</a>
+            </p>
+        `;
+    }
+
+    /**
+     * A row of the community list.
+     * @param {Object} doc - community movie document
+     * @param {number} index
+     * @returns {string}
+     */
+    renderCommunityRow(doc, index) {
+        const data = this.getMovieCardData(doc);
+        const movie = data.movie;
+        const movieId = data.movieId;
+        const title = movie.name || this.t('untitled', 'Без названия');
+        const poster = this.getCardPosterUrl(movie.posterUrl).replace(/\/t\/p\/w\d+\//, '/t/p/w92/');
+        const average = Number(data.averageRating) || 0;
+        const votes = Number(data.ratingsCount) || 0;
+        const meta = [
+            average > 0 ? `★ ${this.formatScore(average)}` : '',
+            votes > 0 ? this.plural('dashboard.votes', votes, { one: '{n} оценка', few: '{n} оценки', many: '{n} оценок', other: '{n} оценки' }) : ''
+        ].filter(Boolean).join(' · ');
+        const href = movieId ? chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?movieId=${encodeURIComponent(movieId)}`) : '#';
+        return `
+            <li>
+                <a class="home-list__item" href="${href}" data-action="view-details" data-movie-id="${this.escapeHtml(movieId || '')}" data-movie-title="${this.escapeHtml(title)}" data-movie-year="${this.escapeHtml(movie.year || '')}" data-media-type="${this.escapeHtml(movie.mediaType || 'movie')}">
+                    <span class="home-list__rank">${index + 1}</span>
+                    ${poster ? `<img class="home-list__thumb" src="${this.escapeHtml(poster)}" alt="" loading="lazy" decoding="async">` : '<span class="home-list__thumb"></span>'}
+                    <span class="home-list__text">
+                        <span class="home-list__title">${this.escapeHtml(title)}</span>
+                        ${movie.year ? `<span class="home-list__meta">${this.escapeHtml(movie.year)}</span>` : ''}
+                    </span>
+                    ${meta ? `<span class="home-list__value">${this.escapeHtml(meta)}</span>` : ''}
+                </a>
+            </li>
+        `;
+    }
+
+    /**
      * The dashboard frame. The placeholder and the loaded dashboard share it,
      * so replacing one with the other keeps the layout.
      * @param {Object} stats
@@ -731,39 +1007,17 @@ class HomeRenderer {
      * @returns {string}
      */
     getDashboardMarkup(stats, communityMarkup = '') {
-        const statBox = (icon, value, label) => `
-            <div class="home-stat-box">
-                <div class="home-stat-icon">${icon}</div>
-                <div class="home-stat-value">${this.escapeHtml(value)}</div>
-                <div class="home-stat-label">${this.escapeHtml(label)}</div>
-            </div>
-        `;
-
         return `
-            <div class="home-dashboard-grid">
-                <div class="home-dashboard-card">
-                    <h2>
-                        <svg data-icon="CHART_BARS" class="dashboard-header-icon" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M4 10H6A1 1 0 0 1 7 11V16A1 1 0 0 1 6 17H4A1 1 0 0 1 3 16V11A1 1 0 0 1 4 10ZM9 3H11A1 1 0 0 1 12 4V16A1 1 0 0 1 11 17H9A1 1 0 0 1 8 16V4A1 1 0 0 1 9 3ZM14 7H16A1 1 0 0 1 17 8V16A1 1 0 0 1 16 17H14A1 1 0 0 1 13 16V8A1 1 0 0 1 14 7Z"/></svg>
-                        ${this.escapeHtml(this.t('dashboard.activity', 'Ваша активность'))}
-                    </h2>
-                    <div class="home-stats-grid">
-                        ${statBox('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>', stats.totalRatings, this.t('dashboard.total_ratings', 'Оценок всего'))}
-                        ${statBox('<svg data-icon="CLOCK" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3A7 7 0 1 0 10 17A7 7 0 1 0 10 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6V10L12.6 12"/></svg>', stats.averageRating, this.t('dashboard.average_rating', 'Средний балл'))}
-                        ${statBox('<svg data-icon="PLAY" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3.9C5 2.9 5.9 2.3 6.7 2.9L16.2 8.9C17 9.5 17 10.5 16.2 11.1L6.7 17.1C5.9 17.7 5 17.1 5 16.1Z"/></svg>', stats.watchingCount, this.t('dashboard.watching', 'В процессе'))}
-                        ${statBox('<svg data-icon="BOOKMARK" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5A2 2 0 0 1 7 3H13A2 2 0 0 1 15 5V17L10 13.6L5 17Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3L10 13.6L15 17L15 5C15 3.9 14.1 3 13 3L10 3Z"/></svg>', stats.watchlistCount, this.t('dashboard.watchlist', 'В закладках'))}
-                    </div>
-                </div>
-
-                <div class="home-dashboard-card">
-                    <h2>
-                        <svg data-icon="USERS" class="dashboard-header-icon" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M7.5 2.5A3.5 3.5 0 1 0 7.5 9.5A3.5 3.5 0 1 0 7.5 2.5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 12C10.4 12 12.4 13.6 13 16C13.1 16.6 12.7 17 12.1 17H2.9C2.3 17 1.9 16.6 2 16C2.6 13.6 4.6 12 7.5 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.4 3.2A3 3 0 0 1 13.4 8.8M15.6 12.4C17.2 13.2 18 14.6 18.2 16.4"/></svg>
-                        ${this.escapeHtml(this.t('dashboard.community', 'Выбор сообщества'))}
-                    </h2>
-                    <div class="home-community-list" id="home-community-grid">
-                        ${communityMarkup}
-                    </div>
-                </div>
+            <div class="home-panel__header">
+                <h2 id="community-title" class="home-panel__title">${this.escapeHtml(this.t('dashboard.community', 'Выбор сообщества'))}</h2>
+                <a href="../ratings/ratings.html" class="section-see-all">
+                    <span>${this.escapeHtml(this.t('see_all.ratings', 'Все оценки'))}</span>
+                    ${HOME_ARROW_ICON}
+                </a>
             </div>
+            <p class="home-panel__note">${this.escapeHtml(this.t('dashboard.community_note', 'Лучшее по оценкам пользователей'))}</p>
+            <ol class="home-list" id="home-community-grid">${communityMarkup}</ol>
+            ${stats ? this.getStatsLineMarkup(stats) : ''}
         `;
     }
 
@@ -784,7 +1038,11 @@ class HomeRenderer {
             watchingCount: pending,
             watchlistCount: pending
         });
-        this.renderGridSkeleton(container.querySelector('#home-community-grid'), HOME_COMMUNITY_SKELETON_COUNT);
+        const list = container.querySelector('#home-community-grid');
+        list.setAttribute('aria-busy', 'true');
+        list.innerHTML = Array.from({ length: HOME_COMMUNITY_SKELETON_COUNT }, () => (
+            '<li class="home-list__skeleton" aria-hidden="true"><span class="home-skeleton-block home-list__thumb"></span><span class="home-skeleton-line"></span></li>'
+        )).join('');
         container.setAttribute('aria-busy', 'true');
         container.style.display = 'block';
     }
@@ -820,29 +1078,14 @@ class HomeRenderer {
             watchlistCount: 0
         };
 
-        const communityDocs = dashboardData.communityTop || [];
+        const communityDocs = (dashboardData.communityTop || []).slice(0, HOME_COMMUNITY_SKELETON_COUNT);
         container.innerHTML = this.getDashboardMarkup(stats, communityDocs.length === 0
-            ? `<p class="home-community-empty">${this.escapeHtml(this.t('dashboard.community_empty', 'Пока нет оцененных фильмов'))}</p>`
-            : '');
+            ? `<li class="home-community-empty">${this.escapeHtml(this.t('dashboard.community_empty', 'Пока нет оцененных фильмов'))}</li>`
+            : communityDocs.map((doc, index) => this.renderCommunityRow(doc, index)).join(''));
 
-        const communityGrid = container.querySelector('#home-community-grid');
-        if (communityGrid && communityDocs.length > 0) {
-            const fragment = document.createDocumentFragment();
-            communityDocs.forEach(m => {
-                const cardEl = this.createMovieCard(m, { showAverageRating: true });
-                if (cardEl) {
-                    cardEl.classList.remove('fade-in');
-                    fragment.appendChild(cardEl);
-                }
-            });
-            communityGrid.appendChild(fragment);
-
-            this.bindMovieCardNavigation(communityGrid);
-            if (communityGrid.isConnected) this.ratingEnricher?.observe?.(communityGrid);
-        }
-
+        const communityList = container.querySelector('#home-community-grid');
+        if (communityList && communityDocs.length > 0) this.bindMovieCardNavigation(communityList);
         container.style.display = 'block';
-        if (communityGrid) this.enterVisibleGrid(communityGrid);
     }
 
     /**
@@ -916,7 +1159,8 @@ class HomeRenderer {
                 releaseDate: movieObj.releaseDate || movieObj.release_date || '',
                 mediaType: movieObj.mediaType || movieObj.type || 'movie',
                 type: movieObj.type || movieObj.mediaType || 'movie',
-                genres: Array.isArray(movieObj.genres) ? movieObj.genres : [],
+                // Discovery cards carry TMDB genre numbers; name them so the card shows «год · жанр».
+                genres: this.genreNamesFor(movieObj),
                 kpRating: displayKpRating,
                 imdbRating: displayImdbRating,
                 description: movieObj.description || ''

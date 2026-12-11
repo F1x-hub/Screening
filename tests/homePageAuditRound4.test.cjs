@@ -55,7 +55,9 @@ const tmdbItem = (id, language, overrides = {}) => ({
 async function run() {
     global.chrome = { storage: { local: createStorage({
         home_discovery_cache_v12: { timestamp: 0, data: {} },
-        'home_discovery_cache_v13_en-US': { timestamp: 0, data: {} }
+        'home_discovery_cache_v13_en-US': { timestamp: 0, data: {} },
+        home_discovery_cache_v14: { timestamp: 0, data: {} },
+        'home_discovery_cache_v14_en-US': { timestamp: 0, data: {} }
     }) } };
     global.MediaClassifier = require('../src/shared/utils/MediaClassifier.js');
     const HomeCacheService = require('../src/shared/services/HomeCacheService.js');
@@ -92,7 +94,7 @@ async function run() {
     await home.tmdbOnlyRefreshPromises.get('ru-RU');
     await new Promise(resolve => setTimeout(resolve, 20));
     assert.deepEqual(trendingLanguages, ['en-US', 'ru-RU'], 'Russian titles are fetched in the background');
-    const patchedEnglish = chrome.storage.local.store['home_discovery_cache_v14_en-US'].data;
+    const patchedEnglish = chrome.storage.local.store['home_discovery_cache_v15_en-US'].data;
     assert.equal(patchedEnglish.films[0].searchTitle, 'Фильм 200', 'English cache gains Russian search titles');
     assert.ok(patchedEnglish.series.every(card => /^Фильм /.test(card.searchTitle)), 'TV cards match by tv: namespace');
 
@@ -102,7 +104,9 @@ async function run() {
     assert.equal(trendingLanguages.filter(language => language === 'ru-RU').length, 1, 'no extra Russian fetch');
     assert.equal(chrome.storage.local.store.home_discovery_cache_v12, undefined, 'legacy cache removed after any refresh');
     assert.equal(chrome.storage.local.store['home_discovery_cache_v13_en-US'], undefined);
-    const russianCache = chrome.storage.local.store.home_discovery_cache_v14;
+    assert.equal(chrome.storage.local.store.home_discovery_cache_v14, undefined, 'the v14 payload goes with the v15 key');
+    assert.equal(chrome.storage.local.store['home_discovery_cache_v14_en-US'], undefined);
+    const russianCache = chrome.storage.local.store.home_discovery_cache_v15;
     assert.ok(russianCache.data.films.every(card => card.searchTitle === undefined), 'Russian payload needs no search title');
 
     // Kinopoisk HTML search tries the Russian title first.
@@ -136,7 +140,7 @@ async function run() {
     const html = read('src/pages/home/home.html');
     assert.match(html, /<h1 class="home-visually-hidden" data-i18n="home\.page_heading">/);
     const renderer = read('src/pages/home/HomeRenderer.js');
-    assert.match(renderer, /<p class="featured-title">/);
+    assert.match(renderer, /<h2 class="home-hero__title"><a [^>]*class="featured-title"/);
     assert.ok(!/<h3/.test(renderer), 'Home renderer emits no h3 headings');
 
     // Report widget meets the 24px minimum target size.

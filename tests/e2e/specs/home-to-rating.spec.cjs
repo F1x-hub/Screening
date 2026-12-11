@@ -12,11 +12,10 @@ const EXPLAINED_LOAD_JUMPS = {
     home: [
         // Expected on every load of an empty account: a saved preview may not be
         // shown before Firebase confirms the session, so the personal tier reserves
-        // full lists and then collapses, moving the dashboard up. It moves one
-        // way, and the sections below it stay out of view. Tracked frame by frame
-        // it moved in 24 loads of 24, but only some loads report it, so a run
-        // without this jump does not make the entry stale.
-        /^(section#dashboard-section|div\.home-dashboard-card)[^ ]* entering view$/
+        // full lists and then collapses, moving «Популярное» up. It moves one
+        // way. Only some loads report it, so a run without this jump does not
+        // make the entry stale.
+        /^section#popular-section[^ ]* entering view$/
     ],
     filmPage: [
         // Harmless: the loader's top margin collapses through this empty
