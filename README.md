@@ -476,6 +476,20 @@ Release entries are intentionally collapsed to keep this page readable.
 The extension manifest is the source of truth for the Chrome build version; `package.json`
 keeps npm-compatible three-component semver metadata.
 
+<details open>
+<summary><strong>Unreleased</strong></summary>
+
+### Features
+
+- Every scroll container on every extension page (poster rows, lists, modal bodies, tab
+  strips) can be dragged with the mouse, sideways or up and down. A throw carries on in one
+  smooth native scroll, a hand that rested before letting go stops where it is, and a row
+  with snapping eases onto the nearest card instead of jumping to it. A plain click still
+  opens what is under it, the click that ends a drag does not, and a drag with Shift, Ctrl
+  or Alt held still selects text.
+
+</details>
+
 <details>
 <summary><strong>1.6.1</strong> — reworked achievements with cinema rank frames, «Сеанс года» on every page, a redesigned film page, a physics Random wheel and client diagnostics</summary>
 

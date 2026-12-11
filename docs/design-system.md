@@ -352,6 +352,12 @@ arrows comes back. `scrollbar-width: none` (a row that shows no bar, such as tab
 declarations in `content-scripts/player-cleaner.js`, because our stylesheets do not
 load there; `npm run test:visual-design` keeps the copy identical.
 
+Every scroll container can also be dragged with the mouse:
+`src/shared/services/DragScrollService.js`, loaded on every page right after
+`CursorService.js`, handles it for the whole page, so a new container needs nothing. A
+surface with its own drag opts out with `data-drag-scroll="off"`, or takes the press with
+`preventDefault()` on pointerdown or mousedown, or shows a grab, move or resize cursor.
+
 ### Cursors
 
 The extension draws its own cursors in the standard shapes people know: an arrow, a

@@ -69,6 +69,16 @@ MediaPlayer service.
   merged.
 - **Auth**: wait for `FirebaseManager.waitForAuthReady(timeout)` before rendering personal or guest
   states; an unresolved auth state is not a guest session.
+- **Drag to scroll**: `src/shared/services/DragScrollService.js` (right after `CursorService.js`
+  on every page; `tests/dragScroll.test.cjs` checks that) drags any `overflow: auto/scroll`
+  container but the page itself with the mouse, then swallows the click that ends the drag and
+  cancels native image/link `dragstart` inside containers. Snapping is off during a drag;
+  turning it back on makes Chrome jump to a snap point at once, so the release first eases
+  (`scrollTo` smooth) to the snap point it computes from layout offsets, not
+  `getBoundingClientRect` (a pressed card's transform moves that), and restores snapping on
+  `scrollend`. A surface with its own drag keeps it
+  via `data-drag-scroll="off"`, `preventDefault()` on pointerdown/mousedown, or a grab, move or
+  resize cursor; fields, canvases, frames, media and `draggable="true"` are skipped.
 - **One entry per page**: a page painted from a cache is filled from the server a moment later, and
   that must not look like a second load. `createPageStateManager().showContent()` animates only after
   a loader or an error; blocks that usually come back equal go through `setMarkup()`
