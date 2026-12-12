@@ -4,8 +4,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.Serializable
 
 /**
- * Where the viewer stopped. Rules carried over from the extension (`.agents/rules/agent.md`,
- * "Selection and progress"):
+ * Where the viewer stopped. Rules carried over from the extension (`.agents/rules/player/selection-progress.md`):
  * - films have `episode == null`; a series position always names its episode;
  * - [ProgressRules.WRITE_THROTTLE_MS] between periodic writes, and an immediate flush on pause,
  *   end, source switch, episode change (old episode first), `ON_STOP` and destroy;

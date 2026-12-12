@@ -454,7 +454,7 @@ blocker; report, do not fix in this project). No provider key may appear in the 
 android-tv`. Owner: `:data`; the TMDB proxy gap goes to the owner.
 
 **K3. Wrong TMDB identity for episodes** (M/M). Kinopoisk's `externalId.tmdb` is not
-unique and can be wrong (agent.md, "Identity, caches and aggregation"); taking it blindly
+unique and can be wrong (`.agents/rules/identity-caches.md`); taking it blindly
 shows another series' seasons and stills. Mitigation: use `tmdbKinopoiskMappings`
 (verified) when present, otherwise the extension's candidate rules, otherwise no TMDB
 episodes (source episode lists still work). Owner: `:data`.
@@ -570,8 +570,8 @@ needed for that intent). Owner: `:app`.
 ## 10. Process risks
 
 **X1. Five writers in one folder** (H/H). No worktrees (owner rule). Sessions overwrite
-each other's files, edit shared files (Gradle, `:core:model`, `README.md`,
-`.agents/rules/agent.md`, `rules/firestore.rules`, `functions/index.js`), or run
+each other's files, edit shared files (Gradle, `:core:model`, `CHANGELOG.md`,
+`.agents/rules/`, `rules/firestore.rules`, `functions/index.js`), or run
 `git add -A` and commit someone else's half-done work; the repository root already has a
 large set of unrelated uncommitted extension changes. Mitigation: each session edits only
 its module folder; shared files are coordinator-only, and workers ask for changes by
@@ -601,9 +601,9 @@ committed either. Mitigation: `android-tv/.gitignore` adds `*.jks`, `*.keystore`
 `FirebaseOptions` is public (already shipped in the extension) and is allowed. Owner:
 coordinator; checked at every acceptance.
 
-**X5. README changelog and docs** (M/L). `AGENTS.md` requires an Unreleased entry for
-every meaningful change; five sessions editing `README.md` at once conflict. Mitigation:
-only the coordinator edits `README.md` and `.agents/rules/agent.md`, from the workers'
+**X5. Changelog and docs** (M/L). `AGENTS.md` requires an Unreleased entry for
+every meaningful change; five sessions editing `CHANGELOG.md` at once conflict. Mitigation:
+only the coordinator edits `CHANGELOG.md` and the `.agents/rules/` files, from the workers'
 reports; extension-side changes (Settings «Телевизор», functions, rules) get their own
 entries. Owner: coordinator.
 

@@ -1,7 +1,7 @@
 # Remaining work
 
 What is still open after the first-load fixes and the removal of the old list pages.
-Last reviewed on 2026-12-08. Delete an entry once it is done; the README changelog
+Last reviewed on 2026-12-08. Delete an entry once it is done; `CHANGELOG.md`
 records what was finished. Sections go from the most urgent to the least.
 
 ## Do first
@@ -255,7 +255,7 @@ Each of these needs a decision first.
 
 - **`search.css`** is still loaded by Ratings (and Search itself) for rating-modal
   compatibility; Collection no longer loads it. See the search compatibility boundary in
-  [`.agents/rules/agent.md`](../.agents/rules/agent.md).
+  [`.agents/rules/visual-design.md`](../.agents/rules/visual-design.md).
 - **The old `watchlist` collection.** Films saved by the removed buttons on external
   sites stay there and do not appear in Bookmarks; nobody has counted them. Moving or
   deleting them is a write to the production database. `WatchlistService` still has

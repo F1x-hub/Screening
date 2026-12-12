@@ -169,8 +169,8 @@ in this folder at once; the rules below keep them out of each other's way.
 - **Gradle.** Prefer module tasks, e.g. `./gradlew :sources:testDebugUnitTest` or
   `./gradlew :player:compileDebugKotlin`. Never run `clean` on the whole project. A full
   `assembleDebug` is for installing.
-- **Repository files outside `android-tv/`.** The README changelog, `.gitignore` and
-  `.agents/rules/agent.md` are edited only by the coordinator. Report what should go in the
+- **Repository files outside `android-tv/`.** `CHANGELOG.md`, `.gitignore` and the
+  `.agents/rules/` reference files are edited only by the coordinator. Report what should go in the
   changelog. `tv-data` may edit the Cloud Function and extension files its brief names.
 - **No commits, no branches, no worktrees.** Everyone works in this checkout; the owner commits.
 - **Deploys.** The owner allows Firebase deploys. Deploy only what changed (for example

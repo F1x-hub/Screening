@@ -73,7 +73,9 @@ native-host/**/obj/
 # Documentation (except README.md)
 *.md
 !README.md
+!CHANGELOG.md
 !AGENT.md
+!.agents/rules/**
 !CONTEXT.md
 !docs/TASKS.md
 !docs/design-system.md
