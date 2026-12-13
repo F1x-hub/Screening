@@ -1,4 +1,4 @@
-/* Extension Hub client 2.0.0. Built from client/ of F1x-hub/ExtensionHub; do not edit. */
+/* Extension Hub client 2.0.1. Built from client/ of F1x-hub/ExtensionHub; do not edit. */
 
 /** Why an update or a reload has to wait. The product gives the ids their texts. */
 export interface BusyReason {
