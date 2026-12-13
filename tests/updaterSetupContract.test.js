@@ -1,71 +1,24 @@
+// What MovieList still owns of the updater: the signed metadata it publishes
+// and the way a release takes the hub. The hub itself lives in
+// F1x-hub/ExtensionHub; its behaviour for MovieList (setup mode, apply,
+// recovery, signature checks, native messaging registration) is pinned there by
+// contracts/movielist-v1 and the hub's own tests, not by this repository.
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const sourcePath = path.join(__dirname, '..', 'native-host', 'Updater', 'Program.cs');
-const source = fs.readFileSync(sourcePath, 'utf8').replace(/\r\n?/g, '\n');
-const projectSource = fs.readFileSync(
-    path.join(__dirname, '..', 'native-host', 'Updater', 'MovieListUpdater.csproj'),
-    'utf8'
-).replace(/\r\n?/g, '\n');
-const metadataScript = fs.readFileSync(
-    path.join(__dirname, '..', 'scripts', 'generate-update-metadata.js'),
-    'utf8'
-).replace(/\r\n?/g, '\n');
+const root = path.join(__dirname, '..');
+const read = file => fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n?/g, '\n');
+const metadataScript = read('scripts/generate-update-metadata.js');
+const componentScript = read('scripts/generate-component-metadata.js');
+const keyScript = read('scripts/generate-update-signing-key.js');
+const packageScript = read('scripts/package-release.js');
+const setupModule = read('scripts/hub/setup.mjs');
+const releaseWorkflow = read('.github/workflows/release.yml');
+const { RELEASE_PUBLIC_KEY_PATH, readReleasePublicKey } = require('../scripts/release-key');
 
-assert.match(
-    source,
-    /var setupRequested = args\.Length == 0\s*\n\s*\|\| args\.Any\(arg => string\.Equals\(arg, "--setup", StringComparison\.OrdinalIgnoreCase\)\);/,
-    'double-click launch must select setup mode without requiring a command-line argument'
-);
-assert.match(
-    source,
-    /if \(setupRequested\)\s*\n\s*\{[\s\S]*?Application\.Run\(new SetupForm\(\)\);/
-);
-assert.match(
-    source,
-    /if \(args\.Length >= 2 && string\.Equals\(args\[0\], "--execute", StringComparison\.OrdinalIgnoreCase\)\)/,
-    'background update execution must keep its explicit --execute mode'
-);
-assert.match(source, /Height = 360/);
-assert.match(source, /Text = "Готово к подключению\."/);
-assert.match(source, /MessageBox\.Show\(\s*this,\s*"Автоматические обновления подключены/);
-assert.match(source, /MessageBox\.Show\(this, status\.Text, "Ошибка подключения"/);
-assert.match(
-    source,
-    /MoveWithRetry\(input\.InstallPath, recoveryPath\);/,
-    'updates must move the current folder to a single temporary recovery location before replacement'
-);
-assert.match(source, /private static string GetRecoveryPath\(/);
-assert.match(source, /CleanupOperationArtifacts\(state\);/);
-assert.match(source, /private const string ApplyMutexName/);
-assert.match(source, /private static readonly string UpdaterVersion = ReadOwnVersion\(\);/,
-    'the host version must come from the compiled assembly, never a second constant');
-assert.match(projectSource, /<Version>\d+\.\d+\.\d+<\/Version>/, 'MovieListUpdater.csproj owns the updater version');
-assert.match(source, /if \(HubWindow\.IsRuntimeAvailable\(\)\) Application\.Run\(new HubWindow\(\)\);/,
-    'setup opens the styled hub and keeps the plain form as the WebView2 fallback');
-assert.match(source, /"abandon" => Abandon\(request\)/, 'a reload into another folder must be able to close its journal');
-assert.match(source, /IsComponentOperationRunning\(ReadComponentOperation\(\)\)/,
-    'only a running component worker may block extension updates');
-assert.match(projectSource, /<InvariantGlobalization>false<\/InvariantGlobalization>/);
-assert.match(source, /private const string SetupMutexName/);
-assert.match(source, /private const string RecoveryRunOnceName/);
-assert.match(source, /private const string RecoveryRunOncePath/);
-assert.match(source, /"--recover"/);
-assert.match(source, /private static int RecoverOperationAtLogon\(/);
-assert.match(source, /RegisterRecoveryRunOnce\(state\.OperationId\)/);
-assert.match(source, /private static void RetryCleanup\(/);
-assert.match(source, /CleanupPending/);
-assert.match(source, /"recovery_required"/);
-assert.match(source, /private static bool IsRecoverableStaleOperation/);
-assert.match(source, /private static Version\? ReadUpdaterVersion/);
-assert.match(source, /interruptionMessage/);
-assert.match(source, /UPDATE_REPLACEMENT_FAILED/);
-assert.match(source, /var validatedMetadata = ParseAndValidateMetadata\(input\.MetadataText, config\);/);
-assert.match(source, /VerifySignature\(Encoding\.UTF8\.GetBytes\(input\.MetadataText\), input\.Signature\)/);
-assert.match(source, /RegisterNativeMessagingHost\("Microsoft\\\\Edge"/);
-assert.doesNotMatch(source, /\.backup-/i, 'the updater must not create persistent versioned backup directories');
-assert.doesNotMatch(source, /Восстановить предыдущую версию/, 'setup must not expose unavailable rollback');
+// Legacy metadata (update.json): protocol floor and download sources.
 assert.match(metadataScript, /const MIN_UPDATER_VERSION = '1\.1\.4';/,
     'legacy metadata must carry the protocol floor, not the current updater release');
 assert.match(metadataScript, /minUpdaterVersion: MIN_UPDATER_VERSION/);
@@ -73,10 +26,53 @@ assert.match(metadataScript, /firebaseAssetUrl/);
 assert.match(metadataScript, /assetUrls: \[githubAssetUrl, firebaseAssetUrl\]/,
     'GitHub must be the first download source; the Firebase Hosting mirror is the fallback');
 assert.match(metadataScript, /assetUrl: githubAssetUrl,/);
-assert.match(source, /foreach \(var url in urls\.Distinct\(StringComparer\.OrdinalIgnoreCase\)\)/,
-    'the updater must try the signed download sources in their listed order');
-assert.match(source, /AssetUrls/);
-assert.match(source, /updates\/latest/);
-assert.match(source, /\\\\d\+\(\?:\\\\\.\\\\d\+\)\{2,3\}/);
+assert.match(metadataScript, /https:\/\/github\.com\/F1x-hub\/MovieListExtension\/releases\/download\/v\$\{manifest\.version\}\//);
+assert.match(metadataScript, /https:\/\/movielistdb-13208-updates\.web\.app\/updates\/latest\/MovieList-extension-latest\.zip/);
+
+// Component catalog (components.json): the same floor, the feed address and the
+// asset name installed hubs 1.x look for.
+assert.match(componentScript, /const COMPONENT_MIN_UPDATER_VERSION = '1\.1\.4';/,
+    'the component catalog must carry the protocol floor, not the hub version');
+assert.match(componentScript, /https:\/\/github\.com\/F1x-hub\/MovieListExtension\/releases\/latest\/download\/components\.json/);
+assert.match(componentScript, /updater: descriptor\(updaterFile, 'MovieListSetup\.exe', updaterVersion, tag\)/,
+    'the hub is published under the asset name hubs 1.x expect');
+assert.match(componentScript, /const updaterVersion = lock\.version;/,
+    'the updater version comes from the signed hub lock, not from a second constant');
+assert.match(componentScript, /readVerifiedLock\(\)/);
+assert.match(componentScript, /lock\.files\[HUB_ASSET\]\.sha256/,
+    'the catalog must describe exactly the hub file named by the lock');
+
+// The release key is a committed PEM, the one the hub pins for MovieList.
+const releaseKey = readReleasePublicKey();
+assert.strictEqual(path.relative(root, RELEASE_PUBLIC_KEY_PATH).replaceAll(path.sep, '/'), 'scripts/release-keys/movielist-1.pem');
+const keyDetails = crypto.createPublicKey(releaseKey);
+assert.strictEqual(keyDetails.asymmetricKeyType, 'rsa');
+assert.strictEqual(keyDetails.asymmetricKeyDetails.modulusLength, 2048);
+assert.strictEqual(
+    crypto.createHash('sha256').update(keyDetails.export({ type: 'spki', format: 'der' })).digest('hex'),
+    'b031b2a22ebf1f9392dc1330adc1499ac4fd661747de30b2b9de7e68c319f62c',
+    'the release key must stay the key installed hubs pin as movielist-1'
+);
+for (const script of [metadataScript, componentScript]) {
+    assert.match(script, /readReleasePublicKey\(\)/);
+    assert.doesNotMatch(script, /Program\.cs|native-host/);
+}
+assert.match(keyScript, /Refusing to replace the existing release key/);
+assert.match(keyScript, /flag: 'wx'/, 'a key file is created, never overwritten');
+assert.doesNotMatch(keyScript, /Program\.cs|native-host/);
+
+// Packaging takes the hub from its release; nothing is built here.
+assert.doesNotMatch(packageScript, /dotnet|native-host/);
+assert.match(packageScript, /run\(process\.execPath, \[path\.join\(__dirname, 'hub', 'setup\.mjs'\), '--out', setupPath\]\);/);
+assert.match(packageScript, /const setupPath = path\.join\(root, 'MovieListSetup\.exe'\);/);
+assert.match(setupModule, /https:\/\/github\.com\/F1x-hub\/ExtensionHub\/releases\/download\/v\$\{version\}\/\$\{HUB_ASSET\}/);
+assert.match(setupModule, /productId: 'movielist', componentId: 'updater', componentProtocolVersion: 1/);
+assert.doesNotMatch(setupModule, /--setup/, 'packaging must never open the hub window');
+assert.doesNotMatch(releaseWorkflow, /dotnet|native-host|Updater\.Tests/);
+assert.match(releaseWorkflow, /node scripts\/hub\/check\.mjs/, 'a release is not built with a stale hub lock');
+assert.ok(
+    releaseWorkflow.indexOf('node scripts/hub/check.mjs') < releaseWorkflow.indexOf('npm run package-release'),
+    'the hub check must pass before anything is packaged'
+);
 
 console.log('updaterSetupContract.test.js passed');

@@ -151,31 +151,36 @@ seeking to prepared media; this is not full TorrServer/Lampa parity.
 
 ## End-user installation on Windows
 
-The released extension is installed and serviced by MovieList Hub
-(`MovieListSetup.exe`), the only file a user downloads. The hub installs the
-extension once, registers automatic updates and can install the optional
-MediaPlayer Suite. After that it has no window or startup entry: the extension
-starts it in the background only when it needs to update something.
+The released extension is installed and serviced by Extension Hub
+(`ExtensionHubSetup.exe`), the only file a user downloads. The hub is a separate
+program ([F1x-hub/ExtensionHub](https://github.com/F1x-hub/ExtensionHub)) shared with
+other extensions. It installs the extension once, registers automatic updates and can
+install the optional MediaPlayer Suite. After that it has no window or startup entry:
+the extension starts it in the background only when it needs to update something.
 
 ### First installation
 
-1. Download [`MovieListSetup.exe`](https://github.com/F1x-hub/MovieListExtension/releases/latest/download/MovieListSetup.exe)
-   from the [latest GitHub release](https://github.com/F1x-hub/MovieListExtension/releases/latest) and run it.
-2. Click **Скачать и установить**. The hub downloads the latest signed extension,
-   checks its signature, size and SHA-256 hash, installs it (by default into
+1. Download [`ExtensionHubSetup.exe`](https://github.com/F1x-hub/ExtensionHub/releases/latest/download/ExtensionHubSetup.exe)
+   from the [latest hub release](https://github.com/F1x-hub/ExtensionHub/releases/latest) and run it.
+2. In the MovieList block click **Установить**. The hub downloads the latest signed
+   extension, checks its signature, size and SHA-256 hash, installs it (by default into
    `%LOCALAPPDATA%\MovieList\Extension`) and registers automatic updates.
-   **У меня уже есть папка расширения** connects an existing unpacked folder instead.
+   **Подключить эту папку…** connects an existing unpacked folder instead.
 3. Chrome does not let programs add unpacked extensions, so one manual step remains:
    click **Открыть chrome://extensions**, enable **Developer mode**, choose
-   **Load unpacked** and paste the folder path (the hub has already copied it).
+   **Load unpacked** and paste the folder path (**Скопировать путь** copies it).
 4. If the browser was open while the hub registered the host, completely restart the
    browser and open the extension once.
 
 The hub needs the Microsoft Edge WebView2 runtime (part of Windows 11); without it
 the plain connection form opens instead. It registers the Native Messaging host for
-the current Windows user and adds **MovieList Hub** to the Start menu, so it can be
-reopened later, for example to install MediaPlayer. Running a newer
-`MovieListSetup.exe` once upgrades the installed hub.
+the current Windows user and adds **Extension Hub** to the Start menu, so it can be
+reopened later, for example to install MediaPlayer. The hub updates itself; running
+a newer `ExtensionHubSetup.exe` once also upgrades the installed hub.
+
+Every MovieList release still carries `MovieListSetup.exe`. It is the same program
+under its former name, kept so that already installed hubs and extension versions
+find it; new installations should use the link above.
 
 ### How updates work
 
@@ -197,7 +202,7 @@ latest version**. You do not need to download a new ZIP or run Setup for each re
    **Скачать журнал обновлений / Export diagnostics** and send the downloaded JSON
    file with the problem description.
 5. If the message asks for Setup or reports that Chrome loads another folder, run
-   the latest `MovieListSetup.exe`, use **Сменить папку** to select the folder
+   the latest `ExtensionHubSetup.exe`, use **Сменить папку…** to select the folder
    loaded in the browser, and restart the browser.
 
 Do not select the ZIP file itself, the repository source archive, or a parent folder
@@ -243,7 +248,7 @@ that does not contain `manifest.json`. Only one hub window can be open at a time
 
 ## Jackett indexer selection
 
-1. Install MediaPlayer Suite: **Установить медиаплеер** in MovieList Hub, or
+1. Install MediaPlayer Suite: **Установить плеер** in Extension Hub, or
    **Settings → Updates → Компоненты Windows → Установить**. The hub downloads the
    signed `MediaPlayerSuiteSetup.exe` from the component catalog and starts its
    wizard, which asks for Windows administrator permission once.

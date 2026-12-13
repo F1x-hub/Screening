@@ -9,10 +9,7 @@ const assetName = `MovieList-extension-${manifest.version}.zip`;
 const githubAssetUrl = `https://github.com/F1x-hub/MovieListExtension/releases/download/v${manifest.version}/${assetName}`;
 const assetPath = path.join(root, assetName);
 const privateKey = process.env.UPDATE_SIGNING_PRIVATE_KEY;
-const updaterSource = fs.readFileSync(
-    path.join(root, 'native-host', 'Updater', 'Program.cs'),
-    'utf8'
-);
+const { readReleasePublicKey } = require('./release-key');
 // Native protocol compatibility floor, not the current updater release: raising
 // it forces every installation through a manual Setup run. Change it only for a
 // real protocol break (the component catalog uses the same floor).
@@ -23,19 +20,15 @@ if (!privateKey) {
 }
 if (!fs.existsSync(assetPath)) throw new Error(`Release asset is missing: ${assetName}`);
 
-const embeddedPublicKeyMatch = updaterSource.match(
-    /private const string ReleasePublicKey = """([\s\S]*?)""";/
-);
-if (!embeddedPublicKeyMatch) throw new Error('Embedded updater public key is missing.');
-
+// The key every installed hub pins for MovieList (scripts/release-keys/movielist-1.pem).
 const normalizePem = (value) => value.replace(/\s+/g, '');
-const embeddedPublicKey = embeddedPublicKeyMatch[1].trim();
+const releasePublicKey = readReleasePublicKey();
 const derivedPublicKey = crypto.createPublicKey(privateKey)
     .export({ type: 'spki', format: 'pem' })
     .toString()
     .trim();
-if (normalizePem(embeddedPublicKey) !== normalizePem(derivedPublicKey)) {
-    throw new Error('UPDATE_SIGNING_PRIVATE_KEY does not match the public key embedded in Program.cs.');
+if (normalizePem(releasePublicKey) !== normalizePem(derivedPublicKey)) {
+    throw new Error('UPDATE_SIGNING_PRIVATE_KEY does not match the release public key scripts/release-keys/movielist-1.pem.');
 }
 
 const asset = fs.readFileSync(assetPath);

@@ -120,10 +120,10 @@ async function verifyConcurrentPreferences() {
             const { page, errors } = await mount(browser, { componentState: legacy, activePane: 'updates', language: 'en' });
             const updater = card(page, 'updater');
             await updater.locator('[data-component-setup]').waitFor({ state: 'visible' });
-            assert.match(await updater.locator('[data-component-setup]').getAttribute('href'), /MovieListSetup\.exe$/);
+            assert.match(await updater.locator('[data-component-setup]').getAttribute('href'), /ExtensionHubSetup\.exe$/);
             assert.equal(await updater.locator('[data-component-apply]').isDisabled(), true);
             assert.equal(await card(page, 'mediaPlayerSuite').locator('[data-component-auto]').isDisabled(), true);
-            assert.match(await page.locator('#componentUpdatesStatus').textContent(), /MovieListSetup\.exe/);
+            assert.match(await page.locator('#componentUpdatesStatus').textContent(), /ExtensionHubSetup\.exe/);
             assert.deepEqual(errors, []);
             await page.close();
         }

@@ -25,6 +25,14 @@ jobs:
           node-version: 22
           cache: npm
 
+      # The lock, its signature and the client in hub/ must be the files of the
+      # latest F1x-hub/ExtensionHub release: a release is never built with a
+      # stale hub. With the token the comparison goes through the GitHub API.
+      - name: Check that the hub lock is the latest hub release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/hub/check.mjs
+
       - name: Install dependencies
         run: npm ci
 
@@ -38,7 +46,7 @@ jobs:
         run: npm test
 
       - name: Run updater contract tests
-        run: npm run test:random-marathon && npm run test:update-service && npm run test:component-updates && npm run test:package-release && npm run test-popup-surface-contract && npm run test:updater-setup && node tests/updateMirror.test.cjs
+        run: npm run test:random-marathon && npm run test:update-service && npm run test:component-updates && npm run test:package-release && npm run test-popup-surface-contract && npm run test:updater-setup && npm run test:hub && node tests/updateMirror.test.cjs
 
       - name: Run interface browser regressions
         run: npm run test:filter-controls-browser && npm run test:filter-controls-layout && node tests/motionP2DecorationBrowserSmoke.cjs && node tests/motionP2SurfacesBrowserSmoke.cjs && node tests/motionP2ImageAckSmoke.cjs
@@ -49,11 +57,10 @@ jobs:
       - name: Prepare release description from changelog
         run: node tests/releaseNotes.test.cjs && node scripts/create-release-notes.cjs $env:GITHUB_REF_NAME release-notes.md
 
+      # Also downloads ExtensionHubSetup.exe of the locked hub version, verifies
+      # it and writes it as MovieListSetup.exe (scripts/hub/setup.mjs).
       - name: Build and package extension
         run: npm run package-release
-
-      - name: Verify native directory replacement
-        run: dotnet run --project native-host/Updater.Tests/Updater.Tests.csproj --configuration Release
 
       - name: Stage pinned MediaPlayer Suite
         run: node scripts/suite-release.cjs fetch

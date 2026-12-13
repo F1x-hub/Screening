@@ -5,7 +5,10 @@ const vm = require('vm');
 const source = fs.readFileSync('src/shared/services/UpdateService.js', 'utf8');
 const backgroundSource = fs.readFileSync('src/background/background.js', 'utf8');
 const popupSource = fs.readFileSync('src/popup/popup.js', 'utf8');
-const nativeHostSource = fs.readFileSync('native-host/Updater/Program.cs', 'utf8');
+// The native host is the hub from F1x-hub/ExtensionHub and has no sources here.
+// What it must keep doing for this service (apply without a test or
+// same-version path, exact allowed_origins, the caller origin check) is pinned
+// in that repository by contracts/movielist-v1.
 const manifest = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
 const settingsHtmlSource = fs.readFileSync('src/pages/settings/settings.html', 'utf8');
 const settingsJsSource = fs.readFileSync('src/pages/settings/settings.js', 'utf8');
@@ -89,7 +92,7 @@ assert.match(source, /\\d\+\(\?:\\\.\\d\+\)\{2,3\}/);
     assert.strictEqual(alarms.length, 0);
     assert.strictEqual(
         context.UpdateService.getSetupUrl(),
-        'https://github.com/F1x-hub/MovieListExtension/releases/latest/download/MovieListSetup.exe'
+        'https://github.com/F1x-hub/ExtensionHub/releases/latest/download/ExtensionHubSetup.exe'
     );
     assert.match(source, /checkAndInstallLatestRelease/);
     assert.doesNotMatch(source, /installLatestReleaseForTesting/);
@@ -136,10 +139,6 @@ assert.match(source, /\\d\+\(\?:\\\.\\d\+\)\{2,3\}/);
         manifest.host_permissions.includes('https://release-assets.githubusercontent.com/*'),
         'GitHub release redirects must remain accessible to extension fetches'
     );
-    assert.match(nativeHostSource, /"apply" => StartApply\(request, config\)/);
-    assert.doesNotMatch(nativeHostSource, /test_apply/);
-    assert.doesNotMatch(nativeHostSource, /allowSameVersion/);
-    assert.match(nativeHostSource, /if \(currentVersion is not null/);
 
     assert.match(backgroundSource, /\['checkUpdates', 'checkUpdatesSafeRetry', 'checkUpdateOperation'\]\.includes\(alarm\.name\)/);
     assert.match(source, /const OPERATION_ALARM = 'checkUpdateOperation'/);
@@ -154,10 +153,6 @@ assert.match(source, /\\d\+\(\?:\\\.\\d\+\)\{2,3\}/);
     assert.match(source, /createOperationAlarm\(\)/);
     assert.match(source, /if \(isOperationPending\(state\) \|\| state\.status === 'awaiting_confirmation'\) return state/);
     assert.match(source, /await syncNativeOperation\(\)\.catch/);
-    assert.match(nativeHostSource, /allowed_origins = new\[\] \{ \$"chrome-extension:\/\/\{extensionId\}\/" \}/);
-    assert.doesNotMatch(nativeHostSource, /chrome-extension:\/\/\{extensionId\}\/\*\//);
-    assert.match(nativeHostSource, /FirstOrDefault\(arg => arg\.StartsWith\("chrome-extension:\/\/"/);
-    assert.match(nativeHostSource, /\?\.TrimEnd\('\/'\)/);
     assert.doesNotMatch(source, /rollbackUpdate/);
     assert.doesNotMatch(backgroundSource, /ROLLBACK_UPDATE/);
     assert.doesNotMatch(popupSource, /rollbackAvailable|ROLLBACK_UPDATE/);

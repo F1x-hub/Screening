@@ -119,10 +119,10 @@ async function mount(browser, { legacy = false, enabled = true, deferredGet = fa
                 return componentAction('auto', id, enabled);
             },
             getState: async () => ({ state: fixture.componentState, settings: { componentAutoUpdateEnabled: fixture.componentSettings } }),
-            getSetupUrl: () => 'https://github.com/F1x-hub/MovieListExtension/releases/latest/download/MovieListSetup.exe',
+            getSetupUrl: () => 'https://github.com/F1x-hub/ExtensionHub/releases/latest/download/ExtensionHubSetup.exe',
             getComponentSetupUrl: async id => {
                 fixture.componentCalls.push({ method: 'setupUrl', id });
-                return id === 'updater' ? 'https://github.com/F1x-hub/MovieListExtension/releases/latest/download/MovieListSetup.exe' : fixture.suiteSetupUrl || null;
+                return id === 'updater' ? 'https://github.com/F1x-hub/ExtensionHub/releases/latest/download/ExtensionHubSetup.exe' : fixture.suiteSetupUrl || null;
             }
         };
     }, { legacy, enabled, deferredGet, theme, language, initialPath, selectedPath, componentState, componentSettings, activePane });

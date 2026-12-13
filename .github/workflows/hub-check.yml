@@ -1,0 +1,43 @@
+# Every push to master and every pull request: hub/ holds exactly the latest
+# release of the update hub (F1x-hub/ExtensionHub), the repository holds no hub
+# sources, and the scripts that take the hub into a release pass their tests.
+# Nothing is built, signed or published here.
+name: Hub check
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hub-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hub:
+    name: hub:check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      # The lock, its signature and the client in hub/ equal the latest hub release.
+      # With the token the requests go through the API: without it shared runners
+      # get 60 requests an hour per address.
+      - name: hub:check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/hub/check.mjs
+      # These tests need no dependencies and no network.
+      - name: Hub script tests
+        run: |
+          node --test tests/hubSync.test.mjs tests/hubSetup.test.mjs
+          node tests/updaterSetupContract.test.js

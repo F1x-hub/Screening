@@ -1,11 +1,11 @@
 import { i18n } from '../i18n/I18n.js';
 
-// Offers MovieList Hub on full extension pages when the Windows host is
+// Offers Extension Hub on full extension pages when the Windows host is
 // missing or too old for component installs. The extension's UpdateService
 // records the host state; this prompt only reads it and never starts the host.
 const STATE_KEY = 'extension_update_state_v2';
 const PROMPT_KEY = 'hubPromptV1';
-const SETUP_URL = 'https://github.com/F1x-hub/MovieListExtension/releases/latest/download/MovieListSetup.exe';
+const SETUP_URL = 'https://github.com/F1x-hub/ExtensionHub/releases/latest/download/ExtensionHubSetup.exe';
 const SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
 const AFTER_DOWNLOAD_SNOOZE_MS = 24 * 60 * 60 * 1000;
 const excluded = /\/(?:admin|options|update|offscreen|popup)\//;

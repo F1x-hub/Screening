@@ -13,3 +13,7 @@
 
 # Test fixtures are byte-exact (sizes and hashes are asserted): never convert line endings.
 tests/fixtures/** -text
+
+# Hub files are byte-exact copies of a hub release (hashes and a signature are checked):
+# written only by npm run hub:sync, never converted.
+hub/** -text

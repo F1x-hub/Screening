@@ -17,7 +17,7 @@
     const COMPONENTS_SIGNATURE_URL = COMPONENTS_URL + '.sig';
     const COMPONENT_IDS = ['updater', 'mediaPlayerSuite'];
     const MIRROR_ROOT = 'https://movielistdb-13208-updates.web.app/updates/latest/';
-    const SETUP_URL = 'https://github.com/F1x-hub/MovieListExtension/releases/latest/download/MovieListSetup.exe';
+    const SETUP_URL = 'https://github.com/F1x-hub/ExtensionHub/releases/latest/download/ExtensionHubSetup.exe';
     const FIREBASE_ASSET_URL = MIRROR_ROOT + 'MovieList-extension-latest.zip';
     const MAX_HTTP_ATTEMPTS = 3;
     const CHECK_ALARM = 'checkUpdates';
@@ -570,14 +570,14 @@
                     return writeState({
                         status: 'setup_required',
                         errorCode: 'SETUP_REQUIRED',
-                        errorMessage: 'Run MovieListSetup.exe once to connect automatic updates.'
+                        errorMessage: 'Run ExtensionHubSetup.exe once to connect automatic updates.'
                     });
                 }
                 if (!hostVersionReady) {
                     return writeState({
                         status: 'setup_required',
                         errorCode: 'UPDATER_UPGRADE_REQUIRED',
-                        errorMessage: 'Run the latest MovieListSetup.exe once to upgrade automatic updates.'
+                        errorMessage: 'Run the latest ExtensionHubSetup.exe once to upgrade automatic updates.'
                     });
                 }
 
@@ -630,7 +630,7 @@
 
     // Chrome's own error texts distinguish a host that was never registered
     // (or registered for another extension ID) from a transient failure; only
-    // the former should ask the user to install MovieList Hub.
+    // the former should ask the user to install Extension Hub.
     function classifyHostError(error) {
         const message = String(error?.message || '');
         if (/native messaging host not found/i.test(message)) return 'missing';
@@ -749,7 +749,7 @@
                     status: 'failed',
                     operationId: operation.operationId,
                     errorCode: RELOAD_MISMATCH_CODE,
-                    errorMessage: 'Chrome still runs the old version after reload. Open MovieList Hub and select the folder loaded in Chrome.'
+                    errorMessage: 'Chrome still runs the old version after reload. Open Extension Hub and select the folder loaded in Chrome.'
                 });
             } else {
                 await writeState({ reloadOperationId: operation.operationId });
@@ -782,7 +782,7 @@
                 return writeState({
                     status: 'setup_required',
                     errorCode: 'UPDATER_UPGRADE_REQUIRED',
-                    errorMessage: 'Run the latest MovieListSetup.exe once to upgrade automatic updates.'
+                    errorMessage: 'Run the latest ExtensionHubSetup.exe once to upgrade automatic updates.'
                 });
             }
             if (hostStatus.operation?.status === 'recovery_required') {
@@ -804,7 +804,7 @@
                     status: 'failed',
                     operationId: hostStatus.operation.operationId,
                     errorCode: RELOAD_MISMATCH_CODE,
-                    errorMessage: 'Chrome still runs the old version after reload. Open MovieList Hub and select the folder loaded in Chrome.'
+                    errorMessage: 'Chrome still runs the old version after reload. Open Extension Hub and select the folder loaded in Chrome.'
                 });
             }
             if (isOperationPending(hostStatus.operation)) {

@@ -42,20 +42,20 @@ await missing.hub.start();
 const root = missing.document.querySelector('.hub-prompt');
 assert(root, 'a missing host shows the prompt');
 assert.equal(root.getAttribute('role'), 'region', 'the prompt is a non-modal region, never a blocking dialog');
-assert.equal(root.querySelector('.hub-prompt__title').textContent, 'Установите MovieList Hub');
+assert.equal(root.querySelector('.hub-prompt__title').textContent, 'Установите Extension Hub');
 assert.equal(root.querySelector('.hub-prompt__download').getAttribute('href'),
-    'https://github.com/F1x-hub/MovieListExtension/releases/latest/download/MovieListSetup.exe');
+    'https://github.com/F1x-hub/ExtensionHub/releases/latest/download/ExtensionHubSetup.exe');
 root.querySelector('.hub-prompt__download').dispatchEvent(new missing.dom.window.MouseEvent('click', { cancelable: true }));
 await settle();
 assert(missing.document.querySelector('.hub-prompt'), 'download instructions stay visible after the click');
-assert.match(missing.document.querySelector('.hub-prompt__text').textContent, /MovieListSetup\.exe/);
+assert.match(missing.document.querySelector('.hub-prompt__text').textContent, /ExtensionHubSetup\.exe/);
 assert.equal(missing.data.hubPromptV1.reason, 'missing');
 missing.document.querySelector('.hub-prompt__later').click();
 assert.equal(missing.document.querySelector('.hub-prompt'), null, 'Close removes the instructions');
 
 const later = environment({ hostAvailability: 'available', componentCapabilities: {} });
 await later.hub.start();
-assert.equal(later.document.querySelector('.hub-prompt__title').textContent, 'Обновите MovieList Hub');
+assert.equal(later.document.querySelector('.hub-prompt__title').textContent, 'Обновите Extension Hub');
 later.document.querySelector('.hub-prompt__later').click();
 await settle();
 assert.equal(later.document.querySelector('.hub-prompt'), null);

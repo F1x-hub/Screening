@@ -91,23 +91,15 @@ if (archiveEntries.length === 0) fail('dist is empty; refusing to publish an emp
 run('tar', ['-a', '-c', '-f', assetPath, '-C', dist, ...archiveEntries]);
 validateArchive(assetPath);
 
-const updaterProject = path.join(root, 'native-host', 'Updater', 'MovieListUpdater.csproj');
-if (fs.existsSync(updaterProject)) {
-    run('dotnet', ['publish', updaterProject, '--configuration', 'Release']);
-    const publishedUpdater = path.join(
-        root,
-        'native-host',
-        'Updater',
-        'bin',
-        'Release',
-        'net10.0-windows',
-        'win-x64',
-        'publish',
-        'MovieListUpdater.exe'
-    );
-    if (!fs.existsSync(publishedUpdater)) fail('Published updater executable is missing.');
-    fs.copyFileSync(publishedUpdater, path.join(root, 'MovieListSetup.exe'));
-}
+// The updater is not built here. MovieListSetup.exe is ExtensionHubSetup.exe of
+// the hub version in hub/hub.lock.json, downloaded from that hub release and
+// accepted only with the hash from the signed lock, the signed hub feed of that
+// release and a matching component probe (scripts/hub/setup.mjs). The asset
+// keeps the name installed hubs 1.x look for in components.json.
+const setupPath = path.join(root, 'MovieListSetup.exe');
+if (fs.existsSync(setupPath)) fs.rmSync(setupPath, { force: true });
+run(process.execPath, [path.join(__dirname, 'hub', 'setup.mjs'), '--out', setupPath]);
+if (!fs.existsSync(setupPath)) fail('MovieListSetup.exe is missing after the hub download.');
 
 // A Suite release is explicit. Extension-only builds neither fabricate a Suite
 // version nor upload a stale setup left over from an earlier local package.

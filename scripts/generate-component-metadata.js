@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
+const { readReleasePublicKey } = require('./release-key');
 
 const REPOSITORY = 'https://github.com/F1x-hub/MovieListExtension/releases/download/';
 const CATALOG_URL = 'https://github.com/F1x-hub/MovieListExtension/releases/latest/download/components.json';
@@ -99,21 +100,28 @@ async function fetchPrevious(publicKey) {
 
 async function main() {
     const root = path.join(__dirname, '..');
-    const source = fs.readFileSync(path.join(root, 'native-host/Updater/Program.cs'), 'utf8');
-    const key = source.match(/private const string ReleasePublicKey = """([\s\S]*?)""";/)?.[1].trim();
-    // MovieListUpdater.csproj <Version> is the single updater version source.
-    const project = fs.readFileSync(path.join(root, 'native-host/Updater/MovieListUpdater.csproj'), 'utf8');
-    const updaterVersion = project.match(/<Version>(\d+(?:\.\d+){2,3})<\/Version>/)?.[1];
+    const key = readReleasePublicKey();
+    // The updater is the hub of hub/hub.lock.json (F1x-hub/ExtensionHub), shipped
+    // as MovieListSetup.exe. The signed lock is the single updater version source.
+    const { readVerifiedLock, HUB_ASSET } = await import('./hub/lib.mjs');
+    const lock = readVerifiedLock();
+    const updaterVersion = lock.version;
     const privateKey = process.env.UPDATE_SIGNING_PRIVATE_KEY;
-    if (!key || !updaterVersion || !privateKey) throw new Error('Embedded key/version and UPDATE_SIGNING_PRIVATE_KEY are required.');
-    if (!publicDer(privateKey).equals(publicDer(key))) throw new Error('Signing key does not match embedded release key.');
+    if (!privateKey) throw new Error('UPDATE_SIGNING_PRIVATE_KEY is required.');
+    if (!publicDer(privateKey).equals(publicDer(key))) throw new Error('Signing key does not match the release public key.');
     const manifest = JSON.parse(fs.readFileSync(path.join(root, 'dist/manifest.json'), 'utf8'));
     const updaterFile = path.join(root, 'MovieListSetup.exe');
+    if (!fs.existsSync(updaterFile)) throw new Error('MovieListSetup.exe is missing: run npm run package-release first.');
+    const updaterBytes = fs.readFileSync(updaterFile);
+    if (updaterBytes.length !== lock.files[HUB_ASSET].size
+        || crypto.createHash('sha256').update(updaterBytes).digest('hex') !== lock.files[HUB_ASSET].sha256) {
+        throw new Error(`MovieListSetup.exe is not ${HUB_ASSET} of hub ${updaterVersion} from hub/hub.lock.json.`);
+    }
     const probe = spawnSync(updaterFile, ['--component-probe'], { encoding: 'utf8', timeout: 15000, windowsHide: true });
     let identity;
-    try { identity = JSON.parse(probe.stdout); } catch { throw new Error('Built updater does not implement the component probe.'); }
+    try { identity = JSON.parse(probe.stdout); } catch { throw new Error('The packaged hub does not implement the component probe.'); }
     if (probe.status !== 0 || identity.productId !== 'movielist' || identity.componentId !== 'updater' || identity.version !== updaterVersion
-        || identity.componentProtocolVersion !== 1) throw new Error('Built updater/source version mismatch.');
+        || identity.componentProtocolVersion !== 1) throw new Error('The packaged hub does not match the version in hub/hub.lock.json.');
     let previous;
     if (process.env.COMPONENT_CATALOG_PREVIOUS_PATH || process.env.COMPONENT_CATALOG_PREVIOUS_SIGNATURE_PATH) {
         if (!process.env.COMPONENT_CATALOG_PREVIOUS_PATH || !process.env.COMPONENT_CATALOG_PREVIOUS_SIGNATURE_PATH) throw new Error('Both previous catalog paths are required.');

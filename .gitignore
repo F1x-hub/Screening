@@ -67,8 +67,6 @@ MediaPlayerSuiteSetup.exe
 .update-mirror/
 gha-creds-*.json
 update-signing-private.pem
-native-host/**/bin/
-native-host/**/obj/
 
 # Documentation (except README.md)
 *.md

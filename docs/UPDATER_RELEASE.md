@@ -1,18 +1,67 @@
 # Windows updater release
 
 The extension is distributed as an unpacked Chrome installation. Users download only
-`MovieListSetup.exe` (MovieList Hub). On first run the hub downloads the latest signed
+`ExtensionHubSetup.exe` (Extension Hub) from
+`https://github.com/F1x-hub/ExtensionHub/releases/latest/download/ExtensionHubSetup.exe`.
+On first run the hub downloads the latest signed
 extension release, validates its signature, size, SHA-256, archive paths and manifest
 key, installs it and registers the Native Messaging host; Chrome still needs one manual
 **Load unpacked** action because it does not let programs add unpacked extensions.
 Later versions are found by the extension and installed by the hub after a safe
 playback check, which waits only for the extension's own playback (its pages and the
-radio): ordinary tabs are untouched by an update and never hold it back. The hub window (`--setup`, Start-menu shortcut) uses WebView2 and the
-extension's `src/shared/styles/theme.css` and `tokens.css`, embedded at build time;
-without the WebView2 runtime the plain WinForms connection form opens.
+radio): ordinary tabs are untouched by an update and never hold it back.
 Settings also expose a manual action that uses the same signed production path as
 automatic updates. It never accepts a path from the UI and never installs a release
 that is equal to or older than the installed version.
+
+## Where the hub comes from
+
+The hub is not built in this repository. It is Extension Hub from
+`F1x-hub/ExtensionHub`, shared with Binder; this repository holds no hub sources
+(`native-host/` is gone) and `hub:check` fails when a `.cs`, a `.csproj` or a copy of
+the hub client appears outside `hub/`.
+
+The update hub and the client for extensions live only in `F1x-hub/ExtensionHub`.
+Binder and MovieList hold identical `hub/hub.lock.json` and `hub/hub.lock.json.sig`,
+byte for byte the files of the latest hub release, and the client files with the
+hashes from the lock. They change only through `npm run hub:sync`, never by hand. CI
+does not build an extension release with a stale lock. Extension repositories hold no
+hub sources. When a new hub is released, both extensions are synchronized the same day.
+
+- `hub/hub-public.pem` is the pinned hub key. `hub:sync` never writes it; the lock's
+  signature (RSA-PSS, SHA-256) is verified with it.
+- `hub/hub.lock.json` names the hub version, the protocol and the SHA-256 and size of
+  `ExtensionHubSetup.exe` and of the client files. `hub/hub-client.js` (IIFE, global
+  `ExtensionHubClient`) and `hub/hub-client.d.ts` are the client for protocol v2;
+  nothing loads them yet, `UpdateService.js` still speaks protocol v1.
+- `npm run hub:sync` takes the lock, its signature and the client from the latest hub
+  release and writes them only when the signature and the hashes agree.
+- `npm run hub:check` verifies the signature, the client hashes, that `hub/` holds no
+  extra file, that the repository holds no hub sources, and that the lock and its
+  signature are byte-equal to the latest hub release (`--offline` skips only that last
+  comparison). It runs on every push and pull request (`.github/workflows/hub-check.yml`)
+  and as the first step of the release workflow.
+- `.github/workflows/hub-sync.yml` runs `hub:sync` when the hub repository signals a
+  release, once a day and on demand, and opens and merges a pull request when `hub/`
+  changed. With the optional secret `HUB_SYNC_TOKEN` the pull request is opened with
+  that token so that its own checks run.
+
+A MovieList release still carries `MovieListSetup.exe`: it is `ExtensionHubSetup.exe`
+of the locked version, byte for byte, under the name installed hubs 1.x look for in
+`components.json` and that already installed MovieList versions link to. The hub does
+not look at its own file name. `scripts/package-release.js` runs `scripts/hub/setup.mjs`,
+which downloads the file from
+`https://github.com/F1x-hub/ExtensionHub/releases/download/v<version>/ExtensionHubSetup.exe`,
+checks its size and SHA-256 against the signed lock, checks that the signed `hub.json`
+of that hub release lists the same hash for the version, and runs
+`--component-probe` (it must answer `productId` `movielist`, `componentId` `updater`,
+`componentProtocolVersion` 1 and the locked version). Never run a hub executable
+without arguments or with `--setup` from a script: that opens its window and installs it.
+
+A MovieList release that lists hub 2.0.0 or newer as `updater` makes every installed
+hub 1.2.x replace itself with it and migrate its registrations. There is no way back
+from that, so the first such release waits for the migration check on a clean Windows
+(Windows Sandbox) described in the hub repository.
 
 Setup is persistent per Windows user: it registers the Native Messaging host for
 Chrome and Edge and does not need to be run after a reboot or for each release. The
@@ -29,32 +78,34 @@ mid-replacement, the next user logon can restore the previous extension folder;
 when restoration is impossible, the updater reports `RECOVERY_REQUIRED` and blocks
 another replacement until the journal is repaired.
 
-`native-host/Updater/MovieListUpdater.csproj` `<Version>` is the only updater version
-source: the host reads it from its assembly, and `generate-component-metadata.js`
-parses it to validate the built probe. Running a newer hub replaces the permanent
-`%LOCALAPPDATA%\MovieListExtensionUpdater\MovieListUpdater.exe` once (never a
-downgrade). Signed `update.json` and the component catalog carry the protocol floor
-`minUpdaterVersion` 1.1.4, not the current updater version; raising it forces every
+The signed `hub/hub.lock.json` is the only updater version source in this repository:
+`generate-component-metadata.js` writes the `updater` component with the lock's
+version, requires `MovieListSetup.exe` to have the lock's hash and validates its
+probe. A hub never replaces itself with an older one. Signed `update.json` and the
+component catalog carry the protocol floor
+`minUpdaterVersion` 1.1.4, not the current hub version; raising it forces every
 user through a manual Setup run, so change it only for a real protocol break.
 
-The hardened updater requires MovieListSetup.exe version 1.1.4 or newer. A user
+The hardened updater requires a hub (formerly `MovieListSetup.exe`) of version 1.1.4 or newer. A user
 who already connected an older Setup must run the current Setup once, select the same
 extension folder, and click **Connect automatic updates**. This is a one-time
 migration; future extension releases do not require reinstalling the Setup executable.
 Component capability migration also supports legacy 1.1.4 installations: current
 Setup repairs an equal-version host only when its component probe is missing.
 
-Before the first signed release, generate a release key pair once:
+The release key pair exists and is not regenerated. Its public half is
+`scripts/release-keys/movielist-1.pem`; the hub pins the same key as
+`src/Hub/Keys/movielist-1.pem` and accepts MovieList feeds only with it, and
+`generate-update-metadata.js` and `generate-component-metadata.js` refuse a signing
+secret that does not match it. The private half is the GitHub Actions secret
+`UPDATE_SIGNING_PRIVATE_KEY`; a local copy belongs only in
+`../MovieListExstension-secrets/`, outside the repository: Chrome loads the unpacked
+extension from the repository root, so a key there would ship inside the extension.
+Never commit the private file.
 
-```text
-node scripts/generate-update-signing-key.js
-```
-
-The script updates the public verification key embedded in the Native Host and
-writes `update-signing-private.pem` to `../MovieListExstension-secrets/`, outside the
-repository: Chrome loads the unpacked extension from the repository root, so a key there
-would ship inside the extension. Copy the private key into the GitHub Actions
-secret `UPDATE_SIGNING_PRIVATE_KEY`; never commit the private file.
+`node scripts/generate-update-signing-key.js` refuses to run while either key file
+exists. A new key would sign releases that no installed hub accepts, so a rotation
+starts with a hub release that trusts the new key.
 
 To publish a version:
 
@@ -67,14 +118,16 @@ To publish a version:
    The six bilingual highlights approved by the owner on 2026-10-10 are published
    under `1.3.6`, with their approved text unchanged.
 2. Commit the change and create a matching tag such as `v1.3.3`.
-3. Push the tag. `.github/workflows/release.yml` builds the extension, removes local
-   configuration, publishes the self-contained setup executable, and signs the
-   immutable release metadata.
+3. Push the tag. `.github/workflows/release.yml` first checks that `hub/` is the
+   latest hub release (run `npm run hub:sync` and commit before tagging if it is
+   not), then builds the extension, removes local configuration, takes the hub of
+   the locked version as `MovieListSetup.exe`, and signs the immutable release
+   metadata.
    The workflow installs Chromium before browser regressions and builds the
    GitHub release description from that exact version's `CHANGELOG.md` block
    with `scripts/create-release-notes.cjs`; it preserves the project's headings
    and links to the previous version's comparison instead of generating commit noise.
-4. Give users `MovieListSetup.exe` for the one-time connection. They select the
+4. Give users `ExtensionHubSetup.exe` for the one-time connection. They select the
    folder containing `manifest.json`, then load that same folder in Chrome.
    If Chrome was already open while setup registered the Native Messaging host,
    fully restart Chrome before testing the extension connection.
@@ -82,7 +135,7 @@ To publish a version:
 The Native Messaging manifest uses the exact extension origin with a trailing `/`;
 wildcards are not valid in `allowed_origins`. The release workflow also runs the
 regression and updater contract tests, verifies that the signing secret matches the
-public key embedded in the Native Host, and publishes assets through a draft release
+release public key `scripts/release-keys/movielist-1.pem`, and publishes assets through a draft release
 before making the release visible. The ZIP is validated to contain a root-level
 `manifest.json` and no `./`-prefixed paths so Windows Explorer can display it.
 
@@ -173,7 +226,7 @@ patch versions; change that floor only for a real protocol compatibility change.
 Settings expose independent updater and Suite automatic-update switches, on by default.
 The extension decides when to update; the hub applies the signed component. An absent,
 damaged or unversioned Suite is installed or repaired only on an explicit user action
-(hub **Установить медиаплеер** / **Восстановить установку**, or Settings
+(hub **Установить плеер**, or Settings
 **Установить**): the hub downloads the signed Setup and starts its interactive wizard,
 which elevates itself and keeps the original user. A component journal in
 `recovery_required` never blocks extension updates; a new explicit attempt or
@@ -181,9 +234,10 @@ which elevates itself and keeps the original user. A component journal in
 does not activate is closed by the extension (`abandon`) or expires after 24 hours.
 The native updater inventories the exact HKLM-registered Suite and committed
 `current/suite-version.json`; missing Suites are skipped and unknown legacy
-versions require a one-time full manual Setup. Current MovieListSetup upgrades a
+versions require a one-time full manual Setup. The current hub upgrades a
 legacy equal-version 1.1.4 host only when it lacks the component capability probe.
-Future updater releases need a strictly greater native project/CLI version.
+A new `updater` descriptor needs a strictly greater hub version; the catalog script
+refuses a downgrade.
 
 A full Suite Setup installs `MediaPlayerSuiteUpdateService` as SYSTEM, preserving
 the original user's SID and per-user DPAPI/Native Messaging registration. Its
@@ -213,9 +267,10 @@ safe later operations prune obsolete GUID work directories without following
 reparse points. Independent preference writes use an origin-wide Web Lock shared
 by Settings pages and the service worker.
 
-`npm run package-release` builds MovieListSetup. With the production signing
+`npm run package-release` downloads and verifies the hub of the locked version and
+writes it as `MovieListSetup.exe`. With the production signing
 secret configured, `npm run generate-component-metadata` signs the catalog and
-validates the updater's compiled probe. An extension-only release preserves the
+validates that file's hash and probe against the lock. An extension-only release preserves the
 previous verified Suite descriptor and its original immutable URL. To include a
 Suite, explicitly provide these release-environment values before packaging and
 signing:
@@ -250,11 +305,14 @@ Suite release through the pinned staging step instead of setting these variables
 
 The release workflow uploads both catalog files and the verified Suite asset. Never
 reuse a published Suite version for different installer bytes. Verify both native
-public keys (`ReleasePublicKey` and MediaPlayer update-host `ReleaseKeys.PublicKey`)
+public keys (`scripts/release-keys/movielist-1.pem`, which the hub pins as
+`movielist-1`, and MediaPlayer update-host `ReleaseKeys.PublicKey`)
 match before a Suite release. Key rotation requires an explicit migration of both
 trust roots; do not regenerate a key as ordinary release housekeeping.
 
-Run `npm run test:component-updates`, native Updater.Tests and the MediaPlayer
-upgrade/broker fixtures before release. Local build and fixture success do not
+Run `npm run test:component-updates`, `npm run test:updater-setup`, `npm run test:hub`
+and the MediaPlayer upgrade/broker fixtures before release. The hub's own behaviour
+for MovieList clients (protocol v1) is tested in the hub repository
+(`contracts/movielist-v1`, `tests/Hub.Tests`). Local build and fixture success do not
 establish clean-machine installation, cross-account UAC behavior or a published
 signed update round trip.

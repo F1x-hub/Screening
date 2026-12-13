@@ -12,17 +12,18 @@
 Chrome extension (Manifest V3, vanilla JS, no framework or transpiler) for rating, tracking and
 watching films and series. It uses Firebase (Auth, Firestore, Storage, Cloud Functions, Secret
 Manager, an isolated staging RTDB for watch rooms; project `movielistdb-13208`), Kinopoisk, TMDB,
-IMDb and provider players, plus a Windows updater and Hub (.NET 10) and an optional local
-MediaPlayer service.
+IMDb and provider players, plus the Windows update hub (Extension Hub, built in
+`F1x-hub/ExtensionHub`, not here) and an optional local MediaPlayer service.
 
 - `src/background/` service worker and DNR rule files; `src/offscreen/` offscreen documents;
   `src/pages/<page>/` full-tab pages; `src/popup/`; `src/shared/` components, services, styles,
   games, i18n and bundled data. `content-scripts/` run inside provider and site frames
   (`player-cleaner.js`, the bridges, `kinopoisk-search-scraper.js`, `hdrezka-session-bridge.js`);
   the extension adds no controls to external movie sites' own pages.
-- `functions/` Cloud Functions; `rules/` Firestore, RTDB and Storage rules; `native-host/` updater
-  and Hub; `libs/` vendored libraries (nothing loads from a CDN); `scripts/` build and content
-  generators; `telegram-bot/`; `dist/` is generated.
+- `functions/` Cloud Functions; `rules/` Firestore, RTDB and Storage rules; `hub/` the lock and
+  the client of the update hub, copies of a hub release written only by `npm run hub:sync`
+  (`windows-updater-hub.md`); `libs/` vendored libraries (nothing loads from a CDN); `scripts/`
+  build and content generators; `telegram-bot/`; `dist/` is generated.
 - Messages: provider and site frames talk to the page that embeds them with `window.postMessage`;
   content scripts, pages and the popup talk to the service worker with `chrome.runtime` messages
   and `chrome.storage`.
@@ -128,5 +129,5 @@ that grows past about 20 KB is split and its parts listed here.
 | `pages/achievements.md` | Achievement ranks, recompute, badges, avatar and rank frames, cat trail and den |
 | `live-watch-rooms.md` | The live channel (`CinemaChannelService`) and staging watch rooms |
 | `games.md` | The built-in games |
-| `windows-updater-hub.md` | The native host, updater and Hub |
+| `windows-updater-hub.md` | Extension Hub: the one version rule, `hub/`, release packaging, `UpdateService` |
 | `open-issues.md` | Known open issues |

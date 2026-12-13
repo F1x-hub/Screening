@@ -1,0 +1,101 @@
+# A new update hub is out: MovieList takes its lock and client the same day.
+#
+# Started by the hub release (repository_dispatch from F1x-hub/ExtensionHub), once
+# a day in case the signal was lost, and by hand. It runs `npm run hub:sync`; if
+# hub/ changed, it runs the hub checks and the updater tests on the new files,
+# opens a pull request and merges it at once.
+#
+# The checks run here, before the pull request: a pull request opened with the
+# GitHub Actions token does not start its own checks. With the secret
+# HUB_SYNC_TOKEN (a fine-grained token with contents and pull-requests access)
+# the pull request is opened with it, and the usual "Hub check" workflow runs on
+# master after the merge.
+#
+# Merging the new lock releases nothing. The next MovieList release ships that
+# hub as MovieListSetup.exe; write its CHANGELOG line when preparing the release.
+name: Hub sync
+
+on:
+  repository_dispatch:
+    types: [extension-hub-release]
+  schedule:
+    - cron: '50 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hub-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: hub:sync
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ secrets.HUB_SYNC_TOKEN || github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+          # The branch with the sync is pushed with the same token.
+          token: ${{ secrets.HUB_SYNC_TOKEN || github.token }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      # The lock's signature is verified with hub/hub-public.pem from the
+      # repository, the client hashes with the lock.
+      - name: hub:sync
+        id: sync
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/hub/sync.mjs
+          if [ -z "$(git status --porcelain -- hub)" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "hub/ already equals the latest hub release."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "version=$(node -p "require('./hub/hub.lock.json').version")" >> "$GITHUB_OUTPUT"
+            git status --short -- hub
+          fi
+
+      - name: Checks on the new hub files
+        if: steps.sync.outputs.changed == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/hub/check.mjs
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run lint
+          npm run test:hub
+          npm run test:updater-setup
+          npm run test:update-service
+          node tests/componentUpdates.test.cjs
+          node tests/updateMirror.test.cjs
+
+      - name: Pull request and merge
+        if: steps.sync.outputs.changed == 'true'
+        env:
+          VERSION: ${{ steps.sync.outputs.version }}
+        run: |
+          branch="hub-sync/$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch --create "$branch"
+          git add -- hub
+          git commit --message "chore(hub): sync Extension Hub $VERSION"
+          # The branch may be left from a failed run: it is a service branch and may be replaced.
+          git push --force origin "$branch"
+          if ! gh pr view "$branch" --json number > /dev/null 2>&1; then
+            gh pr create --base master --head "$branch" --title "chore(hub): sync Extension Hub $VERSION" \
+              --body "The lock, its signature and the client from the release F1x-hub/ExtensionHub v$VERSION (\`npm run hub:sync\`). hub:check, lint and the updater tests passed in the run that opened this pull request."
+          fi
+          gh pr merge "$branch" --squash --delete-branch

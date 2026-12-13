@@ -43,6 +43,11 @@ keeps npm-compatible three-component semver metadata.
 - The frame picker in «Достижения» now pages through all seven rank frames, not only the
   ones already earned. A rank not reached yet is shown grey with the points it still needs
   («Рамка: Зритель — откроется через 280 очков») and cannot be chosen.
+- MovieList Hub is now Extension Hub, a separate program that also serves other extensions.
+  The install prompt, the Updates settings and the README link to `ExtensionHubSetup.exe` in
+  the hub's own releases and use the new name. Releases list the new hub as the updater
+  component, so an installed MovieList Hub 1.2.x replaces itself with it;
+  `MovieListSetup.exe` stays in every release as the same program under its former name.
 
 ### Fixes
 
@@ -102,8 +107,37 @@ keeps npm-compatible three-component semver metadata.
   note changes above. A cold load in two steps and the «Открыть фильм» message have their
   own rig checks.
 
+### Refactor
+
+- The update hub is no longer built in this repository. `native-host/` (the updater, the Hub
+  window and their tests) is removed; the program is Extension Hub from
+  `F1x-hub/ExtensionHub`, shared with Binder. A release downloads `ExtensionHubSetup.exe` of
+  the version in the signed `hub/hub.lock.json`, checks its size and SHA-256 against the lock
+  and against the signed `hub.json` of that hub release, runs its component probe and
+  publishes the same bytes as `MovieListSetup.exe`, the asset name installed hubs look for.
+  The `updater` version in `components.json` comes from the lock; the feed addresses, the
+  asset names and the 1.1.4 `minUpdaterVersion` floor are unchanged, and the extension still
+  speaks protocol v1.
+- `hub/` holds the pinned hub key, the lock, its signature and the hub client
+  (`hub-client.js`, `hub-client.d.ts`; nothing loads it yet), byte for byte the files of the
+  latest hub release. `npm run hub:sync` writes them only when the signature and the hashes
+  agree; `npm run hub:check` fails on a stale or edited lock, an extra file in `hub/`, or a
+  hub source in the repository. It runs on every push and pull request and first in the
+  release workflow, and a scheduled workflow opens the sync pull request after a hub release.
+- The release public key moved from `Program.cs` to `scripts/release-keys/movielist-1.pem`,
+  the key the hub pins for MovieList. `generate-update-signing-key.js` now refuses to replace
+  an existing key.
+- The native-host assertions left `tests/updateService.test.js` and
+  `tests/updaterSetupContract.test.js`: what the hub answers to this extension is tested in
+  the hub repository (`contracts/movielist-v1`). `updaterSetupContract` now covers the
+  metadata scripts, the release key and the packaging; `npm run test:hub` covers the lock,
+  the sync, the check and the hub download with a fake network and a generated key.
+
 ### Docs
 
+- `docs/UPDATER_RELEASE.md`, `README.md` and `.agents/rules/windows-updater-hub.md` describe
+  Extension Hub, the one version rule for `hub/`, how a release takes the hub and why the
+  release key is not regenerated.
 - The changelog moved out of `README.md` into `CHANGELOG.md` with every entry unchanged, and
   the release-notes script reads it there. `README.md` is now about 30 KB instead of 490 KB.
 - The subsystem reference `.agents/rules/agent.md` (167 KB) is split by subsystem into 29

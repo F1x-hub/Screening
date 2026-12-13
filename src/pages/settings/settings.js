@@ -1655,8 +1655,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             componentSetupUrls = Object.fromEntries(COMPONENT_UPDATE_IDS.map((id, index) => {
                 const result = results[index];
                 const value = result.status === 'fulfilled' ? result.value : '';
-                // The service exposes only fixed or validated catalog destinations.
-                return [id, typeof value === 'string' && value.startsWith('https://github.com/F1x-hub/MovieListExtension/releases/') ? value : ''];
+                // The service exposes only fixed or validated catalog destinations:
+                // MovieList releases, and for the hub its own releases (Extension Hub).
+                const allowed = ['https://github.com/F1x-hub/MovieListExtension/releases/',
+                    ...(id === 'updater' ? ['https://github.com/F1x-hub/ExtensionHub/releases/'] : [])];
+                return [id, typeof value === 'string' && allowed.some(prefix => value.startsWith(prefix)) ? value : ''];
             }));
             renderComponentUpdates();
         });
