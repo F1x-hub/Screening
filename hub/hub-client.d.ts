@@ -1,4 +1,4 @@
-/* Extension Hub client 2.0.1. Built from client/ of F1x-hub/ExtensionHub; do not edit. */
+/* Extension Hub client 2.1.0. Built from client/ of F1x-hub/ExtensionHub; do not edit. */
 
 /** Why an update or a reload has to wait. The product gives the ids their texts. */
 export interface BusyReason {
@@ -26,6 +26,53 @@ export interface HubSelfUpdate {
     status: string;
     version: string | null;
     errorCode: string | null;
+}
+/** An update or install of a component, as the hub's component journal shows it. */
+export interface HubComponentOperation {
+    operationId: string;
+    /** queued, downloading, replacing, installing, verifying, succeeded, failed, recovery_required, dismissed */
+    status: string;
+    version: string | null;
+    errorCode: string | null;
+    /** The interactive full Setup rather than a silent update. */
+    install: boolean;
+    downloadedBytes: number | null;
+    totalBytes: number | null;
+}
+/**
+ * A program the extension needs besides its own folder. Today only MovieList
+ * has one: the media player ("mediaPlayerSuite"), one per machine.
+ */
+export interface HubComponent {
+    installed: boolean;
+    /** The installed files are complete. */
+    layoutValid: boolean;
+    version: string | null;
+    /** absent, installation_invalid, migration_required, installed */
+    status: string;
+    /** The component's maintenance service answers: a silent update is possible. */
+    brokerAvailable: boolean;
+    /** Null when the hub cannot tell. */
+    running: boolean | null;
+    ready: boolean;
+    /** Local port the component serves on. */
+    port: number | null;
+    /** Absent, damaged or too old to update silently: only the interactive full Setup helps. */
+    needsFullSetup: boolean;
+    latestVersion: string | null;
+    /** A silent update to `latestVersion` is possible. */
+    updateAvailable: boolean;
+    /** The hub version the latest component needs, when this hub is older. */
+    requiredHubVersion: string | null;
+    /** Why the hub could not read the component catalog (CATALOG_NOT_PUBLISHED, NETWORK_SLOW, ...). */
+    catalogError: string | null;
+    /** When the hub last read the catalog, milliseconds since the epoch. */
+    checkedAt: number | null;
+    /** The client installs newer versions on its own. A setting of this browser. */
+    autoUpdate: boolean;
+    /** Why the automatic update waits. Empty when nothing waits. */
+    waitingFor: BusyReason[];
+    operation: HubComponentOperation | null;
 }
 /**
  * - unknown: not asked yet
@@ -88,6 +135,8 @@ export interface HubState {
     /** When the hub last answered a check, milliseconds since the epoch. */
     checkedAt: number | null;
     operation: HubOperation | null;
+    /** The extension's components by id, as the hub last described them. Empty for a product without any. */
+    components: Record<string, HubComponent>;
     phase: HubPhase;
     /** Why the update or the reload waits. Empty when nothing waits. */
     waitingFor: BusyReason[];
@@ -102,7 +151,7 @@ export interface HubState {
         version: string;
         checkedAt: number;
     } | null;
-    /** The last action that failed (status, check, apply, confirm, bind, abandon, hub_update, reload). */
+    /** The last action that failed (status, check, apply, confirm, bind, abandon, hub_update, reload, component_apply, component_dismiss). */
     error: {
         action: string;
         code: string;
@@ -117,7 +166,7 @@ export interface HubCommandOk {
 }
 export interface HubCommandFailed {
     ok: false;
-    /** A hub error code, or one of the client's: BUSY, HUB_MISSING, HUB_FORBIDDEN, HUB_FAILING, HUB_OUTDATED, READ_ONLY, NOTHING_TO_DO, PROOF_UNAVAILABLE, FOLDER_NOT_LOADED, RELOAD_NOT_APPLIED. */
+    /** A hub error code, or one of the client's: BUSY, HUB_MISSING, HUB_FORBIDDEN, HUB_FAILING, HUB_OUTDATED, READ_ONLY, NOTHING_TO_DO, PROOF_UNAVAILABLE, FOLDER_NOT_LOADED, RELOAD_NOT_APPLIED, COMPONENT_UNKNOWN. */
     code: string;
     message: string;
     /** With BUSY: what the pages are doing. */
@@ -153,6 +202,25 @@ export type HubCommand = {
     command: 'dismissLastUpdate';
 } | {
     command: 'report';
+}
+/**
+ * Updates a component to the latest version. `install` runs the interactive
+ * full Setup (an absent or damaged component); `force` skips the busy reasons.
+ */
+ | {
+    command: 'updateComponent';
+    componentId: string;
+    install?: boolean;
+    force?: boolean;
+}
+/** Closes a failed component update, or one that waits for repair. */
+ | {
+    command: 'dismissComponent';
+    componentId: string;
+} | {
+    command: 'setComponentAutoUpdate';
+    componentId: string;
+    value: boolean;
 };
 export interface HubReport {
     ok: true;
@@ -171,6 +239,10 @@ export interface HubClientOptions {
     enabled: boolean;
     /** Asked before an update starts and again right before the reload. */
     busyReasons?: () => BusyReason[] | Promise<BusyReason[]>;
+    /** Asked before a component update starts. Default: `busyReasons`. */
+    componentBusyReasons?: (info: {
+        componentId: string;
+    }) => BusyReason[] | Promise<BusyReason[]>;
     /** Called right before the hub is asked to replace the folder. */
     beforeUpdate?: (info: {
         version: string;
