@@ -4,8 +4,8 @@ Pending work is in the open Unreleased block; each release below is collapsed.
 The extension manifest is the source of truth for the Chrome build version; `package.json`
 keeps npm-compatible three-component semver metadata.
 
-<details open>
-<summary><strong>Unreleased</strong></summary>
+<details>
+<summary><strong>1.7.0</strong> — a new Home with the film of the week and «Популярное» from live charts, drag to scroll everywhere, every rank frame in the picker, and Extension Hub</summary>
 
 ### Features
 

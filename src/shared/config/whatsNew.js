@@ -1,5 +1,16 @@
 export const whatsNew = [
     {
+        id: '1.7.0', version: '1.7.0', date: '2026-12-13',
+        highlights: [
+            { id: 'home-hero', title: { ru: 'Новая главная', en: 'A new Home' }, text: { ru: 'Главная начинается с фильма недели: фон, рейтинги, описание и кнопки «Смотреть» и «Буду смотреть». Рядом «Топ недели» из пяти мест.', en: 'Home opens with the film of the week: its backdrop, ratings, a short overview and «Смотреть» and «Буду смотреть». Next to it, a top five of the week.' } },
+            { id: 'home-popular', title: { ru: '«Популярное» по вкладкам', en: 'Popular, in tabs' }, text: { ru: 'Четыре ряда стали одной полкой с вкладками. Она показывает, что смотрят сейчас: просмотры онлайн-кинотеатра, аниме сезона и тренды TMDB вместе.', en: 'The four rows are one shelf with tabs. It shows what people watch now: online cinema views, this season’s anime and TMDB trends together.' } },
+            { id: 'home-continue', title: { ru: 'Продолжить просмотр', en: 'Continue watching' }, text: { ru: 'Широкие кадры из фильма и полоска прогресса там, где известна длина. «Продолжить» и «Буду смотреть» показывают до 14 фильмов вместо 6.', en: 'Wide frames from the film and a progress bar where the length is known. «Продолжить» and «Буду смотреть» show up to 14 films instead of 6.' } },
+            { id: 'drag-scroll', title: { ru: 'Прокрутка мышью', en: 'Drag to scroll' }, text: { ru: 'Любой ряд, список или окно можно тянуть мышью. Брошенный ряд докатывается сам, а обычный щелчок по-прежнему открывает карточку.', en: 'Any row, list or dialog can be dragged with the mouse. A thrown row rolls on by itself, and a plain click still opens the card.' } },
+            { id: 'all-rank-frames', title: { ru: 'Все рамки сразу', en: 'Every frame in view' }, text: { ru: 'В «Достижениях» видны все семь рамок. Ещё не открытая рамка серая, и рядом написано, сколько очков до неё осталось.', en: 'All seven frames are shown in «Достижения». A frame not reached yet is grey and says how many points it still needs.' } },
+            { id: 'extension-hub', title: { ru: 'Extension Hub', en: 'Extension Hub' }, text: { ru: 'MovieList Hub стал Extension Hub: та же программа обновлений, теперь отдельная. Установленный хаб заменит себя сам.', en: 'MovieList Hub is now Extension Hub: the same updater, now a program of its own. An installed hub replaces itself.' } },
+        ]
+    },
+    {
         id: '1.6.1', version: '1.6.1', date: '2026-12-10',
         highlights: [
             { id: 'achievements-reworked', title: { ru: 'Достижения по-новому', en: 'Reworked achievements' }, text: { ru: 'Ранги дают за постоянное число очков, появились достижения за мини-игры и ежегодные: «Хэллоуин», «Кино под ёлкой» и «Итоги года». О новом достижении сообщит уведомление на любой странице.', en: 'Ranks take a fixed number of points, and there are new achievements for mini-games and yearly ones: Halloween, Christmas films and the year in review. A toast tells you about a new one on any page.' } },
