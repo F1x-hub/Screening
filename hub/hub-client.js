@@ -1,4 +1,4 @@
-/* Extension Hub client 2.0.1. Built from client/ of F1x-hub/ExtensionHub; do not edit. */
+/* Extension Hub client 2.1.0. Built from client/ of F1x-hub/ExtensionHub; do not edit. */
 "use strict";
 var ExtensionHubClient = (() => {
   var __defProp = Object.defineProperty;
@@ -176,6 +176,7 @@ var ExtensionHubClient = (() => {
   var INTERNAL_KEY = "extensionHub.internal";
   var LOG_KEY = "extensionHub.log";
   var LOG_LIMIT = 200;
+  var COMPONENT_ID = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
   function emptyState(productId, clientVersion, runningVersion, enabled) {
     return {
       schema: 1,
@@ -200,6 +201,7 @@ var ExtensionHubClient = (() => {
       feedError: null,
       checkedAt: null,
       operation: null,
+      components: {},
       phase: "idle",
       waitingFor: [],
       lastUpdate: null,
@@ -219,6 +221,8 @@ var ExtensionHubClient = (() => {
       waiting: null,
       failure: null,
       failedOperationId: null,
+      componentFailures: {},
+      componentFailedOperations: {},
       hubUpdateTriedAt: null,
       releaseAskedAt: null
     };
@@ -226,6 +230,13 @@ var ExtensionHubClient = (() => {
   function isObject2(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
   }
+  function componentMap(value, keep) {
+    const result = {};
+    if (!isObject2(value)) return result;
+    for (const [id, entry] of Object.entries(value)) if (COMPONENT_ID.test(id) && keep(entry)) result[id] = entry;
+    return result;
+  }
+  var isFailureCount = (value) => isObject2(value) && typeof value.version === "string" && typeof value.count === "number" && typeof value.at === "number";
   async function loadMemory(platform, productId, clientVersion, enabled) {
     const stored = await platform.storageGet([STATE_KEY, SETTINGS_KEY, INTERNAL_KEY, LOG_KEY]);
     const fresh = emptyState(productId, clientVersion, platform.manifestVersion(), enabled);
@@ -233,12 +244,24 @@ var ExtensionHubClient = (() => {
     const state = isObject2(previous) && previous.schema === 1 && previous.productId === productId ? { ...fresh, ...previous, clientVersion, runningVersion: fresh.runningVersion, enabled } : fresh;
     state.hub = { ...fresh.hub, ...isObject2(state.hub) ? state.hub : {} };
     if (!Array.isArray(state.waitingFor)) state.waitingFor = [];
-    const settings = { autoUpdate: true };
+    const settings = { autoUpdate: true, componentAutoUpdate: {} };
     const storedSettings = stored[SETTINGS_KEY];
     if (isObject2(storedSettings) && typeof storedSettings.autoUpdate === "boolean") settings.autoUpdate = storedSettings.autoUpdate;
+    if (isObject2(storedSettings))
+      settings.componentAutoUpdate = componentMap(storedSettings.componentAutoUpdate, (entry) => typeof entry === "boolean");
     state.autoUpdate = settings.autoUpdate;
+    state.components = componentMap(state.components, isObject2);
+    for (const [id, component] of Object.entries(state.components)) {
+      component.autoUpdate = settings.componentAutoUpdate[id] !== false;
+      if (!Array.isArray(component.waitingFor)) component.waitingFor = [];
+    }
     const storedInternal = stored[INTERNAL_KEY];
     const internal = { ...emptyInternal(), ...isObject2(storedInternal) ? storedInternal : {} };
+    internal.componentFailures = componentMap(internal.componentFailures, isFailureCount);
+    internal.componentFailedOperations = componentMap(
+      internal.componentFailedOperations,
+      (entry) => typeof entry === "string"
+    );
     const storedLog = stored[LOG_KEY];
     const log = Array.isArray(storedLog) ? storedLog.filter(isObject2).slice(-LOG_LIMIT) : [];
     return { state, settings, internal, log };
@@ -273,7 +296,7 @@ var ExtensionHubClient = (() => {
   }
 
   // src/client.ts
-  var CLIENT_VERSION = true ? "2.0.1" : "dev";
+  var CLIENT_VERSION = true ? "2.1.0" : "dev";
   var MESSAGE_TYPE = "extension-hub";
   var CHECK_ALARM = "extension-hub:check";
   var RETRY_ALARM = "extension-hub:retry";
@@ -282,6 +305,7 @@ var ExtensionHubClient = (() => {
   var RETRY_MINUTES = [1, 2, 5, 10, 30];
   var WAIT_MINUTES = [1, 2, 5];
   var FAILURE_MINUTES = [30, 120, 360, 1440];
+  var failureMinutes = (failure) => FAILURE_MINUTES[Math.min(failure.count, FAILURE_MINUTES.length) - 1] ?? 1440;
   var PROOF_RETRY_MS = 10 * MINUTE;
   var MISMATCH_RETRY_MS = 24 * 60 * MINUTE;
   var HUB_UPDATE_RETRY_MS = 6 * 60 * MINUTE;
@@ -292,7 +316,8 @@ var ExtensionHubClient = (() => {
   var MAX_RELOADS = 2;
   var OPERATION_IN_FLIGHT = /* @__PURE__ */ new Set(["queued", "downloading", "replacing"]);
   var HUB_UPDATE_IN_FLIGHT = /* @__PURE__ */ new Set(["queued", "downloading", "replacing", "verifying"]);
-  var TRANSIENT = /* @__PURE__ */ new Set(["UPDATE_IN_PROGRESS", "HUB_UPDATING", "PROOF_UNAVAILABLE", "FEED_UNAVAILABLE", "PRODUCT_BUSY"]);
+  var COMPONENT_IN_FLIGHT = /* @__PURE__ */ new Set(["queued", "downloading", "replacing", "installing", "verifying"]);
+  var TRANSIENT = /* @__PURE__ */ new Set(["UPDATE_IN_PROGRESS", "HUB_UPDATING", "PROOF_UNAVAILABLE", "FEED_UNAVAILABLE", "PRODUCT_BUSY", "CATALOG_UNAVAILABLE"]);
   var DONE = { ok: true };
   var refused = (code, message, reasons) => reasons ? { ok: false, code, message, reasons } : { ok: false, code, message };
   function isObject3(value) {
@@ -322,6 +347,55 @@ var ExtensionHubClient = (() => {
     return { operationId, status, version: text(value.version), errorCode: text(value.errorCode) };
   }
   var hubUpdateRuns = (update) => update !== null && HUB_UPDATE_IN_FLIGHT.has(update.status);
+  var count = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+  function componentOperationOf(value) {
+    if (!isObject3(value)) return null;
+    const operationId = text(value.operationId);
+    const status = text(value.status);
+    if (!operationId || !status) return null;
+    return {
+      operationId,
+      status,
+      version: text(value.version),
+      errorCode: text(value.errorCode),
+      install: value.install === true,
+      downloadedBytes: count(value.downloadedBytes),
+      totalBytes: count(value.totalBytes)
+    };
+  }
+  function componentOf(value, autoUpdate, previous) {
+    if (!isObject3(value)) return null;
+    const checked = text(value.checkedAt);
+    const checkedAt = checked === null ? Number.NaN : Date.parse(checked);
+    const port = value.port;
+    const updateAvailable = value.updateAvailable === true;
+    const operation = componentOperationOf(value.operation);
+    const runs = operation !== null && COMPONENT_IN_FLIGHT.has(operation.status);
+    return {
+      installed: value.installed === true,
+      layoutValid: value.layoutValid === true,
+      version: text(value.version),
+      status: text(value.status) ?? "unknown",
+      brokerAvailable: value.brokerAvailable === true,
+      running: typeof value.running === "boolean" ? value.running : null,
+      ready: value.ready === true,
+      port: typeof port === "number" && Number.isInteger(port) && port > 0 && port < 65536 ? port : null,
+      needsFullSetup: value.needsFullSetup === true,
+      latestVersion: text(value.latestVersion),
+      updateAvailable,
+      requiredHubVersion: text(value.requiredHubVersion),
+      catalogError: text(value.catalogError),
+      checkedAt: Number.isFinite(checkedAt) ? checkedAt : null,
+      autoUpdate,
+      // Pages stay busy across answers; nothing waits once there is nothing to install.
+      waitingFor: updateAvailable && !runs ? previous?.waitingFor ?? [] : [],
+      operation
+    };
+  }
+  var componentRuns = (state) => Object.values(state.components).some((component) => component.operation !== null && COMPONENT_IN_FLIGHT.has(component.operation.status));
+  function componentById(state, id) {
+    return typeof id === "string" && COMPONENT_ID.test(id) && Object.prototype.hasOwnProperty.call(state.components, id) ? state.components[id] ?? null : null;
+  }
   function createClient(options) {
     if (!/^[a-z0-9-]{1,40}$/.test(options.productId)) throw new Error("createHubClient: productId is not a product id.");
     if (!/^[a-z0-9_]+(\.[a-z0-9_]+)*$/.test(options.hostName)) throw new Error("createHubClient: hostName is not a native messaging host name.");
@@ -468,6 +542,37 @@ var ExtensionHubClient = (() => {
           return answer(DONE);
         case "report":
           return { ok: true, report: this.report(memory) };
+        case "updateComponent": {
+          const known = componentById(state, command.componentId);
+          const checked = await this.doPass(memory, known && isVersion(known.latestVersion) ? "no" : "force", false);
+          if (this.reloading) return answer(DONE);
+          const hub = this.hubRefusal(memory);
+          if (hub) return answer(hub);
+          if (checked && !checked.ok) return answer(checked);
+          return answer(await this.startComponent(memory, command.componentId, command.install === true, command.force === true, true));
+        }
+        case "dismissComponent": {
+          await this.doPass(memory, "no", false);
+          if (this.reloading) return answer(DONE);
+          const hub = this.hubRefusal(memory);
+          if (hub) return answer(hub);
+          return answer(await this.dismissComponent(memory, command.componentId));
+        }
+        case "setComponentAutoUpdate": {
+          const id = command.componentId;
+          if (typeof id !== "string" || !COMPONENT_ID.test(id)) return answer(refused("COMPONENT_UNKNOWN", "This extension has no such component."));
+          const value = command.value === true;
+          memory.settings.componentAutoUpdate[id] = value;
+          const component = componentById(state, id);
+          if (component) {
+            component.autoUpdate = value;
+            if (!value) component.waitingFor = [];
+          }
+          if (!value && memory.internal.waiting?.what === "component" && memory.internal.waiting.component === id) memory.internal.waiting = null;
+          this.log(memory, "settings.componentAutoUpdate", { component: id, value });
+          if (value) await this.doPass(memory, "due", true);
+          return answer(DONE);
+        }
         default:
           return answer(refused("COMMAND_UNKNOWN", "The client does not know this command."));
       }
@@ -522,11 +627,15 @@ var ExtensionHubClient = (() => {
     /** The retry alarm: pages may still be busy, and then the hub is not bothered. */
     async retry(memory) {
       if (this.reloading) return;
-      if (memory.internal.waiting) {
-        const reasons = await this.reasons();
+      const waiting = memory.internal.waiting;
+      if (waiting) {
+        const id = waiting.component;
+        const component = waiting.what === "component" ? componentById(memory.state, id) : null;
+        const reasons = waiting.what === "component" ? await this.componentReasons(id ?? "") : await this.reasons();
         if (reasons.length > 0) {
-          memory.state.waitingFor = reasons;
-          await this.waitForPages(memory, memory.internal.waiting.what);
+          if (waiting.what !== "component") memory.state.waitingFor = reasons;
+          else if (component) component.waitingFor = reasons;
+          await this.waitForPages(memory, waiting.what, id);
           return;
         }
       }
@@ -600,6 +709,7 @@ var ExtensionHubClient = (() => {
       state.releaseWithoutHub = null;
       if (state.error && (state.error.action === "status" || /^HUB_(MISSING|FORBIDDEN|FAILING|OUTDATED)$/.test(state.error.code))) state.error = null;
       state.connected = answer.connected === true;
+      this.takeComponents(memory, answer.components);
       if (!state.connected) {
         state.bindingVerified = false;
         state.installedVersion = null;
@@ -620,6 +730,35 @@ var ExtensionHubClient = (() => {
         this.log(memory, "update.failed", { operation: operation.operationId, code: operation.errorCode });
       }
       if (operation?.status === "succeeded") internal.failure = null;
+    }
+    /** The `components` field of status, hello and check. A hub without it (or a product without any) has none. */
+    takeComponents(memory, value) {
+      const { state, settings, internal } = memory;
+      const previous = state.components;
+      const components = {};
+      if (state.connected && isObject3(value)) {
+        for (const [id, raw] of Object.entries(value)) {
+          if (!COMPONENT_ID.test(id)) continue;
+          const known = Object.prototype.hasOwnProperty.call(previous, id) ? previous[id] : void 0;
+          const component = componentOf(raw, settings.componentAutoUpdate[id] !== false, known);
+          if (component) components[id] = component;
+        }
+      }
+      state.components = components;
+      for (const [id, component] of Object.entries(components)) {
+        const operation = component.operation;
+        if (operation?.status === "failed" && internal.componentFailedOperations[id] !== operation.operationId) {
+          internal.componentFailedOperations[id] = operation.operationId;
+          if (operation.version && !operation.install) this.countComponentFailure(memory, id, operation.version);
+          this.log(memory, "component.failed", { component: id, operation: operation.operationId, code: operation.errorCode });
+        }
+        if (operation?.status === "succeeded") delete internal.componentFailures[id];
+      }
+      const waiting = internal.waiting;
+      if (waiting?.what === "component") {
+        const component = componentById(state, waiting.component);
+        if (!component || component.waitingFor.length === 0 || !component.autoUpdate) internal.waiting = null;
+      }
     }
     settlePhase(memory) {
       const { state } = memory;
@@ -671,7 +810,7 @@ var ExtensionHubClient = (() => {
     // ---- folder proof ----
     async proveFolderIfNeeded(memory) {
       const { state, internal } = memory;
-      if (!this.enabled || !state.connected || state.phase === "updating") return;
+      if (!this.enabled || !state.connected || state.phase === "updating" || componentRuns(state)) return;
       const stray = this.strayOperation(memory);
       if (!stray && internal.folderProven) return;
       const now = this.platform.now();
@@ -755,6 +894,7 @@ var ExtensionHubClient = (() => {
         return this.fail(memory, "check", error);
       }
       state.connected = answer.connected === true;
+      this.takeComponents(memory, answer.components);
       state.installedVersion = text(answer.installedVersion);
       state.latestVersion = text(answer.latestVersion);
       state.notes = text(answer.notes);
@@ -801,16 +941,23 @@ var ExtensionHubClient = (() => {
     // ---- what happens on its own ----
     async act(memory) {
       const { state, settings, internal } = memory;
-      if (!this.enabled || !settings.autoUpdate || this.reloading) return;
+      if (!this.enabled || this.reloading) return;
       if (state.hub.status !== "ok" && state.hub.status !== "outdated") return;
-      if (state.phase === "updating" || hubUpdateRuns(state.hub.update)) return;
-      const now = this.platform.now();
-      const hubTried = internal.hubUpdateTriedAt;
-      if (state.hub.updateAvailable && (hubTried === null || now < hubTried || now - hubTried >= HUB_UPDATE_RETRY_MS)) {
-        await this.updateHub(memory);
-        if (hubUpdateRuns(state.hub.update)) return;
+      if (state.phase === "updating" || hubUpdateRuns(state.hub.update) || componentRuns(state)) return;
+      if (settings.autoUpdate) {
+        const now = this.platform.now();
+        const hubTried = internal.hubUpdateTriedAt;
+        if (state.hub.updateAvailable && (hubTried === null || now < hubTried || now - hubTried >= HUB_UPDATE_RETRY_MS)) {
+          await this.updateHub(memory);
+          if (hubUpdateRuns(state.hub.update)) return;
+        }
+        if (state.hub.status !== "ok") return;
+        await this.actExtension(memory);
       }
-      if (state.hub.status !== "ok") return;
+      if (state.hub.status === "ok") await this.actComponents(memory);
+    }
+    async actExtension(memory) {
+      const { state } = memory;
       if (!state.connected || !state.updateAvailable || state.phase !== "idle" && state.phase !== "failed") return;
       if (state.folderMismatch) return;
       if (state.operation?.status === "awaiting_confirmation") return;
@@ -824,18 +971,55 @@ var ExtensionHubClient = (() => {
       if (TRANSIENT.has(started.code)) await this.retryLater(memory);
       else if (state.latestVersion) await this.scheduleRetry(this.countFailure(memory, state.latestVersion));
     }
+    /**
+     * A newer component is installed silently, through its maintenance
+     * service, when the user has not turned that off. A component that needs
+     * the interactive Setup or waits for repair is left to the user.
+     */
+    async actComponents(memory) {
+      const { state } = memory;
+      if (!state.connected || state.folderMismatch || state.phase !== "idle" && state.phase !== "failed") return;
+      if (state.operation?.status === "awaiting_confirmation" || hubUpdateRuns(state.hub.update) || componentRuns(state)) return;
+      for (const [id, component] of Object.entries(state.components)) {
+        if (!component.autoUpdate || !component.updateAvailable || !component.brokerAvailable || component.needsFullSetup) continue;
+        if (component.requiredHubVersion !== null || component.operation?.status === "recovery_required") continue;
+        const version = component.latestVersion;
+        if (!isVersion(version)) continue;
+        const hold = this.componentFailureHold(memory, id, version);
+        if (hold > 0) {
+          await this.scheduleRetry(Math.ceil(hold / MINUTE));
+          continue;
+        }
+        const started = await this.startComponent(memory, id, false, false, false);
+        if (started.ok || started.code === "BUSY") return;
+        if (TRANSIENT.has(started.code)) await this.retryLater(memory);
+        else await this.scheduleRetry(this.countComponentFailure(memory, id, version));
+        return;
+      }
+    }
     /** Counts a failed automatic update; returns the minutes to wait before the next. */
     countFailure(memory, version) {
-      const previous = memory.internal.failure;
-      const count = previous && previous.version === version ? previous.count + 1 : 1;
-      memory.internal.failure = { version, count, at: this.platform.now() };
-      return FAILURE_MINUTES[Math.min(count, FAILURE_MINUTES.length) - 1] ?? 1440;
+      memory.internal.failure = this.nextFailure(memory.internal.failure, version);
+      return failureMinutes(memory.internal.failure);
+    }
+    countComponentFailure(memory, id, version) {
+      const failure = this.nextFailure(memory.internal.componentFailures[id] ?? null, version);
+      memory.internal.componentFailures[id] = failure;
+      return failureMinutes(failure);
+    }
+    nextFailure(previous, version) {
+      return { version, count: previous && previous.version === version ? previous.count + 1 : 1, at: this.platform.now() };
     }
     /** Milliseconds until the release that failed may be tried again; zero when it may. */
     failureHold(memory) {
-      const failure = memory.internal.failure;
-      if (!failure || failure.version !== memory.state.latestVersion) return 0;
-      const wait = (FAILURE_MINUTES[Math.min(failure.count, FAILURE_MINUTES.length) - 1] ?? 1440) * MINUTE;
+      return this.holdOf(memory.internal.failure, memory.state.latestVersion);
+    }
+    componentFailureHold(memory, id, version) {
+      return this.holdOf(memory.internal.componentFailures[id] ?? null, version);
+    }
+    holdOf(failure, version) {
+      if (!failure || failure.version !== version) return 0;
+      const wait = failureMinutes(failure) * MINUTE;
       const now = this.platform.now();
       return now >= failure.at && now - failure.at < wait ? failure.at + wait - now : 0;
     }
@@ -845,6 +1029,7 @@ var ExtensionHubClient = (() => {
       if (!this.enabled) return refused("READ_ONLY", "This build only reads the hub state.");
       if (!state.connected) return refused("NOT_CONNECTED", "The extension is not connected in Extension Hub.");
       if (state.phase === "updating") return DONE;
+      if (componentRuns(state)) return refused("UPDATE_IN_PROGRESS", "A component update has to finish first.");
       const version = state.latestVersion;
       if (!state.updateAvailable || !isVersion(version)) return refused("NOTHING_TO_DO", "There is no newer release to install.");
       if (!force) {
@@ -912,9 +1097,102 @@ var ExtensionHubClient = (() => {
         return this.fail(memory, "hub_update", error);
       }
     }
+    // ---- components ----
+    /**
+     * Starts a component update; `install` asks for the interactive full Setup.
+     * The hub reads the catalog itself and checks the version this client saw.
+     */
+    async startComponent(memory, id, install, force, manual) {
+      const { state, internal } = memory;
+      if (!this.enabled) return refused("READ_ONLY", "This build only reads the hub state.");
+      if (!state.connected) return refused("NOT_CONNECTED", "The extension is not connected in Extension Hub.");
+      const component = componentById(state, id);
+      if (!component) return refused("COMPONENT_UNKNOWN", "Extension Hub knows no such component of this extension.");
+      if (component.operation && COMPONENT_IN_FLIGHT.has(component.operation.status)) return DONE;
+      if (componentRuns(state) || state.phase === "updating" || state.operation?.status === "awaiting_confirmation")
+        return refused("UPDATE_IN_PROGRESS", "Another update has to finish first.");
+      if (hubUpdateRuns(state.hub.update)) return refused("HUB_UPDATING", "Extension Hub is updating itself.");
+      if (component.requiredHubVersion !== null) return refused("HUB_OUTDATED", "Extension Hub has to be updated first.");
+      const version = component.latestVersion;
+      if (!isVersion(version) || !install && !component.updateAvailable)
+        return refused("NOTHING_TO_DO", "There is no newer version of this component to install.");
+      if (!force) {
+        const reasons = await this.componentReasons(id);
+        if (reasons.length > 0) {
+          component.waitingFor = reasons;
+          if (component.autoUpdate && !install) await this.waitForPages(memory, "component", id);
+          return refused("BUSY", "Pages of the extension are busy.", reasons);
+        }
+      }
+      component.waitingFor = [];
+      if (internal.waiting?.what === "component" && internal.waiting.component === id) internal.waiting = null;
+      try {
+        const fresh = await this.freshProof(memory);
+        if (!("proof" in fresh)) {
+          if (fresh.code === "FOLDER_NOT_LOADED") this.noteFolder(memory, false);
+          return this.fail(memory, "component_apply", new HubError(fresh.code, fresh.message));
+        }
+        const operationId = this.platform.uuid();
+        const answer = await this.bridge.call("component_apply", { componentId: id, operationId, version, install, proof: fresh.proof });
+        const operation = {
+          operationId: text(answer.operationId) ?? operationId,
+          status: text(answer.status) ?? "queued",
+          version: text(answer.version) ?? version,
+          errorCode: null,
+          install,
+          downloadedBytes: null,
+          totalBytes: null
+        };
+        const current = componentById(state, id);
+        if (current) {
+          current.operation = operation;
+          current.waitingFor = [];
+        }
+        if (state.error?.action.startsWith("component_")) state.error = null;
+        this.noteFolder(memory, true);
+        this.log(memory, "component.started", { component: id, operation: operation.operationId, version, install, manual });
+        await this.keepOperationAlarm(memory);
+        this.pollSoon();
+        return DONE;
+      } catch (error) {
+        if (error instanceof HubError) {
+          if (error.code === "FOLDER_NOT_LOADED") this.noteFolder(memory, false);
+          if (["VERSION_MISMATCH", "COMPONENT_NOT_NEWER", "UPDATER_UPGRADE_REQUIRED"].includes(error.code)) internal.checkTriedAt = null;
+        }
+        return this.fail(memory, "component_apply", error);
+      }
+    }
+    /** Closes a failed component update, or one that waits for repair, in the hub's journal. */
+    async dismissComponent(memory, id) {
+      const { state } = memory;
+      if (!this.enabled) return refused("READ_ONLY", "This build only reads the hub state.");
+      if (!state.connected) return refused("NOT_CONNECTED", "The extension is not connected in Extension Hub.");
+      const component = componentById(state, id);
+      if (!component) return refused("COMPONENT_UNKNOWN", "Extension Hub knows no such component of this extension.");
+      const operation = component.operation;
+      if (!operation || operation.status !== "failed" && operation.status !== "recovery_required")
+        return refused("NOTHING_TO_DO", "No failed component update waits to be closed.");
+      try {
+        const fresh = await this.freshProof(memory);
+        if (!("proof" in fresh)) {
+          if (fresh.code === "FOLDER_NOT_LOADED") this.noteFolder(memory, false);
+          return this.fail(memory, "component_dismiss", new HubError(fresh.code, fresh.message));
+        }
+        const answer = await this.bridge.call("component_dismiss", { componentId: id, operationId: operation.operationId, proof: fresh.proof });
+        const current = componentById(state, id)?.operation;
+        if (current?.operationId === operation.operationId) current.status = text(answer.status) ?? "dismissed";
+        if (state.error?.action.startsWith("component_")) state.error = null;
+        this.noteFolder(memory, true);
+        this.log(memory, "component.dismissed", { component: id, operation: operation.operationId });
+        return DONE;
+      } catch (error) {
+        if (error instanceof HubError && error.code === "FOLDER_NOT_LOADED") this.noteFolder(memory, false);
+        return this.fail(memory, "component_dismiss", error);
+      }
+    }
     async keepOperationAlarm(memory) {
       if (!this.enabled) return;
-      const busy = memory.state.phase === "updating" || hubUpdateRuns(memory.state.hub.update);
+      const busy = memory.state.phase === "updating" || hubUpdateRuns(memory.state.hub.update) || componentRuns(memory.state);
       const existing = await this.platform.alarmGet(OPERATION_ALARM);
       if (busy && !existing) await this.platform.alarmCreate(OPERATION_ALARM, { delayInMinutes: 1, periodInMinutes: 1 });
       if (!busy && existing) await this.platform.alarmClear(OPERATION_ALARM);
@@ -928,7 +1206,7 @@ var ExtensionHubClient = (() => {
           for (let round = 0; round < FAST_POLL_LIMIT && !this.reloading; round += 1) {
             await this.platform.sleep(FAST_POLL_MS);
             const state = await this.pass("due");
-            if (state.phase !== "updating" && !hubUpdateRuns(state.hub.update)) break;
+            if (state.phase !== "updating" && !hubUpdateRuns(state.hub.update) && !componentRuns(state)) break;
           }
         } finally {
           this.polling = false;
@@ -969,17 +1247,24 @@ var ExtensionHubClient = (() => {
       this.platform.reload();
       return DONE;
     }
-    async waitForPages(memory, what) {
+    async waitForPages(memory, what, component) {
       const waiting = memory.internal.waiting;
-      const same = waiting?.what === what ? waiting : null;
+      const same = waiting?.what === what && waiting.component === component ? waiting : null;
       const step = same ? Math.min(same.step + 1, WAIT_MINUTES.length - 1) : 0;
-      memory.internal.waiting = { what, since: same?.since ?? this.platform.now(), step };
+      memory.internal.waiting = component === void 0 ? { what, since: same?.since ?? this.platform.now(), step } : { what, component, since: same?.since ?? this.platform.now(), step };
       await this.scheduleRetry(WAIT_MINUTES[step] ?? 5);
     }
-    async reasons() {
-      if (!this.options.busyReasons) return [];
+    reasons() {
+      const ask = this.options.busyReasons;
+      return ask ? this.cleanReasons(() => ask()) : Promise.resolve([]);
+    }
+    componentReasons(componentId) {
+      const ask = this.options.componentBusyReasons;
+      return ask ? this.cleanReasons(() => ask({ componentId })) : this.reasons();
+    }
+    async cleanReasons(ask) {
       try {
-        const reasons = await this.options.busyReasons();
+        const reasons = await ask();
         if (!Array.isArray(reasons)) return [];
         const known = /* @__PURE__ */ new Set();
         const result = [];
