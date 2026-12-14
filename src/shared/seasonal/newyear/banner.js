@@ -96,7 +96,7 @@
                 + '</span>';
             const unit = (name, keys) => `<div class="ny-clock__unit"><div class="ny-clock__digits">${keys.map(flip).join('')}</div>`
                 + `<span class="ny-clock__label" data-unit="${name}"></span></div>`;
-            const gifts = Gifts.GIFTS.map((_, i) => '<button type="button" class="ny-gift" aria-expanded="false">'
+            const gifts = Gifts.GIFTS.map((_, i) => '<button type="button" class="ny-gift" aria-expanded="false" aria-controls="ny-reveal">'
                 + `<img class="ny-gift__body" alt="" draggable="false" src="${A.assetUrl(Gifts.pictureName(i, 'body'))}">`
                 + '<span class="ny-gift__light"></span>'
                 + `<img class="ny-gift__lid" alt="" draggable="false" src="${A.assetUrl(Gifts.pictureName(i, 'lid'))}">`
@@ -117,7 +117,7 @@
                 + `<div class="ny-clock" aria-hidden="true">${unit('hours', ['h0', 'h1'])}${unit('minutes', ['m0', 'm1'])}${unit('seconds', ['s0', 's1'])}</div>`
                 + `</div><a class="ny-marquee__cta"><span class="ny-marquee__cta-label"></span>${SVG_ICONS.arrow}</a></div></div>`
                 + `<button type="button" class="ny-marquee__collapse" aria-expanded="true"><span class="ny-marquee__collapse-label"></span>${SVG_ICONS.up}</button>`
-                + '<div class="ny-reveal"><a class="ny-reveal__card"><img class="ny-reveal__poster" alt=""><span class="ny-reveal__tag"></span><span class="ny-reveal__info"><span class="ny-reveal__title"></span><span class="ny-reveal__meta"></span></span></a>'
+                + '<div class="ny-reveal" id="ny-reveal"><a class="ny-reveal__card"><img class="ny-reveal__poster" alt=""><span class="ny-reveal__tag"></span><span class="ny-reveal__info"><span class="ny-reveal__title"></span><span class="ny-reveal__meta"></span></span></a>'
                 + `<button type="button" class="ny-reveal__close">${SVG_ICONS.close}</button></div>`
                 + '</section>';
 
@@ -164,8 +164,13 @@
             this.listen(this.collapseBtn, 'click', () => this.onCollapse());
             this.listen(this.revealClose, 'click', () => this.closeGift(true));
             this.giftEls.forEach((el, i) => {
-                this.listen(el, 'click', () => this.toggleGift(i));
+                this.listen(el, 'click', event => this.toggleGift(i, event.detail === 0));
                 this.listen(el.querySelector('.ny-gift__hit'), 'pointerenter', () => this.wiggle(el));
+            });
+            this.listen(this.host, 'keydown', event => {
+                if (event.key !== 'Escape' || !this.openGift) return;
+                event.preventDefault();
+                this.closeGift(true);
             });
             this.listen(document, 'pointerdown', event => {
                 if (!this.openGift) return;
@@ -188,6 +193,7 @@
         update() {
             const days = g.SeasonalThemeService.getDaysUntilPeak(this.season);
             const before = this.secondsLeft() > 0;
+            this.shownDay = days;
             this.isToday = !before && days === 0;
             this.title.textContent = this.translate(before ? 'title' : (days === 0 ? 'title_today' : 'title'));
             this.message.textContent = this.translate(before ? 'message' : (days === 0 ? 'today' : 'after'));
@@ -200,7 +206,7 @@
             this.revealClose.setAttribute('aria-label', this.translate('gift_close'));
             this.revealTag.textContent = this.translate('gift_tag');
             const giftLabel = this.translate('gift_open');
-            this.giftEls.forEach(el => el.setAttribute('aria-label', giftLabel));
+            this.giftEls.forEach((el, i) => el.setAttribute('aria-label', `${giftLabel} ${i + 1}`));
             this.host.querySelectorAll('[data-unit]').forEach(el => {
                 if (el.dataset.unit !== 'hours') el.textContent = this.translate(`unit_${el.dataset.unit}`);
             });
@@ -216,7 +222,9 @@
         /* ---------- The countdown: one face change per displayed second ---------- */
 
         arm() {
-            const wait = ((this.season.peak.getTime() - g.SeasonalThemeService.now()) % 1000 + 1000) % 1000;
+            const left = this.season.peak.getTime() - g.SeasonalThemeService.now();
+            /* Before midnight the faces change every second; after it only the day's copy does. */
+            const wait = left > 0 ? left % 1000 : 60000 - (-left % 60000);
             this.timer = setTimeout(() => {
                 this.tick();
                 this.arm();
@@ -224,7 +232,8 @@
         }
 
         tick() {
-            if (this.secondsLeft() <= 0 && !this.count.hidden) this.update();
+            const days = g.SeasonalThemeService.getDaysUntilPeak(this.season);
+            if ((this.secondsLeft() <= 0 && !this.count.hidden) || days !== this.shownDay) this.update();
             this.renderCountdown();
         }
 
@@ -332,7 +341,11 @@
         }
 
         buildTree() {
+            this.tree = null;
             if (!this.fx) return;
+            /* A canvas with no size yet would make zero-size sprites, which drawImage refuses:
+               draw() builds the tree once the canvas has one. */
+            if (!this.treeLiveEl.clientWidth || !this.treeLiveEl.clientHeight) return;
             this.tree = Tree.TreeLive(this.treeLiveEl, {
                 /* It lights up once per page view, not again after a resize or a theme switch. */
                 lit: this.fx.reduced || this.wasLit,
@@ -370,6 +383,7 @@
             const rect = this.sign.getBoundingClientRect();
             if (rect.bottom < -160 || rect.top > g.innerHeight + 160) return;
 
+            if (!this.tree) this.buildTree();
             if (this.tree) {
                 const tr = this.treeLiveEl.getBoundingClientRect();
                 this.tree.draw(t, dt, { x: pointer.x - tr.left, y: pointer.y - tr.top, vx: pointer.vx, vy: pointer.vy, seen: pointer.seen });
@@ -447,13 +461,14 @@
             this.revealPoster.hidden = true;
             this.revealPoster.removeAttribute('src');
             this.revealLink.removeAttribute('href');
+            this.revealLink.removeAttribute('tabindex');
             const pool = await this.loadFilms();
             if (this.openGift?.index !== i) return;
             const film = pool.length ? pool[i % pool.length] : null;
             if (!film) {
                 /* No connection or nothing found: the gift still leads to a film. */
                 this.revealTitle.textContent = this.translate('gift_fallback');
-                this.revealLink.setAttribute('href', '../random/random.html');
+                this.setCardHref('../random/random.html');
                 return;
             }
             this.revealTitle.textContent = film.name || film.alternativeName || '';
@@ -461,7 +476,7 @@
             this.revealMeta.textContent = [film.year, rating ? `TMDB ${rating.toFixed(1)}` : ''].filter(Boolean).join(' · ');
             this.revealPoster.src = film.posterUrl;
             this.revealPoster.hidden = false;
-            this.revealLink.setAttribute('href', this.filmUrl(film));
+            this.setCardHref(this.filmUrl(film));
         }
 
         placeReveal(i) {
@@ -475,27 +490,43 @@
             this.reveal.style.top = y + 'px';
         }
 
-        toggleGift(i) {
+        toggleGift(i, byKeyboard = false) {
             if (this.openGift?.index === i) {
                 this.closeGift(true);
                 return;
             }
             this.closeGift(false);
-            this.openTheGift(i);
+            this.openTheGift(i, byKeyboard);
         }
 
-        openTheGift(i) {
+        /* A gift opened from the keyboard hands the focus to its card, once the card can take clicks.
+           A card still looking for its film has no link yet: it takes the focus anyway, and keeps
+           it when the link arrives (setCardHref). */
+        focusCard(owner) {
+            if (this.openGift !== owner || !owner.keyboard || !this.reveal.classList.contains('is-live')) return;
+            if (!this.revealLink.hasAttribute('href')) this.revealLink.tabIndex = -1;
+            this.revealLink.focus({ preventScroll: true });
+        }
+
+        setCardHref(href) {
+            this.revealLink.setAttribute('href', href);
+            this.revealLink.removeAttribute('tabindex');
+        }
+
+        openTheGift(i, byKeyboard = false) {
             const el = this.giftEls[i];
             const body = el.querySelector('.ny-gift__body'), lid = el.querySelector('.ny-gift__lid'), light = el.querySelector('.ny-gift__light');
             el.setAttribute('aria-expanded', 'true');
             this.placeReveal(i);
             this.reveal.classList.add('is-shown');
-            this.openGift = { index: i, el, anims: [], cardAnim: null };
+            this.openGift = { index: i, el, anims: [], cardAnim: null, keyboard: byKeyboard };
             this.cardOwner = this.openGift;
+            const owner = this.openGift;
             this.fillReveal(i);
             if (this.fx?.reduced !== false) {
                 lid.style.opacity = '0';
                 this.reveal.classList.add('is-live');
+                this.focusCard(owner);
                 return;
             }
             const side = i % 2 ? -1 : 1;
@@ -530,9 +561,10 @@
             this.openGift.cardAnim = cardAnim;
             this.fx.later(() => this.burstFrom(el), 190);
             /* A card in flight catches no clicks: a second click meant for a gift must not land on its link. */
-            const owner = this.openGift;
             this.fx.later(() => {
-                if (this.openGift === owner) this.reveal.classList.add('is-live');
+                if (this.openGift !== owner) return;
+                this.reveal.classList.add('is-live');
+                this.focusCard(owner);
             }, 620);
         }
 

@@ -32,7 +32,7 @@
     // State classes come and go; they must not change which frost a panel has.
     const STATE = /^(?:is-|has-|ny-|js-)|^(?:active|open|opened|closed|hidden|visible|selected|expanded|collapsed|loading|loaded|show|shown|ready|current)$/;
 
-    let observer = null, themeObserver = null, timer = 0, plainCursor = '';
+    let observer = null, themeObserver = null, timer = 0, idle = 0, plainCursor = '';
     /* A panel's own background layers (a gradient), kept under the frost. */
     const own = new WeakMap();
     /* The frost chosen for a panel, before it is fitted to the panel's content. */
@@ -52,6 +52,8 @@
 
     function isPanel(el) {
         if (CONTROLS.has(el.tagName) || el.classList.contains('ny-frosted')) return false;
+        // The cheap test first: what lies in a skipped part is never measured.
+        if (el.closest(SKIP)) return false;
         const box = el.getBoundingClientRect();
         if (box.width < MIN_W || box.height < MIN_H) return false;
         const style = getComputedStyle(el);
@@ -62,7 +64,6 @@
         if (!isPanelFill(style.backgroundColor) && image === 'none') return false;
         // Something to click is a control, however large.
         if (style.cursor !== plainCursor) return false;
-        if (el.closest(SKIP)) return false;
         // A panel inside a frosted panel stays clear, so the frost never doubles up.
         return !el.parentElement?.closest('.ny-frosted');
     }
@@ -216,7 +217,9 @@
 
     function scan() {
         timer = 0;
-        if (!document.body) return;
+        idle = 0;
+        // Stopped while the scan waited for an idle moment: the page stays clear.
+        if (!observer || !document.body) return;
         plainCursor = getComputedStyle(document.body).cursor;
         // Content arrives and changes inside panels already frosted: fit them again.
         document.body.querySelectorAll('.ny-frosted').forEach(paint);
@@ -226,9 +229,10 @@
     }
 
     function schedule(delay = 500) {
-        if (timer) return;
+        if (timer || idle) return;
         timer = setTimeout(() => {
-            if (g.requestIdleCallback) g.requestIdleCallback(scan, { timeout: 1000 });
+            timer = 0;
+            if (g.requestIdleCallback) idle = g.requestIdleCallback(scan, { timeout: 1000 });
             else scan();
         }, delay);
     }
@@ -265,7 +269,8 @@
             themeObserver?.disconnect();
             observer = themeObserver = null;
             clearTimeout(timer);
-            timer = 0;
+            if (idle) g.cancelIdleCallback?.(idle);
+            timer = idle = 0;
             document.querySelectorAll('.ny-frosted').forEach(clear);
         }
     };

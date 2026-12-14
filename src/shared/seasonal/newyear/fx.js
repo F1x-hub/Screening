@@ -134,9 +134,12 @@
         const dpr = Math.min(g.devicePixelRatio || 1, 1.5);
         const ctx = fx ? fx.getContext('2d') : null;
 
+        /* The forest's width, measured on resize rather than on every frame. */
+        let wingW = 0;
         function sizeLayers() {
             W = g.innerWidth;
             H = g.innerHeight;
+            wingW = W >= 1640 ? (layer.querySelector('.ny-wing')?.offsetWidth || 0) : 0;
             if (fx) {
                 fx.width = Math.round(W * dpr);
                 fx.height = Math.round(H * dpr);
@@ -167,9 +170,12 @@
         /* ---------- Falling snow in three depths ---------- */
 
         const flakes = [];
+        /* Set once the machine falls behind (step); seedFlakes reads it. */
+        let lite = false;
         function seedFlakes() {
             flakes.length = 0;
-            const area = A.clamp((W * H) / (1920 * 1080), 0.3, 1.25);
+            /* A machine that could not keep up (lite) keeps half of every depth, after a resize too. */
+            const area = A.clamp((W * H) / (1920 * 1080), 0.3, 1.25) * (lite ? 0.5 : 1);
             const make = (kind, zA, zB, sA, sB, aA, aB, fA, fB) => {
                 const z = A.lerp(zA, zB, R());
                 flakes.push({
@@ -248,12 +254,19 @@
                 if (reduced) onReducedScroll();
             }, { rootMargin: pilePad + 'px 0px' })
             : null;
-        const watched = new WeakSet();
+        /* Cards a long page loaded later get snow too; cards that left the page are let go. */
+        const watched = new Set();
+        const WATCH_LIMIT = 1500;
 
         function observeSurfaces() {
             if (dead || !io) return;
+            watched.forEach(el => {
+                if (el.isConnected) return;
+                io.unobserve(el);
+                watched.delete(el);
+            });
             const list = document.querySelectorAll(SURFACE_SELECTOR);
-            for (let i = 0; i < list.length && i < 400; i++) {
+            for (let i = 0; i < list.length && watched.size < WATCH_LIMIT; i++) {
                 if (!watched.has(list[i])) {
                     watched.add(list[i]);
                     io.observe(list[i]);
@@ -442,7 +455,6 @@
         let t = 0, last = performance.now(), wasPaused = false;
         let auroraT = 0, scrollLast = g.scrollY || 0, scrollV = 0, scrollEase = scrollLast, flingCalm = true, slowFrames = 0;
         let pilesHeldUntil = 0;
-        let lite = false;
         const px = { x: 0, y: 0 };
 
         function isPaused() {
@@ -471,7 +483,10 @@
                 slowFrames = performance.now() - started > 12 ? slowFrames + 1 : Math.max(0, slowFrames - 1);
                 if (slowFrames > 90) {
                     lite = true;
-                    flakes.length = Math.ceil(flakes.length * 0.5);
+                    /* The flakes lie in order of depth: every other one goes, so each depth keeps half. */
+                    let kept = 0;
+                    for (let i = 0; i < flakes.length; i += 2) flakes[kept++] = flakes[i];
+                    flakes.length = kept;
                 }
             }
         }
@@ -573,8 +588,8 @@
 
                 /* A row that scrolls sideways hides part of its cards; their snow goes with them. */
                 pc.save();
-                if (s.clip) {
-                    const cr = s.clip.getBoundingClientRect();
+                if (s.clipRect) {
+                    const cr = s.clipRect;
                     pc.beginPath();
                     pc.rect(cr.left, s.y - 40, cr.width, 70);
                     pc.clip();
@@ -656,11 +671,13 @@
             scrollV += (A.clamp(scrollDelta / dt, -2600, 2600) - scrollV) * (1 - Math.exp(-dt * 5));
             scrollEase += (scrollTop - scrollEase) * (1 - Math.exp(-dt * 4));
 
-            /* Parallax eases toward the pointer and drifts a little with scrolling. */
-            const k = 1 - Math.exp(-dt * 3.2);
-            px.x += ((P.seen ? P.x / W - 0.5 : 0) - px.x) * k;
-            px.y += ((P.seen ? P.y / H - 0.5 : 0) - px.y) * k;
-            if (W >= 1640) {
+            /* Parallax eases toward the pointer and drifts a little with scrolling. It writes
+               styles, so it runs after every layout read of the frame. */
+            const moveParallax = () => {
+                const k = 1 - Math.exp(-dt * 3.2);
+                px.x += ((P.seen ? P.x / W - 0.5 : 0) - px.x) * k;
+                px.y += ((P.seen ? P.y / H - 0.5 : 0) - px.y) * k;
+                if (W < 1640) return;
                 for (let i = 0; i < depthEls.length; i++) {
                     const d = depthEls[i];
                     const sx = -px.x * d.d * 2, sy = -px.y * d.d * 0.7 - Math.min(40, scrollEase * d.d * 0.0014);
@@ -669,7 +686,7 @@
                         d.lx = sx; d.ly = sy;
                     }
                 }
-            }
+            };
 
             auroraT += dt;
             if (auroraT > (lite ? 1 / 12 : 1 / 24)) {
@@ -678,9 +695,20 @@
                 auroraT = 0;
             }
 
-            tickers.forEach(fn => fn(t, dt, P));
+            /* A ticker that throws is dropped: one broken piece must not stop the snow on every frame. */
+            tickers.forEach(fn => {
+                try {
+                    fn(t, dt, P);
+                } catch (error) {
+                    tickers.delete(fn);
+                    console.warn('NewYearDecor: a ticker failed and was removed', error);
+                }
+            });
 
-            if (quiet) return;
+            if (quiet) {
+                moveParallax();
+                return;
+            }
 
             /* Read surface positions. Calm scrolling leaves the snow alone: only a card that moves
                by itself (the hover lift) or a really fast fling knocks some of it off. */
@@ -709,6 +737,8 @@
                 s.w = r.width - s.inset * 2;
                 s.on = s.y > -30 && s.y < H + 30;
                 s.near = s.y > -pilePad + 30 && s.y < H + pilePad - 30;
+                /* Read here with the other rects: drawPiles writes styles before it would need it. */
+                s.clipRect = s.near && s.clip ? s.clip.getBoundingClientRect() : null;
                 if (s.lastY != null && !reduced && s.on) {
                     const vy = (s.y - s.lastY) / dt;
                     const own = vy + scrollDelta / dt;
@@ -717,6 +747,8 @@
                 }
                 s.lastY = s.y;
             }
+
+            moveParallax();
 
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             ctx.clearRect(0, 0, W, H);
@@ -732,7 +764,7 @@
             for (let i = 0; i < flakes.length; i++) if (flakes[i].kind !== 0) drawFlake(flakes[i]);
 
             /* Snow banks in the margins glitter. */
-            const side = W >= 1640 ? layer.querySelector('.ny-wing').offsetWidth : 0;
+            const side = wingW;
             if (side) {
                 const count = 46;
                 for (let i = 0; i < count; i++) {
@@ -939,6 +971,8 @@
                 extraAuroras.clear();
                 sky.remove();
                 pileHost.remove();
+                /* The timer that ends a clap is gone with the others: the next loop's first clap must play. */
+                document.querySelectorAll('.is-clap').forEach(logo => logo.classList.remove('is-clap'));
                 layer.innerHTML = '';
             }
         };
@@ -946,7 +980,14 @@
 
     /* ---------- The season's entry point for SeasonalThemeService ---------- */
 
-    let current = null, currentLayer = null, themeObserver = null;
+    let current = null, currentLayer = null, themeObserver = null, motionQuery = null;
+
+    /* The loop reads the theme and reduced motion once: a change of either starts it again. */
+    function restart() {
+        if (!currentLayer) return;
+        current?.destroy();
+        start(currentLayer);
+    }
     const readyCallbacks = new Set();
 
     function isLiveBroadcast() {
@@ -975,15 +1016,18 @@
                 const isLight = document.documentElement.classList.contains('light-theme');
                 if (isLight === wasLight || !currentLayer) return;
                 wasLight = isLight;
-                current?.destroy();
-                start(currentLayer);
+                restart();
             });
             themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+            motionQuery = g.matchMedia?.('(prefers-reduced-motion: reduce)') || null;
+            motionQuery?.addEventListener('change', restart);
         },
         unmount() {
             g.NyFrost?.stop();
             themeObserver?.disconnect();
             themeObserver = null;
+            motionQuery?.removeEventListener('change', restart);
+            motionQuery = null;
             current?.destroy();
             current = null;
             currentLayer = null;

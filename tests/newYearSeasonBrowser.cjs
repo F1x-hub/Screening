@@ -304,28 +304,70 @@ async function main() {
         assert.deepEqual(errors, []);
     });
 
+    // A page open at midnight on 14 December turns into the season by itself, the bar's logo included.
+    await withExtension({ date: '2026-12-14T23:59:52+03:00' }, async (page, url, errors) => {
+        await page.goto(url(HOME));
+        await page.waitForSelector('#navLogo .season-logo', { state: 'attached', timeout: 20000 });
+        const before = await page.evaluate(() => ({
+            season: document.documentElement.classList.contains('season-newyear'),
+            logo: getComputedStyle(document.querySelector('#navLogo .nav-logo-image--default')).display
+        }));
+        assert.deepEqual(before, { season: false, logo: 'block' }, 'no season before midnight');
+        await page.waitForFunction(() => document.documentElement.classList.contains('season-newyear'), null, { timeout: 15000 });
+        await waitForSign(page);
+        const after = await page.evaluate(() => {
+            const marks = document.querySelectorAll('#navLogo .season-logo');
+            return {
+                marks: marks.length,
+                newYearMark: !!marks[0]?.querySelector('.season-logo__snow'),
+                shown: getComputedStyle(marks[0]).display,
+                defaultLogo: getComputedStyle(document.querySelector('#navLogo .nav-logo-image--default')).display,
+                days: document.querySelector('.ny-leader__num')?.textContent
+            };
+        });
+        assert.deepEqual(after, { marks: 1, newYearMark: true, shown: 'block', defaultLogo: 'none', days: '16' });
+        await shot(page, 'midnight-15dec');
+        assert.deepEqual(errors, []);
+    });
+
     // Reduced motion: one still picture, the tree already lit, gifts still open.
     await withExtension({ date: '2026-12-20T12:00:00+03:00' }, async (page, url, errors) => {
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await page.goto(url(HOME));
         await waitForSign(page);
         await page.waitForTimeout(2500);
+        // The neon title and the flip board stand still: their rules must not outrank the reduced-motion block.
+        const motion = await page.evaluate(() => ({
+            title: getComputedStyle(document.querySelector('.ny-marquee__title')).animationName,
+            flaps: [...document.querySelectorAll('.ny-flip__flap')].map(el => getComputedStyle(el).animationName).filter(name => name !== 'none'),
+            shades: [...document.querySelectorAll('.ny-flip__half')].map(el => getComputedStyle(el, '::after').animationName).filter(name => name !== 'none')
+        }));
+        assert.deepEqual(motion, { title: 'none', flaps: [], shades: [] });
         const state = await page.evaluate(async () => {
             const canvas = document.querySelector('.ny-tree__live');
             const snow = document.querySelector('#seasonalDecor .ny-fx');
             const first = canvas.toDataURL() + snow.toDataURL();
             await new Promise(resolve => setTimeout(resolve, 900));
             const gift = document.querySelector('.ny-gift');
+            // A click without a pointer (detail 0) is what Enter and Space produce.
             gift.click();
             await new Promise(resolve => setTimeout(resolve, 300));
             return {
                 still: first === canvas.toDataURL() + snow.toDataURL(),
                 santa: getComputedStyle(document.querySelector('.ny-sky__santa')).visibility,
-                opened: document.querySelector('.ny-reveal').classList.contains('is-shown')
+                opened: document.querySelector('.ny-reveal').classList.contains('is-shown'),
+                focusInCard: document.activeElement === document.querySelector('.ny-reveal__card')
             };
         });
-        assert.deepEqual(state, { still: true, santa: 'hidden', opened: true });
+        assert.deepEqual(state, { still: true, santa: 'hidden', opened: true, focusInCard: true });
         await shot(page, 'reduced-motion');
+        await page.keyboard.press('Escape');
+        const closed = await page.evaluate(() => ({
+            shown: document.querySelector('.ny-reveal').classList.contains('is-shown'),
+            focusOnGift: document.activeElement === document.querySelector('.ny-gift')
+        }));
+        assert.deepEqual(closed, { shown: false, focusOnGift: true }, 'Escape closes the gift and gives the focus back');
+        await page.evaluate(() => document.querySelector('.ny-gift').click());
         const swapped = await page.evaluate(() => {
             document.querySelector('.ny-marquee__collapse').click();
             return {

@@ -560,24 +560,40 @@
     }
 
     const runtimeLoads = new Map();
+    const loadedScripts = new Set();
 
     /**
      * Loads a season's own scripts, in order, on first need. Pages off-season
-     * never fetch them.
+     * never fetch them. After a failed load the next call tries again, from the
+     * script that failed.
      * @returns {Promise<void>}
      */
     function loadRuntime(seasonId) {
         if (runtimeLoads.has(seasonId)) return runtimeLoads.get(seasonId);
         const names = SEASONS.find(season => season.id === seasonId)?.runtime || [];
         const load = names.reduce((previous, name) => previous.then(() => new Promise((resolve, reject) => {
-            const script = document.createElement('script');
             const path = `src/shared/seasonal/${seasonId}/${name}.js`;
+            if (loadedScripts.has(path)) {
+                resolve();
+                return;
+            }
+            const script = document.createElement('script');
             script.src = global.chrome?.runtime?.getURL ? global.chrome.runtime.getURL(path) : `/${path}`;
-            script.onload = resolve;
-            script.onerror = () => reject(new Error(`Could not load ${path}`));
+            script.onload = () => {
+                loadedScripts.add(path);
+                resolve();
+            };
+            script.onerror = () => {
+                script.remove();
+                reject(new Error(`Could not load ${path}`));
+            };
             document.head.appendChild(script);
         })), Promise.resolve());
         runtimeLoads.set(seasonId, load);
+        // A failed load is not remembered: the next apply() tries again.
+        load.catch(() => {
+            if (runtimeLoads.get(seasonId) === load) runtimeLoads.delete(seasonId);
+        });
         return load;
     }
 
@@ -609,7 +625,11 @@
                     .then(() => {
                         if (layer.isConnected) global.NewYearDecor?.mount(layer);
                     })
-                    .catch(error => console.warn('SeasonalThemeService: season layer unavailable', error));
+                    .catch(error => {
+                        console.warn('SeasonalThemeService: season layer unavailable', error);
+                        // An empty layer would stop the next apply() from trying again.
+                        layer.remove();
+                    });
             }
             return;
         }
@@ -673,7 +693,21 @@
 
         const state = { season, enabled: isEnabled() };
         notify(state);
+        scheduleDayChange();
         return state;
+    }
+
+    let dayTimer = null;
+
+    /* A page open at midnight applies again: a season starts or ends, and its copy follows the day. */
+    function scheduleDayChange() {
+        if (typeof setTimeout !== 'function') return;
+        clearTimeout(dayTimer);
+        const current = new Date(now());
+        const midnight = new Date(current.getFullYear(), current.getMonth(), current.getDate() + 1);
+        dayTimer = setTimeout(() => apply(), midnight - current + 500);
+        // Node (unit tests) must not wait for it.
+        dayTimer?.unref?.();
     }
 
     /**

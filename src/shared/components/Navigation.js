@@ -298,13 +298,15 @@ class Navigation {
         const cachedName = this.cachedUserDisplay?.displayName || 'User';
         const cachedAvatar = this.cachedUserDisplay?.photoURL || chrome.runtime.getURL('src/shared/assets/icons/app/icon48.png');
         const isSignedIn = !!this.cachedUserDisplay;
+        // The seasonal mark is a declared logo: SeasonalThemeService swaps it when the season changes.
+        const seasonId = window.SeasonalThemeService?.getActiveDecor?.()?.id || '';
 
         const navHTML = `
             <header class="nav-header">
                 <div class="nav-container">
                     <!-- Logo Section -->
-                    <a href="${this.getPageUrl('home')}" class="nav-logo" id="navLogo" aria-label="${this.i18n?.get('navbar.home') || 'Главная'}">
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" class="nav-logo-image nav-logo-image--default" aria-hidden="true" style="fill: var(--theme-text-primary, currentColor);"><g transform="translate(28 112) rotate(-14) translate(0 -42)"><path fill-rule="evenodd" d="M11 0H189A11 11 0 0 1 200 11V31A11 11 0 0 1 189 42H11A11 11 0 0 1 0 31V11A11 11 0 0 1 11 0ZM22 34L36 8L56 8L42 34ZM66 34L80 8L100 8L86 34ZM110 34L124 8L144 8L130 34ZM154 34L168 8L188 8L174 34Z"/></g><path fill-rule="evenodd" d="M46 120H210A18 18 0 0 1 228 138V218A18 18 0 0 1 210 236H46A18 18 0 0 1 28 218V138A18 18 0 0 1 46 120ZM110 155Q110 148 116.12 151.4L157.88 174.6Q164 178 157.88 181.4L116.12 204.6Q110 208 110 201Z"/></svg>${window.SeasonalThemeService?.getLogoMarkup?.('nav-logo-image', window.SeasonalThemeService.getActiveDecor?.()?.id) || ''}
+                    <a href="${this.getPageUrl('home')}" class="nav-logo" id="navLogo" aria-label="${this.i18n?.get('navbar.home') || 'Главная'}" data-seasonal-logo="nav-logo-image"${seasonId ? ` data-seasonal-logo-for="${seasonId}"` : ''}>
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" class="nav-logo-image nav-logo-image--default" aria-hidden="true" style="fill: var(--theme-text-primary, currentColor);"><g transform="translate(28 112) rotate(-14) translate(0 -42)"><path fill-rule="evenodd" d="M11 0H189A11 11 0 0 1 200 11V31A11 11 0 0 1 189 42H11A11 11 0 0 1 0 31V11A11 11 0 0 1 11 0ZM22 34L36 8L56 8L42 34ZM66 34L80 8L100 8L86 34ZM110 34L124 8L144 8L130 34ZM154 34L168 8L188 8L174 34Z"/></g><path fill-rule="evenodd" d="M46 120H210A18 18 0 0 1 228 138V218A18 18 0 0 1 210 236H46A18 18 0 0 1 28 218V138A18 18 0 0 1 46 120ZM110 155Q110 148 116.12 151.4L157.88 174.6Q164 178 157.88 181.4L116.12 204.6Q110 208 110 201Z"/></svg>${window.SeasonalThemeService?.getLogoMarkup?.('nav-logo-image', seasonId || undefined) || ''}
                     </a>
 
                     <!-- Mobile Toggle: last in the bar on phones (order in navigation.css) -->

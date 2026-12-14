@@ -269,6 +269,56 @@ for (const [, reference] of sideArt.matchAll(/url\(#(\w+)\)/g)) {
     assert.strictEqual(bannerRoot.hidden, true);
     service.loadRuntime = realLoad;
 
+    // A page left open applies again just after local midnight, so a season starts or ends without a reload.
+    const realSetTimeout = globalThis.setTimeout;
+    const scheduled = [];
+    globalThis.setTimeout = (fn, ms) => { scheduled.push({ fn, ms }); return { unref() {} }; };
+    try {
+        service.apply();
+    } finally {
+        globalThis.setTimeout = realSetTimeout;
+    }
+    const clock = new Date(service.now());
+    const nextMidnight = new Date(clock.getFullYear(), clock.getMonth(), clock.getDate() + 1);
+    const dayTimer = scheduled.at(-1);
+    assert.ok(dayTimer, 'apply() schedules the next day');
+    assert.ok(Math.abs(dayTimer.ms - (nextMidnight - clock + 500)) < 1000, `the day timer waits until just after midnight (${dayTimer.ms} ms)`);
+
+    // A season script that fails to load is tried again on the next call, from the script that failed.
+    const appended = [];
+    const savedHead = globalThis.document.head;
+    const savedCreate = globalThis.document.createElement;
+    globalThis.document.head = { appendChild: script => appended.push(script) };
+    globalThis.document.createElement = () => ({ remove() {} });
+    try {
+        const first = service.loadRuntime('newyear');
+        await new Promise(resolve => setImmediate(resolve));
+        assert.strictEqual(appended.length, 1);
+        appended[0].onload();
+        await new Promise(resolve => setImmediate(resolve));
+        assert.strictEqual(appended.length, 2);
+        appended[1].onerror();
+        await assert.rejects(first, /Could not load src\/shared\/seasonal\/newyear\/tree\.js/);
+        const second = service.loadRuntime('newyear');
+        assert.notStrictEqual(second, first, 'a failed load is not cached');
+        await new Promise(resolve => setImmediate(resolve));
+        assert.match(appended[2].src, /newyear\/tree\.js$/, 'scripts already loaded are not fetched again');
+        appended[0].fired = appended[1].fired = true;
+        let settled = false;
+        second.then(() => { settled = true; });
+        for (let index = 2; index < 40 && !settled; index++) {
+            await new Promise(resolve => setImmediate(resolve));
+            appended.forEach(script => { if (!script.fired) { script.fired = true; script.onload(); } });
+        }
+        assert.ok(settled, 'the second load finishes');
+        const runtimeCount = service.SEASONS.find(item => item.id === 'newyear').runtime.length;
+        assert.strictEqual(appended.length, runtimeCount + 1, 'only the failed script is fetched twice');
+        assert.strictEqual(service.loadRuntime('newyear'), second, 'a finished load is cached');
+    } finally {
+        globalThis.document.head = savedHead;
+        globalThis.document.createElement = savedCreate;
+    }
+
     console.log('Seasonal theme tests passed');
 })().catch(error => {
     console.error(error);

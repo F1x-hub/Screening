@@ -1384,8 +1384,9 @@ body.player-modal-open .ny-strip *::after {
 }
 
 @media (prefers-reduced-motion: reduce) {
+    /* Each selector at least as specific as the rule that starts the animation. */
     .ny-marquee__burst,
-    .ny-marquee__title,
+    .season-newyear .ny-marquee__title,
     .ny-marquee__cta::after,
     .ny-strip__lamps::before,
     .ny-strip__lamps::after,
@@ -1393,8 +1394,8 @@ body.player-modal-open .ny-strip *::after {
     .season-newyear .ny-strip__title,
     .ny-leader__sweep,
     .ny-wing__layer,
-    .ny-flip__flap,
-    .ny-flip__half::after,
+    .ny-flip .ny-flip__flap,
+    .ny-flip .ny-flip__half::after,
     .is-clap .season-logo__stick,
     .is-clap .season-logo__heap {
         animation: none;

@@ -154,8 +154,20 @@
             release() {
                 released = true;
                 if (remote.delete(id)) w.postMessage({ id, drop: true });
+                retireSoon();
             }
         });
+    }
+
+    /* A worker left with no aurora ends; a theme switch, which releases and creates at once, keeps it. */
+    let retireTimer = 0;
+    function retireSoon() {
+        clearTimeout(retireTimer);
+        retireTimer = setTimeout(() => {
+            if (!worker || remote.size) return;
+            worker.terminate();
+            worker = null;
+        }, 5000);
     }
 
     g.NyAurora = { create };
