@@ -4,8 +4,8 @@ Pending work is in the open Unreleased block; each release below is collapsed.
 The extension manifest is the source of truth for the Chrome build version; `package.json`
 keeps npm-compatible three-component semver metadata.
 
-<details open>
-<summary><strong>Unreleased</strong></summary>
+<details>
+<summary><strong>1.8.0</strong> — updates through the shared Extension Hub client: a new Updates section and popup banner; needs Extension Hub 2.1.0, which an older hub installs by itself first</summary>
 
 ### Features
 

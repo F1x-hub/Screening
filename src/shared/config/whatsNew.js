@@ -1,5 +1,11 @@
 export const whatsNew = [
     {
+        id: '1.8.0', version: '1.8.0', date: '2026-12-14', skipAnnouncement: true,
+        highlights: [
+            { id: 'hub-client', title: { ru: 'Обновления через Extension Hub', en: 'Updates through Extension Hub' }, text: { ru: 'Раздел «Обновления» в настройках и полоса в окне расширения теперь показывают то, что сообщает Extension Hub: версии хаба и MediaPlayer и что задерживает обновление. Если вы выключали автообновление, оно останется выключенным.', en: 'The Updates section in Settings and the banner in the popup now show what Extension Hub reports: the hub and MediaPlayer versions and what holds an update back. If you had turned automatic updates off, they stay off.' } }
+        ]
+    },
+    {
         id: '1.7.0', version: '1.7.0', date: '2026-12-13',
         highlights: [
             { id: 'home-hero', title: { ru: 'Новая главная', en: 'A new Home' }, text: { ru: 'Главная начинается с фильма недели: фон, рейтинги, описание и кнопки «Смотреть» и «Буду смотреть». Рядом «Топ недели» из пяти мест.', en: 'Home opens with the film of the week: its backdrop, ratings, a short overview and «Смотреть» and «Буду смотреть». Next to it, a top five of the week.' } },
