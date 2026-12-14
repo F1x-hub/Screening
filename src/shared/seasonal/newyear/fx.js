@@ -230,8 +230,17 @@
             for (let i = 0; i < n / 22; i++) drips.push({ c: 3 + r() * (n - 6) | 0, len: 2 + r() * 5, w: 3 + r() * 5 });
             return {
                 el, width, inset, n, h, cap, drips, x: 0, y: 0, w: 0, lastY: null, on: false, near: false,
-                grip: R() * 0.8, clip: el.closest('.home-row')
+                grip: R() * 0.8, clip: sideClipOf(el)
             };
+        }
+
+        /* The nearest box that cuts its content off at the sides: a row that scrolls sideways
+           (Home's rows, «Похожие фильмы», any rail). The snow of a card it hides is hidden too. */
+        function sideClipOf(el) {
+            for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+                if (getComputedStyle(p).overflowX !== 'visible') return p;
+            }
+            return null;
         }
 
         /* Cards come and go; only those near the viewport are ever measured per frame. */

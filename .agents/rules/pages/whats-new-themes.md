@@ -18,7 +18,8 @@
   the wrong mark (`.season-<id> .season-logo` shows any mark). A `prefers-reduced-motion` rule in
   `seasonal-newyear.css` must be at least as specific as the rule that starts the animation.
   `NewYearDecor` restarts its loop on a theme or reduced-motion change, and drops a ticker that
-  throws. The New Year aurora is painted in a worker (`newyear/aurora.js`, both the page's
+  throws. Snow piles are cut at the sides by the card's nearest ancestor whose `overflow-x` is
+  not `visible` (`sideClipOf` in `newyear/fx.js`), never by a page's class. The New Year aurora is painted in a worker (`newyear/aurora.js`, both the page's
   script and the worker's) on a canvas given away with `transferControlToOffscreen`: such a
   canvas takes no 2D context on the page again, so `NyAurora.create` puts a copy in its place
   when the same element comes back. Seasonal achievements count only ratings inside their window and stay out of
