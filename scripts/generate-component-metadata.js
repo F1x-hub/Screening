@@ -11,6 +11,9 @@ const MAX_ASSET_BYTES = 1024 ** 3;
 // released most recently. Otherwise an independent updater patch needlessly
 // prevents the existing Suite broker from accepting future API-v1 updates.
 const COMPONENT_MIN_UPDATER_VERSION = '1.1.4';
+// The extension itself needs what update.json asks (generate-update-metadata.js):
+// from 1.8.0 it speaks protocol v2, which MovieList gets from hub 2.1.0.
+const EXTENSION_MIN_UPDATER_VERSION = '2.1.0';
 const stable = value => typeof value === 'string' && /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2,3}$/.test(value)
     && value.split('.').every(part => Number(part) <= 2147483647);
 const compare = (a, b) => {
@@ -59,7 +62,7 @@ function buildCatalog(options) {
         suiteFile, suiteVersion, suiteApiMajor, suiteBuildId, publishedAt = new Date().toISOString() } = options;
     if (Boolean(suiteFile) !== Boolean(suiteVersion)) throw new Error('Suite asset and version must be provided together.');
     const components = {
-        extension: descriptor(extensionFile, `MovieList-extension-${extensionVersion}.zip`, extensionVersion, tag, { minUpdaterVersion: COMPONENT_MIN_UPDATER_VERSION }),
+        extension: descriptor(extensionFile, `MovieList-extension-${extensionVersion}.zip`, extensionVersion, tag, { minUpdaterVersion: EXTENSION_MIN_UPDATER_VERSION }),
         updater: descriptor(updaterFile, 'MovieListSetup.exe', updaterVersion, tag)
     };
     if (previous) validateCatalog(previous);

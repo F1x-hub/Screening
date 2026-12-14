@@ -1,20 +1,18 @@
 import { i18n } from '../i18n/I18n.js';
+import { HUB_DOWNLOAD_URL, HUB_STATE_KEY, hubPromptReason as reasonOf, ownState } from '../services/HubUpdateView.js';
 
 // Offers Extension Hub on full extension pages when the Windows host is
-// missing or too old for component installs. The extension's UpdateService
-// records the host state; this prompt only reads it and never starts the host.
-const STATE_KEY = 'extension_update_state_v2';
+// missing or too old to update itself. The Extension Hub client in the service
+// worker records the host state; this prompt only reads it and never starts the host.
+const STATE_KEY = HUB_STATE_KEY;
 const PROMPT_KEY = 'hubPromptV1';
-const SETUP_URL = 'https://github.com/F1x-hub/ExtensionHub/releases/latest/download/ExtensionHubSetup.exe';
+const SETUP_URL = HUB_DOWNLOAD_URL;
 const SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
 const AFTER_DOWNLOAD_SNOOZE_MS = 24 * 60 * 60 * 1000;
 const excluded = /\/(?:admin|options|update|offscreen|popup)\//;
 
 export function hubPromptReason(state, platform) {
-    if (!/win/i.test(String(platform || ''))) return null;
-    if (['missing', 'forbidden', 'not_configured'].includes(state?.hostAvailability)) return 'missing';
-    if (state?.hostAvailability === 'available' && state.componentCapabilities?.mediaPlayerInstall !== true) return 'outdated';
-    return null;
+    return reasonOf(state, platform);
 }
 
 export class HubPrompt {
@@ -49,7 +47,8 @@ export class HubPrompt {
         } catch {
             return;
         }
-        const reason = hubPromptReason(stored[STATE_KEY], this.platform);
+        const version = this.chrome.runtime?.getManifest?.()?.version;
+        const reason = hubPromptReason(ownState(stored[STATE_KEY], version), this.platform);
         const dismissed = stored[PROMPT_KEY];
         const snoozed = dismissed?.reason === reason && Number(dismissed.until) > this.now();
         if (!reason || snoozed) {

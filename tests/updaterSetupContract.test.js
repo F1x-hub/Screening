@@ -18,9 +18,11 @@ const setupModule = read('scripts/hub/setup.mjs');
 const releaseWorkflow = read('.github/workflows/release.yml');
 const { RELEASE_PUBLIC_KEY_PATH, readReleasePublicKey } = require('../scripts/release-key');
 
-// Legacy metadata (update.json): protocol floor and download sources.
-assert.match(metadataScript, /const MIN_UPDATER_VERSION = '1\.1\.4';/,
-    'legacy metadata must carry the protocol floor, not the current updater release');
+// Legacy metadata (update.json): the hub floor and download sources. From 1.8.0
+// the extension speaks protocol v2 (the shared Extension Hub client), which
+// hubs before 2.1.0 cannot serve for MovieList.
+assert.match(metadataScript, /const MIN_UPDATER_VERSION = '2\.1\.0';/,
+    'the release needs the hub that serves MovieList over protocol v2');
 assert.match(metadataScript, /minUpdaterVersion: MIN_UPDATER_VERSION/);
 assert.match(metadataScript, /firebaseAssetUrl/);
 assert.match(metadataScript, /assetUrls: \[githubAssetUrl, firebaseAssetUrl\]/,
@@ -29,10 +31,14 @@ assert.match(metadataScript, /assetUrl: githubAssetUrl,/);
 assert.match(metadataScript, /https:\/\/github\.com\/F1x-hub\/MovieListExtension\/releases\/download\/v\$\{manifest\.version\}\//);
 assert.match(metadataScript, /https:\/\/movielistdb-13208-updates\.web\.app\/updates\/latest\/MovieList-extension-latest\.zip/);
 
-// Component catalog (components.json): the same floor, the feed address and the
-// asset name installed hubs 1.x look for.
+// Component catalog (components.json): the floors, the feed address and the
+// asset name installed hubs 1.x look for. The hub and the player keep the 1.1.4
+// floor, so an old hub can still take the new hub through the catalog; only the
+// extension entry needs hub 2.1.0.
 assert.match(componentScript, /const COMPONENT_MIN_UPDATER_VERSION = '1\.1\.4';/,
-    'the component catalog must carry the protocol floor, not the hub version');
+    'the hub and player entries keep the protocol floor old hubs understand');
+assert.match(componentScript, /const EXTENSION_MIN_UPDATER_VERSION = '2\.1\.0';/);
+assert.match(componentScript, /extension: descriptor\(extensionFile, [^\n]*\{ minUpdaterVersion: EXTENSION_MIN_UPDATER_VERSION \}\)/);
 assert.match(componentScript, /https:\/\/github\.com\/F1x-hub\/MovieListExtension\/releases\/latest\/download\/components\.json/);
 assert.match(componentScript, /updater: descriptor\(updaterFile, 'MovieListSetup\.exe', updaterVersion, tag\)/,
     'the hub is published under the asset name hubs 1.x expect');

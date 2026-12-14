@@ -1,4 +1,4 @@
-/* Announcement-only checks. Installation safety remains owned by UpdateService. */
+/* Announcement-only checks. Installation safety belongs to the Extension Hub client (HubUpdates.js). */
 (function (global) {
     const bounded = (task, timeoutMs, fallback) => {
         let timer;

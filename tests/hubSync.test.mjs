@@ -144,7 +144,7 @@ test('without the pinned key the check fails instead of passing', () => {
 });
 
 test('hub sources and copies of the client outside hub/ are found', () => {
-  const clean = ['hub/hub-client.js', 'hub/hub-client.d.ts', 'hub/hub.lock.json', 'src/shared/services/UpdateService.js', 'src/shared/components/HubPrompt.js', 'scripts/hub/lib.mjs', 'scripts/hub/setup.mjs', 'docs/UPDATER_RELEASE.md', 'src/shared/styles/docs.css'];
+  const clean = ['hub/hub-client.js', 'hub/hub-client.d.ts', 'hub/hub.lock.json', 'src/shared/services/HubUpdates.js', 'src/shared/services/HubUpdateView.js', 'src/shared/components/HubPrompt.js', 'scripts/hub/lib.mjs', 'scripts/hub/setup.mjs', 'docs/UPDATER_RELEASE.md', 'src/shared/styles/docs.css'];
   assert.deepEqual(sourceProblems(clean), []);
   const dirty = ['native-host/Updater/Program.cs', 'native-host/Updater/MovieListUpdater.csproj', 'src\\shared\\hub-client.js', 'hub/hub-client.mjs', 'public/hub-client.d.ts', 'ExtensionHub.slnx'];
   assert.equal(sourceProblems(dirty).length, dirty.length);

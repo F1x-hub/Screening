@@ -65,6 +65,25 @@ if (fs.existsSync(localTmdbSourceMap)) fs.rmSync(localTmdbSourceMap, { force: tr
 const strippedMaps = require('./strip-source-maps.cjs').stripSourceMaps(dist);
 console.log(`[release] Removed ${strippedMaps.maps} source maps (${(strippedMaps.bytes / 1048576).toFixed(2)} MB) from the archive.`);
 
+// The Extension Hub client updates only a build of the release channel. The
+// release workflow sets MOVIELIST_HUB_CHANNEL=release; a local package stays a
+// build that only reads the hub's state, and a tag is never built without it.
+const hubChannel = process.env.MOVIELIST_HUB_CHANNEL || '';
+if (hubChannel && hubChannel !== 'release') fail(`unknown MOVIELIST_HUB_CHANNEL "${hubChannel}".`);
+if (/^v\d+(?:\.\d+){2,3}$/.test(releaseRef) && hubChannel !== 'release') fail('a tag release must be built with MOVIELIST_HUB_CHANNEL=release.');
+const channelPath = path.join(dist, 'src', 'shared', 'config', 'hubChannel.js');
+if (!fs.existsSync(channelPath)) fail('dist/src/shared/config/hubChannel.js is missing after build.');
+if (hubChannel === 'release') {
+    fs.writeFileSync(channelPath, "globalThis.MOVIELIST_HUB_CHANNEL = 'release';\n", 'utf8');
+    console.log('[release] Extension Hub channel: release.');
+}
+// The client ships as the hub release made it: the archive can be checked
+// against the hashes in hub/hub.lock.json.
+const clientShipped = path.join(dist, 'hub', 'hub-client.js');
+if (!fs.existsSync(clientShipped) || !fs.readFileSync(clientShipped).equals(fs.readFileSync(path.join(root, 'hub', 'hub-client.js')))) {
+    fail('dist/hub/hub-client.js must be hub/hub-client.js byte for byte.');
+}
+
 const forbiddenNames = ['serviceAccountKey.json', 'tmdb.config.js', '.env', '.firebase'];
 const files = [];
 function walk(directory) {

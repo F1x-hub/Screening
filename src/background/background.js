@@ -1,9 +1,19 @@
+// Updates come first and on their own: whatever else fails to load, the
+// worker can still install the version that fixes it.
+try {
+    importScripts('../../hub/hub-client.js');
+    importScripts('../shared/config/hubChannel.js');
+    importScripts('../shared/services/HubUpdates.js');
+    HubUpdates.start();
+} catch (e) {
+    console.error('[Update] Extension Hub client failed to start:', e);
+}
+
 try {
     importScripts('../shared/utils/IconUtils.js');
     importScripts('../shared/config/spotify.config.js');
     importScripts('../shared/config/theNumbersMappings.js');
     importScripts('../shared/services/TheNumbersService.js');
-    importScripts('../shared/services/UpdateService.js');
     importScripts('../shared/services/WhatsNewService.js');
     importScripts('../shared/services/WhatsNewPlaybackService.js');
     importScripts('../shared/services/KinopoiskGraphqlService.js');
@@ -183,11 +193,6 @@ chrome.runtime.onInstalled.addListener((details) => {
     updateIconFromStorage();
     setupAuthCheckAlarm();
     setupTheNumbersRefreshAlarm();
-    if (typeof UpdateService !== 'undefined') {
-        UpdateService.confirmInstalled(details).catch((error) => {
-            console.warn('[Update] Activation confirmation failed:', error);
-        });
-    }
 });
 
 chrome.runtime.onStartup.addListener(() => {
@@ -219,11 +224,6 @@ chrome.alarms.onAlarm.addListener((alarm) => {
         checkAuthToken().catch(error => console.warn('[Background] Auth token check failed:', error));
     } else if (alarm.name === 'theNumbersRefresh') {
         refreshTrackedTheNumbersMovies();
-    } else if (['checkUpdates', 'checkUpdatesSafeRetry', 'checkUpdateOperation'].includes(alarm.name)
-        && typeof UpdateService !== 'undefined') {
-        UpdateService.handleAlarm(alarm).catch((error) => {
-            console.warn('[Update] Alarm handling failed:', error);
-        });
     }
 });
 
@@ -412,43 +412,6 @@ chrome.runtime.onMessage.addListener((rawMessage, sender, sendResponse) => {
         getIdToken()
             .then(token => sendResponse({ success: true, token }))
             .catch(() => sendResponse({ success: false, error: 'AUTH_REQUIRED' }));
-        return true;
-    } else if (message.type === 'GET_UPDATE_STATE') {
-        UpdateService.getState()
-            .then(({ state, settings }) => sendResponse({ success: true, state, settings }))
-            .catch(error => sendResponse({ success: false, error: error.message }));
-        return true;
-    } else if (message.type === 'APPLY_UPDATE') {
-        UpdateService.applyUpdate({
-            automatic: message.automatic === true,
-            allowPlayback: message.allowPlayback === true
-        })
-            .then(state => sendResponse({ success: true, state }))
-            .catch(error => sendResponse({ success: false, error: error.message }));
-        return true;
-    } else if (message.type === 'DEFER_UPDATE') {
-        UpdateService.deferUpdate()
-            .then(state => sendResponse({ success: true, state }))
-            .catch(error => sendResponse({ success: false, error: error.message }));
-        return true;
-    } else if (message.type === 'SET_AUTO_UPDATE') {
-        UpdateService.setAutoUpdateEnabled(message.enabled)
-            .then(state => sendResponse({ success: true, state }))
-            .catch(error => sendResponse({ success: false, error: error.message }));
-        return true;
-    } else if (message.type === 'CHECK_FOR_UPDATES') {
-        console.log('[Background] Received CHECK_FOR_UPDATES request');
-        UpdateService.checkForUpdates({
-            force: message.force === true,
-            interactive: message.interactive === true
-        })
-            .then(state => {
-                sendResponse({ success: true, state });
-            })
-            .catch(error => {
-                console.error('[Background] Error checking for updates:', error);
-                sendResponse({ success: false, error: error.message });
-            });
         return true;
     } else if (message.type === 'GET_SPOTIFY_TOKEN') {
         getSpotifyToken()
@@ -1071,12 +1034,6 @@ async function fetchAnisonMetadata() {
     const duration = extract(/<span[^>]*id="duration"[^>]*>([^<]*)<\/span>/i);
 
     return { animeName, trackTitle, posterUrl, animeLink, duration };
-}
-
-// --- Automatic Update System ---
-
-if (typeof UpdateService !== 'undefined') {
-    UpdateService.setupBackground();
 }
 
 // --- Display Mode Logic ---

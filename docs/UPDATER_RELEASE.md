@@ -32,8 +32,14 @@ hub sources. When a new hub is released, both extensions are synchronized the sa
   signature (RSA-PSS, SHA-256) is verified with it.
 - `hub/hub.lock.json` names the hub version, the protocol and the SHA-256 and size of
   `ExtensionHubSetup.exe` and of the client files. `hub/hub-client.js` (IIFE, global
-  `ExtensionHubClient`) and `hub/hub-client.d.ts` are the client for protocol v2;
-  nothing loads them yet, `UpdateService.js` still speaks protocol v1.
+  `ExtensionHubClient`) and `hub/hub-client.d.ts` are the client for protocol v2. Since
+  1.8.0 the service worker runs it through `src/shared/services/HubUpdates.js`, and the
+  settings page and the popup read its state; `npm run copy-hub` puts it in `dist/hub/`.
+- Only the archive the release workflow builds updates itself. The workflow sets
+  `MOVIELIST_HUB_CHANNEL=release` for `npm run package-release`, which writes `'release'`
+  into the packaged `src/shared/config/hubChannel.js`, refuses to package a tag without
+  it and checks the packaged client byte for byte against `hub/`. In the repository the
+  channel is `null`: development and local builds only read the hub's state.
 - `npm run hub:sync` takes the lock, its signature and the client from the latest hub
   release and writes them only when the signature and the hashes agree.
 - `npm run hub:check` verifies the signature, the client hashes, that `hub/` holds no
@@ -81,10 +87,18 @@ another replacement until the journal is repaired.
 The signed `hub/hub.lock.json` is the only updater version source in this repository:
 `generate-component-metadata.js` writes the `updater` component with the lock's
 version, requires `MovieListSetup.exe` to have the lock's hash and validates its
-probe. A hub never replaces itself with an older one. Signed `update.json` and the
-component catalog carry the protocol floor
-`minUpdaterVersion` 1.1.4, not the current hub version; raising it forces every
-user through a manual Setup run, so change it only for a real protocol break.
+probe. A hub never replaces itself with an older one.
+
+The floors are per entry. Since 1.8.0 the extension speaks protocol v2, so the
+extension entry of signed `update.json` and of the component catalog carries
+`minUpdaterVersion` 2.1.0 (`MIN_UPDATER_VERSION` in `generate-update-metadata.js`,
+`EXTENSION_MIN_UPDATER_VERSION` in `generate-component-metadata.js`). The `updater` and
+`mediaPlayerSuite` entries keep 1.1.4 (`COMPONENT_MIN_UPDATER_VERSION`). A hub older than
+2.1.0 therefore first updates itself through the `updater` entry and takes MovieList
+1.8.0 at its next check; MovieList 1.7.0 does that on its own over protocol v1, and hub
+2.1.0 writes the activation proof for that apply too, so 1.8.0 confirms it over v2.
+Never raise the `updater` floor: a hub below it could not update itself any more and
+would need a manual Setup run.
 
 The hardened updater requires a hub (formerly `MovieListSetup.exe`) of version 1.1.4 or newer. A user
 who already connected an older Setup must run the current Setup once, select the same
@@ -220,11 +234,14 @@ stable catalog. Each component has its own version, exact immutable GitHub asset
 URL, SHA-256, size and compatibility requirement. The old `update.json` feed is
 still published for older extension clients. A missing component catalog does not
 disable that feed. Component checks run even when the extension is current.
-The API-v1 compatibility floor remains 1.1.4 independently of newer updater
-patch versions; change that floor only for a real protocol compatibility change.
+The component floor remains 1.1.4 independently of newer updater versions; change
+it only for a real protocol compatibility change.
 
-Settings expose independent updater and Suite automatic-update switches, on by default.
-The extension decides when to update; the hub applies the signed component. An absent,
+Settings show the hub and the Suite as two cards. The Suite has its own automatic
+update switch, on by default; the hub updates itself while automatic updates of the
+extension are on. The Extension Hub client decides when to update (it waits while the
+extension's radio or a video plays, or an extension page does not answer); the hub
+applies the signed component. An absent,
 damaged or unversioned Suite is installed or repaired only on an explicit user action
 (hub **Установить плеер**, or Settings
 **Установить**): the hub downloads the signed Setup and starts its interactive wizard,
@@ -310,9 +327,10 @@ public keys (`scripts/release-keys/movielist-1.pem`, which the hub pins as
 match before a Suite release. Key rotation requires an explicit migration of both
 trust roots; do not regenerate a key as ordinary release housekeeping.
 
-Run `npm run test:component-updates`, `npm run test:updater-setup`, `npm run test:hub`
-and the MediaPlayer upgrade/broker fixtures before release. The hub's own behaviour
-for MovieList clients (protocol v1) is tested in the hub repository
-(`contracts/movielist-v1`, `tests/Hub.Tests`). Local build and fixture success do not
+Run `npm run test:component-updates`, `npm run test:updater-setup`, `npm run test:hub`,
+`npm run test:hub-updates` and the MediaPlayer upgrade/broker fixtures before release.
+The hub's own behaviour is tested in the hub repository: protocol v1 for MovieList
+1.7.0 and older (`contracts/movielist-v1`), protocol v2 and the shared client
+(`contracts/client-v2`, `client/`), and `tests/Hub.Tests`. Local build and fixture success do not
 establish clean-machine installation, cross-account UAC behavior or a published
 signed update round trip.

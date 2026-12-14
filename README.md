@@ -184,23 +184,27 @@ find it; new installations should use the link above.
 
 ### How updates work
 
-The extension checks the signed release metadata periodically. When a newer version
-is available, it downloads the ZIP, verifies its signature, size, and SHA-256 hash,
-replaces the loaded extension folder, and reloads the extension after activation is
-confirmed. If a movie or audio stream is playing, automatic installation waits for a
-safe moment. A manual update asks whether playback should be interrupted.
+Every few hours the extension asks Extension Hub about a new release. The hub
+downloads the ZIP, verifies its signature, size and SHA-256 hash, replaces the loaded
+extension folder, and the extension reloads and confirms the new version. While the
+extension's radio or a video plays, or an extension page does not answer, an automatic
+update waits; a manual update asks whether playback should be interrupted. Before the
+folder is replaced, the extension's own pages are closed. MovieList 1.8.0 and newer need
+Extension Hub 2.1.0; an older hub updates itself first.
 
-To start a manual check, open **Settings → Extras** and click **Check and install
-latest version**. You do not need to download a new ZIP or run Setup for each release.
+To start a manual check, open **Settings → Updates** and click **Проверить и установить
+последнюю версию**. You do not need to download a new ZIP or run Setup for each release.
+Only the release archive updates itself; a development or locally built copy only shows
+what the hub reports.
 
 ### If an update fails
 
 1. Leave the extension folder in place and wait a moment before retrying.
 2. Check that the browser can open GitHub and `release-assets.githubusercontent.com`.
-3. Click **Check and install latest version** again.
+3. Click **Проверить и установить последнюю версию** again.
 4. If the settings page reports a connection or update error, click
-   **Скачать журнал обновлений / Export diagnostics** and send the downloaded JSON
-   file with the problem description.
+   **Скачать журнал обновлений** and send the downloaded JSON file with the problem
+   description.
 5. If the message asks for Setup or reports that Chrome loads another folder, run
    the latest `ExtensionHubSetup.exe`, use **Сменить папку…** to select the folder
    loaded in the browser, and restart the browser.
@@ -277,9 +281,10 @@ restarts and upgrades. If Windows denies write access, the explicit access butto
 can grant LocalService access to a safe folder owned by the current user. Missing
 disks and invalid paths are reported without silently changing the destination.
 
-**Settings → Updates → Компоненты Windows** shows separate hub and installed
-MediaPlayer versions, actions and automatic-update switches (on by default). The
-extension decides when to update; the hub applies the update. Automatic Suite
+**Settings → Updates → Extension Hub и MediaPlayer** shows the hub and the installed
+MediaPlayer versions with their actions. MediaPlayer has its own automatic-update switch
+(on by default); the hub updates itself while automatic updates are on. The extension
+decides when to update; the hub applies the update. Automatic Suite
 updates run only through its protected maintenance service and never raise a
 Windows prompt. An installation without a version marker or maintenance service
 (for example one below a user-owned folder such as `D:\programs`) shows
@@ -310,7 +315,8 @@ settings and pairing. See the
 | `npm run test:new-year-browser` | Run the built extension with a pinned clock through the New Year season: sign, gifts, countdown, snow and reduced motion |
 | `npm run test:popup` | Verify popup interactions, request races, failure recovery, profile caches and shared surface contracts |
 | `npm run test:media-player` | Verify the local MediaPlayer client and torrent picker contract |
-| `npm run test:component-updates` | Verify signed component checks, opt-ins, migration and rendered Settings states |
+| `npm run test:component-updates` | Verify the signed component catalog, the Suite release and the Settings Updates pane in Chromium, with the real Extension Hub client in an unpacked extension |
+| `npm run test:hub-updates` | Verify `HubUpdates.js` (busy reasons, page closing, the media player port, the migration from 1.7.0), the update texts of every state in both languages and the Extension Hub prompt |
 | `npm run test:player-smoke` | Load the unpacked extension in Chromium and verify synthetic HLS frames with local fixtures and blocked external probes |
 | `npm run test:player-menu-smoke` | Check escaped provider labels in the real cleaner menu at desktop/narrow widths in both themes |
 | `npm run test:player-network-experiment` | Reproduce redirect, DNR allow and iframe-initiator boundaries on test-owned local servers; does not enable production URL policy |
