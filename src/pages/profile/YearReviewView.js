@@ -1,8 +1,9 @@
 /**
  * Entry points of the year in review on the user's own profile: the banner on «Обзор»
- * (24 December – 31 January, closable until next year), a link in «Статистика» (the last
- * reviewable year, all year round) and `?yearReview=open|card`, the address the card and the
- * account menu item keep for a new tab. Building the review is recorded for that card
+ * (24 December – 31 January, closable until next year), a link in «Статистика» (the same
+ * window: the past year's story is not offered the rest of the year, it shows only as the
+ * comparisons inside the next one) and `?yearReview=open|card` (honoured in the window only),
+ * the address the card and the account menu item keep for a new tab. Building the review is recorded for that card
  * (yearReviewCue.js).
  * Opening goes through the page's launcher (YearReviewLauncher.js), the same one the card and
  * the account menu item use on every page: this view hands over the ratings, movie documents
@@ -12,7 +13,7 @@
 
 import { buildYearReview } from './YearReview.js';
 import { yearReviewLauncher } from './YearReviewLauncher.js';
-import { latestReviewYear, reviewNow, windowYear } from '../../shared/utils/yearReviewWindow.js';
+import { reviewNow, windowYear } from '../../shared/utils/yearReviewWindow.js';
 import { HIDDEN_KEY, recordAvailability } from '../../shared/utils/yearReviewCue.js';
 
 export class YearReviewView {
@@ -67,20 +68,27 @@ export class YearReviewView {
         const data = await loaded;
         if (loadId !== this.loadId || !data) return;
         const now = reviewNow();
-        const year = latestReviewYear(now);
+        // Only the year of the window is offered; the rest of the year the past one is not.
+        const year = windowYear(now);
         this.data = data;
+        const request = this.takeRequest();
+        if (year === null) return;
         this.review = buildYearReview({ year, ratings: data.ratings, movies: data.movies });
-        if (windowYear(now) === year) void recordAvailability(context.uid, year, Boolean(this.review));
+        void recordAvailability(context.uid, year, Boolean(this.review));
         if (!this.review) return;
         this.renderLink();
-        if (windowYear(now) === year && !(await this.isBannerHidden(year)) && loadId === this.loadId) this.renderBanner();
+        if (!(await this.isBannerHidden(year)) && loadId === this.loadId) this.renderBanner();
+        if (request && loadId === this.loadId) this.open({ atCard: request === 'card' });
+    }
+
+    /** `?yearReview=open|card`, taken off the address so a reload does not open it again. */
+    takeRequest() {
         const request = new URLSearchParams(window.location.search).get('yearReview');
-        if (request && loadId === this.loadId) {
-            const url = new URL(window.location.href);
-            url.searchParams.delete('yearReview');
-            history.replaceState(history.state, '', url);
-            this.open({ atCard: request === 'card' });
-        }
+        if (!request) return null;
+        const url = new URL(window.location.href);
+        url.searchParams.delete('yearReview');
+        history.replaceState(history.state, '', url);
+        return request;
     }
 
     async isBannerHidden(year) {

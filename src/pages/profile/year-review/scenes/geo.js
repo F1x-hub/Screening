@@ -57,6 +57,7 @@ export default {
                         <div class="yr-kicker yr-rise">${kit.escape(kit.t('geo_kicker'))}</div>
                         <div class="yr-hero yr-fit" data-fit><span class="yr-mask" style="--d:1"><span>${kit.count(countries.length, { d: 1, ms: 1200 })}</span></span></div>
                         <div class="yr-title yr-rise" style="--d:2">${kit.escape(kit.tn('geo_title', countries.length))}</div>
+                        ${kit.delta(review.vs?.countries, { year: review.vs?.year, d: 3 })}
                         ${share ? `<p class="yr-lead yr-rise" style="--d:3">${kit.rich(kit.t('geo_lead', { country: kit.country(top.code), pct: share }))}</p>` : ''}
                     </div>
                     <div class="yr-geo__wall" style="--rows:${shown.length + (more ? 1 : 0)}">${rows}${tail}</div>

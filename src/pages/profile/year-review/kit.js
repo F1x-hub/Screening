@@ -179,6 +179,31 @@ export class SceneKit {
         return Math.round(share * 100);
     }
 
+    /**
+     * A change against the year before, signed: «+12%», «−0,4», «+3 дня», «±0%».
+     * @param {number} value
+     * @param {'percent'|'points'|'days'} [unit]
+     */
+    change(value, unit = 'percent') {
+        const sign = value > 0 ? '+' : value < 0 ? '−' : '±';
+        const size = Math.abs(value);
+        if (unit === 'points') return `${sign}${this.decimal(size)}`;
+        if (unit === 'days') return `${sign}${this.tn('delta_days', size)}`;
+        return `${sign}${this.number(size)}%`;
+    }
+
+    /**
+     * The plate under a page's figure that compares it with the year before: «+12% к 2025».
+     * Nothing when there is no change to show (review.vs is null, or that part has no number).
+     * @param {number|null} value
+     * @param {{unit?: 'percent'|'points'|'days', year: number, label?: string, d?: number}} options
+     */
+    delta(value, { unit = 'percent', year, label = '', d = 3 } = {}) {
+        if (value === null || value === undefined || !Number.isFinite(value)) return '';
+        return `
+            <div class="yr-delta yr-rise" style="--d:${d}">${label ? `<span>${this.escape(label)}</span>` : ''}<b>${this.escape(this.change(value, unit))}</b><span>${this.escape(this.t('delta_vs', { year }))}</span></div>`;
+    }
+
     date(value, options = { day: 'numeric', month: 'long' }) {
         return new Intl.DateTimeFormat(this.locale, options).format(value);
     }

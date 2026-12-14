@@ -410,6 +410,45 @@ export function marathonYear(items = [], ratings = [], uid, ownRatings = [], yea
     return { rounds: rounds.length, taken, myWins: wins.get(uid) || 0, podium, best };
 }
 
+/** Change from `before` to `now` in whole percent; null when there was nothing before. */
+export function percentChange(now, before) {
+    if (!(before > 0)) return null;
+    return Math.round(((now - before) / before) * 100);
+}
+
+/** Average score of the scored ratings, to one decimal; null without any. */
+function averageScore(ratings = []) {
+    const scores = ratings.map(scoreOf).filter(Boolean);
+    return scores.length ? round1(scores.reduce((sum, score) => sum + score, 0) / scores.length) : null;
+}
+
+const activeDaysOf = rhythm => rhythm.weeks.flat().filter(day => day?.count).length;
+
+/**
+ * The year against the one before, for the comparisons on the story's pages. Null when the
+ * year before has fewer than MIN_YEAR_RATINGS ratings: a change against a handful means
+ * nothing. Percent changes are null where the year before had none of that thing.
+ * @returns {{year: number, ratings: number, hours: number|null, average: number|null,
+ *   streak: number, activeDays: number, countries: number|null}|null} - `year` is the year
+ *   before; `average` in score points, `streak` and `activeDays` in days, the rest in percent
+ */
+export function compareYears({ year, yearRatings = [], previous = [], movies = {}, watch, rhythm, countries = 0 }) {
+    if (previous.length < MIN_YEAR_RATINGS) return null;
+    const before = computeWatchTime(previous, movies);
+    const beforeRhythm = computeRhythm(previous, year - 1);
+    const now = averageScore(yearRatings);
+    const then = averageScore(previous);
+    return {
+        year: year - 1,
+        ratings: percentChange(yearRatings.length, previous.length),
+        hours: percentChange(watch.minutes, before.minutes),
+        average: now !== null && then !== null ? round1(now - then) : null,
+        streak: rhythm.streak.length - beforeRhythm.streak.length,
+        activeDays: activeDaysOf(rhythm) - activeDaysOf(beforeRhythm),
+        countries: percentChange(countries, computeCountries(previous, movies).countries.length)
+    };
+}
+
 /**
  * Everything the story needs that comes from the ratings and movie documents alone.
  * Parts that need another read (a title's score spread, marathons, the audience) are
@@ -421,7 +460,6 @@ export function buildYearReview({ year, ratings = [], movies = {} }) {
     const previous = ratingsInYear(ratings, year - 1);
     const earlier = ratingsBefore(ratings, year);
     const watch = computeWatchTime(yearRatings, movies);
-    const previousWatch = computeWatchTime(previous, movies);
     const series = yearRatings.filter(rating => isSeries(movieFor(movies, rating.movieId))).length;
     const rhythm = computeRhythm(yearRatings, year);
     const genre = computeGenreYear(yearRatings, previous, movies);
@@ -436,7 +474,8 @@ export function buildYearReview({ year, ratings = [], movies = {} }) {
         series,
         watch,
         hours: Math.round(watch.minutes / 60),
-        previousHours: previousWatch.films ? Math.round(previousWatch.minutes / 60) : null,
+        // The year before, as the pages compare with it (null: too little to compare).
+        vs: compareYears({ year, yearRatings, previous, movies, watch, rhythm, countries: geo.countries.length }),
         rhythm,
         genre,
         actor: people.actors[0] || null,

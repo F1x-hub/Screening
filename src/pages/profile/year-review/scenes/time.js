@@ -62,10 +62,8 @@ export default {
             kit.tn('time_ratings', review.count),
             review.series ? `${kit.tn('time_films', review.films)} ${kit.tn('time_series', review.series)}` : kit.tn('time_films_only', review.films)
         ];
-        if (review.previousHours !== null && review.hours !== review.previousHours) {
-            const diff = Math.abs(review.hours - review.previousHours);
-            note.push(kit.tn(review.hours > review.previousHours ? 'time_more' : 'time_less', diff, { year: review.year - 1 }));
-        }
+        const { vs } = review;
+        if (vs) note.push(kit.t('time_ratings_vs', { change: kit.change(vs.ratings), year: vs.year }));
         return {
             ms: 12000,
             html: `
@@ -74,6 +72,7 @@ export default {
                         <div class="yr-kicker yr-rise">${kit.escape(kit.t('time_kicker'))}</div>
                         <div class="yr-hero yr-fit" data-fit><span class="yr-mask" style="--d:1"><span>${kit.count(review.hours, { d: 1, ms: 1800 })}</span></span></div>
                         <div class="yr-title yr-rise" style="--d:2">${kit.escape([kit.tn('time_unit', review.hours), days >= 1 ? kit.tn('time_days', days) : ''].filter(Boolean).join(' '))}</div>
+                        ${kit.delta(vs?.hours, { year: vs?.year, d: 3 })}
                     </div>
                     <div class="yr-time__side">
                         ${review.percentile ? audience(kit, review.percentile) : facts(kit, review)}

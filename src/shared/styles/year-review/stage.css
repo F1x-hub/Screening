@@ -278,6 +278,22 @@
 .yr-note { margin: 0; color: var(--muted); font-size: var(--yr-note); line-height: 1.4; }
 /* Paragraphs keep the page's own pole: the theme's `.light-theme p` colour would vanish on reversed pages. */
 .yr-layer :is(.yr-lead, .yr-note, .yr-quote) { color: var(--muted); }
+/* kit.delta(): the change against the year before, a quiet plate under a page's figure. */
+.yr-delta {
+    display: inline-flex;
+    align-items: baseline;
+    justify-self: start;
+    gap: 0.4em;
+    width: fit-content;
+    padding: 0.28em 0.6em;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    color: var(--muted);
+    font-size: var(--yr-lead);
+    line-height: 1.2;
+    white-space: nowrap;
+}
+.yr-delta b { color: var(--fg); font-weight: 800; font-variant-numeric: tabular-nums; }
 .yr-push { margin-top: auto; }
 .yr-center { text-align: center; }
 

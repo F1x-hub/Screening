@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import {
     MIN_ROOM_OTHERS,
     buildYearReview,
+    compareYears,
     computeGeoYear,
+    percentChange,
     computeRhythm,
     computeTemper,
     filmOfYear,
@@ -217,6 +219,38 @@ assert.deepEqual(review.top.slice(0, 1), ['10']);
     assert.deepEqual(typeTitles(rated, movies, 'Драма', { start: 22 }), ['4', '1', '2']);
     assert.deepEqual(typeTitles(rated, movies, 'драма', null), ['4', '2', '1']);
     assert.deepEqual(typeTitles(rated, movies, '', null), []);
+}
+
+// ---- The year against the one before (review.vs) --------------------------------------
+{
+    const rate = (movieId, score, year, month, day) => ({ movieId, rating: score, createdAt: at(year, month, day).getTime() });
+    const movies = {};
+    const ratings = [];
+    [[1, 1], [1, 2], [1, 3], [3, 5], [3, 10]].forEach(([month, day], i) => {
+        movies[`p${i}`] = { movieLength: 60, countries: [{ name: 'США' }] };
+        ratings.push(rate(`p${i}`, 6, 2025, month, day));
+    });
+    [[2, 1], [2, 2], [2, 3], [2, 4], [5, 1], [5, 3]].forEach(([month, day], i) => {
+        movies[`c${i}`] = { movieLength: 60, countries: [{ name: i % 2 ? 'Иран' : 'США' }] };
+        ratings.push(rate(`c${i}`, 7, 2026, month, day));
+    });
+    const vs = buildYearReview({ year: 2026, ratings, movies }).vs;
+    assert.deepEqual(vs, { year: 2025, ratings: 20, hours: 20, average: 1, streak: 1, activeDays: 1, countries: 100 });
+    const thin = ratings.filter(rating => rating.movieId !== 'p4');
+    assert.equal(buildYearReview({ year: 2026, ratings: thin, movies }).vs, null, 'fewer than MIN_YEAR_RATINGS the year before: no comparison');
+    const noLengths = compareYears({
+        year: 2026,
+        yearRatings: ratingsInYear(ratings, 2026),
+        previous: ratingsInYear(ratings, 2025).map(rating => ({ ...rating, movieId: 'unknown' })),
+        movies,
+        watch: { minutes: 360 },
+        rhythm: computeRhythm(ratingsInYear(ratings, 2026), 2026),
+        countries: 2
+    });
+    assert.equal(noLengths.hours, null, 'no hours the year before: no hours change');
+    assert.equal(noLengths.countries, null, 'no countries the year before: no countries change');
+    assert.equal(percentChange(0, 4), -100);
+    assert.equal(percentChange(3, 0), null);
 }
 
 const ru = locales.ru.profile.year_review;

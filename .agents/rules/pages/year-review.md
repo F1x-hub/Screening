@@ -49,7 +49,10 @@
   hand closes a turn; a year ready before that starts from the dark (`.is-opening`). Keep both
   leaders at the same geometry and sweep period, or the hand-over shows. Dates live in
   `src/shared/utils/yearReviewWindow.js`: the banner, the card and the menu item show from
-  24 December to 31 January, the «Статистика» link always offers the last finished year;
+  24 December to 31 January, and so does the «Статистика» link (with `?yearReview=open|card`);
+  the past year's story is never offered outside the window, it shows only as `review.vs`
+  (`compareYears`, null under `MIN_YEAR_RATINGS` ratings the year before), drawn on the
+  pages by `kit.delta()`;
   `localStorage` `movieExtensionYearReviewPreviewDate` (YYYY-MM-DD) pins the clock for testing.
   The film-frame card over the page (`YearReviewInvite.js`, styles in `navigation.css`, shown
   by `Navigation.refreshYearReviewCue` on every page but profile and admin) is decided by

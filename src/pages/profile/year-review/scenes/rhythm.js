@@ -94,6 +94,7 @@ export default {
                         <div class="yr-title yr-rise" style="--d:3">${kit.escape(run
                             ? kit.tn('rhythm_streak', run.length, { from: kit.date(run.from), to: kit.date(run.to) })
                             : kit.tn('rhythm_days', activeDays))}</div>
+                        ${kit.delta(review.vs && (run ? review.vs.streak : review.vs.activeDays), { unit: 'days', year: review.vs?.year, d: 4 })}
                     </div>
                     <div class="yr-rhythm__side">
                         ${hoursChart(kit, rhythm)}

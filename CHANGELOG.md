@@ -4,6 +4,16 @@ Pending work is in the open Unreleased block; each release below is collapsed.
 The extension manifest is the source of truth for the Chrome build version; `package.json`
 keeps npm-compatible three-component semver metadata.
 
+<details open>
+<summary><strong>Unreleased</strong></summary>
+
+### Features
+
+- «Сеанс года» compares the year with the one before on its pages: a plate under the figure shows the change in hours («+12% к 2025»), in days of the longest run (or days with ratings), in the year's average score and in the number of countries, and the «Время» page notes the change in ratings in percent instead of the old «на N часов больше». The comparison appears only when the year before has at least 5 ratings.
+- The past year's «Сеанс года» is no longer offered all year round: the «Статистика» link shows only from 24 December to 31 January, like the banner, and `?yearReview=open|card` opens the story only then.
+
+</details>
+
 <details>
 <summary><strong>1.8.1</strong> — memory, storage, source and image fixes, a cache manager in Settings, faster page starts and a New Year season ready for 15 December</summary>
 

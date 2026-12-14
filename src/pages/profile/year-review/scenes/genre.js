@@ -34,6 +34,7 @@ export default {
                         <b class="yr-genre__pct">${kit.count(kit.percent(genre.top.share), { d: 8 })}%</b>
                         <div class="yr-genre__text">
                             <p class="yr-lead">${kit.rich(kit.t(comparison, { score: kit.decimal(genre.top.average), average: kit.decimal(genre.average) }))}</p>
+                            ${kit.delta(review.vs?.average, { unit: 'points', year: review.vs?.year, label: kit.t('delta_average'), d: 9 })}
                             ${genre.fresh ? `<p class="yr-note">${kit.escape(kit.t('genre_fresh', { genre: kit.genreLabel(genre.fresh.name), year: review.year - 1 }))}</p>` : ''}
                         </div>
                     </div>
