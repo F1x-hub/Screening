@@ -4,8 +4,8 @@ Pending work is in the open Unreleased block; each release below is collapsed.
 The extension manifest is the source of truth for the Chrome build version; `package.json`
 keeps npm-compatible three-component semver metadata.
 
-<details open>
-<summary><strong>Unreleased</strong></summary>
+<details>
+<summary><strong>1.8.2</strong> — «Сеанс года» compares the year with the one before and opens only from 24 December to 31 January; New Year snow stays inside sideways rows</summary>
 
 ### Features
 

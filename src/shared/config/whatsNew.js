@@ -1,5 +1,11 @@
 export const whatsNew = [
     {
+        id: '1.8.2', version: '1.8.2', date: '2026-12-15', skipAnnouncement: true,
+        highlights: [
+            { id: 'year-review-compare', title: { ru: '«Сеанс года» в сравнении', en: 'Your year in film, compared' }, text: { ru: 'В «Сеансе года» под главной цифрой страниц «Время», «Ритм», «Жанры» и «Страны» видно, насколько год отличается от прошлого, если в прошлом году было хотя бы 5 оценок. Сам «Сеанс года» открывается с 24 декабря по 31 января.', en: 'Your year in film shows how the year differs from the one before, under the main figure of the Time, Rhythm, Genres and Countries pages, when the year before has at least 5 ratings. The story itself opens from 24 December to 31 January.' } }
+        ]
+    },
+    {
         id: '1.8.1', version: '1.8.1', date: '2026-12-14', skipAnnouncement: true,
         highlights: [
             { id: 'lighter-and-new-year', title: { ru: 'Легче и быстрее, и Новый год', en: 'Lighter, faster, and New Year' }, text: { ru: 'Страницы открываются быстрее и занимают меньше памяти, а кэш можно очистить в настройках, в разделе «Дополнительно». Новогоднее оформление включится само 15 декабря, даже на уже открытой странице.', en: 'Pages open faster and use less memory, and the cache can be cleared in Settings, under Extras. The New Year decor turns on by itself on 15 December, even on a page that is already open.' } }
