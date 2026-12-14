@@ -7,6 +7,61 @@ import { bindUpdatesPane, readAutoUpdate, saveAutoUpdate } from './UpdatesPane.j
 const SUBTITLE_APPEARANCE_STORAGE_KEY = 'movieExtensionSubtitleAppearanceV1';
 const MEDIA_PLAYER_SETUP_STORAGE_KEY = 'mediaplayer_setup_v1';
 const ACTIVE_SETTINGS_PANE_STORAGE_KEY = 'movieExtensionActiveSettingsPaneV1';
+const MEDIA_PLAYER_ENABLED_HINT_KEY = 'movieExtensionMediaPlayerEnabledHintV1';
+
+const SAFE_LOCAL_STORAGE_CACHE_PREFIXES = Object.freeze([
+    'local_movie_cache_',
+    'slim_movie_',
+    'kp_movie_poster_html_',
+    'the_numbers_box_office_',
+    'person_details_',
+    'profile_cache',
+    'ratings_cache',
+    'admin_ratings_cache',
+    'home_discovery_cache_',
+    'tmdb_season_cache_',
+    'tmdb_airing_details_',
+    'news_feed_cache_',
+    'movie_cache_index',
+    'slim_movie_index',
+    'card_ratings_cache',
+    'kp_search_cache_',
+    'parser_search_cache_'
+]);
+const SAFE_LOCAL_STORAGE_CACHE_EXACT = new Set([
+    'ratings_text_cache',
+    'average_ratings_cache'
+]);
+const SAFE_WEB_STORAGE_CACHE_PREFIXES = Object.freeze([
+    'kp_movie_',
+    'movie_sources_',
+    'kp_trailer_',
+    'admin_ratings_cache',
+    'tmdb_search_',
+    'kp_search_'
+]);
+const SAFE_WEB_STORAGE_CACHE_EXACT = new Set([
+    'movieExtension.sourceProbeV1'
+]);
+
+function isSafeStorageLocalCacheKey(key) {
+    if (typeof key !== 'string' || !key) return false;
+    if (SAFE_LOCAL_STORAGE_CACHE_EXACT.has(key)) return true;
+    return SAFE_LOCAL_STORAGE_CACHE_PREFIXES.some(prefix => key.startsWith(prefix));
+}
+
+function isSafeWebStorageCacheKey(key) {
+    if (typeof key !== 'string' || !key) return false;
+    if (SAFE_WEB_STORAGE_CACHE_EXACT.has(key)) return true;
+    return SAFE_WEB_STORAGE_CACHE_PREFIXES.some(prefix => key.startsWith(prefix));
+}
+
+function formatByteSize(bytes) {
+    const value = Number(bytes);
+    if (!Number.isFinite(value) || value <= 0) return '0 КБ';
+    if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} КБ`;
+    return `${(value / (1024 * 1024)).toFixed(2)} МБ`;
+}
 const JACKETT_CATEGORY_FILTER_VALUES = Object.freeze([
     'Audio',
     'Books',
@@ -205,6 +260,12 @@ function setActivePane(target, { persist = true } = {}) {
 i18n.restoreLanguage();
 i18n.translatePage();
 setActivePane(readActivePane(), { persist: false });
+try {
+    if (typeof localStorage !== 'undefined' && localStorage.getItem(MEDIA_PLAYER_ENABLED_HINT_KEY) === '1') {
+        const setupPanel = document.getElementById('mediaPlayerSetupPanel');
+        if (setupPanel) setupPanel.hidden = false;
+    }
+} catch { /* ignore storage restrictions */ }
 
 document.addEventListener('DOMContentLoaded', async () => {
     // The saved language itself, in case the copy used above has gone stale.
@@ -259,10 +320,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         })
         : null;
     if (newsPane) {
+        // Render local news settings immediately without waiting up to 5s for Firebase Auth.
+        void newsPane.load().then(() => updateDirtyState());
         const authReady = typeof firebaseManager !== 'undefined' && firebaseManager.waitForAuthReady
             ? firebaseManager.waitForAuthReady(5000).catch(() => {})
             : Promise.resolve();
-        void authReady.then(() => newsPane.load()).then(() => updateDirtyState());
+        void authReady.then(() => newsPane.syncAccount?.()).then(() => updateDirtyState());
         // The «Новости» page's panel and item menu save the same settings: show them here.
         chrome.storage.onChanged.addListener((changes, area) => {
             const change = changes[NewsFeedService.STORAGE_KEYS.settings];
@@ -337,6 +400,122 @@ document.addEventListener('DOMContentLoaded', async () => {
     const seasonalDecorToggle = document.getElementById('seasonalDecorToggle');
     const extensionCurrentVersion = document.getElementById('extensionCurrentVersion');
     const extensionAutoUpdateToggle = document.getElementById('extensionAutoUpdateToggle');
+
+    // Storage & Cache Manager (pane-extras)
+    const storageLocalSizeEl = document.getElementById('storageLocalSize');
+    const storageLocalKeysEl = document.getElementById('storageLocalKeys');
+    const storageWebSizeEl = document.getElementById('storageWebSize');
+    const storageWebKeysEl = document.getElementById('storageWebKeys');
+    const storageRefreshBtn = document.getElementById('storageRefreshBtn');
+    const storageClearCacheBtn = document.getElementById('storageClearCacheBtn');
+    const storageCacheStatusEl = document.getElementById('storageCacheStatus');
+
+    async function refreshStorageCacheStats() {
+        if (!storageLocalSizeEl && !storageWebSizeEl) return;
+        try {
+            let localBytes = 0;
+            let localKeyCount = 0;
+            let cacheKeyCount = 0;
+            if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+                if (typeof chrome.storage.local.getBytesInUse === 'function') {
+                    localBytes = await new Promise(resolve => {
+                        chrome.storage.local.getBytesInUse(null, bytes => resolve(chrome.runtime?.lastError ? 0 : (Number(bytes) || 0)));
+                    });
+                }
+                if (typeof chrome.storage.local.getKeys === 'function') {
+                    const keys = await chrome.storage.local.getKeys();
+                    localKeyCount = keys.length;
+                    cacheKeyCount = keys.filter(isSafeStorageLocalCacheKey).length;
+                }
+            }
+            let webBytes = 0;
+            let webKeyCount = 0;
+            let webCacheCount = 0;
+            try {
+                if (typeof localStorage !== 'undefined') {
+                    webKeyCount = localStorage.length;
+                    for (let i = 0; i < localStorage.length; i += 1) {
+                        const key = localStorage.key(i);
+                        if (!key) continue;
+                        const val = localStorage.getItem(key) || '';
+                        webBytes += (key.length + val.length) * 2;
+                        if (isSafeWebStorageCacheKey(key)) webCacheCount += 1;
+                    }
+                }
+            } catch { /* ignore */ }
+
+            if (storageLocalSizeEl) storageLocalSizeEl.textContent = formatByteSize(localBytes);
+            if (storageLocalKeysEl) storageLocalKeysEl.textContent = localKeyCount ? `Всего записей: ${localKeyCount} (кэш: ${cacheKeyCount})` : '';
+            if (storageWebSizeEl) storageWebSizeEl.textContent = formatByteSize(webBytes);
+            if (storageWebKeysEl) storageWebKeysEl.textContent = webKeyCount ? `Всего записей: ${webKeyCount} (кэш: ${webCacheCount})` : '';
+        } catch (error) {
+            console.warn('[Settings] Failed to read storage stats:', error);
+        }
+    }
+
+    async function clearSafeCaches() {
+        const confirmed = await ConfirmDialog.confirm({
+            title: 'Очистить кэш расширения?',
+            message: 'Будут удалены только временные кэши фильмов, постеров, персон и витрин. Настройки, аккаунт, закладки, оценки, коллекции, прогресс просмотра и ручные сопоставления ID сохранятся.',
+            confirmLabel: 'Очистить кэш',
+            danger: false
+        });
+        if (!confirmed) return;
+
+        if (storageClearCacheBtn) storageClearCacheBtn.disabled = true;
+        if (storageCacheStatusEl) storageCacheStatusEl.textContent = 'Очистка кэша…';
+        try {
+            let removedLocal = 0;
+            let removedWeb = 0;
+            if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+                const keys = typeof chrome.storage.local.getKeys === 'function'
+                    ? await chrome.storage.local.getKeys()
+                    : Object.keys(await chrome.storage.local.get(null));
+                const cacheKeys = keys.filter(isSafeStorageLocalCacheKey);
+                if (cacheKeys.length > 0) {
+                    await chrome.storage.local.remove(cacheKeys);
+                    removedLocal = cacheKeys.length;
+                }
+            }
+            try {
+                if (typeof localStorage !== 'undefined') {
+                    const toRemove = [];
+                    for (let i = 0; i < localStorage.length; i += 1) {
+                        const key = localStorage.key(i);
+                        if (key && isSafeWebStorageCacheKey(key)) toRemove.push(key);
+                    }
+                    toRemove.forEach(key => localStorage.removeItem(key));
+                    removedWeb = toRemove.length;
+                }
+            } catch { /* ignore */ }
+            Utils?.noteTmdbImageDirectSuccess?.();
+            await refreshStorageCacheStats();
+            const totalRemoved = removedLocal + removedWeb;
+            const msg = totalRemoved > 0
+                ? `Кэш очищен (удалено записей: ${totalRemoved}).`
+                : 'Кэш уже пуст.';
+            if (storageCacheStatusEl) storageCacheStatusEl.textContent = msg;
+            Utils.showToast(msg, 'success');
+        } catch (error) {
+            console.error('[Settings] Failed to clear caches:', error);
+            if (storageCacheStatusEl) storageCacheStatusEl.textContent = 'Не удалось очистить кэш.';
+            Utils.showToast('Не удалось очистить кэш', 'error');
+        } finally {
+            if (storageClearCacheBtn) storageClearCacheBtn.disabled = false;
+        }
+    }
+
+    storageRefreshBtn?.addEventListener('click', () => { void refreshStorageCacheStats(); });
+    storageClearCacheBtn?.addEventListener('click', () => { void clearSafeCaches(); });
+    sidebarLinks.forEach(link => {
+        if (link.dataset.target === 'extras') {
+            link.addEventListener('click', () => { void refreshStorageCacheStats(); });
+        }
+    });
+    if (document.getElementById('pane-extras')?.classList.contains('active')) {
+        void refreshStorageCacheStats();
+    }
+
     if (extensionCurrentVersion) {
         let currentVersion = '';
         try {
@@ -1484,6 +1663,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             // Null until the Extension Hub client of this version first ran: on by default.
             const autoUpdate = await readAutoUpdate();
             const mediaPlayerEnabled = result.mediaPlayerEnabled === true;
+            try {
+                if (typeof localStorage !== 'undefined') {
+                    localStorage.setItem(MEDIA_PLAYER_ENABLED_HINT_KEY, mediaPlayerEnabled ? '1' : '0');
+                }
+            } catch { /* ignore */ }
             const storedMediaPlayerSetup = normalizeMediaPlayerSetup(
                 result[MEDIA_PLAYER_SETUP_STORAGE_KEY],
                 mediaPlayerEnabled
@@ -1649,6 +1833,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
 
             // If language changed, ensure i18n saves it globally depending on how it's structured, but i18n.setLanguage was already called on preview.
+            try {
+                if (typeof localStorage !== 'undefined') {
+                    localStorage.setItem(MEDIA_PLAYER_ENABLED_HINT_KEY, currentState.mediaPlayerEnabled ? '1' : '0');
+                }
+            } catch { /* ignore */ }
+
             // Notify background script
             chrome.runtime.sendMessage({
                 type: 'SETTINGS_UPDATED',
@@ -2028,10 +2218,15 @@ document.addEventListener('DOMContentLoaded', async () => {
             overlay.classList.remove('active');
             removeOverlayAfterMotion(overlay);
             
-            // Revert state
-            currentState = { ...initialState };
+            // Revert state (deep clone nested objects and discard NewsSettingsPane draft)
+            currentState = {
+                ...initialState,
+                subtitleAppearance: { ...initialState.subtitleAppearance },
+                mediaPlayerSetup: normalizeMediaPlayerSetup(initialState.mediaPlayerSetup, initialState.mediaPlayerEnabled)
+            };
             mediaPlayerDownloadDraftPath = '';
             mediaPlayerStorageStatusState = { key: 'ready', detail: '' };
+            newsPane?.discardDraft?.();
             updateUIFromState();
             updateDirtyState();
             if (i18n.currentLocale !== initialState.language) {
@@ -2245,6 +2440,11 @@ function bindRatingIntegration(provider, SyncClass, toggleId, statusId) {
     chrome.storage?.onChanged.addListener((changes, area) => {
         if (area === 'local' && (changes[SyncClass.SETTINGS_KEY] || changes[SyncClass.QUEUE_KEY])) void refresh();
     });
-    window.addEventListener('focus', () => void refresh());
+    window.addEventListener('focus', () => {
+        if (document.visibilityState === 'hidden') return;
+        const pane = document.getElementById('pane-integrations');
+        if (pane && !pane.classList.contains('active')) return;
+        void refresh();
+    });
     void refresh();
 }

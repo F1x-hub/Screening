@@ -150,12 +150,15 @@ class SeasonvarAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? Bas
             if (!targetUrl || (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://'))) {
                 // Search Seasonvar by title to get canonical search results with absolute URLs
                 const searchTitle = selection.title || '';
-                if (searchTitle && typeof parser.search === 'function') {
+                const searchFn = typeof parser.cachedSearch === 'function'
+                    ? parser.cachedSearch.bind(parser)
+                    : (typeof parser.search === 'function' ? parser.search.bind(parser) : null);
+                if (searchTitle && searchFn) {
                     try {
                         // search() resolves one SearchResult (or null); the
                         // selection carries no release year, and a Kinopoisk ID
                         // must never be passed in its place.
-                        const searchResult = await parser.search(searchTitle, null, {
+                        const searchResult = await searchFn(searchTitle, selection.year || null, {
                             mediaType: selection.mediaType || null,
                             seasonNumber: selection.seasonNumber ?? null
                         });
@@ -174,7 +177,10 @@ class SeasonvarAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? Bas
             if (targetUrl) {
                 providerTargetUrl = targetUrl;
                 try {
-                    sources = await parser.getVideoSources(targetUrl);
+                    const sourcesFn = typeof parser.cachedVideoSources === 'function'
+                        ? parser.cachedVideoSources.bind(parser)
+                        : parser.getVideoSources.bind(parser);
+                    sources = await sourcesFn(targetUrl);
                 } catch (err) {
                     console.warn('[SeasonvarAdapter] getVideoSources failed during mount:', err);
                 }
@@ -193,6 +199,8 @@ class SeasonvarAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? Bas
             }
         }
 
+        this._throwIfStale(context);
+
         const renderOptions = {
             movieId: selection.kinopoiskId,
             mediaType: selection.mediaType,
@@ -205,6 +213,7 @@ class SeasonvarAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? Bas
             broadcastSelection: context.broadcastSelection === true,
             seasons: broadcastSeasons,
             translations: context.translations || sources?.translations || null,
+            isRequestCurrent: context.isRequestCurrent,
             onReady: context.onReady,
             onError: context.onError
         };
@@ -217,7 +226,7 @@ class SeasonvarAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? Bas
         }
 
         return {
-            element: renderResult || container.querySelector('video'),
+            element: this._resolveMountedElement(renderResult, container, 'video'),
             type: 'video',
             providerId: this.id,
             rawSources: sources
@@ -225,20 +234,7 @@ class SeasonvarAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? Bas
     }
 
     unmount(context = {}) {
-        if (this.activeContainer) {
-            const video = this.activeContainer.querySelector('video');
-            if (video) {
-                try {
-                    video.pause();
-                    video.src = '';
-                    video.load();
-                } catch (e) {
-                    console.warn('[SeasonvarAdapter] Error unmounting video:', e);
-                }
-            }
-            this.activeContainer.innerHTML = '';
-            this.activeContainer = null;
-        }
+        this._safeUnmountMedia(context);
     }
 }
 

@@ -10,13 +10,13 @@ class SeasonvarParser extends (typeof BaseParserService !== 'undefined' ? BasePa
         super({
             id: 'seasonvar',
             name: 'Seasonvar',
-            baseUrl: 'http://seasonvar.ru',
+            baseUrl: 'https://seasonvar.ru',
             // The film's page on the site, kept across page loads (never its streams).
             persistentSearchTTL: 12 * 60 * 60 * 1000
         });
         // Titles are matched by this parser's own rules; the shared check keeps only the year gate.
         this.ownTitleMatching = true;
-        this.searchUrl = 'http://seasonvar.ru/search';
+        this.searchUrl = 'https://seasonvar.ru/search';
         this.selectionRequestId = 0;
         this.renderRequestId = 0;
         this.pageCache = new Map();
@@ -164,6 +164,9 @@ class SeasonvarParser extends (typeof BaseParserService !== 'undefined' ? BasePa
      * @returns {Promise<SearchResult|null>} Best matching result
      */
     async search(title, year, options = {}) {
+        if (options?.mediaType && !this.supportsType(options.mediaType)) {
+            return null;
+        }
         this.debugLog(`[DEBUG SeasonvarParser] search() called. title: "${title}", year: ${year}`);
         try {
             const url = `${this.searchUrl}?q=${encodeURIComponent(title)}`;
@@ -173,7 +176,9 @@ class SeasonvarParser extends (typeof BaseParserService !== 'undefined' ? BasePa
                 : await this.fetchWithTimeout(url);
             
             if (!response.ok) {
-                throw new Error(`Search failed: ${response.status}`);
+                const err = new Error(`Search failed: ${response.status}`);
+                err.status = response.status;
+                throw err;
             }
 
             const html = await response.text();

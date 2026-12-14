@@ -500,9 +500,25 @@ class RatingsCacheService {
             const timestampKey = this.getCacheTimestampKey(userId);
             const hashKey = this.getCacheHashKey(userId);
             
+            const HEAVY_MOVIE_FIELDS = [
+                'credits', 'persons', 'tmdbCredits', 'displayFrames', 'frames', 'stills',
+                'facts', 'awards', 'videos', 'trailers', 'boxOffice', 'similarMovies',
+                'sequelsAndPrequels', 'watchability', 'productionCompanies', 'distributors',
+                'audience', 'seasons', 'seasonsInfo', 'fees', 'budget', 'premiere', 'networks', '_meta'
+            ];
+            const slimCachedMovie = (movie) => {
+                if (!movie || typeof movie !== 'object') return movie;
+                const copy = { ...movie };
+                for (const field of HEAVY_MOVIE_FIELDS) delete copy[field];
+                return copy;
+            };
+
             const cacheData = {
                 [cacheKey]: ratings.slice(0, this.MAX_CACHED_RATINGS).map(rating => {
                     const safeRating = { ...rating };
+                    if (safeRating.movie && typeof safeRating.movie === 'object') {
+                        safeRating.movie = slimCachedMovie(safeRating.movie);
+                    }
                     const review = typeof safeRating.review === 'string'
                         ? safeRating.review.replace(/\r\n?/g, '\n').trim()
                         : '';
@@ -641,8 +657,11 @@ class RatingsCacheService {
                 }
 
                 if (typeof chrome !== 'undefined' && chrome.storage?.local) {
-                    const allStorage = await chrome.storage.local.get(null);
-                    Object.keys(allStorage).forEach(k => {
+                    const storage = chrome.storage.local;
+                    const allKeys = typeof storage.getKeys === 'function'
+                        ? await storage.getKeys().catch(async () => Object.keys((await storage.get(null)) || {}))
+                        : Object.keys((await storage.get(null)) || {});
+                    allKeys.forEach(k => {
                         if (k.startsWith('recent_ratings_')) {
                             keysToRemove.push(k);
                         }
@@ -669,8 +688,11 @@ class RatingsCacheService {
         try {
             await this.queueCacheClear(async () => {
                 if (typeof chrome === 'undefined' || !chrome.storage?.local) return;
-                const allStorage = await chrome.storage.local.get(null);
-                const keys = Object.keys(allStorage).filter(key => {
+                const storage = chrome.storage.local;
+                const allKeys = typeof storage.getKeys === 'function'
+                    ? await storage.getKeys().catch(async () => Object.keys((await storage.get(null)) || {}))
+                    : Object.keys((await storage.get(null)) || {});
+                const keys = allKeys.filter(key => {
                     // A text edit changes both the author's cache and public movie feeds.
                     // Clear every compact ratings snapshot so no surface can show stale text.
                     return key.startsWith('recent_ratings_');

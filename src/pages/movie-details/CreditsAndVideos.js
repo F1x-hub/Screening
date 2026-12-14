@@ -61,6 +61,10 @@ class MovieDetailsCreditsAndVideosMethods {
         const container = document.getElementById('soundtrackContainer');
         if (!container || !state) return;
 
+        container.querySelectorAll('iframe').forEach(existing => {
+            try { existing.src = 'about:blank'; } catch { /* ignore */ }
+        });
+
         if (state.status === 'found' && state.embedUrl) {
             const frame = document.createElement('iframe');
             frame.src = state.embedUrl;

@@ -25,39 +25,39 @@
     <link rel="stylesheet" href="../../shared/styles/year-review.css">
     
     <!-- Firebase -->
-    <script src="../../../libs/firebase-app-compat.js"></script>
-    <script src="../../../libs/firebase-auth-compat.js"></script>
-    <script src="../../../libs/firebase-firestore-compat.js"></script>
+    <script defer src="../../../libs/firebase-app-compat.js"></script>
+    <script defer src="../../../libs/firebase-auth-compat.js"></script>
+    <script defer src="../../../libs/firebase-firestore-compat.js"></script>
     
     <!-- Services -->
-    <script src="../../shared/firestore.js"></script>
-    <script src="../../shared/services/TelemetryService.js"></script>
-    <script src="../../shared/config/kinopoisk.config.js"></script>
-    <script src="../../shared/services/RatingsCacheService.js"></script>
-    <script src="../../shared/config/rating.config.js"></script>
-    <script src="../../shared/services/ExternalRatingSync.js"></script>
-    <script src="../../shared/services/RatingService.js"></script>
-    <script src="../../shared/services/MovieCacheService.js"></script>
-    <script src="../../shared/services/TmdbFallbackQueueService.js"></script>
-    <script src="../../shared/services/KinopoiskGraphqlService.js"></script>
-    <script src="../../shared/services/KinopoiskService.js"></script>
-    <script src="../../shared/services/UserService.js"></script>
-    <script src="../../shared/services/WatchlistService.js"></script>
-    <script src="../../shared/services/WatchingService.js"></script>
-    <script src="../../shared/services/FavoriteService.js"></script>
-    <script src="../../shared/services/CollectionService.js"></script>
-    <script src="../../shared/services/ProgressService.js"></script>
-    <script src="../../shared/services/ImageCacheService.js"></script>
-    <script src="../../shared/services/ProfileService.js"></script>
-    <script src="../../shared/services/CommentReactionService.js"></script>
-    <script src="../../shared/utils/Utils.js"></script>
-    <script src="../../shared/utils/IconUtils.js"></script>
-    <script src="../../shared/utils/Icons.js"></script>
+    <script defer src="../../shared/firestore.js"></script>
+    <script defer src="../../shared/services/TelemetryService.js"></script>
+    <script defer src="../../shared/config/kinopoisk.config.js"></script>
+    <script defer src="../../shared/services/RatingsCacheService.js"></script>
+    <script defer src="../../shared/config/rating.config.js"></script>
+    <script defer src="../../shared/services/ExternalRatingSync.js"></script>
+    <script defer src="../../shared/services/RatingService.js"></script>
+    <script defer src="../../shared/services/MovieCacheService.js"></script>
+    <script defer src="../../shared/services/TmdbFallbackQueueService.js"></script>
+    <script defer src="../../shared/services/KinopoiskGraphqlService.js"></script>
+    <script defer src="../../shared/services/KinopoiskService.js"></script>
+    <script defer src="../../shared/services/UserService.js"></script>
+    <script defer src="../../shared/services/WatchlistService.js"></script>
+    <script defer src="../../shared/services/WatchingService.js"></script>
+    <script defer src="../../shared/services/FavoriteService.js"></script>
+    <script defer src="../../shared/services/CollectionService.js"></script>
+    <script defer src="../../shared/services/ProgressService.js"></script>
+    <script defer src="../../shared/services/ImageCacheService.js"></script>
+    <script defer src="../../shared/services/ProfileService.js"></script>
+    <script defer src="../../shared/services/CommentReactionService.js"></script>
+    <script defer src="../../shared/utils/Utils.js"></script>
+    <script defer src="../../shared/utils/IconUtils.js"></script>
+    <script defer src="../../shared/utils/Icons.js"></script>
     
     <!-- Components -->
-    <script src="../../shared/components/BackToTop.js"></script>
-    <script src="../../shared/components/ConfirmDialog.js"></script>
-    <script src="../../shared/components/Navigation.js"></script>
+    <script defer src="../../shared/components/BackToTop.js"></script>
+    <script defer src="../../shared/components/ConfirmDialog.js"></script>
+    <script defer src="../../shared/components/Navigation.js"></script>
     <script src="../../shared/services/ThemeService.js"></script>
     <script src="../../shared/services/CursorService.js"></script>
     <script src="../../shared/services/DragScrollService.js"></script>
@@ -85,7 +85,7 @@
                     <div class="profile-photo-wrapper">
                         <span class="profile-rank-frame" id="profileRankFrame" hidden></span>
                         <div class="profile-photo" id="profilePhoto">
-                            <img id="profilePhotoImg" src="" alt="Profile photo" data-i18n="[alt]profile.ui.avatar_alt" style="display: none;">
+                            <img id="profilePhotoImg" alt="Profile photo" data-i18n="[alt]profile.ui.avatar_alt" style="display: none;">
                             <div class="profile-photo-placeholder" id="profilePhotoPlaceholder">
                                 <span id="profileInitials">U</span>
                             </div>
@@ -319,7 +319,7 @@
                         <div class="banner-upload-wrapper">
                             <label class="banner-preview-wrapper" for="bannerInput" title="Upload a banner" data-i18n="[title]profile.edit_modal.upload_banner_hint">
                                 <div class="banner-preview" id="bannerPreview">
-                                    <img id="bannerPreviewImg" src="" alt="Banner preview" data-i18n="[alt]profile.edit_modal.banner_preview_alt" style="display: none;">
+                                    <img id="bannerPreviewImg" alt="Banner preview" data-i18n="[alt]profile.edit_modal.banner_preview_alt" style="display: none;">
                                     <div class="banner-placeholder" id="bannerPlaceholder">
                                         <span class="banner-icon"><svg data-icon="PICTURE" aria-hidden="true" width="30" height="30" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 3H14A3 3 0 0 1 17 6V14A3 3 0 0 1 14 17H6A3 3 0 0 1 3 14V6A3 3 0 0 1 6 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M3 14.6L7 10.4A1 1 0 0 1 8.4 10.4L10.6 12.6L12 11.2A1 1 0 0 1 13.4 11.2L17 14.8V15A2 2 0 0 1 15 17H5A2 2 0 0 1 3 15ZM13 5.5A1.5 1.5 0 1 0 13 8.5A1.5 1.5 0 1 0 13 5.5Z"/></svg></span>
                                         <span data-i18n="profile.edit_modal.upload_banner">Upload Banner</span>
@@ -340,7 +340,7 @@
                         <div class="photo-upload-wrapper">
                             <label class="photo-preview-wrapper" for="photoInput" title="Upload a photo" data-i18n="[title]profile.edit_modal.upload_photo_hint">
                                 <div class="photo-preview" id="photoPreview">
-                                    <img id="photoPreviewImg" src="" alt="Photo preview" data-i18n="[alt]profile.edit_modal.photo_preview_alt" style="display: none;">
+                                    <img id="photoPreviewImg" alt="Photo preview" data-i18n="[alt]profile.edit_modal.photo_preview_alt" style="display: none;">
                                     <div class="photo-placeholder" id="photoPlaceholder">
                                         <span id="photoInitials">U</span>
                                     </div>
@@ -466,7 +466,7 @@
 
             <div class="modal-body cropper-body">
                 <div class="cropper-container" id="cropperContainer">
-                    <img id="cropperImage" src="" alt="Image to crop" data-i18n="[alt]profile.cropper.image_alt">
+                    <img id="cropperImage" alt="Image to crop" data-i18n="[alt]profile.cropper.image_alt">
                     <div class="cropper-selection" id="cropperSelection">
                         <div class="cropper-handle top-left"></div>
                         <div class="cropper-handle top-right"></div>

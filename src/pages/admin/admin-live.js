@@ -218,6 +218,7 @@
                 const finish = result => {
                     window.removeEventListener('message', onMessage);
                     clearTimeout(timer);
+                    try { frame.src = 'about:blank'; } catch { /* ignore */ }
                     frame.remove();
                     resolve(result);
                 };
@@ -614,22 +615,41 @@
         waitForFirebase().then(manager => {
             service = new window.CinemaChannelService(manager);
             refreshStart();
-            service.subscribe(channel => { manual = channel; resolveCurrent(); }, error => {
+            const unsubChannel = service.subscribe(channel => { manual = channel; resolveCurrent(); }, error => {
                 console.warn('[AdminLive] Channel read failed:', error);
                 ui.nowState.textContent = 'Статус недоступен';
             });
-            service.subscribeSchedule(items => {
+            const unsubSchedule = service.subscribeSchedule(items => {
                 scheduleItems = items;
                 scheduleReady = true;
                 resolveCurrent();
             }, error => { console.warn('[AdminLive] Schedule read failed:', error); setStatus('Не удалось загрузить программу эфира. Проверьте соединение.', 'error'); });
-            // Update the clock without rebuilding the grid or stealing its focus.
-            setInterval(() => {
-                if (!manual) return;
+
+            const isLiveVisible = () => {
+                if (document.visibilityState === 'hidden') return false;
+                const activePane = document.querySelector('.admin-pane.active');
+                if (!activePane) return true;
+                return activePane.id === 'pane-live' || activePane.id === 'pane-live-channel' || activePane.id === 'pane-overview';
+            };
+            const runTick = () => {
+                if (!manual || !isLiveVisible()) return;
                 current = resolveChannel(manual, scheduleItems);
                 renderNow();
                 planner.tick();
-            }, 1000);
+            };
+            // Update the clock without rebuilding the grid or stealing its focus,
+            // and stay idle while viewing unrelated admin sections like #diagnostics.
+            const tickInterval = setInterval(runTick, 1000);
+            const onResume = () => runTick();
+            window.addEventListener('hashchange', onResume);
+            document.addEventListener('visibilitychange', onResume);
+            window.addEventListener('pagehide', () => {
+                clearInterval(tickInterval);
+                window.removeEventListener('hashchange', onResume);
+                document.removeEventListener('visibilitychange', onResume);
+                if (typeof unsubChannel === 'function') unsubChannel();
+                if (typeof unsubSchedule === 'function') unsubSchedule();
+            }, { once: true });
 
         }).catch(() => setStatus('Firebase недоступен — эфир сейчас нельзя изменить.', 'error'));
     }

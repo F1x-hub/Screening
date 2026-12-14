@@ -36,6 +36,7 @@ class CatalogPage {
         this.state = this.readStateFromUrl();
         this.catalogService = new CatalogService();
         this.kinopoiskService = typeof KinopoiskService !== 'undefined' ? new KinopoiskService() : null;
+        this.tmdbService = typeof TMDBService !== 'undefined' ? new TMDBService() : null;
         this.navigationService = typeof HomeMovieNavigationService !== 'undefined'
             ? new HomeMovieNavigationService({ kinopoiskService: this.kinopoiskService })
             : null;
@@ -246,7 +247,10 @@ class CatalogPage {
     bindEvents() {
         // Hidden Kinopoisk pages queued for these cards must not outlive the page.
         window.addEventListener('pagehide', event => {
-            if (!event.persisted) this.ratingEnricher?.dispose();
+            if (!event.persisted) {
+                this.ratingEnricher?.dispose();
+                this.observer?.disconnect?.();
+            }
         });
 
         const reloadFromControls = () => {

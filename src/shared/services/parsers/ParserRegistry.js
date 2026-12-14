@@ -79,15 +79,35 @@ class ParserRegistry {
      * @returns {Promise<SearchResult[]>} Successful results from all parsers
      */
     async searchAll(title, year, options = {}) {
-        const parsers = this.getAll();
-        const { onResult, onSettled, fallbackTitle, ...parserOptions } = options || {};
+        const { onResult, onSettled, fallbackTitle, movie, parsers: explicitParsers, ...parserOptions } = options || {};
+        let parsers = Array.isArray(explicitParsers) ? explicitParsers : this.getAll();
+        const mediaType = parserOptions.mediaType || movie?.type || (movie?.isSeries ? 'tv-series' : null);
+        if (!Array.isArray(explicitParsers) && (movie || mediaType)) {
+            parsers = parsers.filter(parser => {
+                if (typeof parser.supportsMedia === 'function') {
+                    return parser.supportsMedia(movie || null, mediaType);
+                }
+                return !mediaType || typeof parser.supportsType !== 'function' || parser.supportsType(mediaType);
+            });
+        }
         const searchTitles = ParserRegistry.getSearchTitles(title, fallbackTitle);
 
         const results = await Promise.allSettled(
             parsers.map(async (parser) => {
                 let result = null;
                 try {
-                    for (const searchTitle of searchTitles) {
+                    const triedCacheKeys = new Set();
+                    const altLower = typeof parserOptions.altName === 'string' ? parserOptions.altName.trim().toLowerCase() : '';
+                    for (let idx = 0; idx < searchTitles.length; idx += 1) {
+                        const searchTitle = searchTitles[idx];
+                        if (idx > 0 && parser.handlesAltNameInternally && altLower && searchTitle.toLowerCase() === altLower) {
+                            continue;
+                        }
+                        if (typeof parser.getSearchCacheKey === 'function') {
+                            const key = parser.getSearchCacheKey(searchTitle, year, parserOptions);
+                            if (key && triedCacheKeys.has(key)) continue;
+                            if (key) triedCacheKeys.add(key);
+                        }
                         result = await parser.cachedSearch(searchTitle, year, parserOptions);
                         if (result || parser.accessRequired) break;
                     }

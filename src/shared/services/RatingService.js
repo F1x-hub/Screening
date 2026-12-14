@@ -144,10 +144,13 @@ class RatingService {
      */
     async clearRatingsCacheStorage({ keepAverages = false } = {}) {
         if (typeof chrome === 'undefined' || !chrome.storage?.local) return;
-        const allStorage = await chrome.storage.local.get(null);
-        const keys = Object.keys(allStorage).filter(key => key.startsWith('recent_ratings_'));
+        const storage = chrome.storage.local;
+        const allKeys = typeof storage.getKeys === 'function'
+            ? await storage.getKeys().catch(async () => Object.keys((await storage.get(null)) || {}))
+            : Object.keys((await storage.get(null)) || {});
+        const keys = allKeys.filter(key => key.startsWith('recent_ratings_'));
         if (!keepAverages) keys.push('average_ratings_cache', 'average_ratings_timestamp');
-        if (keys.length > 0) await chrome.storage.local.remove(keys);
+        if (keys.length > 0) await storage.remove(keys);
     }
 
     async invalidateRatingsCache(userId = null) {
@@ -194,7 +197,19 @@ class RatingService {
         try {
             if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) return {};
             
-            const allData = await chrome.storage.local.get(null);
+            const storage = chrome.storage.local;
+            let allData = null;
+            if (typeof storage.getKeys === 'function') {
+                const legacyKeys = (await storage.getKeys().catch(() => null))
+                    ?.filter(key => key.startsWith('averageRatings_'));
+                if (Array.isArray(legacyKeys)) {
+                    if (legacyKeys.length === 0) return {};
+                    allData = await storage.get(legacyKeys);
+                }
+            }
+            if (!allData) {
+                allData = await storage.get(null);
+            }
             const newDict = {};
             const keysToRemove = [];
 

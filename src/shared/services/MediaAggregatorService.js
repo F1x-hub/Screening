@@ -600,15 +600,18 @@ class MediaAggregatorService {
 
         // 6. POSTER URL:
         let posterUrl = '';
+        let posterFallbackUrl = '';
         const kpHasPoster = Boolean(kpMovie?.posterUrl && typeof kpMovie.posterUrl === 'string' && kpMovie.posterUrl.startsWith('http'));
         const tmdbHasPoster = Boolean(tmdbData?.posterUrl && typeof tmdbData.posterUrl === 'string' && tmdbData.posterUrl.startsWith('http'));
 
         if (kpHasPoster && kpQuality !== 'DRAFT') {
             posterUrl = kpMovie.posterUrl;
             fieldSources.posterUrl = 'kp';
+            if (tmdbHasPoster && tmdbData.posterUrl !== posterUrl) posterFallbackUrl = tmdbData.posterUrl;
         } else if (tmdbHasPoster) {
             posterUrl = tmdbData.posterUrl;
             fieldSources.posterUrl = 'tmdb';
+            if (kpHasPoster && kpMovie.posterUrl !== posterUrl) posterFallbackUrl = kpMovie.posterUrl;
         } else if (kpHasPoster) {
             posterUrl = kpMovie.posterUrl;
             fieldSources.posterUrl = 'kp';
@@ -616,6 +619,7 @@ class MediaAggregatorService {
 
         // 7. BACKDROP URL:
         let backdropUrl = '';
+        let backdropFallbackUrl = '';
         const tmdbBackdropCandidate = tmdbData?.backdrop || tmdbData?.backdropUrl;
         const kpBackdropCandidate = kpMovie?.backdrop || kpMovie?.backdropUrl;
         const tmdbHasBackdrop = Boolean(tmdbBackdropCandidate && typeof tmdbBackdropCandidate === 'string' && tmdbBackdropCandidate.startsWith('http'));
@@ -624,6 +628,7 @@ class MediaAggregatorService {
         if (tmdbHasBackdrop) {
             backdropUrl = tmdbBackdropCandidate;
             fieldSources.backdropUrl = 'tmdb';
+            if (kpHasBackdrop && kpBackdropCandidate !== backdropUrl) backdropFallbackUrl = kpBackdropCandidate;
         } else if (kpHasBackdrop) {
             backdropUrl = kpBackdropCandidate;
             fieldSources.backdropUrl = 'kp';
@@ -940,8 +945,10 @@ class MediaAggregatorService {
             description,
             shortDescription,
             posterUrl,
+            posterFallbackUrl: posterFallbackUrl || undefined,
             posterPreviewUrl: kpMovie?.posterPreviewUrl || posterUrl,
             backdropUrl,
+            backdropFallbackUrl: backdropFallbackUrl || undefined,
             backdrop: backdropUrl,
             logoUrl,
             isSeries,

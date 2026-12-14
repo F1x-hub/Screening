@@ -125,6 +125,8 @@ class AniLibertyAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? Ba
             throw error;
         }
 
+        this._throwIfStale(context);
+
         const rendered = await parser.renderPlayer(container, sources, {
             movieId: selection.kinopoiskId,
             mediaType: selection.mediaType,
@@ -132,7 +134,8 @@ class AniLibertyAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? Ba
             episode: selection.episodeNumber ?? null,
             resolvedSeasonNumber: selection.seasonNumber ?? null,
             resolvedEpisodeNumber: selection.episodeNumber ?? null,
-            resolvedTimestamp: selection.initialTimestamp || 0
+            resolvedTimestamp: selection.initialTimestamp || 0,
+            isRequestCurrent: context.isRequestCurrent
         });
         if (!rendered) {
             const error = new Error('AniLiberty player could not be mounted');
@@ -149,22 +152,8 @@ class AniLibertyAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? Ba
         };
     }
 
-    unmount() {
-        if (!this.activeContainer) return;
-        const video = this.activeContainer.querySelector('video');
-        if (video) {
-            try {
-                video._anilibertyStopStallWatch?.();
-                video._movieExtensionHls?.destroy?.();
-                video.pause();
-                video.removeAttribute('src');
-                video.load();
-            } catch (error) {
-                console.warn('[AniLibertyAdapter] Error unmounting video:', error);
-            }
-        }
-        this.activeContainer.innerHTML = '';
-        this.activeContainer = null;
+    unmount(context = {}) {
+        this._safeUnmountMedia(context, video => video._anilibertyStopStallWatch?.());
     }
 }
 

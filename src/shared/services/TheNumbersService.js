@@ -352,14 +352,38 @@ class TheNumbersService {
 
     async setCached(kinopoiskId, snapshot) {
         if (!this.storage?.set) return;
-        await this.storage.set({ [TheNumbersService.cacheKey(kinopoiskId)]: snapshot });
+        const key = TheNumbersService.cacheKey(kinopoiskId);
+        await this.storage.set({ [key]: snapshot });
+        if (this.storage.get && this.storage.remove) {
+            try {
+                const indexKey = 'the_numbers_cache_index_v1';
+                const maxCached = 80;
+                const stored = await this.storage.get(indexKey);
+                const list = Array.isArray(stored?.[indexKey]) ? stored[indexKey] : [];
+                const next = list.filter(k => k !== key);
+                next.push(key);
+                const evicted = next.length > maxCached ? next.splice(0, next.length - maxCached) : [];
+                await this.storage.set({ [indexKey]: next });
+                if (evicted.length) await this.storage.remove(evicted);
+            } catch {
+                // Best-effort LRU maintenance
+            }
+        }
     }
 
     async trackMovie(identity, sourceUrl) {
         if (!this.storage?.get || !this.storage?.set) return;
         const stored = await this.storage.get(TheNumbersService.TRACKED_KEY);
-        const tracked = stored?.[TheNumbersService.TRACKED_KEY] || {};
-        tracked[String(identity.kinopoiskId)] = { ...identity, sourceUrl };
+        const tracked = { ...(stored?.[TheNumbersService.TRACKED_KEY] || {}) };
+        tracked[String(identity.kinopoiskId)] = { ...identity, sourceUrl, trackedAt: Date.now() };
+        const maxTracked = 30;
+        const entries = Object.entries(tracked);
+        if (entries.length > maxTracked) {
+            entries.sort((a, b) => (Number(b[1]?.trackedAt) || 0) - (Number(a[1]?.trackedAt) || 0));
+            const pruned = Object.fromEntries(entries.slice(0, maxTracked));
+            await this.storage.set({ [TheNumbersService.TRACKED_KEY]: pruned });
+            return;
+        }
         await this.storage.set({ [TheNumbersService.TRACKED_KEY]: tracked });
     }
 

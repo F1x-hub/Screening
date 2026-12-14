@@ -26,6 +26,7 @@ class HdrezkaAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? BaseP
         if (!parser) throw new Error('HDREZKA_UNAVAILABLE');
         this.activeContainer = container;
         const sources = context.sources || await parser.cachedVideoSources(selection.sourceUrl);
+        this._throwIfStale(context);
         const element = await parser.renderPlayer(container, sources, {
             ...context,
             movieId: selection.kinopoiskId,
@@ -37,9 +38,16 @@ class HdrezkaAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? BaseP
             initialTimestamp: selection.initialTimestamp
         });
         if (!element) throw new Error('HDREZKA_UNAVAILABLE');
-        return { element, type: 'video', providerId: this.id, rawSources: sources };
+        return { element: this._resolveMountedElement(element, container, 'video'), type: 'video', providerId: this.id, rawSources: sources };
     }
-    unmount() { this.activeContainer?._hdrezkaDispose?.(); this.activeContainer = null; }
+    unmount(context = {}) {
+        if (context?.stale === true) {
+            this._safeUnmountMedia(context);
+            return;
+        }
+        this.activeContainer?._hdrezkaDispose?.();
+        this.activeContainer = null;
+    }
 }
 if (typeof window !== 'undefined') window.HdrezkaAdapter = HdrezkaAdapter;
 if (typeof module !== 'undefined' && module.exports) module.exports = { HdrezkaAdapter };

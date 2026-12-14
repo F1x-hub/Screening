@@ -49,10 +49,35 @@ class MovieDetailsPlayerSurface {
         return SANDBOX_PROVIDERS.includes(parsed.hostname) ? PROVIDER_SANDBOX : null;
     }
 
+    static releaseMediaIn(container) {
+        if (!container || typeof container.querySelectorAll !== 'function') return;
+        try {
+            container.querySelectorAll('video').forEach(video => {
+                try {
+                    video._movieExtensionHls?.destroy?.();
+                    video._movieExtensionHls = null;
+                } catch { /* ignore */ }
+                try {
+                    video.pause?.();
+                    video.removeAttribute?.('src');
+                    video.load?.();
+                } catch { /* ignore */ }
+            });
+            container.querySelectorAll('iframe').forEach(iframe => {
+                try {
+                    iframe.src = 'about:blank';
+                } catch { /* ignore */ }
+            });
+        } catch {
+            // Minimal test containers may not implement full DOM media methods.
+        }
+    }
+
     static renderFrameInto(container, url, { allow, title = 'Video player', sandbox = null } = {}) {
         const safeUrl = MovieDetailsPlayerSurface.getSafeWebUrl(url);
         if (!safeUrl || !container) return false;
         if (sandbox !== null && sandbox !== MovieDetailsPlayerSurface.getProviderSandbox(safeUrl)) return false;
+        MovieDetailsPlayerSurface.releaseMediaIn(container);
         const escape = MovieDetailsPlayerSurface.escapeAttribute;
         const allowAttribute = allow ? ` allow="${escape(allow)}"` : '';
         const sandboxAttribute = sandbox ? ` sandbox="${escape(sandbox)}"` : '';
@@ -66,12 +91,16 @@ class MovieDetailsPlayerSurface {
 
     clear() {
         const container = this.container;
-        if (container) container.innerHTML = '';
+        if (container) {
+            MovieDetailsPlayerSurface.releaseMediaIn(container);
+            container.innerHTML = '';
+        }
     }
 
     showPlaceholder(message) {
         const container = this.container;
         if (!container) return;
+        MovieDetailsPlayerSurface.releaseMediaIn(container);
         container.innerHTML = `<div class="video-placeholder"><span>${MovieDetailsPlayerSurface.escapeAttribute(message)}</span></div>`;
     }
 
@@ -85,6 +114,7 @@ class MovieDetailsPlayerSurface {
     mountElement(element) {
         const container = this.container;
         if (!container || !element) return;
+        MovieDetailsPlayerSurface.releaseMediaIn(container);
         container.innerHTML = '';
         container.appendChild(element);
     }
@@ -93,6 +123,7 @@ class MovieDetailsPlayerSurface {
     showPoster(posterUrl) {
         const container = this.container;
         if (!container) return null;
+        MovieDetailsPlayerSurface.releaseMediaIn(container);
         container.innerHTML = '<div class="player-surface__poster"><button class="player-surface__primary-action" id="mainPlayBtn" type="button" aria-label="Play"><svg data-icon="PLAY" aria-hidden="true" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3.9C5 2.9 5.9 2.3 6.7 2.9L16.2 8.9C17 9.5 17 10.5 16.2 11.1L6.7 17.1C5.9 17.7 5 17.1 5 16.1Z"/></svg></button></div>';
         const safeUrl = MovieDetailsPlayerSurface.getSafeWebUrl(posterUrl);
         const poster = container.querySelector?.('.player-surface__poster');

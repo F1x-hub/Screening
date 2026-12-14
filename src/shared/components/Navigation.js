@@ -56,6 +56,15 @@ class Navigation {
     }
 
     constructor(currentPage = '') {
+        if (typeof window !== 'undefined' && window.navigationInstance instanceof Navigation) {
+            const existing = window.navigationInstance;
+            if (currentPage && currentPage !== existing.currentPage) {
+                existing.currentPage = currentPage;
+                existing.setActivePage(currentPage);
+            }
+            window.navigation = existing;
+            return existing;
+        }
         this.currentPage = currentPage;
         this.user = null;
         this.authCheckInterval = null;
@@ -70,9 +79,11 @@ class Navigation {
         this._updateInProgress = false;
         this._pendingUser = null;
         this._searchNavigationPending = false;
+        this._stopRadioPolling = null;
         if (typeof window !== 'undefined') {
             window.navigationInstance = this;
             window.navigation = this;
+            window.addEventListener('pagehide', () => this.destroy(), { once: true });
         }
         this.init();
     }
@@ -426,7 +437,7 @@ class Navigation {
                                 </button>
                                 <div class="nav-radio-panel" id="navRadioPanel" role="group" aria-label="${this.i18n?.get('navbar.radio') || 'Радио'}" inert>
                                     <div class="nav-radio-meta" id="radioMeta">
-                                        <img class="nav-radio-poster" id="radioPoster" src="" alt="" style="display:none;">
+                                        <img class="nav-radio-poster" id="radioPoster" alt="" style="display:none;">
                                         <div class="nav-radio-meta-text">
                                             <span class="nav-radio-track" id="radioTrackName">Anime Radio</span>
                                             <span class="nav-radio-duration" id="radioDuration"></span>
@@ -1003,13 +1014,12 @@ class Navigation {
             });
         }
 
-        // Stream URL map
-        const STREAM_URLS = {
-            anison: 'https://pool.anison.fm/AniSonFM(320)?nocache=' + Date.now(),
-            radionami: 'https://relay.radionami.com/any-anime.ru'
-        };
+        // Stream URL resolver (fresh cache-buster per play for Anison.FM)
+        const getStreamUrl = (source) => (source === 'radionami'
+            ? 'https://relay.radionami.com/any-anime.ru'
+            : `https://pool.anison.fm/AniSonFM(320)?nocache=${Date.now()}`);
 
-        // Read selected source and set stream URL
+        // Read selected source
         let currentSource = 'anison';
         try {
             const data = await new Promise(resolve => {
@@ -1035,19 +1045,6 @@ class Navigation {
         const radioCmd = (type, data = {}) => {
             return chrome.runtime.sendMessage({ type, ...data });
         };
-
-        // Ensure the offscreen doc has the correct source, without interrupting if already playing
-        try {
-            const state = await radioCmd('RADIO_GET_STATE');
-            const targetBaseUrl = STREAM_URLS[currentSource].split('?')[0];
-            const currentStreamUrl = state && state.streamUrl ? state.streamUrl.split('?')[0] : '';
-            
-            if (!state || state.error || currentStreamUrl !== targetBaseUrl) {
-                radioCmd('RADIO_SET_SOURCE', { streamUrl: STREAM_URLS[currentSource] });
-            }
-        } catch {
-            radioCmd('RADIO_SET_SOURCE', { streamUrl: STREAM_URLS[currentSource] });
-        }
 
         // Listen for storage changes to update UI dynamically
         chrome.storage.onChanged.addListener((changes, area) => {
@@ -1149,6 +1146,7 @@ class Navigation {
 
         const startMetaPolling = () => {
             if (currentSource !== 'anison') return;
+            stopMetaPolling();
             updateMetadata();
             metaInterval = setInterval(updateMetadata, 10000);
             startCountdown();
@@ -1161,6 +1159,7 @@ class Navigation {
             }
             stopCountdown();
         };
+        this._stopRadioPolling = stopMetaPolling;
 
         // While it plays, the bar's button shows moving bars instead of the headphones.
         const setPlaying = (playing) => {
@@ -1194,7 +1193,7 @@ class Navigation {
         }
 
         playBtn.addEventListener('mousedown', () => {
-            radioCmd('RADIO_PLAY');
+            radioCmd('RADIO_PLAY', { streamUrl: getStreamUrl(currentSource) });
             playBtn.style.display = 'none';
             stopBtn.style.display = 'inline-flex';
             setPlaying(true);
@@ -1647,10 +1646,12 @@ class Navigation {
                     console.error('Error loading cached profile:', error);
                 }
 
+                let fetchedProfile = null;
                 if (typeof firebaseManager !== 'undefined' && firebaseManager.getUserService) {
                     try {
                         const userService = firebaseManager.getUserService();
                         const profile = await userService.getUserProfile(user.uid);
+                        fetchedProfile = profile;
                         
                         if (profile) {
                             // Check if user is pending or rejected
@@ -1712,15 +1713,13 @@ class Navigation {
                 const adminMenuItem = document.getElementById('navDropdownAdmin');
                 if (adminMenuItem) {
                     try {
-                        if (typeof firebaseManager !== 'undefined' && firebaseManager.getUserService) {
+                        let profile = fetchedProfile;
+                        if (!profile && typeof firebaseManager !== 'undefined' && firebaseManager.getUserService) {
                             const userService = firebaseManager.getUserService();
-                            const profile = await userService.getUserProfile(user.uid);
-                            
-                            if (profile && profile.isAdmin === true) {
-                                adminMenuItem.style.display = 'flex';
-                            } else {
-                                adminMenuItem.style.display = 'none';
-                            }
+                            profile = await userService.getUserProfile(user.uid);
+                        }
+                        if (profile && profile.isAdmin === true) {
+                            adminMenuItem.style.display = 'flex';
                         } else {
                             adminMenuItem.style.display = 'none';
                         }
@@ -1984,17 +1983,30 @@ class Navigation {
     /** NewsFeedService on pages that do not load it themselves (the news page does). */
     loadNewsService() {
         if (typeof NewsFeedService === 'function') return Promise.resolve(NewsFeedService);
-        this._newsServiceLoading ||= new Promise((resolve, reject) => {
-            const script = document.createElement('script');
-            script.src = chrome.runtime.getURL('src/shared/services/NewsFeedService.js');
-            script.onload = () => (typeof NewsFeedService === 'function' ? resolve(NewsFeedService) : reject(new Error('NewsFeedService missing')));
-            script.onerror = () => reject(new Error('NewsFeedService not loaded'));
-            document.head.append(script);
+        if (typeof globalThis !== 'undefined' && typeof globalThis.NewsFeedService === 'function') {
+            return Promise.resolve(globalThis.NewsFeedService);
+        }
+        Navigation._newsServiceLoading ||= new Promise((resolve, reject) => {
+            const url = chrome.runtime.getURL('src/shared/services/NewsFeedService.js');
+            const existing = Array.from(document.scripts || []).find(s => s.src === url);
+            const script = existing || document.createElement('script');
+            const onDone = () => {
+                const Service = typeof NewsFeedService === 'function'
+                    ? NewsFeedService
+                    : (typeof globalThis !== 'undefined' ? globalThis.NewsFeedService : null);
+                return typeof Service === 'function' ? resolve(Service) : reject(new Error('NewsFeedService missing'));
+            };
+            script.addEventListener('load', onDone, { once: true });
+            script.addEventListener('error', () => reject(new Error('NewsFeedService not loaded')), { once: true });
+            if (!existing) {
+                script.src = url;
+                document.head.append(script);
+            }
         }).catch(error => {
-            this._newsServiceLoading = null;
+            Navigation._newsServiceLoading = null;
             throw error;
         });
-        return this._newsServiceLoading;
+        return Navigation._newsServiceLoading;
     }
 
     /**
@@ -2003,12 +2015,13 @@ class Navigation {
      * at most the head and the parts that changed. Needs a signed-in user (the rules).
      */
     async refreshNewsCount() {
-        if (this.currentPage === 'admin' || typeof chrome === 'undefined' || !chrome.storage?.local) return;
+        if (this.currentPage === 'admin' || this.currentPage === 'news' || typeof chrome === 'undefined' || !chrome.storage?.local) return;
         try {
             const manager = typeof firebaseManager === 'undefined' ? null : firebaseManager;
             const user = manager?.getCurrentUser?.() || null;
             if (!user || !manager?.db) { this.setNewsCount(0); return; }
             const stored = await chrome.storage.local.get(['news_last_visit_v1', 'newsSettings']);
+            if (stored.newsSettings?.view?.showNavCount === false) { this.setNewsCount(0); return; }
             const Service = await this.loadNewsService();
             const settings = Service.normalizeNewsSettings(stored.newsSettings);
             if (!settings.view.showNavCount || this.currentPage === 'news') { this.setNewsCount(0); return; }
@@ -2271,15 +2284,26 @@ class Navigation {
     // Cleanup method
     destroy() {
         this.stopStorageAuthCheck();
+        if (this._newsCountTimer) {
+            clearTimeout(this._newsCountTimer);
+            this._newsCountTimer = null;
+        }
+        if (typeof this._stopRadioPolling === 'function') {
+            this._stopRadioPolling();
+            this._stopRadioPolling = null;
+        }
         this.closeAllDropdowns();
+        if (typeof window !== 'undefined' && window.navigationInstance === this) {
+            window.navigationInstance = null;
+        }
     }
 }
 
 // Auto-initialize navigation if not in popup
 if (typeof window !== 'undefined' && !window.location.pathname.includes('popup.html')) {
     document.addEventListener('DOMContentLoaded', () => {
-        // Skip auto-initialization if navigation already exists in DOM
-        if (document.querySelector('.nav-header')) {
+        // Skip auto-initialization if navigation already exists in DOM or was already constructed
+        if (window.navigationInstance instanceof Navigation || document.querySelector('.nav-header')) {
             return;
         }
         
@@ -2352,15 +2376,37 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined' && typeof M
         requestAnimationFrame(step);
     };
     const scan = (root) => {
-        if (!(root instanceof Element)) return;
-        if (root.matches('[data-count-to]')) animate(root);
-        root.querySelectorAll('[data-count-to]:not([data-counted])').forEach(animate);
+        if (!(root instanceof Element) || !root.isConnected) return;
+        if (root.hasAttribute('data-count-to')) animate(root);
+        if (root.childElementCount > 0) {
+            root.querySelectorAll('[data-count-to]:not([data-counted])').forEach(animate);
+        }
     };
     const start = () => {
         scan(document.body);
-        new MutationObserver((records) => {
-            for (const record of records) record.addedNodes.forEach(scan);
-        }).observe(document.body, { childList: true, subtree: true });
+        const pending = new Set();
+        let scheduled = false;
+        const flush = () => {
+            scheduled = false;
+            for (const node of pending) scan(node);
+            pending.clear();
+        };
+        const observer = new MutationObserver((records) => {
+            for (const record of records) {
+                for (const node of record.addedNodes) {
+                    if (node instanceof Element && (node.hasAttribute('data-count-to') || node.childElementCount > 0)) {
+                        pending.add(node);
+                    }
+                }
+            }
+            if (pending.size > 0 && !scheduled) {
+                scheduled = true;
+                if (typeof requestAnimationFrame === 'function') requestAnimationFrame(flush);
+                else Promise.resolve().then(flush);
+            }
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+        window.addEventListener('pagehide', () => observer.disconnect(), { once: true });
     };
     if (document.body) start(); else document.addEventListener('DOMContentLoaded', start, { once: true });
 }

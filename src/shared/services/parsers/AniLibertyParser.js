@@ -16,6 +16,7 @@ class AniLibertyParser extends BaseParserService {
             persistentSearchTTL: 12 * 60 * 60 * 1000
         });
         this.ownTitleMatching = true;
+        this.handlesAltNameInternally = true;
         /** @private @type {Map<string, {data: Object, timestamp: number}>} */
         this._releaseCache = new Map();
         /** @private @type {Map<string, Promise<Object>>} */
@@ -89,7 +90,11 @@ class AniLibertyParser extends BaseParserService {
                 credentials: 'omit',
                 headers: { Accept: 'application/json' }
             });
-            if (!response.ok) throw new Error(`AniLiberty search failed: ${response.status}`);
+            if (!response.ok) {
+                const err = new Error(`AniLiberty search failed: ${response.status}`);
+                err.status = response.status;
+                throw err;
+            }
             const items = await response.json();
             if (!Array.isArray(items) || items.length === 0) continue;
 

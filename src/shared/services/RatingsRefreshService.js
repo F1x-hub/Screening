@@ -193,29 +193,45 @@ class RatingsRefreshService {
             || RatingsRefreshService.normalizeImdbId(ratings?.imdbId);
         const nextKpRating = Number(ratings?.kpRating) > 0 ? Number(ratings.kpRating) : (Number(current.kpRating) || 0);
         const nextImdbRating = Number(ratings?.imdbRating) > 0 ? Number(ratings.imdbRating) : (Number(current.imdbRating) || 0);
-        await chrome.storage.local.set({
-            [key]: {
-                ...cache,
-                [recordKey]: {
-                    ...current,
-                    kpRating: nextKpRating,
-                    imdbRating: nextImdbRating,
-                    ...(imdbId ? { imdbId } : {}),
-                    kpState: nextKpRating > 0 ? 'available' : (current.kpState || 'unavailable'),
-                    imdbState: nextImdbRating > 0 ? 'available' : 'unavailable',
-                    status: nextKpRating > 0 || nextImdbRating > 0 ? 'resolved' : (current.status || 'no-ratings'),
-                    // The Kinopoisk page was read for IMDb data; Movie Details
-                    // and card enrichment wait before reading it again.
-                    ...(ratings?.imdbChecked ? {
-                        imdbCheckedAt: now,
-                        ...(nextImdbRating > 0 ? {} : { imdbRetryAfter: now + 12 * 60 * 60 * 1000, imdbCheckVersion: 2 })
-                    } : {}),
-                    votes: nextVotes,
-                    updatedAt: now,
-                    expiresAt: Math.max(Number(current.expiresAt) || 0, now + 7 * 24 * 60 * 60 * 1000)
+        const nextCache = {
+            ...cache,
+            [recordKey]: {
+                ...current,
+                kpRating: nextKpRating,
+                imdbRating: nextImdbRating,
+                ...(imdbId ? { imdbId } : {}),
+                kpState: nextKpRating > 0 ? 'available' : (current.kpState || 'unavailable'),
+                imdbState: nextImdbRating > 0 ? 'available' : 'unavailable',
+                status: nextKpRating > 0 || nextImdbRating > 0 ? 'resolved' : (current.status || 'no-ratings'),
+                // The Kinopoisk page was read for IMDb data; Movie Details
+                // and card enrichment wait before reading it again.
+                ...(ratings?.imdbChecked ? {
+                    imdbCheckedAt: now,
+                    ...(nextImdbRating > 0 ? {} : { imdbRetryAfter: now + 12 * 60 * 60 * 1000, imdbCheckVersion: 2 })
+                } : {}),
+                votes: nextVotes,
+                updatedAt: now,
+                expiresAt: Math.max(Number(current.expiresAt) || 0, now + 7 * 24 * 60 * 60 * 1000)
+            }
+        };
+        const maxEntries = 1000;
+        const entries = Object.entries(nextCache);
+        if (entries.length > maxEntries) {
+            for (const [entryKey, entryVal] of entries) {
+                if (entryKey !== recordKey && Number(entryVal?.expiresAt) > 0 && Number(entryVal.expiresAt) <= now) {
+                    delete nextCache[entryKey];
                 }
             }
-        });
+            const remaining = Object.entries(nextCache);
+            if (remaining.length > maxEntries) {
+                remaining.sort((a, b) => (Number(a[1]?.updatedAt) || 0) - (Number(b[1]?.updatedAt) || 0));
+                const overflow = remaining.length - maxEntries;
+                for (let i = 0; i < overflow; i++) {
+                    if (remaining[i][0] !== recordKey) delete nextCache[remaining[i][0]];
+                }
+            }
+        }
+        await chrome.storage.local.set({ [key]: nextCache });
     }
 
     async refreshFirestoreRatings(movieRef, kinopoiskId, imdbId, onRefreshStart, sharedCardRecord = null) {

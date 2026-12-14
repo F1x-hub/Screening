@@ -13,7 +13,9 @@
         // Why a source was left (handleWatchSourceFailure): a frame that never loaded, one that
         // stopped mid-film, the provider's own empty or missing page, the viewer's «другой».
         'stalled', 'playback-stalled', 'media-error', 'source-emptied', 'unavailable', 'error', 'provider-unavailable',
-        'provider-empty-page', 'provider-content-not-found', 'explicit-alternative', 'unknown']);
+        'provider-empty-page', 'provider-content-not-found', 'provider-http-error', 'cdn-forbidden',
+        'provider-unreachable', 'embed-missing', 'player-missing', 'hls-fatal', 'source-rejected',
+        'explicit-alternative', 'unknown']);
     let queue = Promise.resolve();
     const own = (value, key) => {
         try { return Object.getOwnPropertyDescriptor(value || {}, key)?.value; } catch { return undefined; }
@@ -94,7 +96,18 @@
         if ((type === 'resolveFail' || type === 'searchFail' || type === 'decodeFailed'
             || (type === 'fallback' && reason !== 'explicit-alternative'))
             && typeof global.TelemetryService?.recordSourceError === 'function') {
-            global.TelemetryService.recordSourceError({ providerId: provider, type, reason });
+            const rawStatus = Number(own(options, 'httpStatus'));
+            const httpStatus = Number.isInteger(rawStatus) && rawStatus >= 100 && rawStatus <= 599 ? rawStatus : null;
+            const rawMovieId = own(options, 'movieId');
+            const rawDetail = own(options, 'detail');
+            global.TelemetryService.recordSourceError({
+                providerId: provider,
+                type,
+                reason,
+                httpStatus,
+                movieId: rawMovieId ?? null,
+                detail: typeof rawDetail === 'string' ? rawDetail : ''
+            });
         }
         return serial(async () => {
             const storage = global.chrome?.storage?.local;

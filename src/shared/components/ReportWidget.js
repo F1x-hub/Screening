@@ -73,7 +73,7 @@ class ReportWidget {
                         <input type="file" id="reportWidgetFile" class="report-file-input" accept="image/jpeg, image/png, image/webp">
                         
                         <div id="reportWidgetPreviewContainer" class="report-preview-container">
-                            <img id="reportWidgetPreviewImg" class="report-preview-image" src="" alt="Preview">
+                            <img id="reportWidgetPreviewImg" class="report-preview-image" alt="Preview">
                             <button id="reportWidgetRemovePhotoBtn" class="report-remove-photo-btn" type="button" title="Удалить фото" aria-label="Удалить фото">
                                 <svg data-icon="CLOSE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg>
                             </button>

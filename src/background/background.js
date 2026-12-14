@@ -76,6 +76,8 @@ if (typeof CalendarReminders !== 'undefined') {
 // Hidden HTML discovery is separate from the closed CDN resolver. Only the
 // provider homepage, embedded by this extension, needs its X-Frame-Options
 // removed; other pages, CSP, origins and playback policies are unchanged.
+let _hdrezkaOffscreenInFlight = 0;
+
 if (typeof HdrezkaSiteSessionCoordinator !== 'undefined') {
     let hdrezkaFrameRule;
     const hdrezkaSiteSession = new HdrezkaSiteSessionCoordinator(chrome, async (action, input) => {
@@ -87,8 +89,15 @@ if (typeof HdrezkaSiteSessionCoordinator !== 'undefined') {
             }] }).catch(error => { hdrezkaFrameRule = null; throw error; });
         }
         await hdrezkaFrameRule;
-        await ensureOffscreen();
-        return chrome.runtime.sendMessage({ type: 'HDREZKA_OFFSCREEN_REQUEST', target: 'offscreen-hdrezka', action, input });
+        cancelOffscreenIdleClose();
+        _hdrezkaOffscreenInFlight += 1;
+        try {
+            await ensureOffscreen();
+            return await chrome.runtime.sendMessage({ type: 'HDREZKA_OFFSCREEN_REQUEST', target: 'offscreen-hdrezka', action, input });
+        } finally {
+            _hdrezkaOffscreenInFlight = Math.max(0, _hdrezkaOffscreenInFlight - 1);
+            if (_hdrezkaOffscreenInFlight === 0) scheduleOffscreenIdleClose();
+        }
     });
     chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (!['HDREZKA_SITE_REQUEST', 'HDREZKA_OPEN_SITE'].includes(message?.type)) return false;
@@ -183,6 +192,60 @@ async function removeRetiredCollectionIconHistory() {
 }
 
 void removeRetiredCollectionIconHistory();
+
+// Remove dead legacy cache versions and trim previously unbounded per-item caches once per schema sweep.
+const STORAGE_GC_MARKER_KEY = 'storageGcSweepVersion';
+const STORAGE_GC_VERSION = 1;
+const LEGACY_STORAGE_KEY_RE = /^(?:catalog_page_v[1-3]_|catalog_page_index_v[1-3]$|home_kp_html_mapping_v[1-4]$|home_discovery_cache_v1[0-5](?:_|$)|movie_card_ratings_v[1-3]$|ratings_sphere_poster_cache_meta_v1$|person_details_v[1-2]_|kp_movie_poster_html_v[1-2]_|the_numbers_box_office_v1_|tmdb_kp_mapping_cache_v1$)/;
+
+async function runStorageGarbageCollection() {
+    const storage = chrome?.storage?.local;
+    if (!storage?.get || !storage?.remove || typeof storage.getKeys !== 'function') return;
+    try {
+        const marker = await storage.get(STORAGE_GC_MARKER_KEY);
+        if (marker?.[STORAGE_GC_MARKER_KEY] === STORAGE_GC_VERSION) return;
+
+        const allKeys = await storage.getKeys();
+        const legacyKeys = allKeys.filter(key => LEGACY_STORAGE_KEY_RE.test(key));
+        if (legacyKeys.length > 0) {
+            await storage.remove(legacyKeys);
+        }
+
+        const trimPrefix = async (prefix, maxEntries, indexKey, readTimestamp) => {
+            const matching = allKeys.filter(key => key.startsWith(prefix));
+            if (matching.length <= maxEntries) return;
+            const stamped = [];
+            for (let i = 0; i < matching.length; i += 100) {
+                const slice = matching.slice(i, i + 100);
+                const batch = await storage.get(slice);
+                for (const key of slice) {
+                    stamped.push({ key, ts: readTimestamp(batch?.[key]) });
+                }
+            }
+            stamped.sort((a, b) => a.ts - b.ts);
+            const drop = stamped.slice(0, stamped.length - maxEntries).map(item => item.key);
+            const keep = stamped.slice(stamped.length - maxEntries).map(item => item.key);
+            if (drop.length > 0) await storage.remove(drop);
+            if (indexKey) await storage.set({ [indexKey]: keep });
+        };
+
+        await trimPrefix('local_movie_cache_', 120, 'local_movie_cache_index_v1',
+            val => new Date(val?.lastUpdated || 0).getTime() || Number(val?.timestamp) || 0);
+        await trimPrefix('slim_movie_', 400, 'slim_movie_index_v1',
+            val => Number(val?.fetchedAt) || 0);
+        await trimPrefix('kp_movie_poster_html_v3_', 250, 'kp_movie_poster_html_index_v3',
+            val => Number(val?.timestamp) || 0);
+        await trimPrefix('the_numbers_box_office_v2_', 80, 'the_numbers_cache_index_v1',
+            val => Number(val?.fetchedAt || val?.timestamp) || 0);
+
+        await storage.set({ [STORAGE_GC_MARKER_KEY]: STORAGE_GC_VERSION });
+        console.info(`[StorageGC] Cleaned ${legacyKeys.length} legacy keys and enforced cache bounds.`);
+    } catch (error) {
+        console.warn('[StorageGC] Storage cleanup skipped:', error);
+    }
+}
+
+void runStorageGarbageCollection();
 
 chrome.runtime.onInstalled.addListener((details) => {
     // Capture the update baseline independently of native activation confirmation.
@@ -542,10 +605,8 @@ chrome.runtime.onMessage.addListener((rawMessage, sender, sendResponse) => {
             });
         }
         return false;
-    } else if (message.type && message.type.startsWith('RADIO_')) {
-        // Relay radio messages to the offscreen document
-        ensureOffscreen()
-            .then(() => chrome.runtime.sendMessage({ ...message, target: 'offscreen-radio' }))
+    } else if (message.target !== 'offscreen-radio' && message.type && message.type.startsWith('RADIO_')) {
+        handleRadioCommand(message)
             .then(response => sendResponse(response))
             .catch(err => {
                 console.warn('[Background] Radio relay error:', err);
@@ -557,6 +618,84 @@ chrome.runtime.onMessage.addListener((rawMessage, sender, sendResponse) => {
 
 // --- Offscreen Document Coordinator (Radio & Search Scraper) ---
 let _offscreenPromise = null;
+let _offscreenIdleTimer = null;
+let _radioVolume = 0.8;
+let _radioMuted = false;
+let _radioStreamUrl = '';
+const OFFSCREEN_IDLE_CLOSE_MS = 90_000;
+
+function cancelOffscreenIdleClose() {
+    if (_offscreenIdleTimer) {
+        clearTimeout(_offscreenIdleTimer);
+        _offscreenIdleTimer = null;
+    }
+}
+
+function scheduleOffscreenIdleClose(delayMs = OFFSCREEN_IDLE_CLOSE_MS) {
+    cancelOffscreenIdleClose();
+    _offscreenIdleTimer = setTimeout(async () => {
+        _offscreenIdleTimer = null;
+        if (_activeSearchRequests.size > 0 || _searchQueue.length > 0 || _hdrezkaOffscreenInFlight > 0) return;
+        try {
+            const hasDoc = await chrome.offscreen.hasDocument();
+            if (!hasDoc) return;
+            // Release any idle hidden HDRezka frame even if radio keeps the offscreen document open.
+            await chrome.runtime.sendMessage({ type: 'HDREZKA_OFFSCREEN_CLOSE', target: 'offscreen-hdrezka' }).catch(() => {});
+            const state = await chrome.runtime.sendMessage({ type: 'RADIO_GET_STATE', target: 'offscreen-radio' }).catch(() => null);
+            if (state?.isPlaying) return;
+            if (_activeSearchRequests.size > 0 || _searchQueue.length > 0 || _hdrezkaOffscreenInFlight > 0) return;
+            await chrome.offscreen.closeDocument();
+        } catch {
+            // Offscreen already closed or unavailable.
+        }
+    }, delayMs);
+    _offscreenIdleTimer?.unref?.();
+}
+
+async function handleRadioCommand(message) {
+    const hasDoc = await chrome.offscreen.hasDocument();
+    if (message.type === 'RADIO_GET_STATE') {
+        if (!hasDoc) {
+            return { isPlaying: false, volume: _radioVolume, isMuted: _radioMuted, streamUrl: _radioStreamUrl };
+        }
+        return chrome.runtime.sendMessage({ ...message, target: 'offscreen-radio' });
+    }
+    if (message.type === 'RADIO_STOP') {
+        if (!hasDoc) return { success: true };
+        const res = await chrome.runtime.sendMessage({ ...message, target: 'offscreen-radio' });
+        scheduleOffscreenIdleClose(15_000);
+        return res;
+    }
+    if (message.type === 'RADIO_SET_VOLUME') {
+        _radioVolume = Math.min(1, Math.max(0, Number(message.volume) || 0));
+        if (!hasDoc) return { success: true };
+        return chrome.runtime.sendMessage({ ...message, target: 'offscreen-radio' });
+    }
+    if (message.type === 'RADIO_SET_MUTED') {
+        _radioMuted = Boolean(message.muted);
+        if (!hasDoc) return { success: true };
+        return chrome.runtime.sendMessage({ ...message, target: 'offscreen-radio' });
+    }
+    if (message.type === 'RADIO_SET_SOURCE') {
+        _radioStreamUrl = message.streamUrl || '';
+        if (!hasDoc) return { success: true, resumed: false };
+        return chrome.runtime.sendMessage({ ...message, target: 'offscreen-radio' });
+    }
+    if (message.type === 'RADIO_PLAY') {
+        cancelOffscreenIdleClose();
+        if (message.streamUrl) _radioStreamUrl = message.streamUrl;
+        await ensureOffscreen();
+        return chrome.runtime.sendMessage({
+            ...message,
+            streamUrl: message.streamUrl || _radioStreamUrl,
+            volume: _radioVolume,
+            muted: _radioMuted,
+            target: 'offscreen-radio'
+        });
+    }
+    if (!hasDoc) return { success: false, error: 'Offscreen not active' };
+    return chrome.runtime.sendMessage({ ...message, target: 'offscreen-radio' });
+}
 // Hidden Kinopoisk frames work in parallel: one page load no longer waits for
 // the previous card's load. Two slots keep the request rate modest.
 const SEARCH_FRAME_SLOTS = 2;
@@ -609,6 +748,7 @@ const SEARCH_PRIORITY_WEIGHT = {
 };
 
 async function ensureOffscreen() {
+    cancelOffscreenIdleClose();
     if (_offscreenPromise) return _offscreenPromise;
     _offscreenPromise = (async () => {
         try {
@@ -923,6 +1063,9 @@ async function startSearchRequest(item, slot) {
             if (_activeSearchRequests.get(slot) === item) _activeSearchRequests.delete(slot);
             resolve(finalResult);
             setTimeout(processSearchQueue, 50);
+            if (_activeSearchRequests.size === 0 && _searchQueue.length === 0) {
+                scheduleOffscreenIdleClose();
+            }
         });
     };
 
@@ -981,33 +1124,42 @@ async function startSearchRequest(item, slot) {
 }
 
 // --- Auto-stop radio when all extension pages are closed ---
+let _checkExtensionPagesTimer = null;
+
+function scheduleCheckExtensionPagesOpen() {
+    if (_checkExtensionPagesTimer) clearTimeout(_checkExtensionPagesTimer);
+    _checkExtensionPagesTimer = setTimeout(() => {
+        _checkExtensionPagesTimer = null;
+        void checkExtensionPagesOpen();
+    }, 500);
+}
+
 async function checkExtensionPagesOpen() {
-    const extUrl = chrome.runtime.getURL('');
-    // The popup and the side panel carry the radio too: a closed tab must not stop it under them.
-    const views = await chrome.runtime.getContexts({ contextTypes: ['TAB', 'POPUP', 'SIDE_PANEL'] });
-    const extPages = views.filter(v => v.documentUrl && v.documentUrl.startsWith(extUrl));
-    if (extPages.length === 0) {
-        // No extension pages open — stop radio and close offscreen
-        try {
-            const hasDoc = await chrome.offscreen.hasDocument();
-            if (hasDoc) {
-                await chrome.runtime.sendMessage({ type: 'RADIO_STOP', target: 'offscreen-radio' });
-                await chrome.offscreen.closeDocument();
-            }
-        } catch {
-            // Offscreen already closed or error, ignore
+    try {
+        const hasDoc = await chrome.offscreen.hasDocument();
+        if (!hasDoc) return;
+        const extUrl = chrome.runtime.getURL('');
+        // The popup and the side panel carry the radio too: a closed tab must not stop it under them.
+        const views = await chrome.runtime.getContexts({ contextTypes: ['TAB', 'POPUP', 'SIDE_PANEL'] });
+        const extPages = views.filter(v => v.documentUrl && v.documentUrl.startsWith(extUrl));
+        if (extPages.length === 0) {
+            // No extension pages open — stop radio and close offscreen
+            cancelOffscreenIdleClose();
+            await chrome.runtime.sendMessage({ type: 'RADIO_STOP', target: 'offscreen-radio' }).catch(() => {});
+            await chrome.offscreen.closeDocument();
         }
+    } catch {
+        // Offscreen already closed or error, ignore
     }
 }
 
 chrome.tabs.onRemoved.addListener(() => {
-    // Small delay to let Chrome finish cleanup
-    setTimeout(checkExtensionPagesOpen, 500);
+    scheduleCheckExtensionPagesOpen();
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
     if (changeInfo.url) {
-        setTimeout(checkExtensionPagesOpen, 500);
+        scheduleCheckExtensionPagesOpen();
     }
 });
 

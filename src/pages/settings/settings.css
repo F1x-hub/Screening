@@ -244,9 +244,13 @@
     line-height: 1.4;
 }
 
-.updates-action-buttons [hidden],
-.updates-install-status[hidden] {
+.updates-action-buttons [hidden] {
     display: none;
+}
+
+.updates-status,
+.updates-install-status {
+    min-height: 1.5em;
 }
 
 .updates-install-status {
@@ -2273,3 +2277,55 @@
 .ns-fold__body .ns-lang-head__title { color: var(--theme-text-secondary); font-weight: 500; }
 .ns-fold__body .ns-src { padding: 10px 0; }
 .ns-fold__body .ns-check, .ns-fold__body .ns-tokens { background: var(--theme-bg-primary); }
+
+/* Settings -> Extras: Storage & Cache Manager (neutral monochrome chrome) */
+.storage-cache-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 12px;
+    margin-top: 16px;
+}
+
+.storage-cache-metric {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 14px 16px;
+    border: 1px solid var(--theme-border);
+    border-radius: var(--radius-md);
+    background: var(--theme-bg-secondary);
+}
+
+.storage-cache-metric__label {
+    color: var(--theme-text-secondary);
+    font-size: var(--font-size-sm);
+}
+
+.storage-cache-metric__value {
+    color: var(--theme-text-primary);
+    font-size: var(--font-size-lg);
+    font-weight: 600;
+}
+
+.storage-cache-metric__meta {
+    min-height: 1.2em;
+    color: var(--theme-text-muted);
+    font-size: var(--font-size-xs);
+}
+
+.storage-cache-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 16px;
+}
+
+.storage-cache-status {
+    min-height: 1.5em;
+    margin: 10px 0 0;
+}
+
+.mediaplayer-retention-status,
+.mediaplayer-indexers-status {
+    min-height: 1.5em;
+}

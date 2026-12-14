@@ -60,11 +60,91 @@ function hasUsableMovieMetadata(field, value) {
 class MovieCacheService {
     static MISSING_SORT_FIELD_CACHE_KEY = 'ratings_missing_sort_field_scan_v1';
     static MISSING_SORT_FIELD_SCAN_TTL = 12 * 60 * 60 * 1000; // 12 hours
+    static LOCAL_CACHE_INDEX_KEY = 'local_movie_cache_index_v1';
+    static LOCAL_CACHE_MAX_ENTRIES = 120;
+    static SLIM_CACHE_INDEX_KEY = 'slim_movie_index_v1';
+    static SLIM_CACHE_MAX_ENTRIES = 400;
+    static LEGACY_LS_CLEANED_KEY = 'movielist:kp-movie-ls-cleaned-v1';
 
     constructor(firebaseManager) {
         this.db = firebaseManager.db;
         this.collection = 'movies';
         this.localMovieCachePrefix = 'local_movie_cache_';
+        this._indexQueue = Promise.resolve();
+    }
+
+    _serializeIndex(task) {
+        const next = this._indexQueue.then(task, task);
+        this._indexQueue = next.catch(() => {});
+        return next;
+    }
+
+    /**
+     * Trims duplicated/ephemeral fields from a full movie DTO before writing to
+     * chrome.storage.local so each film occupies ~25-40 KB instead of ~150 KB.
+     */
+    static compactForLocalCache(movie) {
+        if (!movie || typeof movie !== 'object') return movie;
+        const copy = { ...movie };
+        // `displayFrames` is computed dynamically by CreditsAndVideos when rendering.
+        delete copy.displayFrames;
+        // When unified `credits` exists, drop legacy duplicate `tmdbCredits` and slim raw `persons`.
+        const hasCredits = (Array.isArray(copy.credits?.cast) && copy.credits.cast.length > 0)
+            || (Array.isArray(copy.credits?.crew) && copy.credits.crew.length > 0);
+        if (hasCredits) {
+            delete copy.tmdbCredits;
+            if (Array.isArray(copy.persons) && copy.persons.length > 0) {
+                copy.persons = copy.persons
+                    .filter(person => ['actor', 'director'].includes(String(person?.enProfession || '').toLowerCase()))
+                    .slice(0, 40)
+                    .map(({ id, name, enName, photo, profession, enProfession }) => ({ id, name, enName, photo, profession, enProfession }));
+            }
+        }
+        if (Array.isArray(copy.frames) && copy.frames.length > 30) copy.frames = copy.frames.slice(0, 30);
+        if (Array.isArray(copy.stills) && copy.stills.length > 30) copy.stills = copy.stills.slice(0, 30);
+        if (Array.isArray(copy.facts) && copy.facts.length > 30) copy.facts = copy.facts.slice(0, 30);
+        if (Array.isArray(copy.videos) && copy.videos.length > 15) copy.videos = copy.videos.slice(0, 15);
+        if (Array.isArray(copy.similarMovies) && copy.similarMovies.length > 15) copy.similarMovies = copy.similarMovies.slice(0, 15);
+        if (Array.isArray(copy.sequelsAndPrequels) && copy.sequelsAndPrequels.length > 15) copy.sequelsAndPrequels = copy.sequelsAndPrequels.slice(0, 15);
+        return copy;
+    }
+
+    /**
+     * One-time removal of legacy `kp_movie_*` entries from synchronous localStorage
+     * so they cannot fill Chrome's 5 MB quota now that chrome.storage.local holds them.
+     */
+    static purgeLegacyLocalStorageMovies() {
+        if (typeof localStorage === 'undefined') return;
+        try {
+            if (localStorage.getItem(MovieCacheService.LEGACY_LS_CLEANED_KEY) === '1') return;
+            const toRemove = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && key.startsWith('kp_movie_')) toRemove.push(key);
+            }
+            toRemove.forEach(key => localStorage.removeItem(key));
+            localStorage.setItem(MovieCacheService.LEGACY_LS_CLEANED_KEY, '1');
+        } catch {
+            // Ignore restricted storage
+        }
+    }
+
+    async _touchLruIndex(indexKey, keysToTouch, maxEntries) {
+        if (typeof chrome === 'undefined' || !chrome.storage?.local || !keysToTouch.length) return;
+        return this._serializeIndex(async () => {
+            try {
+                const stored = await chrome.storage.local.get(indexKey);
+                const list = Array.isArray(stored?.[indexKey]) ? stored[indexKey] : [];
+                const touchedSet = new Set(keysToTouch);
+                const next = list.filter(k => !touchedSet.has(k));
+                next.push(...keysToTouch);
+                const evicted = next.length > maxEntries ? next.splice(0, next.length - maxEntries) : [];
+                await chrome.storage.local.set({ [indexKey]: next });
+                if (evicted.length) await chrome.storage.local.remove(evicted);
+            } catch {
+                // LRU maintenance is best-effort
+            }
+        });
     }
 
     /**
@@ -122,7 +202,9 @@ class MovieCacheService {
         if (typeof chrome === 'undefined' || !chrome.storage?.local) return;
         try {
             const key = this.getLocalMovieCacheKey(kinopoiskId);
-            await chrome.storage.local.set({ [key]: { ...data, id: String(kinopoiskId) } });
+            const compacted = MovieCacheService.compactForLocalCache({ ...data, id: String(kinopoiskId) });
+            await chrome.storage.local.set({ [key]: compacted });
+            void this._touchLruIndex(MovieCacheService.LOCAL_CACHE_INDEX_KEY, [key], MovieCacheService.LOCAL_CACHE_MAX_ENTRIES);
         } catch (error) {
             console.warn(`[MovieCacheService] Failed to set local storage cache for ${kinopoiskId}:`, error);
         }
@@ -329,7 +411,13 @@ class MovieCacheService {
                 }
             }));
             if (Object.keys(slimCopies).length && typeof chrome !== 'undefined' && chrome.storage?.local) {
-                chrome.storage.local.set(slimCopies).catch(error => console.warn('[MovieCache] Could not keep compact copies:', error));
+                chrome.storage.local.set(slimCopies)
+                    .then(() => this._touchLruIndex(
+                        MovieCacheService.SLIM_CACHE_INDEX_KEY,
+                        Object.keys(slimCopies),
+                        MovieCacheService.SLIM_CACHE_MAX_ENTRIES
+                    ))
+                    .catch(error => console.warn('[MovieCache] Could not keep compact copies:', error));
             }
 
             await this.getLocalCachedMovies(uniqueIds.filter(id => !cachedMovies[id]), cachedMovies);
@@ -484,49 +572,18 @@ class MovieCacheService {
     }
 
     /**
-     * Helper to save to local storage with simple eviction
+     * Kept for caller compatibility: routes movie caching to bounded async
+     * chrome.storage.local instead of filling synchronous 5 MB localStorage,
+     * and sweeps legacy `kp_movie_*` entries from localStorage once.
      */
     saveToLocalStorage(id, data) {
+        MovieCacheService.purgeLegacyLocalStorageMovies();
         // Don't cache placeholder data
-        if (data && (data.name === 'Loading...' || data.name === 'Unknown Movie')) {
+        if (!data || data.name === 'Loading...' || data.name === 'Unknown Movie') {
             return;
         }
-
-        const localKey = `kp_movie_${id}`;
-        const payload = {
-            ...data,
-            _lru: Date.now()
-        };
-
-        try {
-            localStorage.setItem(localKey, JSON.stringify(payload));
-        } catch {
-            console.warn('LocalStorage full, clearing old cache entries...');
-            try {
-                const entries = [];
-                for (let i = 0; i < localStorage.length; i++) {
-                    const key = localStorage.key(i);
-                    if (key.startsWith('kp_movie_')) {
-                        let lru = 0;
-                        try {
-                            const cached = JSON.parse(localStorage.getItem(key));
-                            lru = cached?._lru || new Date(cached?.lastUpdated || 0).getTime() || 0;
-                        } catch {
-                            lru = 0;
-                        }
-                        entries.push({ key, lru });
-                    }
-                }
-
-                entries.sort((a, b) => a.lru - b.lru);
-                const removeCount = Math.max(1, Math.ceil(entries.length * 0.3));
-                entries.slice(0, removeCount).forEach(({ key }) => localStorage.removeItem(key));
-
-                // Try again
-                localStorage.setItem(localKey, JSON.stringify(payload));
-            } catch (retryError) {
-                console.error('Failed to clear localStorage space:', retryError);
-            }
+        if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+            void this.setLocalMovieCache(id, data);
         }
     }
 

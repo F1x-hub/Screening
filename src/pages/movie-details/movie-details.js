@@ -1024,7 +1024,20 @@ class MovieDetailsManager {
             Utils.bindSpoilerReveal(document);
         }
 
+        const cleanupOnLeave = () => {
+            this.invalidatePageGeneration();
+            try { this.destroyPlayer?.(); } catch { /* ignore */ }
+            try { window.movieAmbientLight?.destroy?.(); } catch { /* ignore */ }
+            try { this.railResizeObserver?.disconnect?.(); } catch { /* ignore */ }
+            try { this.videoContainerObserver?.disconnect?.(); } catch { /* ignore */ }
+            try {
+                if (this.broadcastLock?.timer) clearInterval(this.broadcastLock.timer);
+                this.broadcastLock?.observer?.disconnect?.();
+            } catch { /* ignore */ }
+            try { this.resetPlayerRegistry?.(); } catch { /* ignore */ }
+        };
         window.addEventListener('beforeunload', () => this.invalidatePageGeneration());
+        window.addEventListener('pagehide', cleanupOnLeave, { once: true });
     }
 
     handleLoadRetry() {
@@ -3161,7 +3174,20 @@ class MovieDetailsManager {
     }
 
     createDetailedMovieCard(movie, userRating = null, bookmarkStatus = null) {
-        const posterUrl = movie.posterUrl || '/src/shared/assets/icons/app/icon48.png';
+        const resolveImg = (url, tmdbOriginalSize = null) => {
+            if (typeof url !== 'string' || !url) return '';
+            let out = tmdbOriginalSize && url.includes('image.tmdb.org/t/p/original/')
+                ? url.replace('/t/p/original/', `/t/p/${tmdbOriginalSize}/`)
+                : url;
+            if (typeof Utils !== 'undefined' && typeof Utils.resolveTmdbImageUrl === 'function') {
+                out = Utils.resolveTmdbImageUrl(out);
+            }
+            return out;
+        };
+        const posterUrl = resolveImg(movie.posterUrl, 'w500') || '/src/shared/assets/icons/app/icon48.png';
+        const posterFallbackUrl = movie.posterFallbackUrl && movie.posterFallbackUrl !== movie.posterUrl
+            ? movie.posterFallbackUrl
+            : '';
         const year = movie.year || '';
 
         const tmdbRating = (movie.rating?.tmdb !== undefined && movie.rating?.tmdb !== null && !isNaN(Number(movie.rating.tmdb)) && Number(movie.rating.tmdb) > 0)
@@ -3189,7 +3215,11 @@ class MovieDetailsManager {
                 ? Number(movie.voteCount)
                 : 0;
 
-        const backdropUrl = movie.backdropUrl || movie.backdrop || '';
+        const rawBackdropUrl = movie.backdropUrl || movie.backdrop || '';
+        const backdropUrl = resolveImg(rawBackdropUrl, 'w1280');
+        const backdropFallbackUrl = movie.backdropFallbackUrl && movie.backdropFallbackUrl !== rawBackdropUrl
+            ? movie.backdropFallbackUrl
+            : '';
         const hasBackdrop = Boolean(backdropUrl && typeof backdropUrl === 'string' && backdropUrl.startsWith('http'));
         // Without a backdrop the poster itself tints the hero, so the page keeps the title's colour.
         const ambientPosterUrl = !hasBackdrop && /^https?:/.test(String(posterUrl)) ? posterUrl : '';
@@ -3299,7 +3329,7 @@ class MovieDetailsManager {
             return entry ? i18n.get(`random.countries.${entry[0]}`) : this.localizeCountryName(countryName);
         }).filter(Boolean).join(', ') : '';
 
-        const logoUrl = movie.logoUrl || '';
+        const logoUrl = resolveImg(movie.logoUrl || '', 'w500');
         const hasLogo = Boolean(logoUrl && typeof logoUrl === 'string' && logoUrl.startsWith('http'));
 
         const statusLabel = this.translateStatus(movie.status);
@@ -3332,7 +3362,7 @@ class MovieDetailsManager {
             <div class="movie-detail-page">
                 ${hasBackdrop ? `
                 <div class="movie-detail-hero-backdrop" aria-hidden="true">
-                    <img src="${this.escapeHtml(backdropUrl)}" alt="" class="movie-detail-hero-backdrop-img" data-fallback="backdrop" loading="eager" decoding="async">
+                    <img src="${this.escapeHtml(backdropUrl)}" alt="" class="movie-detail-hero-backdrop-img" data-fallback="backdrop"${backdropFallbackUrl ? ` data-fallback-src="${this.escapeHtml(backdropFallbackUrl)}"` : ''} loading="eager" decoding="async">
                     <div class="movie-detail-hero-backdrop-overlay"></div>
                 </div>` : ambientPosterUrl ? `
                 <div class="movie-detail-hero-backdrop movie-detail-hero-backdrop--poster" aria-hidden="true">
@@ -3342,7 +3372,7 @@ class MovieDetailsManager {
                 <div class="movie-detail-header">
                     <div class="movie-detail-poster-container">
                         ${/^https?:/.test(String(posterUrl)) ? `<img src="${this.escapeHtml(posterUrl)}" alt="" class="movie-detail-poster-glow" data-fallback="poster-glow" aria-hidden="true" decoding="async">` : ''}
-                        <img src="${this.escapeHtml(posterUrl)}" alt="${this.escapeHtml(movieName)}" class="movie-detail-page-poster" data-fallback="detail" decoding="async" fetchpriority="high">
+                        <img src="${this.escapeHtml(posterUrl)}" alt="${this.escapeHtml(movieName)}" class="movie-detail-page-poster" data-fallback="detail"${posterFallbackUrl ? ` data-fallback-src="${this.escapeHtml(posterFallbackUrl)}"` : ''} decoding="async" fetchpriority="high">
                         <div class="movie-poster-placeholder" style="display: none;"><svg data-icon="FILM" aria-hidden="true" width="40" height="40" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3H15A3 3 0 0 1 18 6V14A3 3 0 0 1 15 17H5A3 3 0 0 1 2 14V6A3 3 0 0 1 5 3ZM7.5 5H12.5A0.5 0.5 0 0 1 13 5.5V8.5A0.5 0.5 0 0 1 12.5 9H7.5A0.5 0.5 0 0 1 7 8.5V5.5A0.5 0.5 0 0 1 7.5 5ZM7.5 11H12.5A0.5 0.5 0 0 1 13 11.5V14.5A0.5 0.5 0 0 1 12.5 15H7.5A0.5 0.5 0 0 1 7 14.5V11.5A0.5 0.5 0 0 1 7.5 11ZM4 5H5A0.5 0.5 0 0 1 5.5 5.5V6.5A0.5 0.5 0 0 1 5 7H4A0.5 0.5 0 0 1 3.5 6.5V5.5A0.5 0.5 0 0 1 4 5ZM4 9H5A0.5 0.5 0 0 1 5.5 9.5V10.5A0.5 0.5 0 0 1 5 11H4A0.5 0.5 0 0 1 3.5 10.5V9.5A0.5 0.5 0 0 1 4 9ZM4 13H5A0.5 0.5 0 0 1 5.5 13.5V14.5A0.5 0.5 0 0 1 5 15H4A0.5 0.5 0 0 1 3.5 14.5V13.5A0.5 0.5 0 0 1 4 13ZM15 5H16A0.5 0.5 0 0 1 16.5 5.5V6.5A0.5 0.5 0 0 1 16 7H15A0.5 0.5 0 0 1 14.5 6.5V5.5A0.5 0.5 0 0 1 15 5ZM15 9H16A0.5 0.5 0 0 1 16.5 9.5V10.5A0.5 0.5 0 0 1 16 11H15A0.5 0.5 0 0 1 14.5 10.5V9.5A0.5 0.5 0 0 1 15 9ZM15 13H16A0.5 0.5 0 0 1 16.5 13.5V14.5A0.5 0.5 0 0 1 16 15H15A0.5 0.5 0 0 1 14.5 14.5V13.5A0.5 0.5 0 0 1 15 13Z"/></svg></div>
                         
 
@@ -4126,6 +4156,9 @@ class MovieDetailsManager {
         document.addEventListener('error', (event) => {
             if (event.target.tagName === 'IMG' && event.target.hasAttribute('data-fallback')) {
                 const img = event.target;
+                if (typeof Utils !== 'undefined' && typeof Utils.tryRecoverImageError === 'function' && Utils.tryRecoverImageError(img)) {
+                    return;
+                }
                 const type = img.getAttribute('data-fallback');
                 
                 if (type === 'sequel-poster') {
@@ -4173,9 +4206,10 @@ class MovieDetailsManager {
                     const placeholder = img.nextElementSibling;
                     if (placeholder?.classList.contains('movie-poster-placeholder')) placeholder.style.display = 'flex';
                 } else if (type === 'backdrop') {
-                    // A cold start often hits a transient image error: retry once
-                    // before hiding the poster-colored background.
-                    if (!img.dataset.backdropRetried && /^https?:/.test(img.src)) {
+                    // Retry transient non-TMDB errors once; never re-hit blocked image.tmdb.org.
+                    const isBlockedTmdb = img.src.includes('image.tmdb.org')
+                        && typeof Utils !== 'undefined' && Utils.isTmdbImageDirectBlocked?.();
+                    if (!img.dataset.backdropRetried && !img.dataset.tmdbProxied && !isBlockedTmdb && /^https?:/.test(img.src)) {
                         img.dataset.backdropRetried = 'true';
                         const retryUrl = new URL(img.src);
                         retryUrl.searchParams.set('mr_retry', '1');

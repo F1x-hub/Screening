@@ -157,9 +157,16 @@ class ProfileService {
                 return;
             }
             await storage.set({ [key]: { v: 1, syncedAt, savedAt: Date.now(), ratings: ratings.map(ProfileService.packRating) } });
-            // Keep the copies of a few profiles only.
-            const all = await storage.get(null);
-            const entries = Object.entries(all)
+            // Keep the copies of a few profiles only without reading the entire storage.
+            let stored = null;
+            if (typeof storage.getKeys === 'function') {
+                const matching = (await storage.getKeys()).filter(name => name.startsWith(ProfileService.RATINGS_STORE_PREFIX));
+                if (matching.length <= ProfileService.RATINGS_STORE_LIMIT) return;
+                stored = await storage.get(matching);
+            } else {
+                stored = await storage.get(null);
+            }
+            const entries = Object.entries(stored || {})
                 .filter(([name]) => name.startsWith(ProfileService.RATINGS_STORE_PREFIX))
                 .sort((left, right) => (right[1]?.savedAt || 0) - (left[1]?.savedAt || 0));
             const extra = entries.slice(ProfileService.RATINGS_STORE_LIMIT).map(([name]) => name);

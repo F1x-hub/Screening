@@ -493,6 +493,7 @@ class HomeMovieNavigationService {
         const write = () => this.withCacheWriteLock(async () => {
             const latest = await this._readCache();
             const merged = { ...latest };
+            const now = Date.now();
             Object.entries(cache).forEach(([key, value]) => {
                 const previous = merged[key];
                 // A person's own choice is replaced only by another choice.
@@ -501,6 +502,23 @@ class HomeMovieNavigationService {
                     merged[key] = value;
                 }
             });
+            // Prune expired entries and cap automatic entries at 500 while preserving userChosen entries.
+            const maxAutoEntries = 500;
+            const autoEntries = [];
+            for (const [key, entry] of Object.entries(merged)) {
+                if (entry?.userChosen === true) continue;
+                const expiresAt = Number(entry?.expiresAt);
+                if (Number.isFinite(expiresAt) && expiresAt > 0 && expiresAt <= now) {
+                    delete merged[key];
+                    continue;
+                }
+                autoEntries.push({ key, updatedAt: Number(entry?.updatedAt) || 0 });
+            }
+            if (autoEntries.length > maxAutoEntries) {
+                autoEntries.sort((a, b) => a.updatedAt - b.updatedAt);
+                const overflow = autoEntries.length - maxAutoEntries;
+                for (let i = 0; i < overflow; i++) delete merged[autoEntries[i].key];
+            }
             await new Promise(resolve => {
                 chrome.storage.local.set({ [this.cacheKey]: merged }, resolve);
             });

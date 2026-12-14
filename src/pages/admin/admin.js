@@ -103,6 +103,7 @@ class AdminPanelManager {
             // Initialize services
             this.adminService = new AdminService(firebaseManager);
             this.cacheService = new AdminRatingsCacheService(firebaseManager);
+            void this.cacheService.hydrate();
             console.timeEnd('[Admin Perf] 3. Services Init');
 
             // Update offline indicator
@@ -230,6 +231,7 @@ class AdminPanelManager {
         console.time('[Admin Perf] loadUsers total');
         this.clearAdminError();
         try {
+            await this.cacheService.hydrate();
             console.time('[Admin Perf] loadUsers - Get Cache');
             const cachedUsers = this.cacheService.getCachedUsers();
             console.timeEnd('[Admin Perf] loadUsers - Get Cache');
@@ -2297,6 +2299,7 @@ class AdminPanelManager {
         this.clearAdminError();
         try {
             this.showSkeletonRows(this.pagination.itemsPerPage);
+            await this.cacheService.hydrate();
 
             const cachedRatings = this.cacheService.getCachedRatings();
             if (cachedRatings && this.cacheService.isCacheValid()) {
@@ -3087,9 +3090,22 @@ class AdminPanelManager {
         let resolvedList = document.getElementById('resolvedReportsList');
         if (!pendingList || !resolvedList) return;
         
+        if (typeof this.unsubscribeReports === 'function') {
+            this.unsubscribeReports();
+            this.unsubscribeReports = null;
+        }
         this.unsubscribeReports = firebaseManager.listenToReports((reports) => {
             this.renderReports(reports);
         });
+        if (!this._reportsPageHideBound) {
+            this._reportsPageHideBound = true;
+            window.addEventListener('pagehide', () => {
+                if (typeof this.unsubscribeReports === 'function') {
+                    this.unsubscribeReports();
+                    this.unsubscribeReports = null;
+                }
+            }, { once: true });
+        }
     }
 
     renderReports(reports) {

@@ -418,13 +418,20 @@ class HomeRenderer {
      */
     getCardPosterUrl(url) {
         if (typeof url !== 'string' || !url) return '';
-        if (url.includes('image.tmdb.org/t/p/original/')) {
-            return url.replace('/t/p/original/', '/t/p/w342/');
+        let normalized = url.replace(
+            /^https?:\/\/[a-z0-9-]+\.svc\.cdn\.yandex\.net(\/get-kinopoisk-image\/)/i,
+            'https://avatars.mds.yandex.net$1'
+        );
+        if (normalized.includes('image.tmdb.org/t/p/original/')) {
+            normalized = normalized.replace('/t/p/original/', '/t/p/w342/');
         }
-        if (/^https:\/\/avatars\.mds\.yandex\.net\/get-kinopoisk-image\//.test(url)) {
-            return url.replace(/\/(?:orig|x1000|600x900|1000x1500)$/, '/300x450');
+        if (/^https:\/\/avatars\.mds\.yandex\.net\/get-kinopoisk-image\//.test(normalized)) {
+            return normalized.replace(/\/(?:orig|x1000|600x900|1000x1500)$/, '/300x450');
         }
-        return url;
+        if (typeof Utils !== 'undefined' && typeof Utils.resolveTmdbImageUrl === 'function') {
+            return Utils.resolveTmdbImageUrl(normalized);
+        }
+        return normalized;
     }
 
     /**

@@ -19,6 +19,17 @@
  * the account to another browser.
  */
 
+(function (global) {
+'use strict';
+
+if (typeof global.NewsFeedService === 'function') {
+    if (typeof module !== 'undefined' && module.exports) {
+        module.exports = global.NewsFeedService;
+        module.exports.DEFAULT_NEWS_SETTINGS = global.NewsFeedService.DEFAULT_SETTINGS;
+    }
+    return;
+}
+
 const NEWS_COLLECT_INTERVAL_MS = 10 * 60 * 1000;
 const NEWS_HEAD_MIN_AGE_MS = 60 * 1000;
 const NEWS_SETTINGS_SYNC_MS = 6 * 60 * 60 * 1000;
@@ -573,6 +584,13 @@ class NewsFeedService {
         this.reads = 0;
         this._headPromise = null;
         this._restored = false;
+        this._indexQueue = Promise.resolve();
+    }
+
+    _serializeIndex(task) {
+        const next = this._indexQueue.then(task, task);
+        this._indexQueue = next.catch(() => {});
+        return next;
     }
 
     async _restore() {
@@ -633,22 +651,26 @@ class NewsFeedService {
             for (const part of day.parts || []) live.add(`${NEWS_STORAGE_KEYS.partPrefix}${part.id}`);
             for (const part of day.bodyParts || []) live.add(`${NEWS_STORAGE_KEYS.bodyPrefix}${part.id}`);
         }
-        try {
-            const stored = await this.storage.get([NEWS_STORAGE_KEYS.index]);
-            const known = Array.isArray(stored?.[NEWS_STORAGE_KEYS.index]) ? stored[NEWS_STORAGE_KEYS.index] : [];
-            const stale = known.filter(key => !live.has(key));
-            if (stale.length) await this.storage.remove(stale);
-            await this.storage.set({ [NEWS_STORAGE_KEYS.index]: known.filter(key => live.has(key)) });
-        } catch { /* Pruning waits for the next head. */ }
+        return this._serializeIndex(async () => {
+            try {
+                const stored = await this.storage.get([NEWS_STORAGE_KEYS.index]);
+                const known = Array.isArray(stored?.[NEWS_STORAGE_KEYS.index]) ? stored[NEWS_STORAGE_KEYS.index] : [];
+                const stale = known.filter(key => !live.has(key));
+                if (stale.length) await this.storage.remove(stale);
+                await this.storage.set({ [NEWS_STORAGE_KEYS.index]: known.filter(key => live.has(key)) });
+            } catch { /* Pruning waits for the next head. */ }
+        });
     }
 
     async _remember(key) {
         if (!this.storage) return;
-        try {
-            const stored = await this.storage.get([NEWS_STORAGE_KEYS.index]);
-            const known = Array.isArray(stored?.[NEWS_STORAGE_KEYS.index]) ? stored[NEWS_STORAGE_KEYS.index] : [];
-            if (!known.includes(key)) await this.storage.set({ [NEWS_STORAGE_KEYS.index]: [...known, key] });
-        } catch { /* Not remembered: pruned with the next full clean only. */ }
+        return this._serializeIndex(async () => {
+            try {
+                const stored = await this.storage.get([NEWS_STORAGE_KEYS.index]);
+                const known = Array.isArray(stored?.[NEWS_STORAGE_KEYS.index]) ? stored[NEWS_STORAGE_KEYS.index] : [];
+                if (!known.includes(key)) await this.storage.set({ [NEWS_STORAGE_KEYS.index]: [...known, key] });
+            } catch { /* Not remembered: pruned with the next full clean only. */ }
+        });
     }
 
     async _readPart(part) {
@@ -793,4 +815,5 @@ if (typeof module !== 'undefined' && module.exports) {
     module.exports = NewsFeedService;
     module.exports.DEFAULT_NEWS_SETTINGS = DEFAULT_NEWS_SETTINGS;
 }
-if (typeof globalThis !== 'undefined') globalThis.NewsFeedService = NewsFeedService;
+global.NewsFeedService = NewsFeedService;
+})(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this));

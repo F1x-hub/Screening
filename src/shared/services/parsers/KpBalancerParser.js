@@ -245,6 +245,9 @@ class KpBalancerParser extends BaseParserService {
     /** @private */
     async _resolveCollaps(id) {
         await BalancerDomains.load();
+        if (BalancerDomains.isFailed(BalancerDomains.domainOf(BalancerDomains.actualHost))) {
+            await BalancerDomains.recover(`https://${BalancerDomains.actualHost}/embed/kp/${id}`);
+        }
         for (let attempt = 0; ; attempt += 1) {
             const url = `https://${BalancerDomains.actualHost}/embed/kp/${id}`;
             const response = await this._answer(url);
@@ -255,10 +258,13 @@ class KpBalancerParser extends BaseParserService {
                 return url;
             }
             if (response.status === 404 || response.status === 410) return null;
-            // What a domain the balancer has left answers: ask the domain that answers now.
-            if (response.status === 422 && attempt < 2 && await BalancerDomains.recover(url)
+            // What a moved or blocked balancer domain answers: switch to one that answers now.
+            if ((response.status === 422 || response.status === 403 || response.status === 451)
+                && attempt < 2 && await BalancerDomains.recover(url)
                 && BalancerDomains.actualHost !== new URL(url).host) continue;
-            throw new Error(`${this.name} answered ${response.status}`);
+            const err = new Error(`${this.name} answered ${response.status}`);
+            err.status = response.status;
+            throw err;
         }
     }
 

@@ -20,6 +20,7 @@
     const DAY_MS = 86400000;
     const FLUSH_INTERVAL_MS = 30000;
     const MAX_EVENTS_PER_BATCH = 10;
+    const MAX_BUFFERED_EVENTS = 30;
     const MAX_BATCHES_PER_SESSION = 15;
     const MAX_EVENT_COUNT = 1000;
     const MAX_DETAIL_LEN = 240;
@@ -79,8 +80,16 @@
     }
 
     function sanitizeUrlPath(rawUrl) {
-        const parsed = parseUrlSafe(rawUrl);
-        if (!parsed) return sanitizeText(String(rawUrl || ''), MAX_DETAIL_LEN);
+        const trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+        if (!trimmed) return '';
+        if (trimmed.startsWith('/')) {
+            return sanitizeText(trimmed.split(/[?#]/, 1)[0], MAX_DETAIL_LEN);
+        }
+        const parsed = parseUrlSafe(trimmed);
+        if (!parsed) return sanitizeText(trimmed, MAX_DETAIL_LEN);
+        if (parsed.protocol === 'chrome-extension:' || parsed.protocol === 'moz-extension:') {
+            return sanitizeText(parsed.pathname.replace(/^\/+/, ''), MAX_DETAIL_LEN);
+        }
         const pathPart = `${parsed.hostname}${parsed.pathname}`;
         return sanitizeText(pathPart, MAX_DETAIL_LEN);
     }
@@ -171,6 +180,8 @@
         if (hint.includes('avatar') || hint.includes('user-photo')) return 'avatar';
         if (hint.includes('banner')) return 'banner';
         if (hint.includes('backdrop') || hint.includes('hero')) return 'backdrop';
+        if (hint.includes('production-company') || hint.includes('company-logo') || hint.includes('studio-logo')) return 'company-logo';
+        if (hint.includes('title-logo') || hint.includes('movie-logo')) return 'title-logo';
         if (hint.includes('poster') || hint.includes('movie-card')) return 'poster';
         if (hint.includes('actor') || hint.includes('person') || hint.includes('cast')) return 'actor';
         if (hint.includes('news') || hint.includes('article')) return 'news';
@@ -278,13 +289,16 @@
                     existing.count = Math.min(MAX_EVENT_COUNT, existing.count + 1);
                     return true;
                 }
-                if (buffer.size >= MAX_EVENTS_PER_BATCH) {
-                    // Flush asynchronously when buffer fills up
+                if (buffer.size >= MAX_BUFFERED_EVENTS) {
                     void flush();
-                    if (buffer.size >= MAX_EVENTS_PER_BATCH) return false;
+                    if (buffer.size >= MAX_BUFFERED_EVENTS) return false;
                 }
                 buffer.set(key, event);
-                scheduleFlush();
+                if (buffer.size >= MAX_EVENTS_PER_BATCH) {
+                    void flush();
+                } else {
+                    scheduleFlush();
+                }
                 return true;
             } catch {
                 return false;
@@ -342,7 +356,7 @@
                 lastFlushErrorAt = nowFn();
                 // Put events back if space permits so they can retry once auth/network settles
                 for (const [key, item] of entries) {
-                    if (!buffer.has(key) && buffer.size < MAX_EVENTS_PER_BATCH) {
+                    if (!buffer.has(key) && buffer.size < MAX_BUFFERED_EVENTS) {
                         buffer.set(key, item);
                     }
                 }
@@ -416,6 +430,10 @@
                 if (target && target !== global && target.tagName === 'IMG') {
                     const src = target.currentSrc || target.getAttribute?.('src') || target.src || '';
                     if (isIgnoredImageUrl(src)) return;
+                    if (deps.enableImageRecovery !== false && global.Utils?.tryRecoverImageError?.(target)) {
+                        event.stopImmediatePropagation?.();
+                        return;
+                    }
                     recordImageError({
                         url: src,
                         role: inferImageRole(target, src),

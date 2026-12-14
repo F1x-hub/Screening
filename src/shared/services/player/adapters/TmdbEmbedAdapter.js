@@ -71,6 +71,8 @@ class TmdbEmbedAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? Bas
             throw error;
         }
 
+        this._throwIfStale(context);
+
         const rendered = await parser.renderPlayer(container, sources, {
             movieId: selection.kinopoiskId,
             mediaType: selection.mediaType,
@@ -78,6 +80,7 @@ class TmdbEmbedAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? Bas
             episode: selection.episodeNumber ?? null,
             resolvedSeasonNumber: selection.seasonNumber ?? null,
             resolvedEpisodeNumber: selection.episodeNumber ?? null,
+            isRequestCurrent: context.isRequestCurrent,
             frameHello: false
         });
         if (!rendered) {
@@ -86,17 +89,15 @@ class TmdbEmbedAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? Bas
             throw error;
         }
         return {
-            element: container.querySelector('iframe'),
+            element: this._resolveMountedElement(rendered, container, 'iframe'),
             type: 'iframe',
             providerId: this.id,
             rawSources: sources
         };
     }
 
-    unmount() {
-        if (!this.activeContainer) return;
-        this.activeContainer.innerHTML = '';
-        this.activeContainer = null;
+    unmount(context = {}) {
+        this._safeUnmountMedia(context);
     }
 }
 

@@ -108,7 +108,7 @@ class KodikParser extends BaseParserService {
     }
 
     getSupportedTypes() {
-        return ['anime', 'series', 'movie', 'film'];
+        return ['anime', 'anime-film', 'series', 'tv-series', 'mini-series', 'animated-series', 'tv-show', 'cartoon', 'movie', 'film'];
     }
 
     getPlayerType() {
@@ -690,10 +690,16 @@ class KodikParser extends BaseParserService {
                 if (attempt === 0 && await KodikTokenStore.refresh((u, init) => this.fetchWithTimeout(u, init))) {
                     continue;
                 }
-                throw BaseParserService.searchFailure('token', `Kodik rejected token (${response.status})`);
+                const tokenErr = BaseParserService.searchFailure('token', `Kodik rejected token (${response.status})`);
+                tokenErr.status = response.status;
+                throw tokenErr;
             }
             if (response.status === 404) return null;
-            if (!response.ok) throw new Error(`Kodik get-player failed: ${response.status}`);
+            if (!response.ok) {
+                const err = new Error(`Kodik get-player failed: ${response.status}`);
+                err.status = response.status;
+                throw err;
+            }
             const data = await response.json();
             if (!data || data.found === false || data.allowed === 0 || !data.link) return null;
             return data;

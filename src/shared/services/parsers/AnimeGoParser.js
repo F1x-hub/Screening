@@ -104,7 +104,9 @@ class AnimeGoParser extends BaseParserService {
                 ? await perf.trackRequest('ANIMEGO_SEARCH', { purpose: 'search', url: searchUrl }, request)
                 : await request();
             if (!response.ok) {
-                throw new Error(`AnimeGo search failed: ${response.status}`);
+                const err = new Error(`AnimeGo search failed: ${response.status}`);
+                err.status = response.status;
+                throw err;
             }
             const html = await response.text();
             const base = this.parseSearchResults(html, query, year);

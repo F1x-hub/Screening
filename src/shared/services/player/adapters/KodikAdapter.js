@@ -138,6 +138,8 @@ class KodikAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? BasePla
             throw error;
         }
 
+        this._throwIfStale(context);
+
         const rendered = await parser.renderPlayer(container, sources, {
             movieId: selection.kinopoiskId,
             mediaType: selection.mediaType,
@@ -145,7 +147,8 @@ class KodikAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? BasePla
             episode: selection.episodeNumber ?? null,
             resolvedSeasonNumber: selection.seasonNumber ?? null,
             resolvedEpisodeNumber: selection.episodeNumber ?? null,
-            resolvedTimestamp: selection.initialTimestamp || 0
+            resolvedTimestamp: selection.initialTimestamp || 0,
+            isRequestCurrent: context.isRequestCurrent
         });
         if (!rendered) {
             const error = new Error('Kodik player could not be mounted');
@@ -162,22 +165,8 @@ class KodikAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? BasePla
         };
     }
 
-    unmount() {
-        if (!this.activeContainer) return;
-        const video = this.activeContainer.querySelector('video');
-        if (video) {
-            try {
-                video._kodikStopStallWatch?.();
-                video._movieExtensionHls?.destroy?.();
-                video.pause();
-                video.removeAttribute('src');
-                video.load();
-            } catch (error) {
-                console.warn('[KodikAdapter] Error unmounting video:', error);
-            }
-        }
-        this.activeContainer.innerHTML = '';
-        this.activeContainer = null;
+    unmount(context = {}) {
+        this._safeUnmountMedia(context, video => video._kodikStopStallWatch?.());
     }
 }
 

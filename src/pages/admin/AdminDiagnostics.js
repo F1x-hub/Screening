@@ -43,6 +43,13 @@
         'provider-unavailable': 'провайдер недоступен',
         'provider-empty-page': 'пустая страница',
         'provider-content-not-found': 'не найдено у провайдера',
+        'provider-http-error': 'ошибка HTTP провайдера',
+        'cdn-forbidden': 'доступ к CDN запрещён',
+        'provider-unreachable': 'провайдер не отвечает',
+        'embed-missing': 'нет embed-фрейма',
+        'player-missing': 'плеер не найден',
+        'hls-fatal': 'критическая ошибка HLS',
+        'source-rejected': 'источник отклонён',
         'uncaught-error': 'ошибка скрипта',
         'unhandled-rejection': 'необработанный промис',
         aborted: 'прервано',
@@ -214,8 +221,16 @@
 
         $('diagnosticsSearchInput')?.addEventListener('input', (e) => {
             this.diagnosticsQuery = e.target.value || '';
-            this.renderDiagnostics();
+            clearTimeout(this._diagnosticsSearchTimer);
+            this._diagnosticsSearchTimer = setTimeout(() => {
+                this._diagnosticsSearchTimer = null;
+                this.renderDiagnostics();
+            }, 150);
         });
+        window.addEventListener('pagehide', () => {
+            clearTimeout(this._diagnosticsSearchTimer);
+            this._diagnosticsSearchTimer = null;
+        }, { once: true });
 
         $('refreshDiagnosticsBtn')?.addEventListener('click', () => {
             void this.loadDiagnostics(true);
@@ -265,20 +280,57 @@
         if (missing.length === 0) return;
 
         let resolvedAny = false;
-        await Promise.allSettled(missing.map(async (uid) => {
-            try {
-                const snap = await db.collection('users').doc(uid).get();
-                if (!snap?.exists) return;
-                const data = snap.data() || {};
-                const label = data.displayName || (data.username ? `@${data.username}` : '') || data.email || '';
-                if (label) {
-                    this.diagnosticsUserCache.set(uid, label);
-                    resolvedAny = true;
-                }
-            } catch {
-                // Ignore individual lookup errors
+        const docIdField = global.firebase?.firestore?.FieldPath?.documentId?.();
+        if (docIdField && typeof db.collection('users').where === 'function') {
+            const chunks = [];
+            for (let i = 0; i < missing.length; i += 10) {
+                chunks.push(missing.slice(i, i + 10));
             }
-        }));
+            await Promise.allSettled(chunks.map(async (chunk) => {
+                try {
+                    const snap = await db.collection('users').where(docIdField, 'in', chunk).get();
+                    snap.forEach(doc => {
+                        const data = doc.data() || {};
+                        const label = data.displayName || (data.username ? `@${data.username}` : '') || data.email || '';
+                        if (label) {
+                            this.diagnosticsUserCache.set(doc.id, label);
+                            resolvedAny = true;
+                        }
+                    });
+                } catch {
+                    // Fallback to individual gets for this chunk if `in` query is unavailable
+                    await Promise.allSettled(chunk.map(async (uid) => {
+                        try {
+                            const snap = await db.collection('users').doc(uid).get();
+                            if (!snap?.exists) return;
+                            const data = snap.data() || {};
+                            const label = data.displayName || (data.username ? `@${data.username}` : '') || data.email || '';
+                            if (label) {
+                                this.diagnosticsUserCache.set(uid, label);
+                                resolvedAny = true;
+                            }
+                        } catch {
+                            // Ignore individual lookup errors
+                        }
+                    }));
+                }
+            }));
+        } else {
+            await Promise.allSettled(missing.map(async (uid) => {
+                try {
+                    const snap = await db.collection('users').doc(uid).get();
+                    if (!snap?.exists) return;
+                    const data = snap.data() || {};
+                    const label = data.displayName || (data.username ? `@${data.username}` : '') || data.email || '';
+                    if (label) {
+                        this.diagnosticsUserCache.set(uid, label);
+                        resolvedAny = true;
+                    }
+                } catch {
+                    // Ignore individual lookup errors
+                }
+            }));
+        }
         if (resolvedAny) this.renderDiagnostics();
     };
 

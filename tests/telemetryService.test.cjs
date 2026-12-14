@@ -100,6 +100,10 @@ async function run() {
 
     const runtimeEvent = doc.events.find(e => e.category === 'runtime');
     assert.ok(!runtimeEvent.stack.includes('chrome-extension://'), 'extension ID must be stripped from stack');
+    assert.equal(runtimeEvent.target, 'src/pages/home/home.js', 'extension ID must be stripped from runtime target');
+    assert.equal(TelemetryService._internal.sanitizeUrlPath('/v1.4/image?token=abc'), '/v1.4/image', 'relative API paths must not inherit extension ID');
+    assert.equal(TelemetryService._internal.inferImageRole({ className: 'production-company-logo' }, 'https://image.tmdb.org/t/p/w185/x.png'), 'company-logo');
+    assert.equal(TelemetryService._internal.inferImageRole({ className: 'movie-detail-title-logo' }, 'https://image.tmdb.org/t/p/w500/x.png'), 'title-logo');
 
     collector.clear();
 

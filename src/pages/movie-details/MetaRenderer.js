@@ -330,8 +330,11 @@ class MovieDetailsMetaRendererMethods {
             const name = this.escapeHtml(c.name);
             const title = `${name}${c.originCountry ? ` (${this.escapeHtml(c.originCountry)})` : ''}`;
             const extraAttrs = index >= limit ? ' hidden data-extra="true"' : '';
+            const resolvedLogoUrl = c.logoUrl
+                ? (typeof Utils !== 'undefined' && typeof Utils.resolveTmdbImageUrl === 'function' ? Utils.resolveTmdbImageUrl(c.logoUrl) : c.logoUrl)
+                : '';
             const inner = `
-                        ${c.logoUrl ? `<img src="${this.escapeHtml(c.logoUrl)}" alt="" class="production-company-logo" data-fallback="company-logo" loading="lazy" decoding="async">` : ''}
+                        ${resolvedLogoUrl ? `<img src="${this.escapeHtml(resolvedLogoUrl)}" alt="" class="production-company-logo" data-fallback="company-logo" loading="lazy" decoding="async">` : ''}
                         <span class="production-company-name">${name}</span>`;
             const tmdbId = Number(c.tmdbId);
             if (Number.isSafeInteger(tmdbId) && tmdbId > 0) {

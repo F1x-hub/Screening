@@ -21,7 +21,6 @@
     const HEIGHT = 27;
     const SAMPLE_MS = 200;
     const REDUCED_SAMPLE_MS = 1000;
-    const IDLE_MS = 500;
     // Chrome allows two tab captures a second.
     const CAPTURE_MS = 550;
     // Pixels from the frame newer than this are preferred to a capture.
@@ -82,6 +81,19 @@
             this.resizeObserver = new global.ResizeObserver(() => this.place());
             this.resizeObserver.observe(stage);
             this.resizeObserver.observe(modal);
+            this.onWake = () => {
+                if (!this.disposed && this.timer === null && this.enabled && this.isVisible()) {
+                    this.schedule(0);
+                }
+            };
+            this.doc.addEventListener('visibilitychange', this.onWake);
+            this.doc.addEventListener('fullscreenchange', this.onWake);
+            this.modalObserver = typeof global.MutationObserver === 'function'
+                ? new global.MutationObserver(this.onWake)
+                : null;
+            this.modalObserver?.observe(modal, { attributes: true, attributeFilter: ['style', 'class'] });
+            this.onPageHide = () => this.destroy();
+            global.addEventListener('pagehide', this.onPageHide, { once: true });
 
             void this.load();
             this.schedule(0);
@@ -113,6 +125,7 @@
             if (this.enabled === enabled) return;
             this.enabled = enabled;
             if (!enabled) this.reset();
+            else if (this.isVisible()) this.schedule(0);
             this.announce();
         }
 
@@ -147,7 +160,10 @@
 
         currentFrame() {
             const element = this.container.querySelector('iframe');
-            if (!element) return null;
+            if (!element) {
+                this.frame = null;
+                return null;
+            }
             if (this.frame?.element === element && this.frame.src === element.src) return this.frame;
             let origin = null;
             try {
@@ -162,7 +178,8 @@
 
         schedule(delay) {
             clearTimeout(this.timer);
-            if (!this.disposed) this.timer = setTimeout(() => this.tick(), delay);
+            this.timer = null;
+            if (!this.disposed) this.timer = setTimeout(() => { this.timer = null; this.tick(); }, delay);
         }
 
         tick() {
@@ -175,8 +192,9 @@
                     this.mode = 'none';
                     this.reset();
                 }
-                this.keepFrameAsking();
-                this.schedule(IDLE_MS);
+                if (!key) this.frame = null;
+                this.keepFrameAsking(true);
+                // Sleep until modal/visibility/enabled changes instead of polling at 2 Hz forever.
                 return;
             }
             const video = this.pageVideo();
@@ -322,12 +340,20 @@
             if (this.disposed) return;
             this.disposed = true;
             clearTimeout(this.timer);
+            this.timer = null;
             global.removeEventListener('message', this.onMessage);
             global.removeEventListener('movie-player-ambient-set', this.onSet);
+            global.removeEventListener('pagehide', this.onPageHide);
+            this.doc.removeEventListener('visibilitychange', this.onWake);
+            this.doc.removeEventListener('fullscreenchange', this.onWake);
             global.chrome?.storage?.onChanged?.removeListener(this.onStorage);
             global.chrome?.permissions?.onAdded?.removeListener(this.onPermissions);
             global.chrome?.permissions?.onRemoved?.removeListener(this.onPermissions);
+            this.modalObserver?.disconnect();
+            this.modalObserver = null;
             this.resizeObserver.disconnect();
+            this.frame = null;
+            this.sourceKey = null;
             this.canvas.remove();
             if (global.movieAmbientLight === this) global.movieAmbientLight = null;
         }

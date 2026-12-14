@@ -155,36 +155,29 @@ class KpBalancerAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? Ba
             throw error;
         }
 
+        this._throwIfStale(context);
+
         const renderResult = await parser.renderPlayer(container, sources, {
             movieId: selection.kinopoiskId,
             mediaType: selection.mediaType,
             season: selection.seasonNumber ?? null,
             episode: selection.episodeNumber ?? null,
             initialTimestamp: selection.initialTimestamp || 0,
+            isRequestCurrent: context.isRequestCurrent,
             onReady: context.onReady,
             onError: context.onError
         });
 
         return {
-            element: renderResult || container.querySelector('iframe, video'),
+            element: this._resolveMountedElement(renderResult, container, 'iframe, video'),
             type: 'iframe',
             providerId: this.id,
             rawSources: sources
         };
     }
 
-    unmount() {
-        if (!this.activeContainer) return;
-        const iframe = this.activeContainer.querySelector('iframe');
-        if (iframe) {
-            try {
-                iframe.src = 'about:blank';
-            } catch (e) {
-                console.warn('[KpBalancerAdapter] Error unmounting iframe:', e);
-            }
-        }
-        this.activeContainer.innerHTML = '';
-        this.activeContainer = null;
+    unmount(context = {}) {
+        this._safeUnmountMedia(context);
     }
 }
 

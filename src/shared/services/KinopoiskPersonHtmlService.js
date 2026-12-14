@@ -23,9 +23,12 @@ class KinopoiskPersonHtmlService {
         // with `detailsVersion` also keeps the film's year and type. An entry without
         // `posterVersion` may hold the site's «no poster» picture and is read again.
         this.MOVIE_POSTER_CACHE_PREFIX = 'kp_movie_poster_html_v3_';
+        this.MOVIE_POSTER_CACHE_INDEX_KEY = 'kp_movie_poster_html_index_v3';
+        this.MOVIE_POSTER_CACHE_MAX_ENTRIES = 250;
         this.MOVIE_POSTER_CACHE_TTL = 30 * 24 * 60 * 60 * 1000;
         this.MOVIE_DETAILS_VERSION = 1;
         this.MOVIE_POSTER_VERSION = 1;
+        this._posterIndexQueue = Promise.resolve();
     }
 
     static SERIES_TYPENAMES = new Set(['TvSeries', 'MiniSeries', 'TvShow']);
@@ -743,6 +746,23 @@ class KinopoiskPersonHtmlService {
                     timestamp: Date.now()
                 }
             });
+            const updateIndex = async () => {
+                try {
+                    const stored = await chrome.storage.local.get(this.MOVIE_POSTER_CACHE_INDEX_KEY);
+                    const list = Array.isArray(stored?.[this.MOVIE_POSTER_CACHE_INDEX_KEY]) ? stored[this.MOVIE_POSTER_CACHE_INDEX_KEY] : [];
+                    const next = list.filter(k => k !== storageKey);
+                    next.push(storageKey);
+                    const evicted = next.length > this.MOVIE_POSTER_CACHE_MAX_ENTRIES
+                        ? next.splice(0, next.length - this.MOVIE_POSTER_CACHE_MAX_ENTRIES)
+                        : [];
+                    await chrome.storage.local.set({ [this.MOVIE_POSTER_CACHE_INDEX_KEY]: next });
+                    if (evicted.length) await chrome.storage.local.remove(evicted);
+                } catch {
+                    // Best-effort LRU pruning
+                }
+            };
+            const nextOp = this._posterIndexQueue.then(updateIndex, updateIndex);
+            this._posterIndexQueue = nextOp.catch(() => {});
         } catch (error) {
             console.warn('[KinopoiskPersonHtmlService] Movie poster cache write failed:', error.message);
         }

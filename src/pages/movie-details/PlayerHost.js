@@ -1488,6 +1488,10 @@ class MovieDetailsPlayerHostMethods {
             this.currentHls = null;
         }
 
+        if (this.playbackController) {
+            this.playbackController.unmountActive();
+        }
+
         // Clear any remaining content that wasn't part of the registry (e.g. error placeholders)
         this.getPlayerSurface().clear();
 
@@ -1931,7 +1935,15 @@ class MovieDetailsPlayerHostMethods {
 
     unmountActivePlayer() {
         this.detachTorrentPlaybackVideo();
-        if (!this.activePlayerId) return;
+        if (!this.activePlayerId) {
+            // Direct URL / torrent playback still mounts a video in videoContainer:
+            // reset player-cleaner wrapper so GhostPlayer/AudioContext/listeners dispose cleanly.
+            if (this.elements?.videoContainer?.querySelector?.('video, iframe')) {
+                window._playerMounted = false;
+                try { window.postMessage({ type: 'RESET_PERMANENT_VIDEO' }, '*'); } catch { /* ignore */ }
+            }
+            return;
+        }
         window._playerMounted = false;
         
         const entry = this.playerRegistry[this.activePlayerId];

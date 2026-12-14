@@ -411,6 +411,28 @@
                             </div>
 
                         </div>
+
+                        <div class="settings-section storage-cache-section" id="storageCacheSection">
+                            <h3 class="section-title">Хранилище и кэш</h3>
+                            <p class="section-description">Кэш фильмов, постеров, персон и витрин ускоряет работу расширения. Очистка кэша не затрагивает настройки, аккаунт, закладки, оценки, коллекции, прогресс просмотра и ручные сопоставления ID.</p>
+                            <div class="storage-cache-metrics">
+                                <div class="storage-cache-metric">
+                                    <span class="storage-cache-metric__label">Хранилище расширения</span>
+                                    <strong class="storage-cache-metric__value" id="storageLocalSize">—</strong>
+                                    <span class="storage-cache-metric__meta" id="storageLocalKeys"></span>
+                                </div>
+                                <div class="storage-cache-metric">
+                                    <span class="storage-cache-metric__label">Быстрый кэш (localStorage)</span>
+                                    <strong class="storage-cache-metric__value" id="storageWebSize">—</strong>
+                                    <span class="storage-cache-metric__meta" id="storageWebKeys"></span>
+                                </div>
+                            </div>
+                            <div class="storage-cache-actions">
+                                <button type="button" class="btn btn-secondary" id="storageRefreshBtn">Обновить размер</button>
+                                <button type="button" class="btn btn-secondary" id="storageClearCacheBtn">Очистить кэш</button>
+                            </div>
+                            <p class="setting-desc storage-cache-status" id="storageCacheStatus" role="status" aria-live="polite"></p>
+                        </div>
                     </div>
 
                     <!-- News Pane: drawn by NewsSettingsPane.js from the saved news settings -->

@@ -1381,18 +1381,61 @@ class IdMappingService {
         return changed;
     }
 
+    static isProtectedMappingEntry(entry) {
+        if (!entry || typeof entry !== 'object') return false;
+        const source = String(entry.source || entry.resolvedVia || '').toLowerCase();
+        return entry.userChosen === true
+            || entry.manual === true
+            || entry.verified === true
+            || source.includes('manual')
+            || source.includes('admin')
+            || source.includes('override');
+    }
+
+    static pruneMappingCache(cacheObj, maxEntries = 2500, now = Date.now()) {
+        if (!cacheObj || typeof cacheObj !== 'object') return {};
+        const entries = Object.entries(cacheObj);
+        if (entries.length <= maxEntries) return cacheObj;
+
+        const kept = {};
+        const evictable = [];
+        for (const [key, entry] of entries) {
+            if (IdMappingService.isProtectedMappingEntry(entry)) {
+                kept[key] = entry;
+                continue;
+            }
+            const expiresAt = Number(entry?.expiresAt);
+            if (Number.isFinite(expiresAt) && expiresAt > 0 && expiresAt <= now) {
+                continue;
+            }
+            const ts = Number(entry?.updatedAt || entry?.timestamp || entry?.cachedAt || 0);
+            evictable.push({ key, entry, ts });
+        }
+
+        const budget = Math.max(0, maxEntries - Object.keys(kept).length);
+        if (evictable.length > budget) {
+            evictable.sort((a, b) => b.ts - a.ts);
+            evictable.length = budget;
+        }
+        for (const item of evictable) {
+            kept[item.key] = item.entry;
+        }
+        return kept;
+    }
+
     /**
      * Save persistent mapping cache to chrome.storage.local or memory store.
      * @param {Object} cacheObj
      * @returns {Promise<void>}
      */
     async saveMappingCache(cacheObj) {
+        const bounded = IdMappingService.pruneMappingCache(cacheObj || {});
         this._memoryCache.clear();
-        Object.entries(cacheObj || {}).forEach(([key, value]) => this._memoryCache.set(key, value));
+        Object.entries(bounded).forEach(([key, value]) => this._memoryCache.set(key, value));
 
         if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
             return new Promise((resolve) => {
-                chrome.storage.local.set({ [this.CACHE_KEY]: cacheObj }, () => {
+                chrome.storage.local.set({ [this.CACHE_KEY]: bounded }, () => {
                     resolve();
                 });
             });

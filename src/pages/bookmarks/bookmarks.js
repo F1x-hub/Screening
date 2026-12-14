@@ -158,11 +158,14 @@ class BookmarksPage {
             this.renderGuest();
             return;
         }
-        if (!cache.collections) await this.loadCollections(); else void this.loadCollections();
+        const initialLoads = [];
+        if (!cache.collections) initialLoads.push(this.loadCollections());
+        else void this.loadCollections();
         // Bookmarks drawn from the local cache still need their films: the film cache
         // service only exists once the user is known, so readCache could not ask for them.
-        if (!cache.bookmarks) await this.loadBookmarks();
+        if (!cache.bookmarks) initialLoads.push(this.loadBookmarks());
         else void this.loadMovies(this.wantedIds()).then(() => this.queueRender());
+        if (initialLoads.length > 0) await Promise.all(initialLoads);
         void this.loadExtras();
         void this.runMigrations();
         this.watchStorage();

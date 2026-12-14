@@ -373,6 +373,22 @@ class MovieDetailsWatchActionsMethods {
             (existingSelection.source && existingSelection.source !== 'HERO_WATCH')
         ));
 
+        // Check if player is already active for this movie (minimized) before any async lookup
+        if (this.videoModalMovie && this.videoModalMovie.kinopoiskId === movie.kinopoiskId) {
+            const isMinimized = this.getPlayerModal().isMinimized();
+            const hasContent = this.elements.videoContainer.innerHTML && !this.elements.videoContainer.innerHTML.includes('video-placeholder');
+            if (isMinimized && hasContent) {
+                this.restorePlayer();
+                return;
+            }
+        }
+
+        // Open the modal immediately so clicking «Смотреть» never feels frozen
+        // while cloud progress lookup (up to 2.5s) or source discovery runs.
+        this.showVideoModal(movie);
+        this.videoModalMovie = movie;
+        this.setPlayerSourceState('loading', { message: 'Поиск источников…' });
+
         let target = null;
         if (!hasExplicitSelection && isSeries) {
             let progress = null;
@@ -383,6 +399,7 @@ class MovieDetailsWatchActionsMethods {
                     console.warn('[MovieDetails] Failed to load progress for watch target:', e);
                 }
             }
+            if (this.selectedMovie?.kinopoiskId !== movie.kinopoiskId) return;
             target = this.resolveWatchTarget(movie, progress);
         }
 
@@ -406,17 +423,6 @@ class MovieDetailsWatchActionsMethods {
 
         this.updatePlayerHeaderTitle();
 
-        // Check if player is already active for this movie (minimized)
-        if (this.videoModalMovie && this.videoModalMovie.kinopoiskId === this.selectedMovie.kinopoiskId) {
-            const isMinimized = this.getPlayerModal().isMinimized();
-            const hasContent = this.elements.videoContainer.innerHTML && !this.elements.videoContainer.innerHTML.includes('video-placeholder');
-            
-            if (isMinimized && hasContent) {
-                this.restorePlayer();
-                return;
-            }
-        }
-
         // Prefer custom (native video) players for preload mount; skip iframe-only parsers
         const initializedCustomParser = Object.keys(this.playerRegistry).find(parserId => {
             const entry = this.playerRegistry[parserId];
@@ -426,9 +432,6 @@ class MovieDetailsWatchActionsMethods {
         });
         
         if (initializedCustomParser && !this.proPlayerEnabled) {
-            this.showVideoModal(this.selectedMovie);
-            this.videoModalMovie = this.selectedMovie;
-            
             if (await this.changeVideoSource(`parser:${initializedCustomParser}`)) {
                 this.populateSourceSelector();
                 this.updateActiveSourceButton(`parser:${initializedCustomParser}`);
@@ -437,9 +440,6 @@ class MovieDetailsWatchActionsMethods {
         }
         
         // Full initialization logic
-        this.showVideoModal(this.selectedMovie);
-        this.videoModalMovie = this.selectedMovie;
-        this.setPlayerSourceState('loading', { message: 'Поиск источников…' });
         const watchRequestId = this.sourceSwitchRequestId;
 
         try {
@@ -451,7 +451,7 @@ class MovieDetailsWatchActionsMethods {
                 if (this.selectedMovie.videoSources?.length) {
                     this.currentSources = this.selectedMovie.videoSources;
                 } else {
-                    const requestedMediaType = this.selectedMovie.type || (this.selectedMovie.isSeries ? 'tv-series' : null);
+                    const requestedMediaType = this.selectedMovie.type || (this.selectedMovie.isSeries ? 'tv-series' : 'movie');
                     const cached = this.getCachedSources(this.selectedMovie.kinopoiskId, requestedMediaType);
                     if (cached) {
                         this.currentSources = cached;

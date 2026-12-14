@@ -49,7 +49,7 @@ class TmdbEmbedParser extends BaseParserService {
     }
 
     getSupportedTypes() {
-        return ['movie', 'film', 'series', 'tv-series', 'anime', 'cartoon'];
+        return ['movie', 'film', 'series', 'tv-series', 'mini-series', 'animated-series', 'tv-show', 'anime', 'anime-film', 'cartoon'];
     }
 
     getSearchCacheKey(_title, _year, options = {}) {

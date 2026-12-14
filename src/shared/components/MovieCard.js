@@ -469,13 +469,18 @@ class MovieCard {
             || movie.name || data.movieTitle || window.i18n?.get('movie_card.unknown_movie') || 'Unknown Movie';
 
         const fallbackPosterUrl = '/src/shared/assets/icons/app/icon48.png';
-        const sourcePosterUrl = movie.posterUrl || '';
+        const rawSourcePosterUrl = movie.posterUrl || '';
+        const sourcePosterUrl = typeof Utils !== 'undefined' && typeof Utils.resolveTmdbImageUrl === 'function'
+            ? Utils.resolveTmdbImageUrl(rawSourcePosterUrl)
+            : rawSourcePosterUrl;
+        const posterFallbackUrl = movie.posterFallbackUrl && movie.posterFallbackUrl !== sourcePosterUrl
+            ? movie.posterFallbackUrl
+            : '';
         const isPosterDeferred = deferPoster && Boolean(sourcePosterUrl);
         const posterUrl = isPosterDeferred ? this.DEFERRED_POSTER_PLACEHOLDER : (sourcePosterUrl || fallbackPosterUrl);
-        const posterLoadingAttributes = lazyPoster ? ' loading="lazy" decoding="async"' : '';
-        const posterDeferredAttributes = isPosterDeferred
-            ? ` data-deferred-poster-url="${this.escapeHtml(sourcePosterUrl)}"`
-            : '';
+        const posterLoadingAttributes = lazyPoster ? ' loading="lazy" decoding="async"' : ' decoding="async"';
+        const posterDeferredAttributes = (isPosterDeferred ? ` data-deferred-poster-url="${this.escapeHtml(sourcePosterUrl)}"` : '')
+            + (posterFallbackUrl ? ` data-fallback-src="${this.escapeHtml(posterFallbackUrl)}"` : '');
         const year = movie.year || data.releaseYear || '';
         
         // Localize genres if possible
@@ -946,6 +951,9 @@ class MovieCard {
             if (img?.tagName !== 'IMG' || img.dataset?.fallbackApplied === 'true') return;
             const isAvatar = img.classList.contains('mc-user-avatar') || img.classList.contains('mc-rater-avatar');
             if (!isAvatar && !img.classList.contains('mc-poster')) return;
+            if (!isAvatar && typeof Utils !== 'undefined' && typeof Utils.tryRecoverImageError === 'function' && Utils.tryRecoverImageError(img)) {
+                return;
+            }
             img.dataset.fallbackApplied = 'true';
             if (isAvatar) {
                 img.src = '/src/shared/assets/icons/app/icon48.png';

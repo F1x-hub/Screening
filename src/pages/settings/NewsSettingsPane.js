@@ -83,6 +83,7 @@ export class NewsSettingsPane {
         const uid = this.getUser()?.uid || null;
         const db = this.getDb();
         try {
+            // Load local settings immediately so the pane is interactive before Firebase Auth settles.
             this.initial = this.normalize(await this.Service.loadSettings({ uid, db }));
         } catch {
             this.initial = this.normalize(null);
@@ -91,8 +92,29 @@ export class NewsSettingsPane {
         this.loaded = true;
         this.render();
         this.root.removeAttribute('aria-busy');
-        void this.loadSources(db, uid);
+        if (uid && db) void this.loadSources(db, uid);
         void this.loadModelState();
+    }
+
+    /** Re-sync cloud news settings & source list once Firebase Auth becomes ready. */
+    async syncAccount() {
+        const uid = this.getUser()?.uid || null;
+        const db = this.getDb();
+        if (!uid || !db) return;
+        try {
+            const remote = this.normalize(await this.Service.loadSettings({ uid, db }));
+            if (!this.isDirty()) {
+                const same = JSON.stringify(remote) === JSON.stringify(this.current);
+                this.initial = remote;
+                if (!same) {
+                    this.current = structuredClone(remote);
+                    this.render();
+                }
+            } else {
+                this.initial = remote;
+            }
+        } catch { /* keep local settings */ }
+        if (!this.sources) void this.loadSources(db, uid);
     }
 
     async loadSources(db, uid) {
@@ -174,6 +196,13 @@ export class NewsSettingsPane {
         this.current = structuredClone(next);
         this.render();
         if (!this.autosave) this.onChange(this.current);
+    }
+
+    /** Discard unsaved draft edits without writing defaults to storage. */
+    discardDraft() {
+        if (!this.loaded) return;
+        this.current = structuredClone(this.initial);
+        this.render();
     }
 
     async reset() {

@@ -32,6 +32,7 @@
             pending.resolve(accessRequired());
         }
         current.pending.clear();
+        try { current.frame.src = 'about:blank'; } catch { /* ignore */ }
         current.frame.remove();
     }
 
@@ -100,7 +101,21 @@
     }
 
     runtime.onMessage.addListener((message, sender, sendResponse) => {
-        if (message?.type !== 'HDREZKA_OFFSCREEN_REQUEST' || message.target !== 'offscreen-hdrezka') return false;
+        if (message?.target !== 'offscreen-hdrezka') return false;
+        if (message.type === 'HDREZKA_OFFSCREEN_CLOSE') {
+            if (sender?.id !== runtime.id || sender?.url !== runtime.getURL('src/background/background.js') || sender.tab) {
+                sendResponse({ closed: false });
+                return false;
+            }
+            if (context && context.pending.size === 0) {
+                closeContext(context);
+                sendResponse({ closed: true });
+            } else {
+                sendResponse({ closed: false });
+            }
+            return false;
+        }
+        if (message.type !== 'HDREZKA_OFFSCREEN_REQUEST') return false;
         if (sender?.id !== runtime.id || sender?.url !== runtime.getURL('src/background/background.js') || sender.tab) {
             sendResponse(accessRequired());
             return false;

@@ -853,6 +853,18 @@ class BaseParserService {
         return 'parse';
     }
 
+    static extractHttpStatus(error) {
+        const direct = Number(error?.status ?? error?.httpStatus);
+        if (Number.isInteger(direct) && direct >= 100 && direct <= 599) return direct;
+        const message = String(error?.message || error || '');
+        const match = message.match(/\b(?:answered|failed:?|status|HTTP)\s*(\d{3})\b/i);
+        if (match) {
+            const parsed = Number(match[1]);
+            if (Number.isInteger(parsed) && parsed >= 100 && parsed <= 599) return parsed;
+        }
+        return null;
+    }
+
     /**
      * Writes a broken provider to `PlayerMetrics` as `searchFail`, so its health and
      * the daily summary see it; never twice within PARSER_SEARCH_FAIL_GAP_MS.
@@ -864,7 +876,10 @@ class BaseParserService {
         const now = Date.now();
         if (now - this._searchFailReportedAt < PARSER_SEARCH_FAIL_GAP_MS) return null;
         this._searchFailReportedAt = now;
-        try { void globalThis.PlayerMetrics?.record?.('searchFail', { providerId: this.id, reason }); } catch { /* Metrics stay optional. */ }
+        const httpStatus = BaseParserService.extractHttpStatus(error);
+        const payload = { providerId: this.id, reason };
+        if (httpStatus) payload.httpStatus = httpStatus;
+        try { void globalThis.PlayerMetrics?.record?.('searchFail', payload); } catch { /* Metrics stay optional. */ }
         return reason;
     }
 
@@ -1565,13 +1580,23 @@ const BalancerDomains = {
                 await this.refresh({ force: true });
                 if (!this.isFailed(this.domainOf(this.actualHost))) return true;
                 const path = `${url.pathname}${url.search}`;
-                const candidates = [...this.learned, ...[...this.retired].reverse().map(name => `api.${name}`)]
+                const allKnown = [...this.learned, ...[...this.retired].reverse().map(name => `api.${name}`)]
                     .filter((host, index, all) => {
                         const candidate = this.domainOf(host);
-                        return candidate && candidate.endsWith(`.${BALANCER_ZONE}`) && !this.isFailed(candidate)
+                        return candidate && candidate.endsWith(`.${BALANCER_ZONE}`)
                             && all.findIndex(other => this.domainOf(other) === candidate) === index;
-                    })
+                    });
+                let candidates = allKnown
+                    .filter(host => !this.isFailed(this.domainOf(host)))
                     .slice(0, BALANCER_PROBE_LIMIT);
+                // If every known .ws domain was marked failed earlier (e.g. balancer moved back),
+                // probe the oldest-failed alternatives (excluding the domain that just failed).
+                if (candidates.length === 0) {
+                    candidates = allKnown
+                        .filter(host => this.domainOf(host) !== domain)
+                        .sort((a, b) => (this.failed.get(this.domainOf(a)) || 0) - (this.failed.get(this.domainOf(b)) || 0))
+                        .slice(0, BALANCER_PROBE_LIMIT);
+                }
                 const answers = await Promise.all(candidates.map(host =>
                     this._answersAsBalancer(`https://${host}${path}`).catch(() => false)));
                 const found = candidates.find((_host, index) => answers[index]);
@@ -1580,6 +1605,7 @@ const BalancerDomains = {
                     await this.save();
                     return false;
                 }
+                this.failed.delete(this.domainOf(found));
                 this.apply({ actualHost: found, verified: true });
                 console.info('[BalancerDomains] The balancer answers from another domain', { actualHost: this.actualHost });
                 await this.attachFrameScripts();

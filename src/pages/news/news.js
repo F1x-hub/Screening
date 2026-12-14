@@ -786,6 +786,12 @@ function observeSentinel() {
 
 /** «Прочитанным при прокрутке мимо»: an item whose bottom left the top of the screen. */
 let readObserver = null;
+if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', () => {
+        sentinelObserver?.disconnect();
+        readObserver?.disconnect();
+    }, { once: true });
+}
 function observeRead() {
     readObserver?.disconnect();
     if (state.settings.view.readOn !== 'scroll') return;

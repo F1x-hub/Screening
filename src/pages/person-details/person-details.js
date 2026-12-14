@@ -78,7 +78,19 @@ class PersonDetailsPageController {
         // State
         this.currentPerson = null;
         this.personRequestController = null;
-        window.addEventListener?.('pagehide', () => this.personRequestController?.abort());
+        window.addEventListener?.('pagehide', () => {
+            this.personRequestController?.abort();
+            this.filmographyResizeObserver?.disconnect?.();
+            this.knownForResizeObserver?.disconnect?.();
+            if (this.knownForResizeHandler) {
+                window.removeEventListener?.('resize', this.knownForResizeHandler);
+                this.knownForResizeHandler = null;
+            }
+            if (this.filmographyLayoutFrame) {
+                cancelAnimationFrame(this.filmographyLayoutFrame);
+                this.filmographyLayoutFrame = null;
+            }
+        });
         // Filmography view: the role tab, 'all' | 'movie' | 'tv', the order and how many rows show.
         this.activeRole = null;
         this.activeMediaFilter = 'all';

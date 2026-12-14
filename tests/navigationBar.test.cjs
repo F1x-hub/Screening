@@ -67,13 +67,20 @@ async function waitForBar(window) {
 }
 
 async function run() {
-    // Home creates Navigation twice: the bar is drawn once and the burger opens on one click.
+    // Home creates Navigation twice: the bar is drawn once, the same singleton is reused, and the burger opens on one click.
     {
         const window = await createWindow({ phone: true });
-        new window.Navigation('');
-        new window.Navigation();
+        const first = new window.Navigation('');
+        const second = new window.Navigation('home');
+        assert.equal(second, first, 'second Navigation construction reuses the existing singleton');
+        assert.equal(first.currentPage, 'home', 'reused singleton adopts the explicit page name');
         await waitForBar(window);
         assert.equal(window.document.querySelectorAll('.nav-header').length, 1, 'one bar for two instances');
+        // Evaluating NewsFeedService.js twice must never throw Identifier already declared.
+        const newsServiceSource = fs.readFileSync(path.join(root, 'src/shared/services/NewsFeedService.js'), 'utf8');
+        window.eval(newsServiceSource);
+        window.eval(newsServiceSource);
+        assert.equal(typeof window.NewsFeedService, 'function', 'NewsFeedService survives duplicate script loads');
         const toggle = window.document.getElementById('navMobileToggle');
         const menu = window.document.getElementById('navMenu');
         toggle.click();

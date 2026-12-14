@@ -150,20 +150,22 @@ class RatingsPageManager {
         this.setupEventListeners();
 
         await this.setupFirebase();
-        
-        // Load collections using CollectionService
-        if (typeof CollectionService !== 'undefined') {
-            this.collectionService = new CollectionService();
-            try {
-                this.availableCollections = await this.collectionService.getCollections();
-            } catch (e) {
-                console.error('Error loading collections:', e);
-            }
-        }
-        
+
         // Spoiler reveal logic
         Utils.bindSpoilerReveal(document);
-        
+
+        // Load collections in parallel with initial ratings instead of blocking ratings behind collections.
+        if (typeof CollectionService !== 'undefined') {
+            this.collectionService = new CollectionService();
+            void this.collectionService.getCollections()
+                .then(collections => {
+                    this.availableCollections = collections;
+                })
+                .catch(e => {
+                    console.error('Error loading collections:', e);
+                });
+        }
+
         // Single controlled initial load
         this.ensureInitialLoad('init: end of initialization');
     }
@@ -362,8 +364,11 @@ class RatingsPageManager {
                 if (this.isNearTop()) this.processPendingLiveMovies();
             });
         }, { passive: true });
-        // Release the Firestore listener so the page stays eligible for the back/forward cache
-        window.addEventListener('pagehide', () => this.stopLiveUpdates());
+        // Release the Firestore listener and observer so the page stays eligible for the back/forward cache
+        window.addEventListener('pagehide', () => {
+            this.stopLiveUpdates();
+            this.observer?.disconnect?.();
+        });
     }
 
     async setupFirebase() {
@@ -646,9 +651,23 @@ class RatingsPageManager {
         try {
             if (!this.currentUser || !this.currentUser.uid) return;
             
+            const HEAVY_MOVIE_FIELDS = [
+                'credits', 'persons', 'tmdbCredits', 'displayFrames', 'frames', 'stills',
+                'facts', 'awards', 'videos', 'trailers', 'boxOffice', 'similarMovies',
+                'sequelsAndPrequels', 'watchability', 'productionCompanies', 'distributors',
+                'audience', 'seasons', 'seasonsInfo', 'fees', 'budget', 'premiere', 'networks', '_meta'
+            ];
+            const slimRatings = Array.isArray(ratings) ? ratings.map(item => {
+                if (!item || typeof item !== 'object') return item;
+                if (!item.movie || typeof item.movie !== 'object') return item;
+                const slimMovie = { ...item.movie };
+                for (const field of HEAVY_MOVIE_FIELDS) delete slimMovie[field];
+                return { ...item, movie: slimMovie };
+            }) : [];
+
             const cacheKey = `${RatingsPageManager.CACHE_KEY_PREFIX}${this.currentUser.uid}`;
             const cacheData = {
-                ratings: ratings,
+                ratings: slimRatings,
                 profiles: this.getCachedProfilesFor(ratings),
                 timestamp: Date.now()
             };
@@ -2021,7 +2040,8 @@ class RatingsPageManager {
         
         let currentIdx = 0;
         
-        this.filteredMovies.forEach((movieData) => {
+        this.filteredMovies.forEach((movieData, listIndex) => {
+            this._renderingCardIndex = listIndex;
             const key = (movieData.movieId || movieData.movie?.kinopoiskId || movieData.id).toString();
             let card = existingCards.get(key);
             
@@ -2282,6 +2302,7 @@ class RatingsPageManager {
         
         // Use the new MovieCard component
         const card = MovieCard.create(enrichedData, {
+            lazyPoster: (this._renderingCardIndex ?? 0) >= 8,
             showFavorite: !!movieData.rating,
             showWatching: !!movieData.rating,
             showWatchlist: !!movieData.rating,

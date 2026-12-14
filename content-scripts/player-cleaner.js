@@ -1191,25 +1191,21 @@
             (document.head || document.documentElement).appendChild(style);
             window.addEventListener('keydown', blockBroadcastKeys, true);
             installAdminIntentListeners();
-            // The live page hides its «started muted» notice once sound is on. The
-            // player's volume controller swallows volumechange on the media itself,
-            // so listen during capture.
-            document.addEventListener('volumechange', event => {
+            const onBroadcastVolumeChange = event => {
                 const media = event.target;
                 if (!broadcastMutedReported || broadcastUnmutedReported || !broadcastVideos.has(media)) return;
                 if (media.muted || !(media.volume > 0)) return;
                 broadcastUnmutedReported = true;
                 postToHost({ type: 'BROADCAST_UNMUTED' });
-            }, true);
-            // Providers pause on a click on the picture; a double click stays fullscreen.
-            document.addEventListener('click', event => {
+            };
+            const onBroadcastVideoClick = event => {
                 if (!broadcastState || broadcastState.admin || event.detail === 2) return;
                 if (event.target?.closest?.('video')) {
                     event.preventDefault();
                     event.stopImmediatePropagation();
                 }
-            }, true);
-            document.addEventListener('click', event => {
+            };
+            const onBroadcastEpisodeClick = event => {
                 if (!broadcastState || nativeSelectionOperation) return;
                 const target = event.target?.closest?.('[data-player-episode-action], .provider-native-episode-nav, [data-select="seasonType1"], [data-select="episodeType1"], div[class*="item_"]');
                 if (!target) return;
@@ -1219,15 +1215,28 @@
                     event.preventDefault();
                     event.stopImmediatePropagation();
                 }
-            }, true);
-            document.addEventListener('visibilitychange', () => {
+            };
+            const onBroadcastVisibility = () => {
                 if (document.visibilityState === 'visible') enforceBroadcast(undefined, { force: !broadcastState?.admin });
-            });
-            setInterval(() => {
+            };
+            document.addEventListener('volumechange', onBroadcastVolumeChange, true);
+            document.addEventListener('click', onBroadcastVideoClick, true);
+            document.addEventListener('click', onBroadcastEpisodeClick, true);
+            document.addEventListener('visibilitychange', onBroadcastVisibility);
+            const broadcastInterval = setInterval(() => {
+                if (!broadcastState) return;
                 document.querySelectorAll('video:not(.ghost-video):not(.rmp-ad-vast-video-player)').forEach(watchBroadcastVideo);
                 applyBroadcastChrome();
                 if (!broadcastState.admin || broadcastState.selectionReady === false || !broadcastAlignedVideos.has(getRoomSyncVideo())) enforceBroadcast();
             }, 1000);
+            window.addEventListener('pagehide', () => {
+                clearInterval(broadcastInterval);
+                window.removeEventListener('keydown', blockBroadcastKeys, true);
+                document.removeEventListener('volumechange', onBroadcastVolumeChange, true);
+                document.removeEventListener('click', onBroadcastVideoClick, true);
+                document.removeEventListener('click', onBroadcastEpisodeClick, true);
+                document.removeEventListener('visibilitychange', onBroadcastVisibility);
+            }, { once: true });
         }
         document.querySelectorAll('video:not(.ghost-video):not(.rmp-ad-vast-video-player)').forEach(watchBroadcastVideo);
         applyBroadcastChrome();
@@ -1805,7 +1814,18 @@
         };
     }
 
+    function closeNightAudio(vid) {
+        const graph = vid?._mreNightAudio;
+        if (!graph) return;
+        try { graph.source?.disconnect?.(); } catch { /* ignore */ }
+        try { graph.compressor?.disconnect?.(); } catch { /* ignore */ }
+        try { graph.gain?.disconnect?.(); } catch { /* ignore */ }
+        try { graph.ctx?.close?.().catch?.(() => {}); } catch { /* ignore */ }
+        try { delete vid._mreNightAudio; } catch { vid._mreNightAudio = null; }
+    }
+
     function teardownActiveWrapper() {
+        closeNightAudio(permanentVideo);
         window._iframeGhostPlayer?.destroy?.();
         window._iframeGhostPlayer = null;
         activePlaybackRetry?.cancel?.();
@@ -2457,6 +2477,10 @@
         let attempts = 0;
         const checkTracks = setInterval(() => {
             attempts++;
+            if (!videoEl || !videoEl.isConnected) {
+                clearInterval(checkTracks);
+                return;
+            }
             const tracks = Array.from(videoEl.textTracks || []).filter(t => !isOverlaySubTrack(t));
             
             if (tracks.length > 0) {
@@ -8332,6 +8356,7 @@
             teardownActiveWrapper();
         }
         if (permanentVideo && !document.contains(permanentVideo)) {
+            closeNightAudio(permanentVideo);
             setPermanentVideo(null);
             activeWrapper = null;
         }

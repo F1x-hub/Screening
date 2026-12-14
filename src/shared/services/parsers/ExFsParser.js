@@ -111,7 +111,9 @@ class ExFsParser extends BaseParserService {
             : await request();
 
         if (!response.ok) {
-            throw new Error(`Search failed: ${response.status}`);
+            const err = new Error(`Search failed: ${response.status}`);
+            err.status = response.status;
+            throw err;
         }
         return response.text();
     }
@@ -157,7 +159,9 @@ class ExFsParser extends BaseParserService {
             const request = () => this.fetchWithTimeout(url);
             const response = perf ? await perf.trackRequest('EXFS_SOURCE', { purpose: 'getVideoSources', url }, request) : await request();
             if (!response.ok) {
-                throw new Error(`Failed to load movie page: ${response.status}`);
+                const err = new Error(`Failed to load movie page: ${response.status}`);
+                err.status = response.status;
+                throw err;
             }
 
             const html = await response.text();

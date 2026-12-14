@@ -269,31 +269,12 @@ class SearchManager {
         let routeOwnsResults = false;
 
         try {
-            if (!window.firebaseManager) {
-                await this.waitForFirebaseManager();
-            }
-
-            await firebaseManager.waitForAuthReady();
-            if (!firebaseManager.isAuthenticated()) {
-                Utils.showToast(i18n.get('search.error_login'), 'error');
-                return;
-            }
-
-            this.currentUser = firebaseManager.getCurrentUser();
-            if (typeof CollectionService !== 'undefined') {
-                this.collectionService = new CollectionService();
-                void this.loadCollectionsWithTimeout().catch((error) => {
-                    console.error('[SearchInit] Failed to refresh collections:', error);
-                });
-            }
-
             const urlParams = new URLSearchParams(window.location.search);
             const movieId = urlParams.get('movieId');
             const query = urlParams.get('q') || urlParams.get('query');
             const legacyCatalogType = urlParams.get('type');
 
-            // Search no longer renders a film page of its own: a legacy ?sourceUrl= link
-            // (an ex-fs page address, no Kinopoisk id) falls back to the plain search page.
+            // Handle legacy redirects immediately without blocking on Firebase Auth.
             if (urlParams.has('sourceUrl')) {
                 urlParams.delete('sourceUrl');
                 const rest = urlParams.toString();
@@ -318,6 +299,24 @@ class SearchManager {
                 }
                 window.location.replace(redirectUrl);
                 return;
+            }
+
+            if (!window.firebaseManager) {
+                await this.waitForFirebaseManager();
+            }
+
+            await firebaseManager.waitForAuthReady();
+            if (!firebaseManager.isAuthenticated()) {
+                Utils.showToast(i18n.get('search.error_login'), 'error');
+                return;
+            }
+
+            this.currentUser = firebaseManager.getCurrentUser();
+            if (typeof CollectionService !== 'undefined') {
+                this.collectionService = new CollectionService();
+                void this.loadCollectionsWithTimeout().catch((error) => {
+                    console.error('[SearchInit] Failed to refresh collections:', error);
+                });
             }
 
             this.initializeFilters();
@@ -1014,7 +1013,7 @@ class SearchManager {
         
         const fragment = document.createDocumentFragment();
         
-        movies.forEach(movie => {
+        movies.forEach((movie, idx) => {
             // Clean title
             if (movie.name) movie.name = Utils.cleanTitle(movie.name);
             if (movie.nameRu) movie.nameRu = Utils.cleanTitle(movie.nameRu);
@@ -1030,7 +1029,10 @@ class SearchManager {
             };
             
             // Options for MovieCard
-            const cardOptions = this.getSearchCardOptions(movie);
+            const cardOptions = {
+                ...this.getSearchCardOptions(movie),
+                lazyPoster: append || idx >= 8
+            };
             
             const cardElement = MovieCard.create(cardData, cardOptions);
             

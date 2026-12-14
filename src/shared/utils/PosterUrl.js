@@ -17,7 +17,8 @@ class PosterUrl {
                 'avatars.mds.yandex.net': '/',
                 'st.kp.yandex.net': '/images/',
                 'image.tmdb.org': '/t/p/',
-                'image.openmoviedb.com': '/'
+                'image.openmoviedb.com': '/',
+                'us-central1-movielistdb-13208.cloudfunctions.net': '/tmdbImageProxy'
             };
             // Kinopoisk also serves its posters from per-client Yandex CDN hosts,
             // e.g. https://cdnrrviubnyuntopbez5.svc.cdn.yandex.net/get-kinopoisk-image/….
@@ -30,6 +31,13 @@ class PosterUrl {
             if (/:\d+$/.test(authority)) return '';
             if (url.protocol === 'http:') url.protocol = 'https:';
             if (url.protocol !== 'https:' || !url.pathname.startsWith(prefix)) return '';
+            if (host === 'us-central1-movielistdb-13208.cloudfunctions.net') {
+                const proxyPath = url.searchParams.get('path') || '';
+                if (url.pathname !== '/tmdbImageProxy'
+                    || !/^\/(?:w92|w154|w185|w300|w342|w500|w780|w1280)\/[A-Za-z0-9_-]{4,128}\.(?:jpg|jpeg|png|webp)$/i.test(proxyPath)) {
+                    return '';
+                }
+            }
             return url.href;
         } catch {
             return '';

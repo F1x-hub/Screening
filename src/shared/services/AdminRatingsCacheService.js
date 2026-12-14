@@ -21,18 +21,131 @@ class AdminRatingsCacheService {
         this.BATCH_SIZE = 20;
         
         // State
-        this.isOnline = navigator.onLine;
+        this.isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
         this.backgroundSyncInProgress = false;
-        
+        this._mem = {
+            movies: null,
+            ratings: null,
+            ratingsVersion: null,
+            users: null,
+            cacheTimestamp: 0,
+            usersCacheTimestamp: 0
+        };
+        this._hydrated = false;
+        this._hydratePromise = null;
+
         // Listen for online/offline events
-        window.addEventListener('online', () => {
-            this.isOnline = true;
-            console.log('[AdminCacheService] Back online');
-        });
-        window.addEventListener('offline', () => {
-            this.isOnline = false;
-            console.log('[AdminCacheService] Gone offline');
-        });
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+            this._onOnline = () => {
+                this.isOnline = true;
+                console.log('[AdminCacheService] Back online');
+            };
+            this._onOffline = () => {
+                this.isOnline = false;
+                console.log('[AdminCacheService] Gone offline');
+            };
+            window.addEventListener('online', this._onOnline);
+            window.addEventListener('offline', this._onOffline);
+            window.addEventListener('pagehide', () => {
+                window.removeEventListener('online', this._onOnline);
+                window.removeEventListener('offline', this._onOffline);
+            }, { once: true });
+        }
+    }
+
+    _getExtStorage() {
+        return typeof chrome !== 'undefined' && chrome.storage?.local ? chrome.storage.local : null;
+    }
+
+    _allKeys() {
+        return [
+            this.MOVIES_CACHE_KEY,
+            this.RATINGS_CACHE_KEY,
+            this.RATINGS_CACHE_VERSION_KEY,
+            this.USERS_CACHE_KEY,
+            this.CACHE_TIMESTAMP_KEY,
+            this.USERS_CACHE_TIMESTAMP_KEY
+        ];
+    }
+
+    _purgeLegacyLocalStorage() {
+        if (typeof localStorage === 'undefined') return;
+        try {
+            for (const key of this._allKeys()) localStorage.removeItem(key);
+        } catch {
+            // Ignore restricted storage
+        }
+    }
+
+    /**
+     * Hydrates the in-memory mirror from chrome.storage.local and migrates any
+     * legacy localStorage cache out of the 5 MB synchronous quota.
+     */
+    async hydrate() {
+        if (this._hydrated) return;
+        if (this._hydratePromise) return this._hydratePromise;
+        this._hydratePromise = (async () => {
+            try {
+                const storage = this._getExtStorage();
+                if (storage) {
+                    const stored = await storage.get(this._allKeys());
+                    if (Array.isArray(stored[this.MOVIES_CACHE_KEY])) this._mem.movies = stored[this.MOVIES_CACHE_KEY];
+                    if (Array.isArray(stored[this.RATINGS_CACHE_KEY])) this._mem.ratings = stored[this.RATINGS_CACHE_KEY];
+                    if (stored[this.RATINGS_CACHE_VERSION_KEY] != null) this._mem.ratingsVersion = String(stored[this.RATINGS_CACHE_VERSION_KEY]);
+                    if (Array.isArray(stored[this.USERS_CACHE_KEY])) this._mem.users = stored[this.USERS_CACHE_KEY];
+                    if (stored[this.CACHE_TIMESTAMP_KEY]) this._mem.cacheTimestamp = Number(stored[this.CACHE_TIMESTAMP_KEY]) || 0;
+                    if (stored[this.USERS_CACHE_TIMESTAMP_KEY]) this._mem.usersCacheTimestamp = Number(stored[this.USERS_CACHE_TIMESTAMP_KEY]) || 0;
+                }
+
+                // One-time migration from legacy localStorage keys
+                if (typeof localStorage !== 'undefined') {
+                    const legacyWrites = {};
+                    let foundLegacy = false;
+                    try {
+                        for (const key of this._allKeys()) {
+                            if (localStorage.getItem(key) !== null) { foundLegacy = true; break; }
+                        }
+                        if (foundLegacy) {
+                            if (!this._mem.ratings && localStorage.getItem(this.RATINGS_CACHE_KEY)) {
+                                const ver = localStorage.getItem(this.RATINGS_CACHE_VERSION_KEY);
+                                if (ver === String(this.RATINGS_CACHE_SCHEMA_VERSION)) {
+                                    this._mem.ratings = JSON.parse(localStorage.getItem(this.RATINGS_CACHE_KEY));
+                                    this._mem.ratingsVersion = ver;
+                                    this._mem.cacheTimestamp = Number(localStorage.getItem(this.CACHE_TIMESTAMP_KEY)) || Date.now();
+                                    legacyWrites[this.RATINGS_CACHE_KEY] = this._mem.ratings;
+                                    legacyWrites[this.RATINGS_CACHE_VERSION_KEY] = ver;
+                                    legacyWrites[this.CACHE_TIMESTAMP_KEY] = this._mem.cacheTimestamp;
+                                }
+                            }
+                            if (!this._mem.users && localStorage.getItem(this.USERS_CACHE_KEY)) {
+                                this._mem.users = JSON.parse(localStorage.getItem(this.USERS_CACHE_KEY));
+                                this._mem.usersCacheTimestamp = Number(localStorage.getItem(this.USERS_CACHE_TIMESTAMP_KEY)) || Date.now();
+                                legacyWrites[this.USERS_CACHE_KEY] = this._mem.users;
+                                legacyWrites[this.USERS_CACHE_TIMESTAMP_KEY] = this._mem.usersCacheTimestamp;
+                            }
+                            if (!this._mem.movies && localStorage.getItem(this.MOVIES_CACHE_KEY)) {
+                                this._mem.movies = JSON.parse(localStorage.getItem(this.MOVIES_CACHE_KEY));
+                                legacyWrites[this.MOVIES_CACHE_KEY] = this._mem.movies;
+                            }
+                        }
+                    } catch {
+                        // Drop corrupted legacy entries below
+                    }
+                    if (foundLegacy) {
+                        if (storage && Object.keys(legacyWrites).length > 0) {
+                            await storage.set(legacyWrites).catch(() => {});
+                        }
+                        this._purgeLegacyLocalStorage();
+                    }
+                }
+            } catch (error) {
+                console.warn('[AdminCacheService] Failed to hydrate cache:', error);
+            } finally {
+                this._hydrated = true;
+                this._hydratePromise = null;
+            }
+        })();
+        return this._hydratePromise;
     }
 
     /**
@@ -40,15 +153,9 @@ class AdminRatingsCacheService {
      * @returns {boolean}
      */
     isCacheValid() {
-        try {
-            const timestamp = localStorage.getItem(this.CACHE_TIMESTAMP_KEY);
-            if (!timestamp) return false;
-            
-            const age = Date.now() - parseInt(timestamp, 10);
-            return age < this.CACHE_TTL;
-        } catch {
-            return false;
-        }
+        const ts = this._mem.cacheTimestamp;
+        if (!ts) return false;
+        return (Date.now() - ts) < this.CACHE_TTL;
     }
 
     /**
@@ -56,15 +163,9 @@ class AdminRatingsCacheService {
      * @returns {boolean}
      */
     isUsersCacheValid() {
-        try {
-            const timestamp = localStorage.getItem(this.USERS_CACHE_TIMESTAMP_KEY);
-            if (!timestamp) return false;
-            
-            const age = Date.now() - parseInt(timestamp, 10);
-            return age < this.CACHE_TTL;
-        } catch {
-            return false;
-        }
+        const ts = this._mem.usersCacheTimestamp;
+        if (!ts) return false;
+        return (Date.now() - ts) < this.CACHE_TTL;
     }
 
     /**
@@ -72,14 +173,9 @@ class AdminRatingsCacheService {
      * @returns {number}
      */
     getCacheAgeMinutes() {
-        try {
-            const timestamp = localStorage.getItem(this.CACHE_TIMESTAMP_KEY);
-            if (!timestamp) return Infinity;
-            
-            return Math.round((Date.now() - parseInt(timestamp, 10)) / 1000 / 60);
-        } catch {
-            return Infinity;
-        }
+        const ts = this._mem.cacheTimestamp;
+        if (!ts) return Infinity;
+        return Math.round((Date.now() - ts) / 1000 / 60);
     }
 
     /**
@@ -87,14 +183,7 @@ class AdminRatingsCacheService {
      * @returns {Array|null}
      */
     getCachedMovies() {
-        try {
-            const cached = localStorage.getItem(this.MOVIES_CACHE_KEY);
-            if (!cached) return null;
-            return JSON.parse(cached);
-        } catch (e) {
-            console.error('[AdminCacheService] Error reading movies cache:', e);
-            return null;
-        }
+        return Array.isArray(this._mem.movies) ? this._mem.movies : null;
     }
 
     /**
@@ -102,17 +191,11 @@ class AdminRatingsCacheService {
      * @returns {Array|null}
      */
     getCachedRatings() {
-        try {
-            const cached = localStorage.getItem(this.RATINGS_CACHE_KEY);
-            if (!cached) return null;
-            if (localStorage.getItem(this.RATINGS_CACHE_VERSION_KEY) !== String(this.RATINGS_CACHE_SCHEMA_VERSION)) {
-                return null;
-            }
-            return JSON.parse(cached);
-        } catch (e) {
-            console.error('[AdminCacheService] Error reading ratings cache:', e);
+        if (!Array.isArray(this._mem.ratings)) return null;
+        if (this._mem.ratingsVersion !== String(this.RATINGS_CACHE_SCHEMA_VERSION)) {
             return null;
         }
+        return this._mem.ratings;
     }
 
     /**
@@ -120,14 +203,7 @@ class AdminRatingsCacheService {
      * @returns {Array|null}
      */
     getCachedUsers() {
-        try {
-            const cached = localStorage.getItem(this.USERS_CACHE_KEY);
-            if (!cached) return null;
-            return JSON.parse(cached);
-        } catch (e) {
-            console.error('[AdminCacheService] Error reading users cache:', e);
-            return null;
-        }
+        return Array.isArray(this._mem.users) ? this._mem.users : null;
     }
 
     /**
@@ -136,12 +212,20 @@ class AdminRatingsCacheService {
      */
     saveMoviesToCache(movies) {
         try {
-            localStorage.setItem(this.MOVIES_CACHE_KEY, JSON.stringify(movies));
-            localStorage.setItem(this.CACHE_TIMESTAMP_KEY, Date.now().toString());
+            const now = Date.now();
+            this._mem.movies = movies;
+            this._mem.cacheTimestamp = now;
+            const storage = this._getExtStorage();
+            if (storage) {
+                void storage.set({
+                    [this.MOVIES_CACHE_KEY]: movies,
+                    [this.CACHE_TIMESTAMP_KEY]: now
+                }).catch(err => console.warn('[AdminCacheService] Error persisting movies cache:', err));
+            }
+            this._purgeLegacyLocalStorage();
             console.log(`[AdminCacheService] Saved ${movies.length} movies to cache`);
         } catch (e) {
             console.error('[AdminCacheService] Error saving movies to cache:', e);
-            // Try to clear old cache if localStorage is full
             this.clearCache();
         }
     }
@@ -166,9 +250,20 @@ class AdminRatingsCacheService {
                 safeRating.reviewLength = reviewLength;
                 return safeRating;
             });
-            localStorage.setItem(this.RATINGS_CACHE_KEY, JSON.stringify(safeRatings));
-            localStorage.setItem(this.RATINGS_CACHE_VERSION_KEY, String(this.RATINGS_CACHE_SCHEMA_VERSION));
-            localStorage.setItem(this.CACHE_TIMESTAMP_KEY, Date.now().toString());
+            const now = Date.now();
+            const ver = String(this.RATINGS_CACHE_SCHEMA_VERSION);
+            this._mem.ratings = safeRatings;
+            this._mem.ratingsVersion = ver;
+            this._mem.cacheTimestamp = now;
+            const storage = this._getExtStorage();
+            if (storage) {
+                void storage.set({
+                    [this.RATINGS_CACHE_KEY]: safeRatings,
+                    [this.RATINGS_CACHE_VERSION_KEY]: ver,
+                    [this.CACHE_TIMESTAMP_KEY]: now
+                }).catch(err => console.warn('[AdminCacheService] Error persisting ratings cache:', err));
+            }
+            this._purgeLegacyLocalStorage();
             console.log(`[AdminCacheService] Saved ${safeRatings.length} ratings to cache`);
         } catch (e) {
             console.error('[AdminCacheService] Error saving ratings to cache:', e);
@@ -181,8 +276,17 @@ class AdminRatingsCacheService {
      */
     saveUsersToCache(users) {
         try {
-            localStorage.setItem(this.USERS_CACHE_KEY, JSON.stringify(users));
-            localStorage.setItem(this.USERS_CACHE_TIMESTAMP_KEY, Date.now().toString());
+            const now = Date.now();
+            this._mem.users = users;
+            this._mem.usersCacheTimestamp = now;
+            const storage = this._getExtStorage();
+            if (storage) {
+                void storage.set({
+                    [this.USERS_CACHE_KEY]: users,
+                    [this.USERS_CACHE_TIMESTAMP_KEY]: now
+                }).catch(err => console.warn('[AdminCacheService] Error persisting users cache:', err));
+            }
+            this._purgeLegacyLocalStorage();
             console.log(`[AdminCacheService] Saved ${users.length} users to cache`);
         } catch (e) {
             console.error('[AdminCacheService] Error saving users to cache:', e);
@@ -195,8 +299,16 @@ class AdminRatingsCacheService {
      */
     invalidateUsersCache() {
         try {
-            localStorage.removeItem(this.USERS_CACHE_KEY);
-            localStorage.removeItem(this.USERS_CACHE_TIMESTAMP_KEY);
+            this._mem.users = null;
+            this._mem.usersCacheTimestamp = 0;
+            const storage = this._getExtStorage();
+            if (storage) {
+                void storage.remove([this.USERS_CACHE_KEY, this.USERS_CACHE_TIMESTAMP_KEY]).catch(() => {});
+            }
+            if (typeof localStorage !== 'undefined') {
+                localStorage.removeItem(this.USERS_CACHE_KEY);
+                localStorage.removeItem(this.USERS_CACHE_TIMESTAMP_KEY);
+            }
             console.log('[AdminCacheService] Users cache invalidated');
         } catch (e) {
             console.error('[AdminCacheService] Error invalidating users cache:', e);
@@ -215,12 +327,19 @@ class AdminRatingsCacheService {
      */
     clearCache() {
         try {
-            localStorage.removeItem(this.MOVIES_CACHE_KEY);
-            localStorage.removeItem(this.RATINGS_CACHE_KEY);
-            localStorage.removeItem(this.RATINGS_CACHE_VERSION_KEY);
-            localStorage.removeItem(this.USERS_CACHE_KEY);
-            localStorage.removeItem(this.CACHE_TIMESTAMP_KEY);
-            localStorage.removeItem(this.USERS_CACHE_TIMESTAMP_KEY);
+            this._mem = {
+                movies: null,
+                ratings: null,
+                ratingsVersion: null,
+                users: null,
+                cacheTimestamp: 0,
+                usersCacheTimestamp: 0
+            };
+            const storage = this._getExtStorage();
+            if (storage) {
+                void storage.remove(this._allKeys()).catch(() => {});
+            }
+            this._purgeLegacyLocalStorage();
             console.log('[AdminCacheService] Cache cleared');
         } catch (e) {
             console.error('[AdminCacheService] Error clearing cache:', e);

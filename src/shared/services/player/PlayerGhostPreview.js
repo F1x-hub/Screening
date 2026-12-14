@@ -121,6 +121,8 @@ class PreviewFrames {
         this.duration = duration;
         this.cells = cells;
         this.frames = new Map();
+        this.knownCells = new Set();
+        this.maxMemoryFrames = 300;
         this.failed = new Set();
         this.failures = 0;
         this.disabled = false;
@@ -177,7 +179,7 @@ class PreviewFrames {
         const start = this.cellAt(Math.max(0, from || 0));
         for (let step = 0; step < this.cells; step++) {
             const cell = (start + step) % this.cells;
-            if (this.frames.has(cell) || this.failed.has(cell)) continue;
+            if (this.frames.has(cell) || this.knownCells.has(cell) || this.failed.has(cell)) continue;
             if (this.timeOf(cell) > availableEnd) continue;
             return cell;
         }
@@ -188,9 +190,19 @@ class PreviewFrames {
         this.destroyed = true;
         for (const frame of this.frames.values()) global.URL.revokeObjectURL(frame.url);
         this.frames.clear();
+        this.knownCells.clear();
     }
 
     _add(cell, blob) {
+        this.knownCells.add(cell);
+        if (this.frames.size >= this.maxMemoryFrames && !this.frames.has(cell)) {
+            const oldestKey = this.frames.keys().next().value;
+            if (oldestKey !== undefined) {
+                const oldest = this.frames.get(oldestKey);
+                if (oldest?.url) global.URL.revokeObjectURL(oldest.url);
+                this.frames.delete(oldestKey);
+            }
+        }
         this.frames.set(cell, { blob, url: global.URL.createObjectURL(blob) });
     }
 }
@@ -462,9 +474,9 @@ class GhostPlayer {
         const video = this._ghostVideo;
         if (frames.destroyed || frames.disabled || !video.videoWidth || !video.videoHeight) return;
         const size = this._frameSize();
-        const canvas = document.createElement('canvas');
-        canvas.width = size.width;
-        canvas.height = size.height;
+        const canvas = this._frameCanvas || (this._frameCanvas = document.createElement('canvas'));
+        if (canvas.width !== size.width) canvas.width = size.width;
+        if (canvas.height !== size.height) canvas.height = size.height;
         try {
             const context = canvas.getContext('2d');
             if (!context) return;
@@ -602,9 +614,9 @@ class GhostPlayer {
         if (!scan || scan.done) return;
         let isCredits;
         try {
-            const canvas = document.createElement('canvas');
-            canvas.width = CREDITS_FRAME_WIDTH;
-            canvas.height = CREDITS_FRAME_HEIGHT;
+            const canvas = this._creditsCanvas || (this._creditsCanvas = document.createElement('canvas'));
+            if (canvas.width !== CREDITS_FRAME_WIDTH) canvas.width = CREDITS_FRAME_WIDTH;
+            if (canvas.height !== CREDITS_FRAME_HEIGHT) canvas.height = CREDITS_FRAME_HEIGHT;
             const context = canvas.getContext('2d', { willReadFrequently: true });
             if (!context) { scan.done = true; return; }
             context.drawImage(video, 0, 0, CREDITS_FRAME_WIDTH, CREDITS_FRAME_HEIGHT);

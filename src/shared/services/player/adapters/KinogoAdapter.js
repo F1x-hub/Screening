@@ -145,9 +145,12 @@ class KinogoAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? BasePl
             let targetUrl = selection.sourceUrl || null;
             if (!targetUrl || (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://'))) {
                 const searchTitle = selection.title || '';
-                if (searchTitle && typeof parser.search === 'function') {
+                const searchFn = typeof parser.cachedSearch === 'function'
+                    ? parser.cachedSearch.bind(parser)
+                    : (typeof parser.search === 'function' ? parser.search.bind(parser) : null);
+                if (searchTitle && searchFn) {
                     try {
-                        const searchResult = await parser.search(searchTitle, null, {
+                        const searchResult = await searchFn(searchTitle, selection.year || null, {
                             mediaType: selection.mediaType || null,
                             seasonNumber: selection.seasonNumber ?? null
                         });
@@ -199,7 +202,10 @@ class KinogoAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? BasePl
                     mediaType: selection.mediaType || null
                 });
                 try {
-                    sources = await parser.getVideoSources(targetUrl);
+                    const sourcesFn = typeof parser.cachedVideoSources === 'function'
+                        ? parser.cachedVideoSources.bind(parser)
+                        : parser.getVideoSources.bind(parser);
+                    sources = await sourcesFn(targetUrl);
                     console.log('[KinogoSearchTrace] adapter video sources received', {
                         targetUrl,
                         sourceCount: Array.isArray(sources) ? sources.length : 0,
@@ -228,6 +234,8 @@ class KinogoAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? BasePl
             sources: orderedSources.map(source => source?.url || null)
         });
 
+        this._throwIfStale(context);
+
         const renderOptions = {
             movieId: selection.kinopoiskId,
             mediaType: selection.mediaType,
@@ -235,6 +243,7 @@ class KinogoAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? BasePl
             season: selection.seasonNumber ?? null,
             episode: selection.episodeNumber ?? null,
             initialTimestamp: selection.initialTimestamp || 0,
+            isRequestCurrent: context.isRequestCurrent,
             onReady: context.onReady,
             onError: context.onError
         };
@@ -242,7 +251,7 @@ class KinogoAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? BasePl
         const renderResult = await parser.renderPlayer(container, orderedSources, renderOptions);
 
         return {
-            element: renderResult || container.querySelector('iframe, video'),
+            element: this._resolveMountedElement(renderResult, container, 'iframe, video'),
             type: 'iframe',
             providerId: this.id,
             rawSources: orderedSources
@@ -250,18 +259,7 @@ class KinogoAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? BasePl
     }
 
     unmount(context = {}) {
-        if (this.activeContainer) {
-            const iframe = this.activeContainer.querySelector('iframe');
-            if (iframe) {
-                try {
-                    iframe.src = 'about:blank';
-                } catch (e) {
-                    console.warn('[KinogoAdapter] Error unmounting iframe:', e);
-                }
-            }
-            this.activeContainer.innerHTML = '';
-            this.activeContainer = null;
-        }
+        this._safeUnmountMedia(context);
     }
 }
 

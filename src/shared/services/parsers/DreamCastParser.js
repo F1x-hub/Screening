@@ -17,6 +17,7 @@ class DreamCastParser extends BaseParserService {
             persistentSearchTTL: 12 * 60 * 60 * 1000
         });
         this.ownTitleMatching = true;
+        this.handlesAltNameInternally = true;
         /** @private @type {Map<string, {data: Array<Object>, timestamp: number}>} */
         this._pageCache = new Map();
         /** @private @type {Map<string, Promise<Array<Object>>>} */
@@ -81,7 +82,11 @@ class DreamCastParser extends BaseParserService {
                 },
                 body: `search=${encodeURIComponent(query)}&pageNumber=1&pageSize=16`
             });
-            if (!response.ok) throw new Error(`Dream Cast search failed: ${response.status}`);
+            if (!response.ok) {
+                const err = new Error(`Dream Cast search failed: ${response.status}`);
+                err.status = response.status;
+                throw err;
+            }
             const payload = await response.json();
             const items = Array.isArray(payload?.releases) ? payload.releases : [];
             if (items.length === 0) continue;

@@ -217,10 +217,34 @@ class Utils {
         }
     }
 
-    /** Writes a `readTtlCache` entry; a full or blocked storage only skips the cache. */
-    static writeTtlCache(key, data) {
+    /**
+     * Writes a `readTtlCache` entry; keeps per-prefix localStorage keys bounded
+     * so unbounded per-movie caches (e.g. `kp_trailer_cache_*`) cannot exhaust
+     * Chrome's 5 MB synchronous localStorage quota.
+     */
+    static writeTtlCache(key, data, { maxEntriesPerPrefix = 60 } = {}) {
         try {
-            localStorage.setItem(key, JSON.stringify({ timestamp: Date.now(), data }));
+            const payload = JSON.stringify({ timestamp: Date.now(), data });
+            localStorage.setItem(key, payload);
+            const prefixMatch = String(key || '').match(/^([a-z0-9_:-]+_)(?:\d+|[^_:-]+)$/i);
+            if (prefixMatch && maxEntriesPerPrefix > 0 && localStorage.length > maxEntriesPerPrefix) {
+                const prefix = prefixMatch[1];
+                const matching = [];
+                for (let i = 0; i < localStorage.length; i++) {
+                    const k = localStorage.key(i);
+                    if (!k || !k.startsWith(prefix)) continue;
+                    let ts = 0;
+                    try { ts = Number(JSON.parse(localStorage.getItem(k))?.timestamp) || 0; } catch { ts = 0; }
+                    matching.push({ key: k, ts });
+                }
+                if (matching.length > maxEntriesPerPrefix) {
+                    matching.sort((a, b) => a.ts - b.ts);
+                    const overflow = matching.length - maxEntriesPerPrefix;
+                    for (let i = 0; i < overflow; i++) {
+                        if (matching[i].key !== key) localStorage.removeItem(matching[i].key);
+                    }
+                }
+            }
         } catch (error) {
             console.warn('[Cache] write skipped:', key, error?.message || error);
         }
@@ -795,8 +819,169 @@ class Utils {
      * @param {HTMLImageElement} img - Элемент изображения
      * @param {string} fallback - Путь к fallback изображению
      */
+    static TMDB_IMAGE_PROXY_URL = 'https://us-central1-movielistdb-13208.cloudfunctions.net/tmdbImageProxy';
+    static TMDB_DIRECT_BLOCK_KEY = 'tmdb_img_direct_blocked_until';
+    static TMDB_DIRECT_BLOCK_TTL_MS = 30 * 60 * 1000;
+    static TMDB_DIRECT_FAILURE_THRESHOLD = 2;
+    static _tmdbDirectFailures = 0;
+    static _tmdbDirectBlockedUntil = 0;
+
+    /**
+     * Normalize ephemeral per-client Yandex CDN hosts (`*.svc.cdn.yandex.net`)
+     * to the permanent Kinopoisk image origin (`avatars.mds.yandex.net`).
+     * @param {string} url
+     * @returns {string}
+     */
+    static normalizeYandexCdnUrl(url) {
+        if (typeof url !== 'string' || !url) return url || '';
+        return url.replace(
+            /^https?:\/\/[a-z0-9-]+\.svc\.cdn\.yandex\.net(\/get-kinopoisk-image\/)/i,
+            'https://avatars.mds.yandex.net$1'
+        );
+    }
+
+    /**
+     * Convert a `https://image.tmdb.org/t/p/<size>/<file>` URL to the fallback
+     * `tmdbImageProxy` Cloud Function URL. Maps `original` to `w1280`.
+     * @param {string} url
+     * @returns {string}
+     */
+    static toTmdbImageProxyUrl(url) {
+        if (typeof url !== 'string' || !url) return '';
+        const match = /^https?:\/\/image\.tmdb\.org\/t\/p\/(w92|w154|w185|w300|w342|w500|w780|w1280|original)\/([A-Za-z0-9_-]{4,128}\.(?:jpg|jpeg|png|webp))(?:[?#].*)?$/i.exec(url.trim());
+        if (!match) return '';
+        const rawSize = match[1].toLowerCase();
+        const size = rawSize === 'original' ? 'w1280' : rawSize;
+        const file = match[2];
+        const base = (typeof globalThis !== 'undefined' && globalThis.TMDB_CONFIG?.TMDB_IMAGE_PROXY_URL)
+            || Utils.TMDB_IMAGE_PROXY_URL;
+        return `${base}?path=${encodeURIComponent(`/${size}/${file}`)}`;
+    }
+
+    /**
+     * Whether direct `image.tmdb.org` loads are currently marked blocked in this session.
+     * @returns {boolean}
+     */
+    static isTmdbImageDirectBlocked() {
+        const now = Date.now();
+        if (Utils._tmdbDirectBlockedUntil > now) return true;
+        if (Utils._tmdbDirectBlockedUntil > 0 && Utils._tmdbDirectBlockedUntil <= now) {
+            Utils._tmdbDirectBlockedUntil = 0;
+        }
+        try {
+            if (typeof sessionStorage !== 'undefined') {
+                const stored = Number(sessionStorage.getItem(Utils.TMDB_DIRECT_BLOCK_KEY) || 0);
+                if (Number.isFinite(stored) && stored > now) {
+                    Utils._tmdbDirectBlockedUntil = stored;
+                    return true;
+                }
+            }
+        } catch { /* ignore storage restrictions */ }
+        return false;
+    }
+
+    /**
+     * Record a direct `image.tmdb.org` load failure; after 2 failures while online,
+     * switch subsequent TMDB image renders to the fallback proxy for 30 minutes.
+     */
+    static noteTmdbImageDirectFailure() {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+        Utils._tmdbDirectFailures += 1;
+        if (Utils._tmdbDirectFailures >= Utils.TMDB_DIRECT_FAILURE_THRESHOLD) {
+            const until = Date.now() + Utils.TMDB_DIRECT_BLOCK_TTL_MS;
+            Utils._tmdbDirectBlockedUntil = until;
+            try {
+                if (typeof sessionStorage !== 'undefined') {
+                    sessionStorage.setItem(Utils.TMDB_DIRECT_BLOCK_KEY, String(until));
+                }
+            } catch { /* ignore */ }
+        }
+    }
+
+    /** Reset direct TMDB failure tracking after any direct `image.tmdb.org` image succeeds. */
+    static noteTmdbImageDirectSuccess() {
+        Utils._tmdbDirectFailures = 0;
+        Utils._tmdbDirectBlockedUntil = 0;
+        try {
+            if (typeof sessionStorage !== 'undefined') {
+                sessionStorage.removeItem(Utils.TMDB_DIRECT_BLOCK_KEY);
+            }
+        } catch { /* ignore */ }
+    }
+
+    /**
+     * Resolve an image URL for rendering: keeps direct `image.tmdb.org` URLs when
+     * direct access works, or routes through `tmdbImageProxy` once direct access
+     * is detected as blocked in this session.
+     * @param {string} url
+     * @returns {string}
+     */
+    static resolveTmdbImageUrl(url) {
+        if (typeof url !== 'string' || !url) return url || '';
+        const normalized = Utils.normalizeYandexCdnUrl(url);
+        if (Utils.isTmdbImageDirectBlocked() && normalized.includes('image.tmdb.org/t/p/')) {
+            return Utils.toTmdbImageProxyUrl(normalized) || normalized;
+        }
+        return normalized;
+    }
+
+    /**
+     * Attempt automatic single-hop recovery for a failed `<img>`:
+     *  1) Ephemeral `*.svc.cdn.yandex.net` -> `avatars.mds.yandex.net`
+     *  2) Explicit `data-fallback-src` (e.g. Kinopoisk poster/backdrop) — zero proxy cost
+     *  3) Direct `image.tmdb.org` -> `tmdbImageProxy` fallback
+     * @param {HTMLImageElement} img
+     * @returns {boolean} True if a recovery src was assigned (error should not hide the image yet)
+     */
+    static tryRecoverImageError(img) {
+        if (!img || img.tagName !== 'IMG') return false;
+        const src = String(img.currentSrc || img.getAttribute?.('src') || img.src || '');
+        if (!src || src.startsWith('data:') || src.startsWith('blob:') || src.startsWith('chrome-extension:')) {
+            return false;
+        }
+
+        if (/^https?:\/\/[a-z0-9-]+\.svc\.cdn\.yandex\.net\/get-kinopoisk-image\//i.test(src)
+            && !img.dataset?.yandexNormalized) {
+            const permanent = Utils.normalizeYandexCdnUrl(src);
+            if (permanent && permanent !== src) {
+                if (img.dataset) img.dataset.yandexNormalized = '1';
+                img.src = permanent;
+                return true;
+            }
+        }
+
+        const isDirectTmdb = /^https?:\/\/image\.tmdb\.org\/t\/p\//i.test(src);
+        if (isDirectTmdb) {
+            Utils.noteTmdbImageDirectFailure();
+        }
+
+        const fallbackSrc = img.dataset?.fallbackSrc;
+        if (fallbackSrc && !img.dataset?.fallbackSrcTried && fallbackSrc !== src) {
+            img.dataset.fallbackSrcTried = '1';
+            img.src = Utils.resolveTmdbImageUrl(fallbackSrc);
+            return true;
+        }
+
+        if (isDirectTmdb && !img.dataset?.tmdbProxied) {
+            const proxyUrl = Utils.toTmdbImageProxyUrl(src);
+            if (proxyUrl) {
+                if (img.dataset) img.dataset.tmdbProxied = '1';
+                img.src = proxyUrl;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Обработчик ошибки загрузки постера
+     * @param {HTMLImageElement} img - Элемент изображения
+     * @param {string} fallback - Путь к fallback изображению
+     */
     static handlePosterError(img, fallback = '/src/shared/assets/icons/app/icon128-black.png') {
         if (!img) return;
+        if (Utils.tryRecoverImageError(img)) return;
         img.onerror = null; // предотвращаем бесконечную рекурсию
         img.src = fallback;
     }
@@ -1037,6 +1222,15 @@ class Utils {
 // Automatically apply the global interceptor to the document IF we are in an extension page
 if (typeof document !== 'undefined' && typeof window !== 'undefined' && window.location.protocol === 'chrome-extension:') {
     Utils.enforceLeftClickOnly(document);
+    document.addEventListener('load', (event) => {
+        const target = event?.target;
+        if (target?.tagName === 'IMG') {
+            const src = target.currentSrc || target.getAttribute?.('src') || '';
+            if (src.includes('image.tmdb.org/t/p/')) {
+                Utils.noteTmdbImageDirectSuccess();
+            }
+        }
+    }, true);
 }
 
 // Export for use in other modules

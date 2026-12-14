@@ -49,7 +49,7 @@ class MovieDetailsPlayerSourcesMethods {
 
     async preloadSources(movie) {
         if (!movie) return;
-        const requestedMediaType = movie.type || (movie.isSeries ? 'tv-series' : null);
+        const requestedMediaType = movie.type || (movie.isSeries ? 'tv-series' : 'movie');
         const cached = this.getCachedSources(movie.kinopoiskId, requestedMediaType);
         if (cached) { 
             this.currentSources = cached; 
@@ -91,12 +91,14 @@ class MovieDetailsPlayerSourcesMethods {
             };
             await this.parserRegistry.searchAll(movie.name || movie.alternativeName, movie.year, {
                 mediaType: movieType,
+                movie,
                 kinopoiskId: movie.kinopoiskId,
                 tmdbId: movie.tmdbId || null,
+                seasonNumber: this.playbackController?.getSelection?.()?.seasonNumber ?? null,
                 fallbackTitle: movie.alternativeName,
                 altName: movie.alternativeName || null,
                 onResult: (result, parser) => {
-                    this.noteSourceSearchTime(movie, parser?.id, searchStartedAt);
+                    this.noteSourceSearchTime?.(movie, parser?.id, searchStartedAt);
                     pendingSourceTasks.push(collectSources(result, parser));
                 }
             });
@@ -120,7 +122,7 @@ class MovieDetailsPlayerSourcesMethods {
      * blocks the watch path: the best already-ready parser is released instead.
      */
     startProgressiveSourceDiscovery(movie, { priorityDeadlineMs = 6000 } = {}) {
-        const movieType = movie?.type || (movie?.isSeries ? 'tv-series' : null);
+        const movieType = movie?.type || (movie?.isSeries ? 'tv-series' : 'movie');
         const parsers = (this.parserRegistry?.getAll?.() || [])
             .filter(parser => parser?.getPlayerType?.() !== 'custom')
             .filter(parser => parser.supportsMedia?.(movie, movieType) ?? (!movieType || parser.supportsType?.(movieType)));
@@ -132,7 +134,12 @@ class MovieDetailsPlayerSourcesMethods {
         }]));
         const selectedParserId = this.activeSourceValue?.startsWith('parser:')
             ? this.activeSourceValue.slice(7) : null;
-        const releaseOrder = [...parsers].sort((a, b) =>
+        const policy = typeof window !== 'undefined' ? window.WatchSourcePolicy : null;
+        const rankOptions = typeof this.getWatchRankOptions === 'function' ? this.getWatchRankOptions() : {};
+        const orderedParsers = policy?.orderProviders
+            ? policy.orderProviders(parsers, rankOptions)
+            : parsers;
+        const releaseOrder = [...orderedParsers].sort((a, b) =>
             Number(b.id === selectedParserId) - Number(a.id === selectedParserId));
         const allSources = [];
         const sourceTasks = [];
@@ -203,14 +210,17 @@ class MovieDetailsPlayerSourcesMethods {
         const searchStartedAt = typeof performance !== 'undefined' ? performance.now() : 0;
         const searchPromise = this.parserRegistry.searchAll(movie.name || movie.alternativeName, movie.year, {
             mediaType: movieType,
+            movie,
+            parsers,
             kinopoiskId: movie.kinopoiskId,
             tmdbId: movie.tmdbId || null,
+            seasonNumber: this.playbackController?.getSelection?.()?.seasonNumber ?? null,
             fallbackTitle: movie.alternativeName,
             altName: movie.alternativeName || null,
             onResult: (result, parser) => {
                 const state = states.get(parser.id);
                 if (!state) return;
-                this.noteSourceSearchTime(movie, parser.id, searchStartedAt);
+                this.noteSourceSearchTime?.(movie, parser.id, searchStartedAt);
                 state.sourceSettled = false;
                 const sourceTask = collectSources(result, parser);
                 sourceTasks.push(sourceTask);
@@ -531,14 +541,48 @@ class MovieDetailsPlayerSourcesMethods {
 
     populateSourceSelector() {
         this.watchEntryController?.beforeRebuild();
+        const container = this.elements.sourceButtonsContainer;
         let savedValue = this.activeSourceValue;
-        if (!savedValue && this.elements.sourceButtonsContainer) {
-            savedValue = this.elements.sourceButtonsContainer.querySelector('.source-btn.active')?.getAttribute('data-value');
+        if (!savedValue && container) {
+            savedValue = container.querySelector('.source-btn.active')?.getAttribute('data-value');
         }
-        if (!this.elements.sourceButtonsContainer) return;
-        this.elements.sourceButtonsContainer.innerHTML = '';
+        if (!container) return;
 
         this.currentSources = this.normalizeVideoSources(this.currentSources);
+
+        // Reconcile buttons and HDRezka access controls in-place keyed by data-value
+        // so background discovery callbacks never detach a button mid-click.
+        const existingButtons = new Map();
+        container.querySelectorAll('.source-btn').forEach(btn => {
+            const val = btn.getAttribute('data-value');
+            if (val && !existingButtons.has(val)) existingButtons.set(val, btn);
+        });
+        const existingHdrezkaActions = container.querySelector('.hdrezka-access-actions');
+        const existingNote = container.querySelector('.source-rail-note');
+
+        const desiredNodes = [];
+        const upsertButton = (value, label, ariaLabel = null) => {
+            let btn = existingButtons.get(value);
+            if (btn) {
+                existingButtons.delete(value);
+                if (btn.firstChild?.nodeType === 3) {
+                    if (btn.firstChild.textContent !== label) btn.firstChild.textContent = label;
+                } else {
+                    btn.insertBefore(document.createTextNode(label), btn.firstChild);
+                }
+            } else {
+                btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'source-btn';
+                btn.setAttribute('data-value', value);
+                btn.setAttribute('aria-pressed', 'false');
+                btn.textContent = label;
+            }
+            if (ariaLabel) btn.setAttribute('aria-label', ariaLabel);
+            else btn.removeAttribute('aria-label');
+            desiredNodes.push(btn);
+            return btn;
+        };
 
         // Non-iframe parsers need one canonical parser button so source.type is
         // resolved by renderPlayer instead of sending a direct-video URL to an iframe.
@@ -551,28 +595,14 @@ class MovieDetailsPlayerSourcesMethods {
             : this.parserRegistry.getAll();
         orderedParsers.forEach(parser => {
             if (parserSelectorIds.has(parser.id) && this.isParserSourceOffered(parser.id)) {
-
-                const btn = document.createElement('button');
-                btn.type = 'button';
-                btn.className = 'source-btn';
-                btn.setAttribute('data-value', `parser:${parser.id}`);
-                btn.setAttribute('aria-pressed', 'false');
-                btn.textContent = parser.name;
-                this.elements.sourceButtonsContainer.appendChild(btn);
+                upsertButton(`parser:${parser.id}`, parser.name);
             }
         });
 
         // MediaPlayer is a local backend source, not an iframe parser. Keep it
         // in the same provider rail while opening a dedicated torrent picker.
         if (this.mediaPlayerReady && this.isTorrentAvailable() && !this.proPlayerEnabled) {
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'source-btn';
-            btn.setAttribute('data-value', MEDIA_PLAYER_TORRENT_SOURCE);
-            btn.setAttribute('aria-pressed', 'false');
-            btn.setAttribute('aria-label', 'Торрент-раздачи через MediaPlayer');
-            btn.textContent = 'Торрент';
-            this.elements.sourceButtonsContainer.appendChild(btn);
+            upsertButton(MEDIA_PLAYER_TORRENT_SOURCE, 'Торрент', 'Торрент-раздачи через MediaPlayer');
         }
 
         // Add URL buttons only for parsers without a canonical parser button.
@@ -580,61 +610,86 @@ class MovieDetailsPlayerSourcesMethods {
         if (this.currentSources && this.currentSources.length > 0) {
             this.currentSources.forEach((source, index) => {
                 if (!this.shouldDisplaySourceButton(source, parserSelectorIds)) return;
-
-                const btn = document.createElement('button');
-                btn.type = 'button';
-                btn.className = 'source-btn';
-                btn.setAttribute('data-value', source.url);
-                btn.setAttribute('aria-pressed', 'false');
-                btn.textContent = this.formatSourceLabel(source, index);
-                this.elements.sourceButtonsContainer.appendChild(btn);
+                upsertButton(source.url, this.formatSourceLabel(source, index));
             });
         }
-        
+
+        const hasSourceButton = desiredNodes.length > 0;
+
         // Access is an action, not a claim that the provider has this film.
         const hdrezka = this.parserRegistry?.get?.('hdrezka');
-        if (hdrezka?.accessRequired && hdrezka.supportsMedia(this.selectedMovie, this.selectedMovie?.type)) {
-            const access = document.createElement('a');
-            access.className = 'btn btn-secondary';
-            access.href = `https://hdrezka.co/search/?do=search&subaction=search&q=${encodeURIComponent(this.selectedMovie.name || this.selectedMovie.alternativeName || '')}`;
-            access.target = '_blank'; access.rel = 'noopener noreferrer';
-            access.textContent = 'Открыть HDRezka';
-            access.title = 'Откройте сайт и оставьте вкладку открытой, затем повторите поиск здесь';
-            access.addEventListener('click', event => {
-                if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !hdrezka.service?.openSite) return;
-                event.preventDefault();
-                const movieId = String(this.selectedMovie?.kinopoiskId);
-                void hdrezka.service.openSite(this.selectedMovie.name || this.selectedMovie.alternativeName || '').catch(() => {
-                    if (!access.isConnected || String(this.selectedMovie?.kinopoiskId) !== movieId) return;
-                    access.title = 'Не удалось открыть сайт. Попробуйте ещё раз.';
-                    access.textContent = 'Повторить открытие HDRezka';
+        const showHdrezkaAccess = Boolean(hdrezka?.accessRequired && hdrezka.supportsMedia(this.selectedMovie, this.selectedMovie?.type));
+        if (showHdrezkaAccess) {
+            const movieId = String(this.selectedMovie?.kinopoiskId || '');
+            const searchQuery = this.selectedMovie?.name || this.selectedMovie?.alternativeName || '';
+            const expectedHref = `https://hdrezka.co/search/?do=search&subaction=search&q=${encodeURIComponent(searchQuery)}`;
+            if (existingHdrezkaActions && existingHdrezkaActions.dataset.movieId === movieId) {
+                const accessLink = existingHdrezkaActions.querySelector('a');
+                if (accessLink && accessLink.href !== expectedHref) accessLink.href = expectedHref;
+                desiredNodes.push(existingHdrezkaActions);
+            } else {
+                const access = document.createElement('a');
+                access.className = 'btn btn-secondary';
+                access.href = expectedHref;
+                access.target = '_blank'; access.rel = 'noopener noreferrer';
+                access.textContent = 'Открыть HDRezka';
+                access.title = 'Откройте сайт и оставьте вкладку открытой, затем повторите поиск здесь';
+                access.addEventListener('click', event => {
+                    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !hdrezka.service?.openSite) return;
+                    event.preventDefault();
+                    const currentMovieId = String(this.selectedMovie?.kinopoiskId);
+                    void hdrezka.service.openSite(this.selectedMovie.name || this.selectedMovie.alternativeName || '').catch(() => {
+                        if (!access.isConnected || String(this.selectedMovie?.kinopoiskId) !== currentMovieId) return;
+                        access.title = 'Не удалось открыть сайт. Попробуйте ещё раз.';
+                        access.textContent = 'Повторить открытие HDRezka';
+                    });
                 });
-            });
-            const retry = document.createElement('button');
-            retry.type = 'button'; retry.className = 'btn btn-secondary';
-            retry.textContent = 'Повторить поиск HDRezka';
-            retry.addEventListener('click', () => { void this.retryHdrezkaSource(); });
-            const actions = document.createElement('div');
-            actions.className = 'hdrezka-access-actions';
-            actions.append(access, retry);
-            this.elements.sourceButtonsContainer.appendChild(actions);
+                const retry = document.createElement('button');
+                retry.type = 'button'; retry.className = 'btn btn-secondary';
+                retry.textContent = 'Повторить поиск HDRezka';
+                retry.addEventListener('click', () => { void this.retryHdrezkaSource(); });
+                const actions = document.createElement('div');
+                actions.className = 'hdrezka-access-actions';
+                actions.dataset.movieId = movieId;
+                actions.append(access, retry);
+                desiredNodes.push(actions);
+            }
         }
 
         // While sources are being checked, or when none has the title, say so instead of an empty rail.
-        if (!this.elements.sourceButtonsContainer.querySelector('.source-btn')) {
-            const note = document.createElement('span');
-            note.className = 'source-rail-note';
-            note.setAttribute('role', 'status');
-            note.textContent = hdrezka?.accessRequired && hdrezka.supportsMedia(this.selectedMovie, this.selectedMovie?.type)
+        if (!hasSourceButton) {
+            const noteText = showHdrezkaAccess
                 ? 'Для HDRezka откройте сайт и оставьте вкладку открытой.' : this.sourceProbeDone
                 ? 'Фильм не найден в источниках'
                 : 'Ищем фильм в источниках…';
-            this.elements.sourceButtonsContainer.appendChild(note);
+            const note = existingNote || document.createElement('span');
+            if (!existingNote) {
+                note.className = 'source-rail-note';
+                note.setAttribute('role', 'status');
+            }
+            if (note.textContent !== noteText) note.textContent = noteText;
+            desiredNodes.push(note);
         }
 
-        const hasSavedValue = savedValue && [...this.elements.sourceButtonsContainer.querySelectorAll('.source-btn')].some(button => button.dataset.value === savedValue);
+        const desiredSet = new Set(desiredNodes);
+        [...container.children].forEach(child => {
+            if (!desiredSet.has(child)) child.remove();
+        });
+        desiredNodes.forEach((node, index) => {
+            const current = container.children[index];
+            if (current !== node) {
+                container.insertBefore(node, current || null);
+            }
+        });
+
+        const hasSavedValue = savedValue && [...container.querySelectorAll('.source-btn')].some(button => button.dataset.value === savedValue);
         if (hasSavedValue) {
             this.updateActiveSourceButton(savedValue);
+        } else {
+            container.querySelectorAll('.source-btn.active').forEach(btn => {
+                btn.classList.remove('active');
+                btn.setAttribute('aria-pressed', 'false');
+            });
         }
         this.refreshSourceButtonStates();
         void this.probeSourceQualities();
@@ -992,8 +1047,13 @@ class MovieDetailsPlayerSourcesMethods {
                 // same search and details the player makes when it starts, then its streams.
                 let source = first?.type === 'custom' ? first : null;
                 if (!source) {
-                    const found = await parser.search(movie.name || movie.alternativeName, movie.year, { mediaType: movie.type || 'movie', kinopoiskId: movie.kinopoiskId, tmdbId: movie.tmdbId || null });
-                    source = found ? (await parser.getVideoSources(found))?.[0] : null;
+                    const searchOpts = { mediaType: movie.type || 'movie', kinopoiskId: movie.kinopoiskId, tmdbId: movie.tmdbId || null, altName: movie.alternativeName || null };
+                    const found = parser.cachedSearch
+                        ? await parser.cachedSearch(movie.name || movie.alternativeName, movie.year, searchOpts)
+                        : await parser.search(movie.name || movie.alternativeName, movie.year, searchOpts);
+                    source = found
+                        ? (parser.cachedVideoSources ? await parser.cachedVideoSources(found) : await parser.getVideoSources(found))?.[0]
+                        : null;
                 }
                 const translationId = source?.metadata?.activeTranslationId;
                 if (!source?.url || !translationId) throw new Error('no page');

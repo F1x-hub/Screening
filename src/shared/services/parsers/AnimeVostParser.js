@@ -16,6 +16,7 @@ class AnimeVostParser extends BaseParserService {
             persistentSearchTTL: 12 * 60 * 60 * 1000
         });
         this.ownTitleMatching = true;
+        this.handlesAltNameInternally = true;
         /** @private @type {Map<string, {data: Array<Object>, timestamp: number}>} */
         this._playlistCache = new Map();
         /** @private @type {Map<string, Promise<Array<Object>>>} */
@@ -81,7 +82,12 @@ class AnimeVostParser extends BaseParserService {
                 headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
                 body: `name=${encodeURIComponent(query)}`
             });
-            if (!response.ok) throw new Error(`AnimeVost search failed: ${response.status}`);
+            if (response.status === 404) continue;
+            if (!response.ok) {
+                const err = new Error(`AnimeVost search failed: ${response.status}`);
+                err.status = response.status;
+                throw err;
+            }
             const payload = await response.json();
             const items = Array.isArray(payload?.data) ? payload.data : [];
             if (items.length === 0) continue;

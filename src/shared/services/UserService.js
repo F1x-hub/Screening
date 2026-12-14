@@ -6,6 +6,30 @@ class UserService {
     constructor(firebaseManager) {
         this.db = firebaseManager.db;
         this.collection = 'users';
+        this.PROFILE_CACHE_TTL_MS = 60 * 1000;
+        this.PROFILE_CACHE_MAX_ENTRIES = 100;
+        this._profileCache = new Map();
+        this._profileInFlight = new Map();
+    }
+
+    invalidateProfileCache(userId = null) {
+        if (userId) {
+            this._profileCache.delete(userId);
+            return;
+        }
+        this._profileCache.clear();
+    }
+
+    _cacheProfile(userId, profile) {
+        if (!userId) return;
+        if (this._profileCache.size >= this.PROFILE_CACHE_MAX_ENTRIES && !this._profileCache.has(userId)) {
+            const oldestKey = this._profileCache.keys().next().value;
+            if (oldestKey !== undefined) this._profileCache.delete(oldestKey);
+        }
+        this._profileCache.set(userId, {
+            value: profile,
+            expiresAt: Date.now() + this.PROFILE_CACHE_TTL_MS
+        });
     }
 
     /**
@@ -96,10 +120,14 @@ class UserService {
                 }
 
                 await userRef.update(updateData);
-                return { id: userId, ...existingData, ...updateData };
+                const merged = { id: userId, ...existingData, ...updateData };
+                this._cacheProfile(userId, merged);
+                return merged;
             } else {
                 await userRef.set(userProfile);
-                return { id: userId, ...userProfile };
+                const created = { id: userId, ...userProfile };
+                this._cacheProfile(userId, created);
+                return created;
             }
         } catch (error) {
             console.error('Error creating/updating user profile:', error);
@@ -125,15 +153,32 @@ class UserService {
      *   so callers can tell "no profile" from "could not read"
      * @returns {Promise<Object|null>} - User profile or null
      */
-    async getUserProfile(userId, { throwOnError = false } = {}) {
-        try {
-            const userRef = this.db.collection(this.collection).doc(userId);
-            const userDoc = await userRef.get();
-
-            if (userDoc.exists) {
-                return { id: userDoc.id, ...userDoc.data() };
+    async getUserProfile(userId, { throwOnError = false, force = false } = {}) {
+        if (!userId) return null;
+        if (!force) {
+            const cached = this._profileCache.get(userId);
+            if (cached && cached.expiresAt > Date.now()) {
+                return cached.value;
             }
-            return null;
+            if (cached) this._profileCache.delete(userId);
+        }
+
+        try {
+            let pending = !force ? this._profileInFlight.get(userId) : null;
+            if (!pending) {
+                const userRef = this.db.collection(this.collection).doc(userId);
+                pending = userRef.get().then((userDoc) => {
+                    const profile = userDoc.exists ? { id: userDoc.id, ...userDoc.data() } : null;
+                    this._cacheProfile(userId, profile);
+                    return profile;
+                }).finally(() => {
+                    if (this._profileInFlight.get(userId) === pending) {
+                        this._profileInFlight.delete(userId);
+                    }
+                });
+                this._profileInFlight.set(userId, pending);
+            }
+            return await pending;
         } catch (error) {
             console.error('Error getting user profile:', error);
             if (throwOnError) throw error;
@@ -167,7 +212,9 @@ class UserService {
 
             await userRef.update(updatePayload);
             const updatedDoc = await userRef.get();
-            return { id: userId, ...updatedDoc.data() };
+            const updated = { id: userId, ...updatedDoc.data() };
+            this._cacheProfile(userId, updated);
+            return updated;
         } catch (error) {
             console.error('Error updating user profile:', error);
             throw new Error(`Failed to update user profile: ${error.message}`, { cause: error });

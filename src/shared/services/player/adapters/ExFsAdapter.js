@@ -106,12 +106,15 @@ class ExFsAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? BasePlay
             let targetUrl = selection.sourceUrl || null;
             if (!targetUrl || (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://'))) {
                 const searchTitle = selection.title || '';
-                if (searchTitle && typeof parser.search === 'function') {
+                const searchFn = typeof parser.cachedSearch === 'function'
+                    ? parser.cachedSearch.bind(parser)
+                    : (typeof parser.search === 'function' ? parser.search.bind(parser) : null);
+                if (searchTitle && searchFn) {
                     try {
                         // search() resolves one SearchResult (or null); the
                         // selection carries no release year, and a Kinopoisk ID
                         // must never be passed in its place.
-                        const searchResult = await parser.search(searchTitle, null, {
+                        const searchResult = await searchFn(searchTitle, selection.year || null, {
                             mediaType: selection.mediaType || null,
                             seasonNumber: selection.seasonNumber ?? null
                         });
@@ -129,7 +132,10 @@ class ExFsAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? BasePlay
 
             if (targetUrl) {
                 try {
-                    sources = await parser.getVideoSources(targetUrl);
+                    const sourcesFn = typeof parser.cachedVideoSources === 'function'
+                        ? parser.cachedVideoSources.bind(parser)
+                        : parser.getVideoSources.bind(parser);
+                    sources = await sourcesFn(targetUrl);
                 } catch (err) {
                     console.warn('[ExFsAdapter] getVideoSources failed during mount:', err);
                 }
@@ -142,6 +148,8 @@ class ExFsAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? BasePlay
             throw error;
         }
 
+        this._throwIfStale(context);
+
         const renderOptions = {
             movieId: selection.kinopoiskId,
             mediaType: selection.mediaType,
@@ -149,6 +157,7 @@ class ExFsAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? BasePlay
             season: selection.seasonNumber ?? null,
             episode: selection.episodeNumber ?? null,
             initialTimestamp: selection.initialTimestamp || 0,
+            isRequestCurrent: context.isRequestCurrent,
             onReady: context.onReady,
             onError: context.onError
         };
@@ -156,7 +165,7 @@ class ExFsAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? BasePlay
         const renderResult = await parser.renderPlayer(container, sources, renderOptions);
 
         return {
-            element: renderResult || container.querySelector('iframe, video'),
+            element: this._resolveMountedElement(renderResult, container, 'iframe, video'),
             type: 'video',
             providerId: this.id,
             rawSources: sources
@@ -164,27 +173,7 @@ class ExFsAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? BasePlay
     }
 
     unmount(context = {}) {
-        if (this.activeContainer) {
-            const video = this.activeContainer.querySelector('video');
-            if (video) {
-                try {
-                    video.pause();
-                    video.src = '';
-                } catch (e) {
-                    console.warn('[ExFsAdapter] Error unmounting video:', e);
-                }
-            }
-            const iframe = this.activeContainer.querySelector('iframe');
-            if (iframe) {
-                try {
-                    iframe.src = 'about:blank';
-                } catch (e) {
-                    console.warn('[ExFsAdapter] Error unmounting iframe:', e);
-                }
-            }
-            this.activeContainer.innerHTML = '';
-            this.activeContainer = null;
-        }
+        this._safeUnmountMedia(context);
     }
 }
 

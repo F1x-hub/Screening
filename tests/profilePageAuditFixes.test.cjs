@@ -788,7 +788,12 @@ function createManager() {
                 local: {
                     get: async (key) => {
                         await new Promise(resolve => setTimeout(resolve, 2));
-                        return { [key]: stored[key] ? JSON.parse(JSON.stringify(stored[key])) : undefined };
+                        const keys = Array.isArray(key) ? key : [key];
+                        const out = {};
+                        for (const k of keys) {
+                            if (stored[k] !== undefined) out[k] = JSON.parse(JSON.stringify(stored[k]));
+                        }
+                        return out;
                     },
                     set: async (values) => {
                         await new Promise(resolve => setTimeout(resolve, 2));
@@ -815,10 +820,10 @@ function createManager() {
 
         global.fetch = async () => ({ ok: false, blob: async () => new Blob(['<h1>403</h1>'], { type: 'text/html' }) });
         await imageCache.fetchAndCache('u3', 'avatar', 'https://x/forbidden');
-        assert.equal(stored.profile_cache.u3, undefined, 'error responses are not cached');
+        assert.equal(stored[imageCache.itemKey('u3', 'avatar')], undefined, 'error responses are not cached');
         global.fetch = async () => ({ ok: true, blob: async () => new Blob(['{}'], { type: 'application/json' }) });
         await imageCache.fetchAndCache('u3', 'avatar', 'https://x/json');
-        assert.equal(stored.profile_cache.u3, undefined, 'non-image bodies are not cached');
+        assert.equal(stored[imageCache.itemKey('u3', 'avatar')], undefined, 'non-image bodies are not cached');
 
         // Broken avatar URL: initials instead of a broken-image icon.
         const avatarManager = createManager();

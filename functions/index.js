@@ -14,6 +14,7 @@ const { createProviderKeyVault } = require("./providerKeyVault");
 const { createIdentityAiJudge, createIdentityAiJudgeHandler } = require("./identityAiJudge");
 const { createProviderKeyPool } = require("./providerKeyPool");
 const { createTmdbProxyHandler } = require("./tmdbProxy");
+const { createTmdbImageProxyHandler } = require("./tmdbImageProxy");
 const { createSpotifyTokenHandler } = require("./spotifyToken");
 const { createImdbRatingsHandler } = require("./imdbRatingsProxy");
 const {
@@ -243,6 +244,22 @@ exports.tmdbProxy = onRequest(
       reportOutcome: (outcome) => getProviderKeyPool("tmdb").reportOutcome(outcome),
     },
   })
+);
+
+/**
+ * Fallback image proxy for image.tmdb.org when direct CDN access is blocked
+ * by regional ISPs. Strictly allowlists bounded TMDB /t/p/<size>/<file> paths,
+ * downscales `original` to `w1280`, and sets 7-day immutable caching.
+ */
+exports.tmdbImageProxy = onRequest(
+  {
+    region: "us-central1",
+    timeoutSeconds: 30,
+    memory: "256MiB",
+    maxInstances: 10,
+    concurrency: 40,
+  },
+  createTmdbImageProxyHandler()
 );
 
 /**

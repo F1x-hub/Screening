@@ -1847,6 +1847,11 @@ class KinopoiskService {
         let posterUrl = movie.poster?.url || movie.posterUrl || '';
         if (posterUrl && !posterUrl.startsWith('http')) {
             posterUrl = '';
+        } else if (posterUrl) {
+            posterUrl = posterUrl.replace(
+                /^https?:\/\/[a-z0-9-]+\.svc\.cdn\.yandex\.net(\/get-kinopoisk-image\/)/i,
+                'https://avatars.mds.yandex.net$1'
+            );
         }
         
         return {
@@ -2392,7 +2397,11 @@ class KinopoiskService {
         }
         const data = await response.json();
         return (Array.isArray(data?.docs) ? data.docs : []).map(doc => {
-            const posterUrl = String(doc?.poster?.previewUrl || doc?.poster?.url || '').trim();
+            const rawPosterUrl = String(doc?.poster?.previewUrl || doc?.poster?.url || '').trim();
+            const posterUrl = rawPosterUrl.replace(
+                /^https?:\/\/[a-z0-9-]+\.svc\.cdn\.yandex\.net(\/get-kinopoisk-image\/)/i,
+                'https://avatars.mds.yandex.net$1'
+            );
             const year = Number(doc?.year);
             const rating = Number(doc?.rating?.kp);
             const votes = Number(doc?.votes?.kp);

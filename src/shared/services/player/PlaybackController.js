@@ -1196,6 +1196,7 @@ class PlaybackController {
                 parser: options.parser || null,
                 lifecycle: this.lifecycle,
                 token: currentToken,
+                isRequestCurrent: () => this.mountRequestId === currentToken,
                 onReady: () => {
                     if (this.mountRequestId === currentToken && !broadcastNative) {
                         if (typeof this.onStateChange === 'function') {
@@ -1224,7 +1225,8 @@ class PlaybackController {
             // The provider frame is still loading here, so wait for its bridge.
             if (broadcastNative && await adapter.applySelection(this.currentSelection,
                 { ...mountContext, waitForBridge: true }) !== true) {
-                adapter.unmount?.(mountContext);
+                const isStale = this.mountRequestId !== currentToken;
+                adapter.unmount?.({ ...mountContext, element: mountResult?.element, stale: isStale });
                 const error = new Error('Provider did not confirm the scheduled episode');
                 error.code = 'BROADCAST_EPISODE_UNAVAILABLE';
                 throw error;
@@ -1234,7 +1236,7 @@ class PlaybackController {
             if (this.mountRequestId !== currentToken) {
                 console.warn(`[PlaybackController] Stale mount request ${currentToken} discarded (current: ${this.mountRequestId})`);
                 if (adapter && typeof adapter.unmount === 'function') {
-                    adapter.unmount({ ...mountContext, element: mountResult?.element });
+                    adapter.unmount({ ...mountContext, element: mountResult?.element, stale: true });
                 }
                 const staleError = new Error('Playback request was superseded');
                 staleError.code = 'STALE_PLAYBACK_REQUEST';
@@ -1293,8 +1295,11 @@ class PlaybackController {
             const videos = this.container.querySelectorAll('video');
             videos.forEach(video => {
                 try {
+                    video._movieExtensionHls?.destroy?.();
+                    video._movieExtensionHls = null;
                     video.pause();
-                    video.src = '';
+                    video.removeAttribute('src');
+                    video.load?.();
                     video.remove();
                 } catch { /* ignore */ }
             });

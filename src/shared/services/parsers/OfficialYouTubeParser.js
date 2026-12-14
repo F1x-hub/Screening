@@ -102,8 +102,12 @@ class OfficialYouTubeParser extends BaseParserService {
     async _searchVideos(query) {
         // sp=EgIYAg%3D%3D → «Длительность: больше 20 минут».
         const url = `${this.baseUrl}/results?search_query=${encodeURIComponent(query)}&sp=EgIYAg%3D%3D&hl=ru&gl=RU`;
-        const response = await fetch(url, { credentials: 'omit' });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const response = await this.fetchWithTimeout(url, { credentials: 'omit' });
+        if (!response.ok) {
+            const err = new Error(`HTTP ${response.status}`);
+            err.status = response.status;
+            throw err;
+        }
         const html = await response.text();
         return OfficialYouTubeParser.extractVideos(html);
     }

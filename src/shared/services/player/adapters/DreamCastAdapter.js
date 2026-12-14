@@ -78,6 +78,8 @@ class DreamCastAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? Bas
             throw error;
         }
 
+        this._throwIfStale(context);
+
         const rendered = await parser.renderPlayer(container, sources, {
             movieId: selection.kinopoiskId,
             mediaType: selection.mediaType,
@@ -85,7 +87,8 @@ class DreamCastAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? Bas
             episode: selection.episodeNumber ?? null,
             resolvedSeasonNumber: selection.seasonNumber ?? null,
             resolvedEpisodeNumber: selection.episodeNumber ?? null,
-            resolvedTimestamp: selection.initialTimestamp || 0
+            resolvedTimestamp: selection.initialTimestamp || 0,
+            isRequestCurrent: context.isRequestCurrent
         });
         if (!rendered) {
             const error = new Error('Dream Cast player could not be mounted');
@@ -102,21 +105,8 @@ class DreamCastAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? Bas
         };
     }
 
-    unmount() {
-        if (!this.activeContainer) return;
-        const video = this.activeContainer.querySelector('video');
-        if (video) {
-            try {
-                video._movieExtensionHls?.destroy?.();
-                video.pause();
-                video.removeAttribute('src');
-                video.load();
-            } catch (error) {
-                console.warn('[DreamCastAdapter] Error unmounting video:', error);
-            }
-        }
-        this.activeContainer.innerHTML = '';
-        this.activeContainer = null;
+    unmount(context = {}) {
+        this._safeUnmountMedia(context);
     }
 }
 
