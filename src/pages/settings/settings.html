@@ -528,10 +528,10 @@
                             </div>
 
                             <div class="updates-actions" aria-live="polite">
-                                <p class="setting-desc updates-status" id="extensionUpdateStatus" role="status" data-i18n="settings.updates.checking">Проверка подключения обновлятора…</p>
+                                <p class="setting-desc updates-status" id="extensionUpdateStatus" role="status">Спрашиваем Extension Hub…</p>
                                 <div class="updates-action-buttons">
-                                    <button id="extensionUpdateSetupBtn" class="btn btn-secondary" type="button" hidden data-i18n="settings.updates.setup_button">Подключить автообновления</button>
-                                    <button id="extensionUpdateInstallBtn" class="btn btn-primary" type="button" data-i18n="settings.updates.install_latest_button">Проверить и установить последнюю версию</button>
+                                    <button id="extensionUpdateSetupBtn" class="btn btn-secondary" type="button" hidden>Скачать Extension Hub</button>
+                                    <button id="extensionUpdateInstallBtn" class="btn btn-primary" type="button" disabled>Проверить и установить последнюю версию</button>
                                     <button id="extensionUpdateLogsBtn" class="btn btn-secondary" type="button" data-i18n="settings.updates.diagnostics_button">Скачать журнал обновлений</button>
                                 </div>
                                 <p class="setting-desc updates-install-status" id="extensionUpdateInstallStatus" role="status" aria-live="polite" hidden></p>
@@ -541,28 +541,24 @@
                         <section class="settings-section component-updates-section" aria-labelledby="componentUpdatesTitle">
                             <div class="component-updates-header">
                                 <div class="setting-info">
-                                    <h3 class="section-title" id="componentUpdatesTitle" data-i18n="settings.component_updates.title">Компоненты Windows</h3>
-                                    <p class="setting-desc" data-i18n="settings.component_updates.description">Обновлятор и установленный MediaPlayer обновляются независимо. Автообновление каждого компонента включается отдельно.</p>
+                                    <h3 class="section-title" id="componentUpdatesTitle" data-i18n="settings.component_updates.title">Extension Hub и MediaPlayer</h3>
+                                    <p class="setting-desc" data-i18n="settings.component_updates.description">Extension Hub обновляет себя и расширение. MediaPlayer обновляется отдельно, его автообновление можно выключить.</p>
                                 </div>
-                                <button class="btn btn-secondary" id="componentUpdatesCheckBtn" type="button" data-i18n="settings.component_updates.check">Проверить версии компонентов</button>
+                                <button class="btn btn-secondary" id="componentUpdatesCheckBtn" type="button" disabled data-i18n="settings.component_updates.check">Проверить версии</button>
                             </div>
                             <p class="component-updates-catalog-status" id="componentUpdatesStatus" role="status" aria-live="polite" aria-atomic="true"></p>
                             <div class="component-updates-list">
                                 <article class="component-update-card" data-component-id="updater" aria-labelledby="componentUpdaterTitle">
                                     <div class="component-update-info">
-                                        <h4 class="setting-title" id="componentUpdaterTitle" data-i18n="settings.component_updates.updater">Обновлятор MovieList</h4>
+                                        <h4 class="setting-title" id="componentUpdaterTitle" data-i18n="settings.component_updates.updater">Extension Hub</h4>
                                         <p class="setting-desc"><span data-i18n="settings.component_updates.version">Установленная версия</span>: <strong data-component-version>—</strong></p>
                                         <p class="component-update-status" data-component-status role="status" aria-live="polite" aria-atomic="true"></p>
-                                        <p class="setting-desc component-update-note" data-component-note hidden></p>
+                                        <p class="setting-desc component-update-note" data-i18n="settings.component_updates.hub_auto_hint">Extension Hub обновляет себя сам, пока включены автоматические обновления.</p>
                                     </div>
                                     <div class="component-update-actions">
                                         <button class="btn btn-secondary" type="button" data-component-apply disabled data-i18n="settings.component_updates.update">Обновить</button>
-                                        <a class="btn btn-secondary" data-component-setup target="_blank" rel="noopener noreferrer" hidden data-i18n="settings.component_updates.setup">Открыть Setup</a>
+                                        <a class="btn btn-secondary" data-component-setup rel="noopener" hidden data-i18n="settings.component_updates.download">Скачать</a>
                                     </div>
-                                    <label class="component-auto-update">
-                                        <input type="checkbox" role="switch" data-component-auto disabled aria-labelledby="componentUpdaterAutoLabel componentUpdaterTitle">
-                                        <span id="componentUpdaterAutoLabel" data-i18n="settings.component_updates.automatic">Обновлять автоматически</span>
-                                    </label>
                                 </article>
                                 <article class="component-update-card" data-component-id="mediaPlayerSuite" aria-labelledby="componentSuiteTitle">
                                     <div class="component-update-info">
@@ -572,10 +568,9 @@
                                         <p class="setting-desc component-update-note" data-component-note hidden></p>
                                     </div>
                                     <div class="component-update-actions">
-                                        <button class="btn btn-primary" type="button" data-component-install hidden data-i18n="settings.component_updates.install">Установить</button>
+                                        <button class="btn btn-primary" type="button" data-component-install hidden>Установить</button>
                                         <button class="btn btn-secondary" type="button" data-component-apply disabled data-i18n="settings.component_updates.update">Обновить</button>
                                         <button class="btn btn-secondary" type="button" data-component-dismiss hidden data-i18n="settings.component_updates.dismiss">Сбросить ошибку</button>
-                                        <a class="btn btn-secondary" data-component-setup target="_blank" rel="noopener noreferrer" hidden data-i18n="settings.component_updates.setup">Открыть Setup</a>
                                     </div>
                                     <label class="component-auto-update">
                                         <input type="checkbox" role="switch" data-component-auto disabled aria-labelledby="componentSuiteAutoLabel componentSuiteTitle">
@@ -711,7 +706,7 @@
     <script src="/src/shared/components/Navigation.js"></script>
     <script src="/src/shared/utils/MigrationTool.js"></script>
     <script src="../../shared/services/MediaPlayerService.js"></script>
-    <script src="../../shared/services/UpdateService.js"></script>
+    <script src="../../../hub/hub-client.js"></script>
     <script src="../../shared/components/ConfirmDialog.js"></script>
     <script src="../../shared/services/ExternalRatingSync.js"></script>
     <script defer src="../../shared/components/ReportWidget.js"></script>

@@ -2,12 +2,9 @@ import { i18n } from '../../shared/i18n/I18n.js';
 import { bindWhatsNewSettings } from '../../shared/components/WhatsNewSettings.js';
 import { TvLoginPanel } from './TvLoginPanel.js';
 import { NewsSettingsPane } from './NewsSettingsPane.js';
+import { bindUpdatesPane, readAutoUpdate, saveAutoUpdate } from './UpdatesPane.js';
 
 const SUBTITLE_APPEARANCE_STORAGE_KEY = 'movieExtensionSubtitleAppearanceV1';
-const EXTENSION_UPDATE_STATE_STORAGE_KEY = 'extension_update_state_v2';
-const EXTENSION_UPDATE_SETTINGS_STORAGE_KEY = 'extension_update_settings_v1';
-const COMPONENT_UPDATE_IDS = Object.freeze(['updater', 'mediaPlayerSuite']);
-const COMPONENT_OPERATION_STATUSES = new Set(['queued', 'downloading', 'replacing', 'installing', 'verifying']);
 const MEDIA_PLAYER_SETUP_STORAGE_KEY = 'mediaplayer_setup_v1';
 const ACTIVE_SETTINGS_PANE_STORAGE_KEY = 'movieExtensionActiveSettingsPaneV1';
 const JACKETT_CATEGORY_FILTER_VALUES = Object.freeze([
@@ -340,34 +337,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     const seasonalDecorToggle = document.getElementById('seasonalDecorToggle');
     const extensionCurrentVersion = document.getElementById('extensionCurrentVersion');
     const extensionAutoUpdateToggle = document.getElementById('extensionAutoUpdateToggle');
-    const extensionUpdateStatus = document.getElementById('extensionUpdateStatus');
-    const extensionUpdateSetupBtn = document.getElementById('extensionUpdateSetupBtn');
-    const extensionUpdateInstallBtn = document.getElementById('extensionUpdateInstallBtn');
-    document.getElementById('extensionUpdateLogsBtn')?.addEventListener('click', async () => {
-        const report = await globalThis.UpdateService.exportDiagnostics();
-        const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }));
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `MovieList-update-diagnostics-${Date.now()}.json`;
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 10000);
-    });
-    const extensionUpdateInstallStatus = document.getElementById('extensionUpdateInstallStatus');
-    const componentUpdatesCheckBtn = document.getElementById('componentUpdatesCheckBtn');
-    const componentUpdatesStatus = document.getElementById('componentUpdatesStatus');
-    const componentUpdateCards = Array.from(document.querySelectorAll('.component-update-card'));
-    let componentUpdateSnapshot = null;
-    let componentUpdateSettings = { updater: false, mediaPlayerSuite: false };
-    let componentActionBusy = false;
-    let componentActionStatusKey = 'checking';
-    let extensionUpdateActionBusy = false;
-    let componentActionError = '';
-    let componentActionRequest = 0;
-    let componentSnapshotRevision = 0;
-    let componentUiLive = true;
-    let componentSetupUrls = { updater: '', mediaPlayerSuite: '' };
-    let componentSetupUrlKey = '';
-
     if (extensionCurrentVersion) {
         let currentVersion = '';
         try {
@@ -786,20 +755,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     i18n.onLocaleChange?.(() => {
         renderMediaPlayerStorage();
-        renderComponentUpdates();
     });
     window.addEventListener('pagehide', () => {
         invalidateMediaPlayerStorage();
-        componentUiLive = false;
-        componentActionRequest += 1;
     });
     window.addEventListener('pageshow', (event) => {
         if (event.persisted) {
-            componentUiLive = true;
-            componentActionBusy = false;
-            componentSetupUrlKey = '';
             void loadMediaPlayerSettings();
-            void refreshComponentSnapshot();
         }
     });
 
@@ -1519,12 +1481,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 MEDIA_PLAYER_SETUP_STORAGE_KEY,
                 SUBTITLE_APPEARANCE_STORAGE_KEY
             ]);
-            const updateStateResponse = await new Promise((resolve) => {
-                chrome.runtime.sendMessage({ type: 'GET_UPDATE_STATE' }, (response) => {
-                    resolve(chrome.runtime.lastError ? null : response);
-                });
-            });
-            readComponentUpdateSettings(updateStateResponse?.settings);
+            // Null until the Extension Hub client of this version first ran: on by default.
+            const autoUpdate = await readAutoUpdate();
             const mediaPlayerEnabled = result.mediaPlayerEnabled === true;
             const storedMediaPlayerSetup = normalizeMediaPlayerSetup(
                 result[MEDIA_PLAYER_SETUP_STORAGE_KEY],
@@ -1542,7 +1500,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 mediaPlayerEnabled,
                 mediaPlayerSetup: storedMediaPlayerSetup,
                 subtitleAppearance: normalizeSubtitleAppearance(result[SUBTITLE_APPEARANCE_STORAGE_KEY]),
-                autoUpdateEnabled: updateStateResponse?.settings?.autoUpdateEnabled !== false
+                autoUpdateEnabled: autoUpdate !== false
             };
             
             currentState = {
@@ -1560,289 +1518,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             
             updateDirtyState();
             await loadMediaPlayerSettings();
-            renderExtensionUpdateState(updateStateResponse?.state);
         } catch (error) {
             console.error('Failed to load settings:', error);
         }
-    }
-
-    function renderExtensionUpdateState(state) {
-        if (!state) return;
-        componentSnapshotRevision += 1;
-        renderComponentUpdates(state);
-
-        const status = String(state.status || 'idle');
-        const version = state.availableVersion || state.currentVersion || '';
-        const setupRequired = state.configured === false || status === 'setup_required';
-        const pending = ['installing', 'queued', 'downloading', 'replacing'].includes(status);
-        // A component update holds the extension update back: a wait, not an error.
-        const waitingText = status === 'waiting_for_component'
-            ? i18n.get(`settings.updates.waiting_for_component_${state.waitingComponent?.componentId === 'updater' ? 'updater' : 'mediaPlayerSuite'}`)
-                .replace('{version}', version)
-            : '';
-
-        if (extensionUpdateStatus) {
-            extensionUpdateStatus.textContent = setupRequired
-                ? i18n.get('settings.updates.setup_required')
-                : waitingText
-                    ? waitingText
-                : pending || status === 'awaiting_confirmation'
-                    ? i18n.get('settings.updates.install_latest_started').replace('{version}', version)
-                    : state.availableVersion
-                        ? i18n.get('settings.updates.available').replace('{version}', state.availableVersion)
-                        : i18n.get('settings.updates.automatic');
-        }
-        if (extensionUpdateSetupBtn) extensionUpdateSetupBtn.hidden = !setupRequired;
-
-        if (!extensionUpdateInstallStatus) return;
-        if (status === 'check_failed') {
-            extensionUpdateInstallStatus.hidden = false;
-            const russian = String(i18n.currentLocale || navigator.language).startsWith('ru');
-            extensionUpdateInstallStatus.textContent = russian
-                ? 'Не удалось проверить обновления. Проверьте интернет и доступ к GitHub, затем повторите попытку. Подробности — в журнале обновлений.'
-                : 'Could not check for updates. Check your connection and access to GitHub, then retry. Export diagnostics for details.';
-        } else if (waitingText) {
-            extensionUpdateInstallStatus.hidden = false;
-            extensionUpdateInstallStatus.textContent = waitingText;
-        } else if (status === 'awaiting_confirmation') {
-            extensionUpdateInstallStatus.hidden = false;
-            extensionUpdateInstallStatus.textContent = i18n.get('settings.updates.install_latest_restarting')
-                .replace('{version}', version);
-        } else if (pending) {
-            extensionUpdateInstallStatus.hidden = false;
-            extensionUpdateInstallStatus.textContent = i18n.get('settings.updates.install_latest_started')
-                .replace('{version}', version);
-        } else if (status === 'failed') {
-            extensionUpdateInstallStatus.hidden = false;
-            extensionUpdateInstallStatus.textContent = i18n.get('settings.updates.install_latest_failed');
-        } else if (status === 'succeeded') {
-            extensionUpdateInstallStatus.hidden = false;
-            extensionUpdateInstallStatus.textContent = i18n.get('settings.updates.install_latest_succeeded')
-                .replace('{version}', version);
-        } else if (status === 'up_to_date') {
-            extensionUpdateInstallStatus.hidden = false;
-            extensionUpdateInstallStatus.textContent = i18n.get('settings.updates.install_latest_up_to_date');
-        }
-    }
-
-    function readComponentUpdateSettings(settings) {
-        componentUpdateSettings = Object.fromEntries(COMPONENT_UPDATE_IDS.map(id => [id, settings?.componentAutoUpdateEnabled?.[id] === true]));
-    }
-
-    function componentUpdateMessage(key, values = {}) {
-        let text = i18n.get(`settings.component_updates.${key}`);
-        Object.entries(values).forEach(([name, value]) => { text = text.replace(`{${name}}`, String(value)); });
-        return text;
-    }
-
-    function componentErrorMessage(code) {
-        const key = `settings.component_updates.errors.${code}`;
-        const value = i18n.get(key);
-        return value !== key ? value : '';
-    }
-
-    function refreshComponentSetupUrls(state) {
-        const key = [state?.componentCatalogStatus || 'unknown', ...COMPONENT_UPDATE_IDS.map(id =>
-            `${state?.components?.[id]?.availableVersion || ''}:${state?.components?.[id]?.errorCode || ''}`)].join('|');
-        if (key === componentSetupUrlKey || !componentUiLive) return;
-        componentSetupUrlKey = key;
-        const updater = globalThis.UpdateService;
-        const requests = COMPONENT_UPDATE_IDS.map(id => typeof updater?.getComponentSetupUrl === 'function'
-            ? updater.getComponentSetupUrl(id)
-            : id === 'updater' ? updater?.getSetupUrl?.() : null);
-        void Promise.allSettled(requests).then(results => {
-            if (!componentUiLive || componentSetupUrlKey !== key) return;
-            componentSetupUrls = Object.fromEntries(COMPONENT_UPDATE_IDS.map((id, index) => {
-                const result = results[index];
-                const value = result.status === 'fulfilled' ? result.value : '';
-                // The service exposes only fixed or validated catalog destinations:
-                // MovieList releases, and for the hub its own releases (Extension Hub).
-                const allowed = ['https://github.com/F1x-hub/MovieListExtension/releases/',
-                    ...(id === 'updater' ? ['https://github.com/F1x-hub/ExtensionHub/releases/'] : [])];
-                return [id, typeof value === 'string' && allowed.some(prefix => value.startsWith(prefix)) ? value : ''];
-            }));
-            renderComponentUpdates();
-        });
-    }
-
-    function renderComponentUpdates(state = componentUpdateSnapshot) {
-        if (state) componentUpdateSnapshot = state;
-        const snapshot = componentUpdateSnapshot || {};
-        const capabilities = snapshot.componentCapabilities;
-        const supported = capabilities?.protocolVersion === 1 && capabilities.signedCatalog === true;
-        const operationPending = COMPONENT_OPERATION_STATUSES.has(snapshot.status) || snapshot.status === 'awaiting_confirmation'
-            || Object.values(snapshot.components || {}).some(item => COMPONENT_OPERATION_STATUSES.has(item?.status));
-        const busy = componentActionBusy || extensionUpdateActionBusy || operationPending;
-        if (componentUpdatesCheckBtn) componentUpdatesCheckBtn.disabled = busy || typeof globalThis.UpdateService?.checkComponentUpdates !== 'function';
-        if (extensionUpdateInstallBtn) extensionUpdateInstallBtn.disabled = busy;
-        if (componentUpdatesStatus) {
-            const catalogStatus = snapshot.componentCatalogStatus || 'unknown';
-            componentUpdatesStatus.textContent = componentActionError
-                ? `${componentUpdateMessage('action_failed')} ${componentActionError}`
-                : componentActionBusy ? componentUpdateMessage(componentActionStatusKey)
-                    : componentUpdateMessage(`catalog.${['unknown', 'setup_required', 'legacy', 'available', 'check_failed'].includes(catalogStatus) ? catalogStatus : 'unknown'}`);
-        }
-        componentUpdateCards.forEach(card => {
-            const id = card.dataset.componentId;
-            const component = snapshot.components?.[id] || {};
-            const version = component.currentVersion || (id === 'updater' ? snapshot.updaterVersion : '') || '';
-            const absent = id === 'mediaPlayerSuite' && (component.installed === false || component.status === 'absent');
-            const installed = component.installed === true || (id === 'updater' && snapshot.configured === true && Boolean(version));
-            const status = absent ? 'absent' : component.status || (snapshot.componentCatalogStatus === 'setup_required' ? 'setup_required' : 'unknown');
-            const setupRequired = ['setup_required', 'migration_required'].includes(status);
-            const componentSupported = supported && capabilities[id === 'updater' ? 'updaterSelfUpdate' : 'mediaPlayerSuite'] === true;
-            const autoAllowed = componentSupported && installed && Boolean(version) && status !== 'migration_required'
-                && (id !== 'mediaPlayerSuite' || component.brokerAvailable === true);
-            const manualStatus = ['available', 'available_manual', 'waiting_for_safe_moment', 'deferred'].includes(status)
-                || (status === 'setup_required' && component.errorCode === 'SUITE_MAINTENANCE_SETUP_REQUIRED');
-            const canApply = componentSupported && installed && Boolean(version) && Boolean(component.availableVersion) && manualStatus;
-            card.dataset.state = status;
-            card.setAttribute('aria-busy', String(busy));
-            const versionElement = card.querySelector('[data-component-version]');
-            if (versionElement) versionElement.textContent = absent ? componentUpdateMessage('not_installed') : version || componentUpdateMessage('unknown_version');
-            const statusElement = card.querySelector('[data-component-status]');
-            if (statusElement) {
-                const translated = componentUpdateMessage(`status.${status}`, { version: component.availableVersion || '' });
-                statusElement.textContent = translated.startsWith('settings.component_updates.') ? componentUpdateMessage('status.unknown') : translated;
-                if (status === 'downloading' && component.totalBytes > 0 && component.downloadedBytes >= 0) {
-                    const megabytes = bytes => Math.round(bytes / 1024 / 1024);
-                    statusElement.textContent += ` ${megabytes(component.downloadedBytes)} / ${megabytes(component.totalBytes)} MB (${Math.min(100, Math.floor(component.downloadedBytes / component.totalBytes * 100))}%)`;
-                }
-                const error = componentErrorMessage(component.errorCode);
-                if (error) statusElement.textContent += ` ${error}`;
-            }
-            const apply = card.querySelector('[data-component-apply]');
-            if (apply) {
-                apply.disabled = !canApply || busy;
-                apply.hidden = absent;
-            }
-            const auto = card.querySelector('[data-component-auto]');
-            if (auto) {
-                auto.checked = !absent && componentUpdateSettings[id] === true;
-                auto.disabled = absent || !supported || (!autoAllowed && !auto.checked) || busy;
-            }
-            // The hub installs or repairs the Suite from the signed catalog; a
-            // legacy installation without a version marker needs the full Setup.
-            const needsFullSetup = id === 'mediaPlayerSuite' && (absent || component.layoutValid === false
-                || (installed && !version) || status === 'migration_required');
-            const canInstall = needsFullSetup && capabilities?.mediaPlayerInstall === true
-                && Boolean(snapshot.componentCatalog?.metadata?.components?.mediaPlayerSuite);
-            const install = card.querySelector('[data-component-install]');
-            if (install) {
-                install.hidden = !canInstall;
-                install.disabled = busy;
-                install.textContent = componentUpdateMessage(absent ? 'install' : 'repair');
-            }
-            const dismiss = card.querySelector('[data-component-dismiss]');
-            if (dismiss) {
-                dismiss.hidden = status !== 'failed' || !component.operationId || capabilities?.dismissComponent !== true;
-                dismiss.disabled = busy;
-            }
-            const setup = card.querySelector('[data-component-setup]');
-            if (setup) {
-                setup.hidden = !setupRequired || !componentSetupUrls[id] || busy || absent || canInstall;
-                if (!setup.hidden) setup.href = componentSetupUrls[id];
-                else setup.removeAttribute('href');
-            }
-            const note = card.querySelector('[data-component-note]');
-            if (note) {
-                let noteKey = absent ? 'absent_hint'
-                    : id === 'mediaPlayerSuite' && installed && !version ? 'suite_setup_hint'
-                        : id === 'mediaPlayerSuite' && installed && component.brokerAvailable !== true ? 'suite_manual_hint'
-                            : setupRequired && id === 'mediaPlayerSuite' && !componentSetupUrls[id] ? 'suite_setup_hint' : '';
-                if (!supported && !absent && setupRequired) noteKey = 'updater_setup_hint';
-                note.hidden = !noteKey;
-                note.textContent = noteKey ? componentUpdateMessage(noteKey) : '';
-            }
-        });
-        refreshComponentSetupUrls(snapshot);
-    }
-
-    async function refreshComponentSnapshot() {
-        if (!componentUiLive || typeof globalThis.UpdateService?.getState !== 'function') return;
-        const request = ++componentActionRequest;
-        try {
-            const result = await globalThis.UpdateService.getState();
-            if (!componentUiLive || request !== componentActionRequest) return;
-            readComponentUpdateSettings(result?.settings);
-            renderExtensionUpdateState(result?.state);
-        } catch {
-            if (componentUiLive && request === componentActionRequest) {
-                componentActionError = componentUpdateMessage('read_failed');
-                renderComponentUpdates();
-            }
-        }
-    }
-
-    async function runComponentUpdateAction(action, statusKey = 'applying') {
-        if (componentActionBusy || extensionUpdateActionBusy || !componentUiLive || COMPONENT_OPERATION_STATUSES.has(componentUpdateSnapshot?.status)
-            || Object.values(componentUpdateSnapshot?.components || {}).some(item => COMPONENT_OPERATION_STATUSES.has(item?.status))) return;
-        const request = ++componentActionRequest;
-        const revision = componentSnapshotRevision;
-        componentActionBusy = true;
-        componentActionStatusKey = statusKey;
-        componentActionError = '';
-        renderComponentUpdates();
-        try {
-            const state = await action();
-            if (!componentUiLive || request !== componentActionRequest) return;
-            if (revision === componentSnapshotRevision && state) renderExtensionUpdateState(state);
-        } catch (error) {
-            if (!componentUiLive || request !== componentActionRequest) return;
-            componentActionError = componentErrorMessage(error?.message) || componentUpdateMessage('read_failed');
-        } finally {
-            if (componentUiLive && request === componentActionRequest) {
-                componentActionBusy = false;
-                renderComponentUpdates();
-            }
-        }
-    }
-
-    componentUpdatesCheckBtn?.addEventListener('click', () => {
-        if (componentUpdatesCheckBtn.disabled) return;
-        void runComponentUpdateAction(() => globalThis.UpdateService.checkComponentUpdates({ force: true, interactive: true }), 'checking');
-    });
-    componentUpdateCards.forEach(card => {
-        const id = card.dataset.componentId;
-        card.querySelector('[data-component-apply]')?.addEventListener('click', (event) => {
-            if (event.currentTarget.disabled) return;
-            void runComponentUpdateAction(() => globalThis.UpdateService.applyComponent(id, { automatic: false }));
-        });
-        card.querySelector('[data-component-install]')?.addEventListener('click', (event) => {
-            if (event.currentTarget.disabled) return;
-            void runComponentUpdateAction(() => globalThis.UpdateService.installComponent(id));
-        });
-        card.querySelector('[data-component-dismiss]')?.addEventListener('click', (event) => {
-            if (event.currentTarget.disabled) return;
-            void runComponentUpdateAction(() => globalThis.UpdateService.dismissComponentOperation(id));
-        });
-        card.querySelector('[data-component-auto]')?.addEventListener('change', (event) => {
-            const enabled = event.currentTarget.checked;
-            if (event.currentTarget.disabled) return;
-            const previous = componentUpdateSettings[id];
-            componentUpdateSettings = { ...componentUpdateSettings, [id]: enabled };
-            void runComponentUpdateAction(async () => {
-                try {
-                    return await globalThis.UpdateService.setComponentAutoUpdateEnabled(id, enabled);
-                } catch (error) {
-                    componentUpdateSettings = { ...componentUpdateSettings, [id]: previous };
-                    throw error;
-                }
-            }, 'saving_preference');
-        });
-    });
-
-    if (chrome.storage?.onChanged?.addListener) {
-        chrome.storage.onChanged.addListener((changes, areaName) => {
-            if (areaName !== 'local') return;
-            const updateChange = changes[EXTENSION_UPDATE_STATE_STORAGE_KEY];
-            if (updateChange?.newValue) renderExtensionUpdateState(updateChange.newValue);
-            const settingsChange = changes[EXTENSION_UPDATE_SETTINGS_STORAGE_KEY];
-            if (settingsChange?.newValue) {
-                readComponentUpdateSettings(settingsChange.newValue);
-                renderComponentUpdates();
-            }
-        });
     }
 
     async function loadMediaPlayerSettings() {
@@ -1967,18 +1645,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             window.SeasonalThemeService?.setEnabled(currentState.seasonalDecorEnabled !== false);
 
             if (autoUpdateChanged) {
-                await new Promise((resolve, reject) => {
-                    chrome.runtime.sendMessage({
-                        type: 'SET_AUTO_UPDATE',
-                        enabled: currentState.autoUpdateEnabled === true
-                    }, (response) => {
-                        if (chrome.runtime.lastError || !response?.success) {
-                            reject(new Error(response?.error || chrome.runtime.lastError?.message || 'Не удалось сохранить обновления'));
-                            return;
-                        }
-                        resolve(response);
-                    });
-                });
+                await saveAutoUpdate(currentState.autoUpdateEnabled === true);
             }
 
             // If language changed, ensure i18n saves it globally depending on how it's structured, but i18n.setLanguage was already called on preview.
@@ -2043,9 +1710,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 });
                 await chrome.storage.sync.set({ language: DEFAULT_SETTINGS.language });
                 await newsPane?.reset();
-                await new Promise((resolve) => {
-                    chrome.runtime.sendMessage({ type: 'SET_AUTO_UPDATE', enabled: true }, () => resolve());
-                });
+                await saveAutoUpdate(true).catch(error => console.warn('Could not reset automatic updates:', error));
                 
                 // Reload UI
                 await loadSettings();
@@ -2128,134 +1793,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (extensionAutoUpdateToggle) {
         extensionAutoUpdateToggle.addEventListener('change', (event) => {
             currentState.autoUpdateEnabled = event.target.checked;
-            if (extensionUpdateStatus) {
-                extensionUpdateStatus.textContent = event.target.checked
-                    ? i18n.get('settings.updates.enabled')
-                    : i18n.get('settings.updates.disabled');
-            }
             updateDirtyState();
         });
     }
 
-    if (extensionUpdateSetupBtn) {
-        extensionUpdateSetupBtn.addEventListener('click', () => {
-            chrome.tabs.create({ url: UpdateService.getSetupUrl() }, () => {
-                if (chrome.runtime.lastError) {
-                    console.error('Could not open updater setup:', chrome.runtime.lastError.message);
-                }
-            });
-        });
-    }
-
-    function sendUpdateRuntimeMessage(message) {
-        return new Promise((resolve, reject) => {
-            chrome.runtime.sendMessage(message, (response) => {
-                if (chrome.runtime.lastError) {
-                    reject(new Error(chrome.runtime.lastError.message));
-                    return;
-                }
-                if (!response?.success) {
-                    reject(new Error(response?.error || 'UPDATE_REQUEST_FAILED'));
-                    return;
-                }
-                resolve(response);
-            });
-        });
-    }
-
-    if (extensionUpdateInstallBtn) {
-        extensionUpdateInstallBtn.addEventListener('click', async () => {
-            if (extensionUpdateActionBusy || componentActionBusy) return;
-            extensionUpdateActionBusy = true;
-            extensionUpdateInstallBtn.disabled = true;
-            renderComponentUpdates();
-            if (extensionUpdateInstallStatus) {
-                extensionUpdateInstallStatus.hidden = false;
-                extensionUpdateInstallStatus.textContent = i18n.get('settings.updates.install_latest_preparing');
-            }
-
-            try {
-                const checkResponse = await sendUpdateRuntimeMessage({
-                    type: 'CHECK_FOR_UPDATES',
-                    force: true,
-                    interactive: true
-                });
-                let result = checkResponse.state;
-                if (result.status === 'waiting_for_safe_moment' && result.requiresConfirmation) {
-                    const confirmed = await showPlaybackUpdateDialog(result.availableVersion);
-                    if (!confirmed) {
-                        extensionUpdateInstallStatus.textContent = i18n.get('settings.updates.install_latest_declined');
-                        return;
-                    }
-                    result = (await sendUpdateRuntimeMessage({
-                        type: 'APPLY_UPDATE',
-                        automatic: false,
-                        allowPlayback: true
-                    })).state;
-                } else if (['available', 'available_manual', 'deferred'].includes(result.status)) {
-                    result = (await sendUpdateRuntimeMessage({
-                        type: 'APPLY_UPDATE',
-                        automatic: false,
-                        allowPlayback: false
-                    })).state;
-
-                    // The first safe check can discover playback only after the
-                    // metadata request completes. In that case the confirmation
-                    // dialog must still be shown instead of displaying the old
-                    // imperative "stop playback" message.
-                    if (result.status === 'waiting_for_safe_moment' && result.requiresConfirmation) {
-                        const confirmed = await showPlaybackUpdateDialog(result.availableVersion);
-                        if (!confirmed) {
-                            extensionUpdateInstallStatus.textContent = i18n.get('settings.updates.install_latest_declined');
-                            return;
-                        }
-                        result = (await sendUpdateRuntimeMessage({
-                            type: 'APPLY_UPDATE',
-                            automatic: false,
-                            allowPlayback: true
-                        })).state;
-                    }
-                }
-
-                if (extensionUpdateInstallStatus && result.status === 'waiting_for_component') {
-                    // renderExtensionUpdateState below says what it waits for.
-                } else if (extensionUpdateInstallStatus) {
-                    const messageKey = result.status === 'up_to_date'
-                        ? 'settings.updates.install_latest_up_to_date'
-                        : result.status === 'setup_required'
-                            ? 'settings.updates.setup_required'
-                        : result.status === 'waiting_for_safe_moment'
-                                ? 'settings.updates.install_latest_not_safe'
-                                : result.errorCode === 'RECOVERY_REQUIRED'
-                                    ? 'settings.updates.install_latest_recovery_required'
-                                : result.status === 'installing' || result.status === 'queued'
-                                    ? 'settings.updates.install_latest_started'
-                                    : 'settings.updates.install_latest_failed';
-                    extensionUpdateInstallStatus.textContent = i18n
-                        .get(messageKey)
-                        .replace('{version}', result.availableVersion || '');
-                }
-                renderExtensionUpdateState(result);
-            } catch (error) {
-                console.error('Could not install latest extension release:', error);
-                if (extensionUpdateInstallStatus) {
-                    const messageKey = error?.message === 'SETUP_REQUIRED'
-                        ? 'settings.updates.setup_required'
-                        : error?.message === 'UPDATE_NOT_SAFE'
-                            ? 'settings.updates.install_latest_not_safe'
-                            : error?.message === 'UPDATE_IN_PROGRESS'
-                                ? 'settings.updates.install_latest_in_progress'
-                            : error?.message === 'RECOVERY_REQUIRED'
-                                ? 'settings.updates.install_latest_recovery_required'
-                            : 'settings.updates.install_latest_failed';
-                    extensionUpdateInstallStatus.textContent = i18n.get(messageKey);
-                }
-            } finally {
-                extensionUpdateActionBusy = false;
-                renderComponentUpdates();
-            }
-        });
-    }
+    bindUpdatesPane({ confirmPlayback: showPlaybackUpdateDialog });
 
     if (subtitleFontSizePercentInput) {
         subtitleFontSizePercentInput.addEventListener('input', (event) => {

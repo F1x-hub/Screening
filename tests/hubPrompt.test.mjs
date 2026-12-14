@@ -7,18 +7,26 @@ const { HubPrompt, hubPromptReason } = await import('../src/shared/components/Hu
 const { locales } = await import('../src/shared/i18n/locales.js');
 
 const windows = 'Win32';
-assert.equal(hubPromptReason({ hostAvailability: 'missing' }, windows), 'missing');
-assert.equal(hubPromptReason({ hostAvailability: 'forbidden' }, windows), 'missing');
-assert.equal(hubPromptReason({ hostAvailability: 'not_configured' }, windows), 'missing');
-assert.equal(hubPromptReason({ hostAvailability: 'unavailable' }, windows), null, 'a transient host failure never prompts');
-assert.equal(hubPromptReason({ hostAvailability: 'available', componentCapabilities: { protocolVersion: 1 } }, windows), 'outdated');
-assert.equal(hubPromptReason({ hostAvailability: 'available', componentCapabilities: { mediaPlayerInstall: true } }, windows), null);
-assert.equal(hubPromptReason({}, windows), null, 'no host check yet means no prompt');
-assert.equal(hubPromptReason({ hostAvailability: 'missing' }, 'MacIntel'), null, 'the hub exists only on Windows');
+// What the Extension Hub client writes under extensionHub.state (hub/hub-client.d.ts).
+const hubState = (status, hub = {}, extra = {}) => ({
+    schema: 1, productId: 'movielist', runningVersion: '1.8.0', enabled: true, connected: true, folderMismatch: false,
+    hub: { status, version: status === 'missing' ? null : '2.1.0', latestVersion: '2.1.0', updateAvailable: false, requiredVersion: null, update: null, ...hub },
+    ...extra
+});
+assert.equal(hubPromptReason(hubState('missing'), windows), 'missing');
+assert.equal(hubPromptReason(hubState('forbidden'), windows), 'missing');
+assert.equal(hubPromptReason(hubState('failing'), windows), null, 'a hub that does not answer for a moment never prompts');
+assert.equal(hubPromptReason(hubState('outdated', { version: '1.2.2' }), windows), 'outdated', 'a hub that cannot update itself needs a download');
+assert.equal(hubPromptReason(hubState('outdated', { version: '2.0.1', updateAvailable: true }), windows), null, 'a hub that updates itself needs nothing');
+assert.equal(hubPromptReason(hubState('ok'), windows), null);
+assert.equal(hubPromptReason(hubState('ok', {}, { connected: false }), windows), null, 'connecting the folder is said on the settings page');
+assert.equal(hubPromptReason(hubState('unknown'), windows), null, 'no host check yet means no prompt');
+assert.equal(hubPromptReason(null, windows), null);
+assert.equal(hubPromptReason(hubState('missing'), 'MacIntel'), null, 'the hub exists only on Windows');
 
-function environment(state, { path = '/src/pages/home/home.html', prompt, now = 1_000_000 } = {}) {
+function environment(state, { path = '/src/pages/home/home.html', prompt, now = 1_000_000, version } = {}) {
     const dom = new JSDOM('<body></body>', { url: `https://extension.test${path}` });
-    const data = { extension_update_state_v2: state, ...(prompt ? { hubPromptV1: prompt } : {}) };
+    const data = { 'extensionHub.state': state, ...(prompt ? { hubPromptV1: prompt } : {}) };
     const listeners = new Set();
     const chrome = { storage: {
         local: {
@@ -30,14 +38,14 @@ function environment(state, { path = '/src/pages/home/home.html', prompt, now = 
             }
         },
         onChanged: { addListener: fn => listeners.add(fn), removeListener: fn => listeners.delete(fn) }
-    } };
+    }, ...(version ? { runtime: { getManifest: () => ({ version }) } } : {}) };
     const locale = { get: key => key.split('.').reduce((value, part) => value?.[part], locales.ru) };
     const hub = new HubPrompt({ document: dom.window.document, chrome, locale, platform: windows, now: () => now });
     return { dom, data, hub, document: dom.window.document };
 }
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
-const missing = environment({ hostAvailability: 'missing' });
+const missing = environment(hubState('missing'));
 await missing.hub.start();
 const root = missing.document.querySelector('.hub-prompt');
 assert(root, 'a missing host shows the prompt');
@@ -53,7 +61,7 @@ assert.equal(missing.data.hubPromptV1.reason, 'missing');
 missing.document.querySelector('.hub-prompt__later').click();
 assert.equal(missing.document.querySelector('.hub-prompt'), null, 'Close removes the instructions');
 
-const later = environment({ hostAvailability: 'available', componentCapabilities: {} });
+const later = environment(hubState('outdated', { version: '1.2.2' }));
 await later.hub.start();
 assert.equal(later.document.querySelector('.hub-prompt__title').textContent, 'Обновите Extension Hub');
 later.document.querySelector('.hub-prompt__later').click();
@@ -61,22 +69,30 @@ await settle();
 assert.equal(later.document.querySelector('.hub-prompt'), null);
 assert.equal(later.data.hubPromptV1.until, 1_000_000 + 7 * 24 * 60 * 60 * 1000, 'Later snoozes for a week');
 
-const snoozed = environment({ hostAvailability: 'missing' }, { prompt: { reason: 'missing', until: 2_000_000 } });
+const snoozed = environment(hubState('missing'), { prompt: { reason: 'missing', until: 2_000_000 } });
 await snoozed.hub.start();
 assert.equal(snoozed.document.querySelector('.hub-prompt'), null, 'a snoozed reason stays hidden');
-const changedReason = environment({ hostAvailability: 'available', componentCapabilities: {} }, { prompt: { reason: 'missing', until: 2_000_000 } });
+const changedReason = environment(hubState('outdated', { version: '1.2.2' }), { prompt: { reason: 'missing', until: 2_000_000 } });
 await changedReason.hub.start();
 assert(changedReason.document.querySelector('.hub-prompt'), 'a different reason is not covered by an older snooze');
 
-const fixed = environment({ hostAvailability: 'missing' });
+const fixed = environment(hubState('missing'));
 await fixed.hub.start();
-await fixed.hub.chrome.storage.local.set({ extension_update_state_v2: { hostAvailability: 'available', componentCapabilities: { mediaPlayerInstall: true } } });
+await fixed.hub.chrome.storage.local.set({ 'extensionHub.state': hubState('ok') });
 await settle();
 assert.equal(fixed.document.querySelector('.hub-prompt'), null, 'the prompt disappears once the hub connects');
 
-const popup = environment({ hostAvailability: 'missing' }, { path: '/src/popup/popup.html' });
+const popup = environment(hubState('missing'), { path: '/src/popup/popup.html' });
 await popup.hub.start();
 assert.equal(popup.document.querySelector('.hub-prompt'), null, 'the popup never shows the prompt');
+
+// Right after an update storage may still hold the state the previous version wrote.
+const previous = environment(hubState('missing', {}, { runningVersion: '1.7.0' }), { version: '1.8.0' });
+await previous.hub.start();
+assert.equal(previous.document.querySelector('.hub-prompt'), null, 'the state of another version is ignored');
+const own = environment(hubState('missing'), { version: '1.8.0' });
+await own.hub.start();
+assert(own.document.querySelector('.hub-prompt'), 'the state of this version is read');
 
 const navigation = fs.readFileSync('src/shared/components/Navigation.js', 'utf8');
 assert(navigation.includes("import('./HubPrompt.js')"), 'extension pages load the prompt through Navigation');
@@ -85,4 +101,4 @@ for (const locale of ['ru', 'en']) {
     for (const key of ['missing_title', 'missing_text', 'outdated_title', 'outdated_text', 'download', 'later', 'close', 'after_download'])
         assert.equal(typeof locales[locale].hub_prompt[key], 'string', `${locale}.hub_prompt.${key}`);
 }
-console.log('hubPrompt.test.mjs passed: Windows-only missing/outdated detection, transient failures ignored, non-modal region, download link, weekly snooze, live dismissal and popup exclusion');
+console.log('hubPrompt.test.mjs passed: Windows-only missing/outdated detection from the Extension Hub client state, transient failures ignored, other versions ignored, non-modal region, download link, weekly snooze, live dismissal and popup exclusion');

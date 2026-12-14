@@ -129,5 +129,5 @@ that grows past about 20 KB is split and its parts listed here.
 | `pages/achievements.md` | Achievement ranks, recompute, badges, avatar and rank frames, cat trail and den |
 | `live-watch-rooms.md` | The live channel (`CinemaChannelService`) and staging watch rooms |
 | `games.md` | The built-in games |
-| `windows-updater-hub.md` | Extension Hub: the one version rule, `hub/`, release packaging, `UpdateService` |
+| `windows-updater-hub.md` | Extension Hub: the one version rule, `hub/`, release packaging, the shared client and `HubUpdates.js` |
 | `open-issues.md` | Known open issues |

@@ -10,12 +10,35 @@ const initialPath = 'C:\\MediaPlayer\\downloads';
 const selectedPath = 'D:\\Films and series\\Очень длинная папка для семейной коллекции фильмов и сериалов';
 const screenshots = path.join(root, 'artifacts/mediaplayer-download-folder');
 const settingsSource = read('src/pages/settings/settings.js').replace(/^import .*;\r?$/gm, '');
+// The page's ES modules as classic scripts: imports dropped, exports made globals.
+const asClassic = source => source.replace(/^import\b[\s\S]*?from\s+'[^']+';\r?$/gm, '').replace(/^export /gm, '');
+const hubViewSource = asClassic(read('src/shared/services/HubUpdateView.js'));
+const updatesPaneSource = asClassic(read('src/pages/settings/UpdatesPane.js'));
+// What the Extension Hub client wrote for a release build talking to hub 2.1.0.
+function hubState(overrides = {}) {
+    return {
+        schema: 1, productId: 'movielist', clientVersion: '2.1.0', runningVersion: '1.8.0', enabled: true, autoUpdate: true,
+        hub: { status: 'ok', version: '2.1.0', latestVersion: '2.1.0', updateAvailable: false, requiredVersion: null, feedError: null, update: null },
+        connected: true, bindingVerified: true, folderMismatch: false, installedVersion: '1.8.0', diskVersion: '1.8.0',
+        latestVersion: '1.8.0', updateAvailable: false, skippedVersion: null, notes: null, publishedAt: null, size: null,
+        feedStale: false, feedError: null, checkedAt: 1_800_000_000_000, operation: null,
+        components: {
+            mediaPlayerSuite: {
+                installed: true, layoutValid: true, version: '0.1.9', status: 'installed', brokerAvailable: true, running: true,
+                ready: true, port: 8765, needsFullSetup: false, latestVersion: '0.1.9', updateAvailable: false,
+                requiredHubVersion: null, catalogError: null, checkedAt: 1_800_000_000_000, autoUpdate: true, waitingFor: [], operation: null
+            }
+        },
+        phase: 'idle', waitingFor: [], lastUpdate: null, releaseWithoutHub: null, error: null, updatedAt: 1_800_000_000_000,
+        ...overrides
+    };
+}
 const i18nSource = read('src/shared/i18n/I18n.js').replace(/^import .*;\r?$/gm, '')
     .replace('export const i18n =', 'window.i18n =').replace('export { I18n };', '');
 const settingsHtml = read('src/pages/settings/settings.html').replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '')
     .replace(/<link\b[^>]*>/g, '');
 
-async function mount(browser, { legacy = false, enabled = true, deferredGet = false, theme = 'dark-theme', width = 1280, language = 'ru', componentState = null, componentSettings = null, activePane = 'mediaplayer' } = {}) {
+async function mount(browser, { legacy = false, enabled = true, deferredGet = false, theme = 'dark-theme', width = 1280, language = 'ru', hub = hubState(), activePane = 'mediaplayer' } = {}) {
     const page = await browser.newPage({ viewport: { width, height: 1000 } });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -23,22 +46,45 @@ async function mount(browser, { legacy = false, enabled = true, deferredGet = fa
     await page.goto('http://movielist.fixture/settings.html');
     await page.addStyleTag({ content: pageStyles('src/pages/settings/settings.html') });
     await page.addScriptTag({ content: read('src/shared/i18n/locales.js').replace('export const locales', 'window.locales') });
-    await page.evaluate(({ legacy, enabled, deferredGet, theme, language, initialPath, selectedPath, componentState, componentSettings, activePane }) => {
+    await page.evaluate(({ legacy, enabled, deferredGet, theme, language, initialPath, selectedPath, hub, activePane }) => {
         document.documentElement.className = theme;
         document.body.classList.add(theme);
         localStorage.setItem('movieExtensionActiveSettingsPaneV1', activePane);
         window.fixture = { legacy, deferredGet, nextFolder: selectedPath, nativeMode: 'success', patchMode: 'success', patches: [], native: [], writes: [], pendingGet: [], pendingPatch: [], pendingNative: [] };
         const setup = { enabled, status: enabled ? 'ready' : 'disabled', installPath: 'C:\\Fixture\\MediaPlayer', checks: [] };
         fixture.values = { language, mediaPlayerEnabled: enabled, mediaplayer_setup_v1: setup, mediaplayer_device_token_v1: 'fixture-token' };
-        fixture.componentState = componentState || { configured: true, status: 'idle', componentCatalogStatus: 'unknown', components: {} };
-        fixture.componentSettings = componentSettings || { updater: false, mediaPlayerSuite: false };
-        fixture.componentCalls = [];
-        fixture.componentMode = 'success';
-        fixture.pendingComponent = [];
         fixture.listeners = [];
-        fixture.emitComponentState = state => {
-            fixture.componentState = state;
-            fixture.listeners.forEach(listener => listener({ extension_update_state_v2: { newValue: state } }, 'local'));
+        // The Extension Hub client as pages see it (hub/hub-client.d.ts).
+        fixture.hubState = hub;
+        fixture.hubCalls = [];
+        fixture.hubAnswers = {};
+        fixture.hubMode = 'success';
+        fixture.pendingHub = [];
+        fixture.hubWatchers = [];
+        fixture.emitHubState = state => {
+            fixture.hubState = state;
+            fixture.hubWatchers.forEach(listener => listener(structuredClone(state)));
+        };
+        window.ExtensionHubClient = {
+            HUB_STATE_KEY: 'extensionHub.state',
+            readHubState: async () => structuredClone(fixture.hubState),
+            watchHubState(listener) {
+                fixture.hubWatchers.push(listener);
+                return () => { fixture.hubWatchers = fixture.hubWatchers.filter(item => item !== listener); };
+            },
+            async sendHubCommand(command) {
+                fixture.hubCalls.push(structuredClone(command));
+                const answer = fixture.hubAnswers[command.command];
+                if (typeof answer === 'function') return answer(command);
+                if (answer) return structuredClone(answer);
+                if (command.command === 'report') return { ok: true, report: '{"fixture":true}' };
+                if (command.command === 'setAutoUpdate') fixture.hubState.autoUpdate = command.value;
+                if (command.command === 'setComponentAutoUpdate' && fixture.hubState.components[command.componentId])
+                    fixture.hubState.components[command.componentId].autoUpdate = command.value;
+                const reply = () => ({ ok: true, state: structuredClone(fixture.hubState) });
+                if (fixture.hubMode === 'pending' && command.command !== 'state') return new Promise(resolve => fixture.pendingHub.push(() => resolve(reply())));
+                return reply();
+            }
         };
         fixture.settings = { torrentRetentionDays: 7, options: [0, 1, 3, 7, 14, 30], updatedAt: null, storage: { supported: true, downloadPath: initialPath, defaultDownloadPath: initialPath } };
         const storage = {
@@ -55,7 +101,7 @@ async function mount(browser, { legacy = false, enabled = true, deferredGet = fa
             storage: { local: storage, sync: storage, onChanged: { addListener(listener) { fixture.listeners.push(listener); } } },
             runtime: {
                 getManifest: () => ({ version: '1.4.0' }),
-                sendMessage: (_message, callback) => callback?.({ success: true, settings: { autoUpdateEnabled: true, componentAutoUpdateEnabled: fixture.componentSettings }, state: fixture.componentState }),
+                sendMessage: (_message, callback) => callback?.({ success: true }),
                 sendNativeMessage(_host, message, callback) {
                     fixture.native.push(message);
                     if (message.action === 'select_download_folder') {
@@ -100,34 +146,16 @@ async function mount(browser, { legacy = false, enabled = true, deferredGet = fa
             throw new Error(`Unexpected fixture request: ${apiPath}`);
         };
         window.Navigation = class { render() {} };
+        // settings.html loads utils.js; the page reports a save through its toast.
+        fixture.toasts = [];
+        window.Utils = { showToast: (message, type) => fixture.toasts.push({ message, type }) };
         window.bindWhatsNewSettings = () => {};
         window.TvLoginPanel = class { bind() {} applyUser() {} };
-        const componentAction = async (method, id, options) => {
-            fixture.componentCalls.push({ method, id, options });
-            if (fixture.componentMode === 'error') throw new Error('COMPONENT_APPLY_FAILED');
-            if (fixture.componentMode === 'pending') return new Promise(resolve => fixture.pendingComponent.push(resolve));
-            return fixture.componentState;
-        };
-        window.UpdateService = {
-            checkComponentUpdates: options => componentAction('check', null, options),
-            applyComponent: (id, options) => componentAction('apply', id, options),
-            installComponent: id => componentAction('install', id, {}),
-            dismissComponentOperation: id => componentAction('dismiss', id, {}),
-            setComponentAutoUpdateEnabled: (id, enabled) => {
-                fixture.componentSettings = { ...fixture.componentSettings, [id]: enabled };
-                fixture.listeners.forEach(listener => listener({ extension_update_settings_v1: { newValue: { componentAutoUpdateEnabled: fixture.componentSettings } } }, 'local'));
-                return componentAction('auto', id, enabled);
-            },
-            getState: async () => ({ state: fixture.componentState, settings: { componentAutoUpdateEnabled: fixture.componentSettings } }),
-            getSetupUrl: () => 'https://github.com/F1x-hub/ExtensionHub/releases/latest/download/ExtensionHubSetup.exe',
-            getComponentSetupUrl: async id => {
-                fixture.componentCalls.push({ method: 'setupUrl', id });
-                return id === 'updater' ? 'https://github.com/F1x-hub/ExtensionHub/releases/latest/download/ExtensionHubSetup.exe' : fixture.suiteSetupUrl || null;
-            }
-        };
-    }, { legacy, enabled, deferredGet, theme, language, initialPath, selectedPath, componentState, componentSettings, activePane });
+    }, { legacy, enabled, deferredGet, theme, language, initialPath, selectedPath, hub, activePane });
     await page.addScriptTag({ content: i18nSource });
     await page.addScriptTag({ content: read('src/shared/services/MediaPlayerService.js') });
+    await page.addScriptTag({ content: hubViewSource });
+    await page.addScriptTag({ content: updatesPaneSource });
     await page.addScriptTag({ content: settingsSource });
     await page.evaluate(() => document.dispatchEvent(new Event('DOMContentLoaded')));
     if (deferredGet) await page.waitForFunction(() => fixture.pendingGet.length === 1);
@@ -281,5 +309,5 @@ async function main() {
     } finally { await browser.close(); }
 }
 
-module.exports = { mount, initialPath, selectedPath };
+module.exports = { mount, hubState, initialPath, selectedPath };
 if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });

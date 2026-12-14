@@ -10,10 +10,13 @@ const githubAssetUrl = `https://github.com/F1x-hub/MovieListExtension/releases/d
 const assetPath = path.join(root, assetName);
 const privateKey = process.env.UPDATE_SIGNING_PRIVATE_KEY;
 const { readReleasePublicKey } = require('./release-key');
-// Native protocol compatibility floor, not the current updater release: raising
-// it forces every installation through a manual Setup run. Change it only for a
-// real protocol break (the component catalog uses the same floor).
-const MIN_UPDATER_VERSION = '1.1.4';
+// Native protocol compatibility floor, not the current updater release. From
+// 1.8.0 the extension speaks protocol v2 through the Extension Hub client, and
+// MovieList's media player over v2 needs hub 2.1.0. Hubs below it update
+// themselves first from the `updater` entry of components.json, which keeps the
+// 1.1.4 floor. Change it only for a real protocol break, together with the
+// extension entry of the component catalog (generate-component-metadata.js).
+const MIN_UPDATER_VERSION = '2.1.0';
 
 if (!privateKey) {
     throw new Error('UPDATE_SIGNING_PRIVATE_KEY is required to create a signed release.');

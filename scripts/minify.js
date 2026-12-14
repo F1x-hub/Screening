@@ -3,10 +3,13 @@ const path = require('path');
 const { minify } = require('terser');
 
 const distDir = path.join(__dirname, '..', 'dist');
+// The Extension Hub client ships byte for byte as the hub release made it, so
+// the archive can be checked against hub/hub.lock.json.
+const untouched = new Set([path.join(distDir, 'hub')]);
 let failures = 0;
 
 async function processDirectory(dir) {
-    if (!fs.existsSync(dir)) return;
+    if (!fs.existsSync(dir) || untouched.has(dir)) return;
     const files = fs.readdirSync(dir);
 
     for (const file of files) {

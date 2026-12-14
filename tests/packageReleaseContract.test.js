@@ -11,6 +11,14 @@ assert.match(source, /function validateArchive\(archivePath\)/);
 assert.match(source, /entries\.includes\('manifest\.json'\)/);
 assert.ok(source.includes("entry.startsWith('./')"));
 assert.match(source, /\\d\+\(\?:\\\.\\d\+\)\{2,3\}/);
+// Only the release build updates itself: the workflow sets the channel, the
+// package script writes it into the archive and refuses a tag built without it.
+assert.match(releaseWorkflow, /MOVIELIST_HUB_CHANNEL: release\s+run: npm run package-release/);
+assert.match(source, /a tag release must be built with MOVIELIST_HUB_CHANNEL=release/);
+assert.ok(source.includes(`fs.writeFileSync(channelPath, "globalThis.MOVIELIST_HUB_CHANNEL = 'release';\\n", 'utf8');`));
+assert.match(source, /dist\/hub\/hub-client\.js must be hub\/hub-client\.js byte for byte/);
+const channelDefault = fs.readFileSync('src/shared/config/hubChannel.js', 'utf8');
+assert.match(channelDefault, /^globalThis\.MOVIELIST_HUB_CHANNEL = null;$/m, 'source builds only read the hub state');
 assert.doesNotMatch(releaseWorkflow, /if: github\.ref_name ==/);
 assert.match(releaseWorkflow, /npm run test:random-marathon/);
 assert.match(releaseWorkflow, /gh release edit \$env:GITHUB_REF_NAME --latest/);

@@ -4,6 +4,76 @@ Pending work is in the open Unreleased block; each release below is collapsed.
 The extension manifest is the source of truth for the Chrome build version; `package.json`
 keeps npm-compatible three-component semver metadata.
 
+<details open>
+<summary><strong>Unreleased</strong></summary>
+
+### Features
+
+- The Updates section of Settings shows what Extension Hub reports: whether the hub is
+  installed and answers, whether it serves this copy of the extension, whether the
+  extension folder is connected in it and loaded by Chrome, and why an update waits (the
+  radio or a video is playing, an extension page does not answer). «Скачать Extension Hub»
+  appears only when the hub is missing, refuses this copy or is too old to update itself.
+  When a new version is already on disk, «Проверить и установить последнюю версию» becomes
+  «Перезапустить расширение».
+- The Extension Hub and MediaPlayer cards show the installed and the available version,
+  download progress, a failed update with its code and «Сбросить ошибку». MediaPlayer can
+  be installed or repaired from its card («Установить», «Восстановить установку»). The hub
+  card lost its own automatic-update switch: the hub updates itself while automatic updates
+  are on.
+- A manual update held back only by playback or a silent page asks whether to interrupt it
+  and then goes ahead; one held back while the extension is starting is never forced.
+- The popup banner follows the same state: install, restart, «Повторить» after a failure,
+  and «Скачать Extension Hub» when a release waits for a hub. Closing it hides that version
+  for a day without turning automatic updates off.
+- «Скачать журнал обновлений» saves the client's journal as
+  `MovieList-update-log-<time>.json`.
+
+### Changes
+
+- The service worker updates through the shared Extension Hub client (`hub/hub-client.js`
+  2.1.0, protocol v2) instead of `UpdateService.js`, which is removed. It starts first in
+  `background.js`, before anything else can fail. `src/shared/services/HubUpdates.js` gives it
+  what only MovieList knows: the busy reasons (the offscreen radio, extension pages through
+  `UPDATE_QUERY_PLAYBACK`, a page silent for 1.5 s; ordinary tabs are never asked), closing
+  the extension's pages before the hub moves the folder, and the media player port.
+- On the first start after 1.7.0, an automatic update that was turned off for the extension
+  or for MediaPlayer stays off, and `extension_update_state_v2`, `extension_update_settings_v1`,
+  `update_diagnostic_*` and the alarms `checkUpdates`, `checkUpdatesSafeRetry` and
+  `checkUpdateOperation` are removed. Nothing updates before that migration has run.
+- Only the archive the release workflow publishes updates itself. With
+  `MOVIELIST_HUB_CHANNEL=release` `package-release` writes `release` into the packaged
+  `src/shared/config/hubChannel.js`, refuses to package a tag without it and checks
+  `dist/hub/hub-client.js` byte for byte against `hub/`. Development and local builds only
+  read the hub's state.
+- The extension entry of `update.json` and `components.json` needs Extension Hub 2.1.0
+  (`minUpdaterVersion`). The `updater` and `mediaPlayerSuite` entries keep 1.1.4, so an older
+  hub first updates itself through the `updater` entry and then takes 1.8.0 at its next
+  check. Hub 2.1.0 writes the activation proof for an update 1.7.0 applies over protocol v1,
+  and 1.8.0 confirms it over v2.
+- What a state says is decided in one module, `src/shared/services/HubUpdateView.js`, used by
+  the settings pane (`src/pages/settings/UpdatesPane.js`), the popup banner and the Extension
+  Hub prompt. A command's reply older than the stored state no longer overwrites it.
+
+### Tests
+
+- `npm run test:hub-updates` replaces `test:update-service`: `tests/hubUpdates.test.cjs` (client
+  options per channel, the migration, busy reasons, page closing, the port, worker and page
+  wiring), `tests/hubUpdateView.test.mjs` (every state, command result and text in both
+  languages) and `tests/hubPrompt.test.mjs` on the client's state. The old `updateService*`
+  tests are removed.
+- `tests/componentUpdatesSettingsBrowser.test.cjs` checks the Updates pane in Chromium in both
+  themes at 1280 and 375 px, and loads the real client with `HubUpdates.js` in an unpacked
+  extension: it writes its state without a hub and keeps two settings changed at once from
+  two pages. The settings fixture stubs `Utils.showToast`, which a save calls.
+
+### Docs
+
+- `.agents/rules/windows-updater-hub.md`, `docs/UPDATER_RELEASE.md` and `README.md` describe the
+  shared client, the release channel, the per-entry floors and the new tests.
+
+</details>
+
 <details>
 <summary><strong>1.7.0</strong> — a new Home with the film of the week and «Популярное» from live charts, drag to scroll everywhere, every rank frame in the picker, and Extension Hub</summary>
 

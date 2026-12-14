@@ -1,4 +1,5 @@
 import { i18n } from '../shared/i18n/I18n.js';
+import { bannerView, describe, playbackOnly, HUB_DOWNLOAD_URL } from '../shared/services/HubUpdateView.js';
 
 /**
  * PopupManager - Main controller for the Movie Rating Extension popup
@@ -37,7 +38,7 @@ class PopupManager {
         this.lastLoadMoreTime = 0;
         this.MIN_LOAD_MORE_INTERVAL_MS = 300;
         this.isCircuitBreakerTripped = false;
-        this.updateStateListenerRegistered = false;
+        this.stopHubStateWatch = null;
         this.updateActionInFlight = false;
         this.updatePlaybackDialogOpen = false;
         
@@ -251,6 +252,8 @@ class PopupManager {
         window.removeEventListener('authStateChanged', this.authListener);
         window.removeEventListener('profileUpdated', this.profileListener);
         if (this.languageListener) chrome.storage.onChanged.removeListener?.(this.languageListener);
+        this.stopHubStateWatch?.();
+        this.stopHubStateWatch = null;
     }
 
     renderFeedState(kind) {
@@ -520,9 +523,6 @@ class PopupManager {
             Utils.bindSpoilerReveal(document);
         }
 
-        // Ask the background coordinator for its cached state. The coordinator
-        // throttles network checks, so opening the popup does not hit GitHub.
-        chrome.runtime.sendMessage({ type: 'GET_UPDATE_STATE' });
     }
 
     async initI18n() {
@@ -1086,54 +1086,49 @@ class PopupManager {
         await this.loadRatings();
     }
 
+    // The banner shows what the Extension Hub client in the service worker last
+    // wrote. Reading it never asks the hub or GitHub.
     checkPendingUpdate() {
-        chrome.runtime.sendMessage({ type: 'GET_UPDATE_STATE' }, (response) => {
-            if (chrome.runtime.lastError || !response?.success) return;
-            this.renderUpdateState(response.state, response.settings);
-        });
-
-        // Listen for real-time update messages from background
-        if (!this.updateStateListenerRegistered) {
-            this.updateStateListenerRegistered = true;
-            chrome.runtime.onMessage.addListener((message) => {
-                if (message.type === 'UPDATE_STATE_CHANGED') {
-                    this.renderUpdateState(message.state, message.settings);
-                }
-            });
+        const hub = globalThis.ExtensionHubClient;
+        if (!hub) return;
+        if (!this.stopHubStateWatch) {
+            this.stopHubStateWatch = hub.watchHubState(state => { void this.renderUpdateState(state); });
         }
+        hub.readHubState().then(state => this.renderUpdateState(state), () => {});
     }
 
-    renderUpdateState(state, settings = {}) {
-        if (['failed', 'check_failed', 'up_to_date', 'idle', 'succeeded', 'waiting_for_safe_moment', 'waiting_for_component']
-            .includes(state?.status)) {
-            // A native operation can fail after the popup's original click has
-            // returned. Release the local guard so Retry/Update works again.
-            this.updateActionInFlight = false;
-        }
-        const version = state?.availableVersion;
-        const deferred = state?.deferredUntil && state.deferredUntil > Date.now();
-        if (!version || deferred || ['up_to_date', 'idle', 'succeeded', 'deferred'].includes(state.status)) {
-            const banner = document.getElementById('updateBanner');
-            if (banner) banner.style.display = 'none';
+    async renderUpdateState(state) {
+        if (this.disposed) return;
+        // A command's reply can arrive after a newer state from storage: keep the newer one.
+        if (state && this.hubState && (Number(state.updatedAt) || 0) < (Number(this.hubState.updatedAt) || 0)) return;
+        this.hubState = state;
+        const banner = document.getElementById('updateBanner');
+        if (!banner) return;
+        const view = bannerView(state);
+        if (!view || await this.updateBannerSnoozed(view.version)) {
+            banner.style.display = 'none';
             return;
         }
-        this.showUpdateBanner(version, state.status, settings, state);
+        this.showUpdateBanner(view);
     }
 
-    sendUpdateRuntimeMessage(message) {
-        return new Promise((resolve, reject) => {
-            chrome.runtime.sendMessage(message, (response) => {
-                if (chrome.runtime.lastError) {
-                    reject(new Error(chrome.runtime.lastError.message));
-                    return;
-                }
-                if (!response?.success) {
-                    reject(new Error(response?.error || 'UPDATE_REQUEST_FAILED'));
-                    return;
-                }
-                resolve(response);
-            });
-        });
+    // "Dismiss" hides the banner of one version for a day; it does not stop
+    // the automatic update, which the settings page turns off.
+    async updateBannerSnoozed(version) {
+        try {
+            const { updateBannerSnooze } = await chrome.storage.local.get('updateBannerSnooze');
+            return updateBannerSnooze?.version === version && Number(updateBannerSnooze.until) > Date.now();
+        } catch {
+            return false;
+        }
+    }
+
+    async sendHubCommand(command) {
+        try {
+            return await globalThis.ExtensionHubClient.sendHubCommand(command);
+        } catch (error) {
+            return { ok: false, code: 'WORKER_SILENT', message: String(error?.message || error) };
+        }
     }
 
     showPlaybackUpdateDialog(version) {
@@ -1207,117 +1202,58 @@ class PopupManager {
         });
     }
 
-    showUpdateBanner(version, status, settings = {}, state = {}) {
+    showUpdateBanner(view) {
         const banner = document.getElementById('updateBanner');
         const versionEl = document.getElementById('updateVersion');
         const statusEl = document.getElementById('updateStatus');
         const updateBtn = document.getElementById('updateBtn');
         const dismissBtn = document.getElementById('dismissUpdateBtn');
+        if (!banner || !versionEl || !updateBtn) return;
+        const t = key => i18n.get(key);
 
-        if (banner && versionEl) {
-            const setupRequired = status === 'setup_required';
-            const waitingForPlayback = status === 'waiting_for_safe_moment';
-            const needsPlaybackConfirmation = waitingForPlayback && state.requiresConfirmation === true;
-            // A background check may leave the update waiting for playback.
-            // Keep the action available so the user can explicitly confirm an
-            // update from the popup instead of being forced to wait for the
-            // next automatic retry.
-            // Waiting for a component update: the extension installs by itself right after it.
-            const busy = ['installing', 'awaiting_confirmation', 'waiting_for_component'].includes(status);
-            versionEl.textContent = `${i18n.get('popup.update.version')} ${version}`;
-            if (statusEl) {
-                statusEl.textContent = status === 'installing'
-                    ? (i18n.currentLocale === 'ru' ? 'Установка…' : 'Installing…')
-                    : status === 'waiting_for_component'
-                        ? i18n.get(`popup.update.waiting_${state.waitingComponent?.componentId === 'updater' ? 'updater' : 'mediaPlayerSuite'}`)
-                    : status === 'waiting_for_safe_moment'
-                        ? (needsPlaybackConfirmation
-                            ? (i18n.currentLocale === 'ru' ? 'Нужно подтверждение' : 'Confirmation required')
-                            : (i18n.currentLocale === 'ru' ? 'Ожидает завершения просмотра' : 'Waiting for playback to finish'))
-                    : status === 'setup_required'
-                        ? (i18n.currentLocale === 'ru' ? 'Нужно один раз запустить Setup' : 'Run Setup once')
-                    : status === 'failed'
-                        ? (i18n.currentLocale === 'ru' ? 'Ошибка обновления' : 'Update failed')
-                        : (i18n.currentLocale === 'ru' ? 'Готово к установке' : 'Ready to install');
+        versionEl.textContent = `${t('popup.update.version')} ${view.version}`;
+        if (statusEl) statusEl.textContent = describe(t, view.status);
+        banner.style.display = 'flex';
+        updateBtn.style.display = view.hideButton === true ? 'none' : '';
+        if (!this.updateActionInFlight) {
+            updateBtn.textContent = t(view.label);
+            updateBtn.disabled = view.disabled;
+        }
+
+        updateBtn.onclick = async () => {
+            if (this.updateActionInFlight || updateBtn.disabled) return;
+            if (view.action === 'download') {
+                chrome.tabs.create({ url: HUB_DOWNLOAD_URL }, () => {
+                    if (chrome.runtime.lastError) console.error('Could not open Extension Hub download:', chrome.runtime.lastError.message);
+                });
+                return;
             }
-            banner.style.display = 'flex';
-            updateBtn.textContent = setupRequired
-                ? (i18n.currentLocale === 'ru' ? 'Подключить обновления' : 'Connect updates')
-                : status === 'failed'
-                    ? (i18n.currentLocale === 'ru' ? 'Повторить' : 'Retry')
-                    : (i18n.currentLocale === 'ru' ? 'Обновить' : 'Update');
-            updateBtn.disabled = busy;
-
-            // Update button handler. A manual click always performs an
-            // interactive check first so playback can be confirmed explicitly.
-            updateBtn.onclick = async () => {
-                if (this.updateActionInFlight) return;
-                if (setupRequired) {
-                    chrome.tabs.create({ url: UpdateService.getSetupUrl() }, () => {
-                        if (chrome.runtime.lastError) {
-                            console.error('Could not open updater setup:', chrome.runtime.lastError.message);
-                        }
-                    });
-                    return;
+            if (view.action !== 'update' && view.action !== 'reload') return;
+            this.updateActionInFlight = true;
+            updateBtn.textContent = t('popup.update.installing');
+            updateBtn.disabled = true;
+            let result = await this.sendHubCommand({ command: view.action });
+            if (!result.ok && result.code === 'BUSY' && playbackOnly(result.reasons)) {
+                if (await this.showPlaybackUpdateDialog(view.version)) {
+                    result = await this.sendHubCommand({ command: view.action, force: true });
+                } else {
+                    result = { ok: false, code: 'DECLINED' };
                 }
-                this.updateActionInFlight = true;
-                updateBtn.textContent = i18n.currentLocale === 'ru' ? 'Установка...' : 'Installing...';
-                updateBtn.disabled = true;
+            }
+            this.updateActionInFlight = false;
+            if (result.ok) {
+                await this.renderUpdateState(result.state);
+                return;
+            }
+            if (!result.ok && result.code !== 'WORKER_SILENT') console.warn('Update request refused:', result.code, result.message);
+            updateBtn.textContent = t(result.code === 'DECLINED' ? 'popup.update.declined' : 'popup.update.error');
+            updateBtn.disabled = false;
+        };
 
-                try {
-                    let result = (await this.sendUpdateRuntimeMessage({
-                        type: 'CHECK_FOR_UPDATES',
-                        force: true,
-                        interactive: true
-                    })).state;
-
-                    if (['available', 'available_manual', 'deferred'].includes(result.status)) {
-                        result = (await this.sendUpdateRuntimeMessage({
-                            type: 'APPLY_UPDATE',
-                            automatic: false,
-                            allowPlayback: false
-                        })).state;
-                    }
-
-                    if (result.status === 'waiting_for_safe_moment' && result.requiresConfirmation) {
-                        const confirmed = await this.showPlaybackUpdateDialog(result.availableVersion);
-                        if (!confirmed) {
-                            updateBtn.textContent = i18n.currentLocale === 'ru' ? 'Подождать' : 'Wait';
-                            updateBtn.disabled = false;
-                            this.updateActionInFlight = false;
-                            return;
-                        }
-                        result = (await this.sendUpdateRuntimeMessage({
-                            type: 'APPLY_UPDATE',
-                            automatic: false,
-                            allowPlayback: true
-                        })).state;
-                    }
-
-                    if (result.status === 'waiting_for_safe_moment') {
-                        updateBtn.textContent = i18n.currentLocale === 'ru'
-                            ? 'Ожидает завершения просмотра'
-                            : 'Waiting for playback to finish';
-                        updateBtn.disabled = false;
-                    } else if (result.status === 'failed' || result.status === 'check_failed') {
-                        updateBtn.textContent = i18n.currentLocale === 'ru' ? 'Ошибка' : 'Error';
-                        updateBtn.disabled = false;
-                    }
-                    if (!['installing', 'queued', 'downloading', 'replacing', 'awaiting_confirmation']
-                        .includes(result.status)) this.updateActionInFlight = false;
-                    this.checkPendingUpdate();
-                } catch (error) {
-                    updateBtn.textContent = i18n.currentLocale === 'ru' ? 'Ошибка' : 'Error';
-                    updateBtn.disabled = false;
-                    this.updateActionInFlight = false;
-                    console.error('Update request failed:', error);
-                }
-            };
-
-            // Dismiss button handler
+        if (dismissBtn) {
             dismissBtn.onclick = () => {
                 banner.style.display = 'none';
-                chrome.runtime.sendMessage({ type: 'DEFER_UPDATE' });
+                void chrome.storage.local.set({ updateBannerSnooze: { version: view.version, until: Date.now() + 24 * 60 * 60 * 1000 } });
             };
         }
     }
