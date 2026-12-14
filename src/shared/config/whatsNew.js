@@ -1,5 +1,11 @@
 export const whatsNew = [
     {
+        id: '1.8.1', version: '1.8.1', date: '2026-12-14', skipAnnouncement: true,
+        highlights: [
+            { id: 'lighter-and-new-year', title: { ru: 'Легче и быстрее, и Новый год', en: 'Lighter, faster, and New Year' }, text: { ru: 'Страницы открываются быстрее и занимают меньше памяти, а кэш можно очистить в настройках, в разделе «Дополнительно». Новогоднее оформление включится само 15 декабря, даже на уже открытой странице.', en: 'Pages open faster and use less memory, and the cache can be cleared in Settings, under Extras. The New Year decor turns on by itself on 15 December, even on a page that is already open.' } }
+        ]
+    },
+    {
         id: '1.8.0', version: '1.8.0', date: '2026-12-14', skipAnnouncement: true,
         highlights: [
             { id: 'hub-client', title: { ru: 'Обновления через Extension Hub', en: 'Updates through Extension Hub' }, text: { ru: 'Раздел «Обновления» в настройках и полоса в окне расширения теперь показывают то, что сообщает Extension Hub: версии хаба и MediaPlayer и что задерживает обновление. Если вы выключали автообновление, оно останется выключенным.', en: 'The Updates section in Settings and the banner in the popup now show what Extension Hub reports: the hub and MediaPlayer versions and what holds an update back. If you had turned automatic updates off, they stay off.' } }

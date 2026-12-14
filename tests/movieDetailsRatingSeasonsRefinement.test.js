@@ -868,6 +868,9 @@ console.log('  ✅ Independent title ratings, personal badges and inline episode
     window.eval(countUpSource);
     window.document.body.innerHTML = '<span class="value" data-count-to="7.4">7.4</span>';
     await new Promise(resolve => setTimeout(resolve, 0));
+    // Added nodes are scanned in the next frame (batched); that scan starts the count-up.
+    assert.equal(frames.length, 1, 'the scan of added nodes waits for a frame');
+    frames.shift()(clock);
     const value = window.document.querySelector('.value');
     const shown = [];
     for (const frameTime of [clock - 107, clock + 100, clock + 400, clock + 700]) {

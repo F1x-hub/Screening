@@ -4,8 +4,8 @@ Pending work is in the open Unreleased block; each release below is collapsed.
 The extension manifest is the source of truth for the Chrome build version; `package.json`
 keeps npm-compatible three-component semver metadata.
 
-<details open>
-<summary><strong>Unreleased</strong></summary>
+<details>
+<summary><strong>1.8.1</strong> — memory, storage, source and image fixes, a cache manager in Settings, faster page starts and a New Year season ready for 15 December</summary>
 
 ### Fixes
 

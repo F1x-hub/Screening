@@ -36,10 +36,10 @@ const parserContext = vm.createContext({
     fetch: async url => {
         requests.push(url);
         await delay(20);
-        if (url === 'http://seasonvar.ru/show/root') {
+        if (url === 'https://seasonvar.ru/show/root') {
             return { ok: true, text: async () => pageHtml };
         }
-        if (url === 'http://seasonvar.ru/playlist/root') {
+        if (url === 'https://seasonvar.ru/playlist/root') {
             return {
                 ok: true,
                 json: async () => [{ title: '1 серия', file: encodedVideoUrl }]
@@ -55,7 +55,7 @@ const SeasonvarParser = parserContext.window.SeasonvarParser;
 assert(SeasonvarParser, 'SeasonvarParser must be available on window');
 
 const parser = new SeasonvarParser();
-const rootUrl = 'http://seasonvar.ru/show/root';
+const rootUrl = 'https://seasonvar.ru/show/root';
 
 // The public preload entry points overlap. They must share the same page and playlist work.
 const [sources, info, seasons] = await Promise.all([
@@ -72,7 +72,7 @@ assert.equal(
     'parallel public calls must make exactly one physical series-page request'
 );
 assert.equal(
-    requests.filter(url => url === 'http://seasonvar.ru/playlist/root').length,
+    requests.filter(url => url === 'https://seasonvar.ru/playlist/root').length,
     1,
     'parallel public calls must make exactly one physical playlist request'
 );
@@ -87,7 +87,7 @@ assert.equal(requests.length, 2, 'a warmed page must not re-fetch page or playli
 // Concurrent first access must deduplicate, and a failed request must not poison the in-flight map.
 let retryAttempts = 0;
 parserContext.fetch = async url => {
-    if (url !== 'http://seasonvar.ru/show/retry') throw new Error(`Unexpected URL: ${url}`);
+    if (url !== 'https://seasonvar.ru/show/retry') throw new Error(`Unexpected URL: ${url}`);
     retryAttempts += 1;
     await delay(10);
     if (retryAttempts === 1) throw new Error('temporary provider failure');
@@ -95,26 +95,26 @@ parserContext.fetch = async url => {
 };
 await assert.rejects(
     Promise.all([
-        parser.getSeasonvarPage('http://seasonvar.ru/show/retry'),
-        parser.getSeasonvarPage('http://seasonvar.ru/show/retry')
+        parser.getSeasonvarPage('https://seasonvar.ru/show/retry'),
+        parser.getSeasonvarPage('https://seasonvar.ru/show/retry')
     ]),
     /temporary provider failure/
 );
 assert.equal(retryAttempts, 1, 'a failing shared request must still deduplicate while pending');
-await parser.getSeasonvarPage('http://seasonvar.ru/show/retry');
+await parser.getSeasonvarPage('https://seasonvar.ru/show/retry');
 assert.equal(retryAttempts, 2, 'a failed request must be retryable after its in-flight entry clears');
 
 // Parsed-page discovery data is bounded rather than retained for the lifetime of the tab.
 parser.maxPageCacheEntries = 2;
 parserContext.fetch = async url => ({ ok: true, text: async () => `<html data-url="${url}"></html>` });
-await parser.getSeasonvarPage('http://seasonvar.ru/show/bounded-a');
-await parser.getSeasonvarPage('http://seasonvar.ru/show/bounded-b');
-const boundedPage = await parser.getSeasonvarPage('http://seasonvar.ru/show/bounded-c');
+await parser.getSeasonvarPage('https://seasonvar.ru/show/bounded-a');
+await parser.getSeasonvarPage('https://seasonvar.ru/show/bounded-b');
+const boundedPage = await parser.getSeasonvarPage('https://seasonvar.ru/show/bounded-c');
 assert.equal(parser.pageCache.size, 2, 'page cache must enforce its maximum entry count');
 assert.ok(boundedPage.doc?.documentElement, 'callers still receive a parsed document');
 assert.equal([...parser.pageCache.values()].some(entry => 'doc' in entry.value), false,
     'cached pages keep raw HTML only, not a parsed Document');
-const reparsed = await parser.getSeasonvarPage('http://seasonvar.ru/show/bounded-c');
+const reparsed = await parser.getSeasonvarPage('https://seasonvar.ru/show/bounded-c');
 assert.notEqual(reparsed.doc, boundedPage.doc, 'a cache hit is parsed on demand');
 
 // Base cachedSearch remains the canonical shared search path used by both preload stages.

@@ -27,7 +27,7 @@ test('SeasonvarParser parses translations when default translation is defined as
         </html>
     `;
 
-    const dom = new JSDOM(sampleHtml, { url: 'http://seasonvar.ru/serial-10449-Modern_Family-6-season.html' });
+    const dom = new JSDOM(sampleHtml, { url: 'https://seasonvar.ru/serial-10449-Modern_Family-6-season.html' });
     global.window = dom.window;
     global.document = dom.window.document;
     global.DOMParser = dom.window.DOMParser;
@@ -48,7 +48,7 @@ test('SeasonvarParser parses translations when default translation is defined as
         ];
     };
 
-    const seriesInfo = await parser.getSeriesInfoUncached('http://seasonvar.ru/serial-10449-Modern_Family-6-season.html');
+    const seriesInfo = await parser.getSeriesInfoUncached('https://seasonvar.ru/serial-10449-Modern_Family-6-season.html');
     assert.ok(seriesInfo, 'seriesInfo should exist');
     assert.ok(seriesInfo.translations, 'translations should exist');
     assert.equal(seriesInfo.translations.length, 2, 'Should extract 2 translations (Стандартный and Субтитры, ignoring Трейлеры)');
@@ -56,7 +56,7 @@ test('SeasonvarParser parses translations when default translation is defined as
     const standard = seriesInfo.translations.find(t => t.id === '0');
     assert.ok(standard, 'Standard translation should be extracted');
     assert.ok(standard.name.includes('LostFilm') || standard.name.includes('Стандартный'), 'Should preserve translation name');
-    assert.equal(standard.url, 'http://seasonvar.ru/playls2/hash123/trans/10449/plist.txt?time=1789775811');
+    assert.equal(standard.url, 'https://seasonvar.ru/playls2/hash123/trans/10449/plist.txt?time=1789775811');
 
     const subs = seriesInfo.translations.find(t => t.id === '1');
     assert.ok(subs, 'Subtitles translation should be extracted');

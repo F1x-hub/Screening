@@ -32,14 +32,14 @@ const context = vm.createContext({
     chrome: { storage: { local: { get: (_keys, callback) => callback({}) } } },
     fetch: async url => {
         requests.push(url);
-        if (url === 'http://seasonvar.ru/show/root') {
+        if (url === 'https://seasonvar.ru/show/root') {
             return { ok: true, text: async () => pageHtml };
         }
-        if (url === 'http://seasonvar.ru/show/seasons') {
+        if (url === 'https://seasonvar.ru/show/seasons') {
             if (seasonPageFails) return { ok: false, status: 503 };
             return { ok: true, text: async () => pageHtml };
         }
-        if (url === 'http://seasonvar.ru/playlist/root') {
+        if (url === 'https://seasonvar.ru/playlist/root') {
             // A transient provider failure while loading the playlist JSON.
             if (playlistFails) return { ok: false, status: 502 };
             return { ok: true, json: async () => [{ title: '1 серия', file: encodedVideoUrl }] };
@@ -53,24 +53,24 @@ const parser = new context.window.SeasonvarParser();
 
 (async () => {
     // 1. A failed playlist must not be served from cache for the whole TTL.
-    const degraded = await parser.getSeriesInfo('http://seasonvar.ru/show/root');
+    const degraded = await parser.getSeriesInfo('https://seasonvar.ru/show/root');
     assert.equal(degraded.episodes.length, 0, 'the transient failure is still reported to the caller');
 
     playlistFails = false;
-    const recovered = await parser.getSeriesInfo('http://seasonvar.ru/show/root');
+    const recovered = await parser.getSeriesInfo('https://seasonvar.ru/show/root');
     assert.equal(recovered.episodes.length, 1, 'the next request must retry and recover the playlist');
     assert.equal(requests.filter(url => url.endsWith('/playlist/root')).length, 2);
 
     // 2. A good result is cached as before.
-    await parser.getSeriesInfo('http://seasonvar.ru/show/root');
+    await parser.getSeriesInfo('https://seasonvar.ru/show/root');
     assert.equal(requests.filter(url => url.endsWith('/playlist/root')).length, 2,
         'a non-empty playlist must still be served from cache');
 
     // 3. A failed seasons page must not cache an empty season list.
-    const noSeasons = await parser.getSeasons('http://seasonvar.ru/show/seasons');
+    const noSeasons = await parser.getSeasons('https://seasonvar.ru/show/seasons');
     assert.equal(noSeasons.length, 0);
     seasonPageFails = false;
-    const seasons = await parser.getSeasons('http://seasonvar.ru/show/seasons');
+    const seasons = await parser.getSeasons('https://seasonvar.ru/show/seasons');
     assert.equal(seasons.length, 1, 'seasons must be re-discovered after a transient failure');
 
     // 4. The Watch path mounts immediately: no HEAD preflight before a cached embed.
