@@ -85,6 +85,8 @@ const exceptionScopedFiles = [
     'src/shared/styles/custom-picker.css',
     'src/shared/styles/full-page-auth.css',
     'src/shared/styles/image-lightbox.css',
+    // The mascot in the bar: character art drawn on canvas by Mascot.js; this file only places the canvases.
+    'src/shared/styles/mascot.css',
     'src/shared/styles/navigation.css',
     'src/shared/styles/overflow-fixes.css',
     'src/shared/styles/poster-fixes.css',

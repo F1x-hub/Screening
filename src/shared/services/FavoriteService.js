@@ -197,6 +197,12 @@ class FavoriteService {
             // Invalidate cache so bookmarks page will fetch fresh data
             await this.invalidateBookmarksCache(userId);
 
+            // A new film in a list: the mascot in the bar catches a kernel thrown from the control that
+            // was used (src/shared/mascot/Mascot.js). Not on a status change of a film already listed.
+            if (!doc.exists && typeof document !== 'undefined' && typeof CustomEvent === 'function') {
+                document.dispatchEvent(new CustomEvent('mascot:signal', { detail: { type: 'added' } }));
+            }
+
             const stored = doc.exists && typeof doc.data === 'function' ? doc.data() || {} : {};
             return FavoriteService.normalizeBookmark({ id: docId, ...stored, ...favoriteData });
         } catch (error) {

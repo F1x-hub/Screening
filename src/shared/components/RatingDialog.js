@@ -511,6 +511,8 @@ class RatingDialog {
         // visibly flip back; open() resets them the next time.
         this.saving = false;
         this.close();
+        // The mascot in the bar cheers a new score (src/shared/mascot/Mascot.js).
+        if ((request.ratingChanged || !request.existingId) && typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('mascot:signal', { detail: { type: 'rated' } }));
         if (typeof onSaved === 'function') {
             try {
                 await onSaved(request);

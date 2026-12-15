@@ -127,6 +127,9 @@ class Navigation {
                 .catch(error => console.warn('Navigation: release notes unavailable', error));
             void import('./HubPrompt.js').then(module => module.showHubPrompt())
                 .catch(error => console.warn('Navigation: Extension Hub prompt unavailable', error));
+            // Popcorn, the mascot, lives in the bar between the logo and the sections.
+            void import('../mascot/Mascot.js').then(module => module.mountMascot())
+                .catch(error => console.warn('Navigation: mascot unavailable', error));
         }
     }
 

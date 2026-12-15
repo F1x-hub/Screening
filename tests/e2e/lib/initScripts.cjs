@@ -189,8 +189,21 @@ async function installLiveInitScripts(context, redirect) {
     await context.addInitScript(onExtensionPages(installMotionRecorder));
 }
 
+/**
+ * The mascot in the bar lives on its own clock (breathing, blinks, random acts), so it
+ * would differ in every screenshot and enter the view after load. Journeys run without it;
+ * specs/mascot.spec.cjs turns it on ('on') before loading a page.
+ */
+function keepMascotAway() {
+    if (location.protocol !== 'chrome-extension:') return;
+    try {
+        if (!localStorage.getItem('movieExtension.mascot')) localStorage.setItem('movieExtension.mascot', 'off');
+    } catch { /* no storage: nothing to keep */ }
+}
+
 async function installInitScripts(context, { pinnedDate, projectId, authOrigin, firestoreHost, firestorePort, live = false }) {
     if (live) return installLiveInitScripts(context, { projectId, authOrigin, firestoreHost, firestorePort });
+    await context.addInitScript(keepMascotAway);
     await context.addInitScript(pinDate, { offsetMs: new Date(pinnedDate).getTime() - Date.now() });
     await context.addInitScript(redirectFirebaseToEmulators, { projectId, authOrigin, firestoreHost, firestorePort });
     await context.addInitScript(installMotionRecorder);

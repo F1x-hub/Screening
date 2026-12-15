@@ -1530,6 +1530,10 @@ export const locales = {
                 softness: "Roundness",
                 reset_button: "Restore defaults"
             },
+            mascot: {
+                title: "Mascot",
+                description: "Popcorn in the top bar: walks about, cheers your ratings, and you can pick him up and shake him. Changes at once, in every open tab."
+            },
             display_mode: {
                 title: "Display Mode",
                 description: "Choose how you want to interact with the extension.",
@@ -5712,6 +5716,10 @@ export const locales = {
                 size: "Размер",
                 softness: "Скругление",
                 reset_button: "Вернуть как было"
+            },
+            mascot: {
+                title: "Маскот",
+                description: "Попкорн в верхней панели: гуляет, радуется оценкам, его можно взять и потрясти. Меняется сразу, на всех открытых вкладках."
             },
             display_mode: {
                 title: "Режим отображения",

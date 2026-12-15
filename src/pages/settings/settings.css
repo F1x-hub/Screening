@@ -965,9 +965,22 @@
     margin-bottom: 16px;
 }
 
-.cursor-settings__head .toggle-switch {
+.cursor-settings__head .toggle-switch,
+.mascot-settings__head .toggle-switch {
     flex-shrink: 0;
     margin-top: 4px;
+}
+
+/* Mascot: one switch beside its title, like the cursor's (src/shared/mascot/Mascot.js listens). */
+.mascot-settings__head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.mascot-settings__head .section-description {
+    margin-bottom: 0;
 }
 
 .cursor-settings__body {

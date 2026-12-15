@@ -86,3 +86,17 @@ checklist; `npm run test:visual-design` enforces much of it.
   iframe-safe boundary styles and placement variants.
 - Page-level app-icon fallbacks use `IconUtils.getCurrentThemeIconPath(size)`; the icons live in
   `src/shared/assets/icons/app/` (the old root `icons/` folder is gone).
+- **Mascot** (`src/shared/mascot/`): `Navigation.init()` loads `Mascot.js` lazily on every page
+  with the bar but Admin. `mascotArt.js` and `Mascot.js` were generated from a prototype in the
+  owner's untracked `scratch/` (`make-mascot-module.cjs` there); a regeneration overwrites edits
+  made here, so ask before editing these files directly. They share nothing through `window`:
+  every name the engine uses from the art must be imported (`no-undef` is on for this folder in
+  `eslint.config.mjs`; a missing `CX` once broke the refill at home). It is character art on canvases (`mascot.css`, layers
+  `--z-dropdown` + 1..3): colours and its pixel oval shadow are art, not UI chrome. Pages and
+  services talk to it only with `document.dispatchEvent(new CustomEvent('mascot:signal',
+  { detail: { type } }))` (`rated`, `added`, `error`, `loading` and `player` with `on`,
+  `enabled` after the switch changed); senders must work without it. The Settings switch writes
+  `localStorage['movieExtension.mascot']` (`'off'` keeps it away); other tabs follow through the
+  `storage` event, and a switched-off engine is hidden and paused, not torn down. The hello is
+  once per browser session in `chrome.storage.session` (`mascotHello`). The rig sets the switch
+  off for every journey except `specs/mascot.spec.cjs`.

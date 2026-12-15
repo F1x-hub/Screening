@@ -1089,18 +1089,23 @@ class Utils {
         // The entry plays when content replaces a loader, an error or nothing. Fresh data
         // for content already on screen must not fade the page out and in again.
         let contentShown = false;
+        // The mascot in the bar (src/shared/mascot/Mascot.js) waits with the page and is upset by its errors.
+        const mascot = detail => { if (typeof document !== 'undefined' && typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('mascot:signal', { detail })); };
         return {
             showLoader() {
                 contentShown = false;
+                mascot({ type: 'loading', on: true });
                 if (window.errorDialog) window.errorDialog.hide();
                 if (els.loader)           els.loader.style.display = 'flex';
                 if (els.errorScreen)      els.errorScreen.style.display = 'none';
                 if (els.contentContainer) els.contentContainer.style.display = 'none';
             },
             hideLoader() {
+                mascot({ type: 'loading', on: false });
                 if (els.loader) els.loader.style.display = 'none';
             },
             showContent() {
+                mascot({ type: 'loading', on: false });
                 if (window.errorDialog) window.errorDialog.hide();
                 if (els.loader)           els.loader.style.display = 'none';
                 if (els.errorScreen)      els.errorScreen.style.display = 'none';
@@ -1110,6 +1115,8 @@ class Utils {
             },
             showError(error, options = {}) {
                 contentShown = false;
+                mascot({ type: 'loading', on: false });
+                mascot({ type: 'error' });
                 if (els.loader)           els.loader.style.display = 'none';
                 if (els.contentContainer) els.contentContainer.style.display = 'none';
                 if (window.errorDialog?.show) {

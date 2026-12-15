@@ -1,0 +1,42 @@
+/*
+ * The Popcorn mascot (src/shared/mascot/Mascot.js): pixel art drawn on canvases that sit
+ * just above the navigation bar and below every menu, popover and dialog layer. The
+ * canvases never take input; only the hit box over the sprite can be grabbed.
+ */
+.mascot-shadow,
+.mascot-layer,
+.mascot-sprite {
+    position: fixed;
+    left: 0;
+    top: 0;
+    pointer-events: none;
+    image-rendering: pixelated;
+}
+
+.mascot-shadow {
+    z-index: calc(var(--z-dropdown) + 1);
+    will-change: transform;
+}
+
+.mascot-layer {
+    z-index: calc(var(--z-dropdown) + 2);
+}
+
+.mascot-sprite {
+    z-index: calc(var(--z-dropdown) + 3);
+    will-change: transform;
+}
+
+.mascot-hit {
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: calc(var(--z-dropdown) + 3);
+    border-radius: 6px;
+    cursor: var(--cursor-grab, grab);
+    touch-action: none;
+}
+
+.mascot-hit.held {
+    cursor: var(--cursor-grabbing, grabbing);
+}

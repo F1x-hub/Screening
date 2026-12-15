@@ -2192,6 +2192,25 @@ document.addEventListener('DOMContentLoaded', async () => {
         resetBtn?.addEventListener('click', () => cursors.reset());
     }
 
+    // Popcorn, the mascot, applies at once too: the open tabs hear the storage event, this
+    // one hears the signal (src/shared/mascot/Mascot.js). It is on unless switched off.
+    setupMascotSettings();
+
+    function setupMascotSettings() {
+        const toggle = document.getElementById('mascotEnabledToggle');
+        if (!toggle) return;
+        const KEY = 'movieExtension.mascot';
+        const read = () => { try { return localStorage.getItem(KEY) !== 'off'; } catch { return true; } };
+        toggle.checked = read();
+        toggle.addEventListener('change', () => {
+            try { localStorage.setItem(KEY, toggle.checked ? 'on' : 'off'); } catch { /* storage off: nothing to keep */ }
+            document.dispatchEvent(new CustomEvent('mascot:signal', { detail: { type: 'enabled' } }));
+        });
+        window.addEventListener('storage', event => {
+            if (event.key === KEY || event.key === null) toggle.checked = read();
+        });
+    }
+
     /**
      * Custom Unsaved Dialog UI
      */

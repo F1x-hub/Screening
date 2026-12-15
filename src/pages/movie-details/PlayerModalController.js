@@ -55,12 +55,21 @@ class MovieDetailsPlayerModal {
         return Boolean(modal) && modal.style.display !== 'none' && !this.isMinimized();
     }
 
+    /** Popcorn, the mascot in the bar, sits and watches while a film plays (src/shared/mascot/Mascot.js). */
+    tellMascot(playing) {
+        // The document's own window builds the event: under jsdom the global CustomEvent is Node's, not the page's.
+        const View = typeof document === 'undefined' ? null : document.defaultView;
+        if (typeof View?.CustomEvent !== 'function') return;
+        document.dispatchEvent(new View.CustomEvent('mascot:signal', { detail: { type: 'player', on: playing } }));
+    }
+
     open() {
         const modal = this.getModal();
         if (!modal) return;
         if (this.openDialog) this.openDialog(modal);
         else modal.style.display = 'flex';
         this.setBodyLocked(true);
+        this.tellMascot(true);
     }
 
     async minimize({ pause = true, mini = false } = {}) {
@@ -71,6 +80,7 @@ class MovieDetailsPlayerModal {
             modal.classList.add('minimized-overlay', 'mini-overlay');
             this.setBodyLocked(false);
             this.hideRestoreDock();
+            this.tellMascot(true);
             return;
         }
         if (pause) {
@@ -92,6 +102,7 @@ class MovieDetailsPlayerModal {
         this.panel?.classList.toggle('pip-hidden', !pause);
         this.showRestoreDock();
         if (hadFocus) this.getRestoreDock()?.querySelector?.('.restore-player-btn__main')?.focus?.();
+        this.tellMascot(!pause);
     }
 
     restore() {
@@ -102,6 +113,7 @@ class MovieDetailsPlayerModal {
         this.setBodyLocked(true);
         this.getCloseButton()?.focus?.();
         this.hideRestoreDock();
+        this.tellMascot(true);
     }
 
     /** Fully hides the dialog; MovieDetails tears playback down separately. */
@@ -114,6 +126,7 @@ class MovieDetailsPlayerModal {
         else modal.style.display = 'none';
         this.setBodyLocked(false);
         this.hideRestoreDock();
+        this.tellMascot(false);
     }
 
     showRestoreDock() {
