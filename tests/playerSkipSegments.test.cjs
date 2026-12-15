@@ -184,6 +184,25 @@ test('automatic mode skips the opening with a single seek, and only where nobody
     h.dom.window.close();
 });
 
+test('a film\'s roll between two scenes is skipped on its own and offered again after a seek back', async () => {
+    const h = controlsHarness({ hasNext: false });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    h.controls.setSegments({ credits: { start: 1000, end: 1430, scenes: [{ start: 1100, end: 1150 }, { start: 1380, end: 1430 }] } });
+    const root = h.win.document.querySelector('.player-skip');
+    h.setTime(1200); h.controls.update(1200);
+    assert.equal(root.hidden, false);
+    assert.equal(root.querySelector('.player-skip__label').textContent, 'Пропустить титры');
+    root.querySelector('.player-skip__action').click();
+    assert.equal(h.getTime(), 1380, 'to the scene after the roll');
+    h.controls.update(1200);
+    assert.equal(root.hidden, true);
+    h.controls.seeked(1050);
+    h.controls.update(1200);
+    assert.equal(root.hidden, false, 'a seek back before the roll offers it again');
+    h.controls.dispose();
+    h.dom.window.close();
+});
+
 test('nothing is offered for a film', async () => {
     const h = controlsHarness();
     await new Promise(resolve => setTimeout(resolve, 0));
@@ -218,17 +237,37 @@ test('film: credits the player saw are kept per video length and answer before t
     assert.equal(await first.rememberDetectedCredits('3498', 12010, 11300), false);
     const later = new SkipSegmentsService({ fetchImpl, storage });
     assert.deepEqual((await later.getFilmSegments({ ids: {}, duration: 12000, filmKey: 'film:3498' })).credits,
-        { start: 11300, end: 12000 });
+        { start: 11300, end: 12000, scenes: [], scanned: false }, 'the live probe saw only where they begin');
     assert.equal(await later.getFilmSegments({ ids: {}, duration: 11000, filmKey: 'film:3498' }), null,
         'another cut of the film does not take these credits');
-    // …but tells the player where to look first: the same credits length, from the nearest cut.
-    assert.equal(await later.creditsHint('film:3498', 12400), 11690);
-    assert.equal(await later.creditsHint('film:3498', 12000), null, 'the same cut needs no hint');
-    assert.equal(await later.creditsHint('film:77', 12400), null, 'no other cut known');
-    await later.rememberDetectedCredits('film:3498', 12700, 12100);
-    assert.equal(await later.creditsHint('film:3498', 12690), null, 'that length is known itself (within 20 s)');
-    assert.equal(await later.creditsHint('film:3498', 12500), 11900, 'the nearest cut gives the hint');
-    assert.equal(await later.creditsHint('film:3498', 1200), null, 'a hint that cannot be credits is none');
+    assert.ok(Object.keys(data).some(key => key.endsWith('detected3:film:3498')), 'kept under the v3 key');
+    assert.equal(typeof later.creditsHint, 'undefined', 'the search reads the whole tail: no hint from another cut');
+});
+
+test('film: the whole-tail search keeps the scenes inside and after the credits', async () => {
+    const data = {};
+    const storage = { get: async key => ({ [key]: data[key] }), set: async values => Object.assign(data, values) };
+    const { fetchImpl } = fakeFetch({});
+    const service = new SkipSegmentsService({ fetchImpl, storage });
+    // «Фантастическая четвёрка: Первые шаги»: titles, a mid-credits scene, the roll, a last scene.
+    assert.equal(await service.rememberDetectedCredits('film:1287545', 6875, 6224, {
+        scanned: true,
+        scenes: [
+            { start: 6826, end: 6875 },
+            { start: 6330, end: 6412 },
+            { start: 6100, end: 6200 }, // before the credits
+            { start: 6500, end: 6503 }, // too short
+            { start: 6400, end: 6450 }, // overlaps the scene before it
+            { start: 'x', end: 6600 }
+        ]
+    }), true);
+    const fresh = new SkipSegmentsService({ fetchImpl, storage });
+    assert.deepEqual((await fresh.getFilmSegments({ ids: {}, duration: 6870, filmKey: 'film:1287545' })).credits, {
+        start: 6224, end: 6870, scenes: [{ start: 6330, end: 6412 }, { start: 6826, end: 6870 }], scanned: true
+    });
+    // An older entry kept under the v2 key (a bright scene taken for text) is not read any more.
+    data['skipSegments:v1:detected2:film:41149'] = { value: [{ duration: 4791, start: 4152 }], expires: Date.now() + 1e9 };
+    assert.equal(await fresh.getFilmSegments({ ids: {}, duration: 4791, filmKey: 'film:41149' }), null);
 });
 
 test('credits look: dark one-colour frames with thin light text, not a film scene', () => {
@@ -244,7 +283,12 @@ test('credits look: dark one-colour frames with thin light text, not a film scen
     const greyRoom = frame((x, y) => [90 + ((x * 7 + y * 13) % 80), 90 + ((x * 7 + y * 13) % 80), 95 + ((x * 7 + y * 13) % 80)]);
     assert.equal(Controls.looksLikeCredits(credits), true);
     assert.equal(Controls.looksLikeCredits(denseCredits), true, 'dense multi-column monochrome scrolling credits');
-    assert.equal(Controls.looksLikeCredits(black), true);
+    // Black between two shots looks the same as black before the credits: it says nothing.
+    assert.equal(Controls.classifyCreditsFrame(black), 'blank');
+    assert.equal(Controls.classifyCreditsFrame(frame(() => [128, 128, 128])), 'blank', 'a flat grey frame');
+    assert.equal(Controls.looksLikeCredits(black), false);
+    assert.equal(Controls.classifyCreditsFrame(credits), 'credits');
+    assert.equal(Controls.classifyCreditsFrame(sunset), 'film');
     assert.equal(Controls.looksLikeCredits(sunset), false);
     assert.equal(Controls.looksLikeCredits(greyRoom), false);
     assert.equal(Controls.looksLikeCredits(new Uint8ClampedArray(8)), false);
@@ -271,14 +315,124 @@ test('credits look: white text over the last shot, read at 128×72', () => {
     };
     // «Олдбой»: mountains under a dusk sky; «Молчание ягнят»: a street. Both colourful and bright.
     const landscape = (x, y) => [110 + ((x * 3 + y * 5) % 40), 95 + ((x + y * 2) % 30), 120 + (y % 25)];
-    const textLines = (x, y) => y % 5 === 1 && x > 30 && x < 98 && x % 3 === 0;
+    // Lines of lettering: two rows tall at 72 rows, each apart from the next.
+    const textLines = (x, y) => y % 6 >= 1 && y % 6 <= 2 && x > 30 && x < 98 && x % 3 === 0;
     const credits = frame((x, y) => (textLines(x, y) ? [235, 235, 235] : landscape(x, y)));
     assert.equal(Controls.looksLikeCredits(credits, W), true, 'text over a picture');
+    assert.equal(Controls.classifyCreditsFrame(credits, W), 'credits');
     assert.equal(Controls.looksLikeCredits(frame(landscape), W), false, 'the same picture without text');
+    // Strokes that are no lines of text: single rows, or a bright pattern down the whole frame
+    // (blinds, a fence: «Даун Хаус» and «Алита» gave runs of 5–52 rows). Text-like, never enough.
+    const thinRows = frame((x, y) => (y % 5 === 1 && x > 30 && x < 98 && x % 3 === 0 ? [235, 235, 235] : landscape(x, y)));
+    assert.equal(Controls.classifyCreditsFrame(thinRows, W), 'weak');
+    const blinds = frame((x, y) => (x % 4 === 0 && y > 4 && y < 66 ? [235, 235, 235] : landscape(x, y)));
+    assert.equal(Controls.classifyCreditsFrame(blinds, W), 'weak');
     // Too small to read letters: 64×36 frames judge only the card.
     assert.equal(Controls.looksLikeCredits(credits), false);
     assert.equal(Controls.CREDITS_FRAME_WIDTH, W);
     assert.equal(Controls.CREDITS_FRAME_HEIGHT, H);
+});
+
+/** Samples every 15 s from `from`, one kind per letter: f film, c credits, w weak, b blank. */
+function tail(pattern, from = 1000) {
+    const kinds = { f: 'film', c: 'credits', w: 'weak', b: 'blank' };
+    return [...pattern].map((letter, index) => ({ time: from + index * 15, kind: kinds[letter] }));
+}
+
+test('credits tail: stretches of the tail, not single frames, decide', () => {
+    const at = (pattern, duration = 1400) => Controls.analyseCreditsTail(tail(pattern), { duration, step: 15 });
+    // Film, then the roll to the end.
+    assert.deepEqual(at('ffffffcccccc'), { first: 6, start: 1090, before: 1075, inside: 'credits', scenes: [] });
+    // Bright scenes look like text now and then: without a credits frame there are no credits.
+    assert.equal(at('ffwfwffwffff'), null);
+    // One odd frame of the film taken for a card does not pull the start back to it.
+    assert.equal(at('ffcffffccccc').start, 1105);
+    // A lone text-like frame between two of film is the film: one scene, not two halves.
+    assert.deepEqual(at('ffffcccffwffcccc').scenes.map(({ start, end }) => ({ start, end })), [{ start: 1105, end: 1172.5 }]);
+    assert.deepEqual(at('ffffcccfwcccc').scenes, [], 'one film frame among the credits is no scene');
+    // «Первые шаги»: titles, a mid-credits scene, the roll, a scene at the very end.
+    const film = at('ffffcccbfffffcccccccff', 1330);
+    assert.equal(film.start, 1060, 'the credits begin at the titles, before the first scene');
+    assert.deepEqual(film.scenes.map(({ start, end }) => ({ start, end })), [
+        { start: 1120, end: 1187.5 },
+        { start: 1300, end: 1330 }
+    ]);
+    // The film fades to black at its very end, or its last point does not decode (read as blank):
+    // the last scene still runs to the end. A black frame between two shots is the film too.
+    assert.deepEqual(at('ffffccccccffb', 1330).scenes.map(({ start, end }) => ({ start, end })), [{ start: 1150, end: 1330 }]);
+    assert.deepEqual(at('ffffccccccffw', 1330).scenes.map(({ start, end }) => ({ start, end })), [{ start: 1150, end: 1330 }],
+        'a last scene closing on a title (live «Первые шаги»)');
+    assert.deepEqual(at('ffffcccfbfcccc').scenes.map(({ start }) => start), [1105]);
+    // «Олдбой»: small type over the last shot to the end, its card missed between two points.
+    assert.deepEqual(at('fffffwwwbwww'), { first: 5, start: 1075, before: 1060, inside: 'any', scenes: [] });
+    assert.equal(at('fffffwww'), null, 'a short text-like stretch is the film');
+    assert.equal(at('fffffwwfwwww'), null, 'film among it is the film');
+});
+
+test('credits tail search: scans the tail, then narrows each edge to a few seconds', () => {
+    // 6000 s: film to 5600, credits, a scene 5800–5850, the roll, a last scene from 5950.
+    const kindAt = time => {
+        if (time < 5600) return Math.floor(time / 15) % 7 === 0 ? 'weak' : 'film';
+        if (time < 5800) return 'credits';
+        if (time < 5850) return 'film';
+        if (time < 5950) return time % 2 ? 'credits' : 'blank';
+        return 'film';
+    };
+    const run = (skip = false) => {
+        const search = new Controls.CreditsTailSearch({ duration: 6000 });
+        assert.equal(search.next(), 5100, 'from the last 15 %');
+        let reads = 0;
+        for (let time = search.next(); time !== null; time = search.next()) {
+            search.report(time, kindAt(time));
+            reads += 1;
+            if (skip && search.phase === 'refine') search.skipRefine();
+            assert.ok(reads < 200, 'the search ends');
+        }
+        assert.equal(search.done, true);
+        return { result: search.result(), reads };
+    };
+    const { result, reads } = run();
+    assert.ok(result.start >= 5600 && result.start <= 5604, `credits from ${result.start}`);
+    assert.equal(result.scenes.length, 2);
+    assert.ok(result.scenes[0].start >= 5800 && result.scenes[0].start <= 5804, `scene from ${result.scenes[0].start}`);
+    assert.equal(result.scenes[0].end, 5843, 'half a step after its last film frame');
+    assert.ok(result.scenes[1].start >= 5950 && result.scenes[1].start <= 5954);
+    assert.equal(result.scenes[1].end, 6000, 'a scene at the end runs to the end');
+    assert.ok(reads <= 60 + 12, `${reads} frames: the scan and a few per edge`);
+    // Frames that cannot be read while narrowing: the scan's own edges are kept.
+    assert.equal(run(true).result.start, 5610);
+    // A film with no credits in its tail.
+    const none = new Controls.CreditsTailSearch({ duration: 6000 });
+    for (let time = none.next(); time !== null; time = none.next()) none.report(time, 'film');
+    assert.equal(none.done, true);
+    assert.equal(none.result(), null);
+    // A report for another point than the one asked for is ignored.
+    const stray = new Controls.CreditsTailSearch({ duration: 6000 });
+    stray.report(5115, 'credits');
+    assert.equal(stray.next(), 5100);
+});
+
+test('credits parts: the credits cut by the scenes inside and after them', () => {
+    const credits = { start: 5600, end: 6000, scenes: [{ start: 5950, end: 6000 }, { start: 5800, end: 5843 }] };
+    assert.deepEqual(Controls.creditsParts(credits, 6000), [
+        { kind: 'credits', start: 5600, end: 5800 },
+        { kind: 'scene', start: 5800, end: 5843 },
+        { kind: 'credits', start: 5843, end: 5950 },
+        { kind: 'scene', start: 5950, end: 6000 }
+    ]);
+    assert.deepEqual(Controls.creditsParts({ start: 5600, end: 6000 }, 6000), [{ kind: 'credits', start: 5600, end: 6000 }]);
+    assert.deepEqual(Controls.creditsParts(null, 6000), []);
+});
+
+test('decide: each stretch of a film\'s credits skips to the scene after it', () => {
+    const segments = { credits: { start: 5600, end: 6000, scenes: [{ start: 5800, end: 5843 }, { start: 5950, end: 6000 }] } };
+    const at = (time, extra = {}) => Controls.decide({ time, duration: 6000, segments, hasNext: false, ...extra });
+    assert.deepEqual(at(5700), { kind: 'credits-skip', target: 5800, key: 'credits' });
+    assert.equal(at(5820), null, 'nothing is offered over a scene');
+    assert.deepEqual(at(5900), { kind: 'credits-skip', target: 5950, key: 'credits:1' });
+    assert.equal(at(5700, { dismissed: new Set(['credits']) }), null);
+    assert.equal(at(5900, { dismissed: new Set(['credits']) }).key, 'credits:1', 'skipping the titles leaves the roll offered');
+    assert.equal(at(5990), null, 'the last scene is the film');
 });
 
 test('film: TheIntroDB falls back from missing tmdb_id to imdb_id', async () => {

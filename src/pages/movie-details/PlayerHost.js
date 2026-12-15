@@ -715,7 +715,10 @@ class MovieDetailsPlayerHostMethods {
         if (!(duration > 600) || !Number.isFinite(start) || start < duration * 0.5 || start > duration - 5) return;
         try {
             const service = await this.getSkipSegmentsServiceInstance();
-            await service.rememberDetectedCredits(film.key, duration, start);
+            await service.rememberDetectedCredits(film.key, duration, start, {
+                scenes: Array.isArray(data.scenes) ? data.scenes : [],
+                scanned: data.scanned === true
+            });
         } catch (error) {
             console.warn('[SkipSegments] Could not keep detected credits:', error?.message || error);
         }
@@ -817,9 +820,6 @@ class MovieDetailsPlayerHostMethods {
         const base = { episodic: true, film: true, anime: false, automatic, episodeKey: film.key };
         reply({ ...base, segments: null, pending: true });
         let segments = null;
-        // Another cut of this film (театральная / режиссёрская) has another length: its known
-        // credits tell the player where to look first in this one (`creditsHint`).
-        let creditsHint = null;
         try {
             const service = await this.getSkipSegmentsServiceInstance();
             segments = await service.getFilmSegments({
@@ -830,12 +830,11 @@ class MovieDetailsPlayerHostMethods {
                 duration: Number.isFinite(duration) && duration > 0 ? duration : 0,
                 filmKey: film.key
             });
-            if (!segments?.credits) creditsHint = await service.creditsHint?.(film.key, duration) ?? null;
         } catch (error) {
             console.warn('[SkipSegments] Film lookup failed:', error?.message || error);
         }
         if (this.getSkipSegmentsFilm()?.key !== film.key) return;
-        reply({ ...base, segments, pending: false, ...(creditsHint ? { creditsHint } : {}) });
+        reply({ ...base, segments, pending: false });
     }
 
     /**

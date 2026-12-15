@@ -20,12 +20,8 @@ const FILL_AFTER_SEEK_MS = 8000;
 const FILL_MIN_AHEAD_S = 12;
 // A point that does not decode in this time is skipped.
 const FILL_STEP_TIMEOUT_MS = 20000;
-// A credits start taken from another cut of the film is checked this far after it (must be
-// credits) and before it (must be the film); the result is as precise as the binary search.
-const CREDITS_HINT_AFTER_S = 10;
-const CREDITS_HINT_BEFORE_S = 20;
-// A frame of the film found inside the search is checked again this much later.
-const CREDITS_RECHECK_S = 5;
+// Points of the credits search that do not decode: past this many the search gives up.
+const CREDITS_MAX_FAILURES = 6;
 // Frames are read at this size: white text over a picture needs more than 64×36.
 const CREDITS_FRAME_WIDTH = 128;
 const CREDITS_FRAME_HEIGHT = 72;
@@ -208,7 +204,7 @@ class PreviewFrames {
 }
 
 class GhostPlayer {
-    constructor({ progressContainer, getActiveVideo, getCurrentUrl, getCurrentType, getCurrentHls, getPreviewSource, getChapterLabel, shouldProbeCredits, looksLikeCredits, onCreditsFound, HlsClass, loadHls }) {
+    constructor({ progressContainer, getActiveVideo, getCurrentUrl, getCurrentType, getCurrentHls, getPreviewSource, getChapterLabel, shouldProbeCredits, classifyCreditsFrame, CreditsSearch, onCreditsFound, HlsClass, loadHls }) {
         this._progressContainer = progressContainer;
         this._getActiveVideo   = getActiveVideo;   // () => video element
         this._getCurrentUrl    = getCurrentUrl;    // () => string | null
@@ -218,10 +214,13 @@ class GhostPlayer {
         this._getPreviewSource = getPreviewSource || (() => null);
         // (timeSeconds) => string: chapter name («Заставка», «Серия», «Фильм», «Титры») at the pointer.
         this._getChapterLabel  = typeof getChapterLabel === 'function' ? getChapterLabel : null;
-        // Optional background film-credits finder (used when public DBs have no credits for a film).
-        this._shouldProbeCredits = typeof shouldProbeCredits === 'function' ? shouldProbeCredits : null;
-        this._looksLikeCredits   = typeof looksLikeCredits === 'function' ? looksLikeCredits : null;
-        this._onCreditsFound     = typeof onCreditsFound === 'function' ? onCreditsFound : null;
+        // Optional background film-credits finder (used when public DBs have no credits for a film):
+        // shouldProbeCredits() => { key, duration } | null, classifyCreditsFrame(pixels, width) and
+        // CreditsSearch from PlayerSkipControls, onCreditsFound({ start, scenes } | null, duration, key).
+        this._shouldProbeCredits   = typeof shouldProbeCredits === 'function' ? shouldProbeCredits : null;
+        this._classifyCreditsFrame = typeof classifyCreditsFrame === 'function' ? classifyCreditsFrame : null;
+        this._CreditsSearch        = typeof CreditsSearch === 'function' ? CreditsSearch : null;
+        this._onCreditsFound       = typeof onCreditsFound === 'function' ? onCreditsFound : null;
         this._creditsScan        = null;
         this._Hls              = HlsClass;         // Hls constructor (lazy-loaded)
         // () => Promise<Hls|null>: provider frames load hls.js only when a preview needs it.
@@ -534,145 +533,55 @@ class GhostPlayer {
         return this._isRemoteFrame() ? FILL_REMOTE_GAP_MS : FILL_GAP_MS;
     }
 
+    // The film's tail read point by point (PlayerSkipControls.CreditsTailSearch), one point per
+    // fill step, while nothing else needs the preview video.
     _ensureCreditsScan(availableEnd) {
-        if (!this._shouldProbeCredits || !this._looksLikeCredits || !this._onCreditsFound) return null;
+        if (!this._shouldProbeCredits || !this._classifyCreditsFrame || !this._CreditsSearch || !this._onCreditsFound) return null;
         const target = this._shouldProbeCredits();
         if (!target || !(target.duration > 600) || !target.key) return null;
         if (!this._creditsScan || this._creditsScan.key !== target.key || Math.abs(this._creditsScan.duration - target.duration) > 5) {
             const duration = Number(target.duration);
-            const minStart = duration * 0.85;
-            // Another cut's credits, moved to this length: two frames confirm or reject it
-            // (inside the credits just after it, the film just before it). Rejected, the full
-            // search below runs as if there were no hint.
-            const hint = Number(target.hint);
-            const hintPoints = Number.isFinite(hint) && hint >= minStart + CREDITS_HINT_BEFORE_S && hint <= duration - CREDITS_HINT_AFTER_S - 5
-                ? [hint + CREDITS_HINT_AFTER_S, hint - CREDITS_HINT_BEFORE_S] : null;
-            this._creditsScan = {
-                key: target.key,
-                duration,
-                minStart,
-                hint: hintPoints ? hint : null,
-                hintPoints,
-                hintIndex: 0,
-                phase: hintPoints ? 'hint' : 'tail',
-                tailPoints: [
-                    Math.max(minStart + 30, duration - 35),
-                    Math.max(minStart + 30, duration - 180),
-                    Math.max(minStart + 30, duration - 420)
-                ],
-                tailIndex: 0,
-                lo: minStart,
-                hi: null,
-                probeTime: null,
-                steps: 0,
-                failures: 0,
-                done: false
-            };
+            this._creditsScan = { key: target.key, duration, search: new this._CreditsSearch({ duration }), failures: 0, probeTime: null };
         }
         const scan = this._creditsScan;
-        if (scan.done) return null;
-        if (scan.phase === 'hint') {
-            const point = scan.hintPoints[scan.hintIndex];
-            if (point > availableEnd) {
-                scan.phase = 'tail';
-            } else {
-                scan.probeTime = point;
-                return scan;
-            }
+        if (scan.reported) return null;
+        if (scan.search.done) {
+            this._finishCreditsScan(scan);
+            return null;
         }
-        if (scan.phase === 'tail') {
-            while (scan.tailIndex < scan.tailPoints.length && scan.tailPoints[scan.tailIndex] > availableEnd) {
-                scan.tailIndex += 1;
-            }
-            if (scan.tailIndex >= scan.tailPoints.length) { scan.done = true; return null; }
-            scan.probeTime = scan.tailPoints[scan.tailIndex];
-            return scan;
-        }
-        if (scan.phase === 'bisect') {
-            const mid = (scan.lo + scan.hi) / 2;
-            if (mid > availableEnd) return null;
-            scan.probeTime = mid;
-            return scan;
-        }
-        if (scan.phase === 'recheck') {
-            const check = scan.recheckFrom + CREDITS_RECHECK_S;
-            if (check > availableEnd) return null;
-            scan.probeTime = check;
-            return scan;
-        }
-        if (scan.phase === 'verify') {
-            const check = Math.min(scan.duration - 5, scan.hi + (scan.verifyIndex ? 30 : 15));
-            if (check > availableEnd) return null;
-            scan.probeTime = check;
-            return scan;
-        }
-        return null;
+        const point = scan.search.next();
+        // A source still being prepared (a torrent) offers the tail later.
+        if (point === null || point > availableEnd) return null;
+        scan.probeTime = point;
+        return scan;
+    }
+
+    _finishCreditsScan(scan) {
+        if (scan.reported) return;
+        scan.reported = true;
+        this._onCreditsFound(scan.search.result(), scan.duration, scan.key);
     }
 
     _inspectCreditsFrame(video) {
         const scan = this._creditsScan;
-        if (!scan || scan.done) return;
-        let isCredits;
+        if (!scan || scan.reported || scan.search.done) return;
+        let kind;
         try {
             const canvas = this._creditsCanvas || (this._creditsCanvas = document.createElement('canvas'));
             if (canvas.width !== CREDITS_FRAME_WIDTH) canvas.width = CREDITS_FRAME_WIDTH;
             if (canvas.height !== CREDITS_FRAME_HEIGHT) canvas.height = CREDITS_FRAME_HEIGHT;
             const context = canvas.getContext('2d', { willReadFrequently: true });
-            if (!context) { scan.done = true; return; }
+            if (!context) { scan.reported = true; return; }
             context.drawImage(video, 0, 0, CREDITS_FRAME_WIDTH, CREDITS_FRAME_HEIGHT);
             const pixels = context.getImageData(0, 0, CREDITS_FRAME_WIDTH, CREDITS_FRAME_HEIGHT).data;
-            isCredits = this._looksLikeCredits(pixels, CREDITS_FRAME_WIDTH) === true;
+            kind = this._classifyCreditsFrame(pixels, CREDITS_FRAME_WIDTH);
         } catch {
             // Cross-origin stream without CORS: stop probing quietly.
-            scan.done = true;
+            scan.reported = true;
             return;
         }
-        if (scan.phase === 'hint') {
-            // First frame: credits just after the hint. Second: no credits just before it.
-            const expected = scan.hintIndex === 0;
-            if (isCredits !== expected) {
-                scan.phase = 'tail';
-            } else if (scan.hintIndex === 0) {
-                scan.hintIndex = 1;
-            } else {
-                scan.done = true;
-                this._onCreditsFound(Math.round(scan.hint), scan.duration, scan.key);
-            }
-        } else if (scan.phase === 'tail') {
-            if (isCredits) {
-                scan.hi = scan.probeTime;
-                scan.phase = 'bisect';
-            } else {
-                scan.tailIndex += 1;
-                if (scan.tailIndex >= scan.tailPoints.length) scan.done = true;
-            }
-        } else if (scan.phase === 'bisect' || scan.phase === 'recheck') {
-            if (scan.phase === 'bisect' && !isCredits && scan.probeTime + CREDITS_RECHECK_S < scan.hi) {
-                // Credits over a picture have frames without a line between two blocks: a
-                // frame a few seconds on decides whether this point is the film.
-                scan.recheckFrom = scan.probeTime;
-                scan.phase = 'recheck';
-                return;
-            }
-            const point = scan.phase === 'recheck' ? scan.recheckFrom : scan.probeTime;
-            scan.phase = 'bisect';
-            scan.steps += 1;
-            if (isCredits) scan.hi = point;
-            else scan.lo = point;
-            if (scan.hi - scan.lo <= 15 || scan.steps >= 9) {
-                if (scan.hi <= scan.minStart + 15) scan.done = true;
-                else { scan.phase = 'verify'; scan.verifyIndex = 0; }
-            }
-        } else if (scan.phase === 'verify') {
-            // Two frames after the start found; credits in either confirm it (one may fall
-            // between two blocks of text over a picture).
-            if (isCredits || scan.verifyIndex >= 1) {
-                scan.done = true;
-                if (isCredits) this._onCreditsFound(Math.round(scan.hi), scan.duration, scan.key);
-            } else {
-                scan.verifyIndex = 1;
-            }
-        }
+        scan.search.report(scan.probeTime, kind);
+        if (scan.search.done) this._finishCreditsScan(scan);
     }
 
     // While the film plays, prepares the frames of the points not shown yet, from the
@@ -729,9 +638,15 @@ class GhostPlayer {
         if (!request || (request.kind !== 'fill' && request.kind !== 'credits')) return;
         this._cancelRequest();
         if (request.kind === 'credits') {
-            if (this._creditsScan) {
-                this._creditsScan.failures += 1;
-                if (this._creditsScan.failures >= 2) this._creditsScan.done = true;
+            // A point that does not decode says nothing: the search reads it as a blank frame,
+            // and gives up after a few (the source no longer serves the tail).
+            const scan = this._creditsScan;
+            if (scan && !scan.reported) {
+                scan.failures += 1;
+                if (scan.failures >= CREDITS_MAX_FAILURES) scan.reported = true;
+                else if (scan.search.phase === 'refine') scan.search.skipRefine();
+                else scan.search.report(request.time, 'blank');
+                if (!scan.reported && scan.search.done) this._finishCreditsScan(scan);
             }
         } else if (request.frames === this._frames) {
             request.frames.fail(request.cell);

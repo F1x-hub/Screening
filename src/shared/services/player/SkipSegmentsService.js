@@ -32,9 +32,12 @@
     const CACHE_PREFIX = 'skipSegments:v1:';
     // Credits the player found itself: kept long, a film does not change.
     const DETECTED_TTL = 365 * 24 * 3600 * 1000;
-    // v2: found since the player reads text over a picture and no longer takes dark scenes
-    // for credits; what the earlier search kept (a dark scene in «Молчание ягнят») is dropped.
-    const DETECTED_KEY = 'detected2:';
+    // v3: found by the search over the whole tail, which also keeps the scenes inside and after
+    // the credits; v2 took bright film shots for text and started the credits minutes early
+    // («Даун Хаус», «Алита», «Фантастическая четвёрка: Первые шаги»), so it is dropped.
+    const DETECTED_KEY = 'detected3:';
+    // Scenes kept per film length: a mid-credits and a post-credits scene, with room to spare.
+    const MAX_CREDITS_SCENES = 4;
     // A film's closing credits run far longer than an episode's.
     const FILM_CREDITS_MAX = 1800;
 
@@ -57,6 +60,24 @@
             if (kind !== 'credits' && from > duration * 0.5) return null;
         }
         return { start: Math.round(from * 10) / 10, end: Math.round(to * 10) / 10 };
+    }
+
+    /** Scenes among the credits: sorted, apart, after `start`, within the film, ≥ 5 s each. */
+    function creditsScenes(scenes, start, duration) {
+        const from = toNumber(start);
+        const total = toNumber(duration);
+        if (!Array.isArray(scenes) || !Number.isFinite(from) || !(total > from)) return [];
+        const kept = [];
+        scenes
+            .map(scene => ({ start: toNumber(scene?.start), end: toNumber(scene?.end) }))
+            .filter(scene => Number.isFinite(scene.start) && Number.isFinite(scene.end))
+            .map(scene => ({ start: Math.round(Math.max(from, scene.start)), end: Math.round(Math.min(total, scene.end)) }))
+            .filter(scene => scene.start > from && scene.end - scene.start >= 5)
+            .sort((a, b) => a.start - b.start)
+            .forEach(scene => {
+                if (kept.length < MAX_CREDITS_SCENES && (!kept.length || scene.start >= kept[kept.length - 1].end)) kept.push(scene);
+            });
+        return kept;
     }
 
     function lengthFits(reference, duration) {
@@ -327,45 +348,38 @@
             };
         }
 
-        /** The credits start the player saw for this film at this length, or null. */
+        /**
+         * The credits the player saw for this film at this length, or null: `{start, end, scenes,
+         * scanned}`, where `scenes` are the scenes inside or after them and `scanned` says the
+         * whole tail was searched (the live probe only sees where the credits begin).
+         */
         async detectedCredits(filmKey, duration) {
             if (!filmKey || !(duration > 0)) return null;
             const hit = await this.readCache(`${DETECTED_KEY}${filmKey}`);
             const found = (hit?.value || []).find(entry => lengthFits(entry.duration, duration));
-            return found ? segment(found.start, null, duration, { kind: 'film-credits' }) : null;
+            const credits = found ? segment(found.start, null, duration, { kind: 'film-credits' }) : null;
+            if (!credits) return null;
+            return { ...credits, scenes: creditsScenes(found.scenes, credits.start, duration), scanned: found.scanned === true };
         }
 
         /**
-         * Where the credits probably begin in a cut of this film not seen yet: another cut's
-         * credits are usually as long (extended cuts add scenes, not credits). Only a place for
-         * the player to look first; it is never shown before the picture confirms it.
+         * Keeps where the player saw this film's credits begin and the scenes among them, for its
+         * next opening. One entry per video length (sources cut a film differently), at most four
+         * per film.
          */
-        async creditsHint(filmKey, duration) {
-            const length = Number(duration);
-            if (!filmKey || !(length > 600)) return null;
-            const hit = await this.readCache(`${DETECTED_KEY}${filmKey}`);
-            const entries = hit?.value || [];
-            // This cut is known itself: its own credits answer, not a hint.
-            if (entries.some(entry => lengthFits(entry.duration, length))) return null;
-            const others = entries.filter(entry => Number(entry.duration) > Number(entry.start));
-            if (!others.length) return null;
-            const nearest = others.reduce((best, entry) => (Math.abs(entry.duration - length) < Math.abs(best.duration - length) ? entry : best));
-            const start = length - (Number(nearest.duration) - Number(nearest.start));
-            return segment(start, null, length, { kind: 'film-credits' }) ? Math.round(start) : null;
-        }
-
-        /**
-         * Keeps where the player saw this film's credits begin, for its next opening. One entry
-         * per video length (sources cut a film differently), at most four per film.
-         */
-        async rememberDetectedCredits(filmKey, duration, start) {
+        async rememberDetectedCredits(filmKey, duration, start, { scenes = [], scanned = false } = {}) {
             const length = Number(duration);
             const from = Number(start);
             if (!/^film:\d{1,12}$/.test(String(filmKey || '')) || !(length > 600) || !Number.isFinite(from)) return false;
             if (!segment(from, null, length, { kind: 'film-credits' })) return false;
             const hit = await this.readCache(`${DETECTED_KEY}${filmKey}`);
             const list = (hit?.value || []).filter(entry => !lengthFits(entry.duration, length));
-            list.unshift({ duration: Math.round(length), start: Math.round(from) });
+            list.unshift({
+                duration: Math.round(length),
+                start: Math.round(from),
+                scenes: creditsScenes(scenes, from, length),
+                scanned: scanned === true
+            });
             await this.writeCache(`${DETECTED_KEY}${filmKey}`, list.slice(0, 4), DETECTED_TTL);
             return true;
         }

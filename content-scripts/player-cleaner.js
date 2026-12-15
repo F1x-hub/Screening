@@ -4261,11 +4261,15 @@
                 const duration = window.PlayerMediaControls.Timeline.describe(media).duration;
                 if (!chapterSegments || !(duration > 0)) return null;
                 const at = value => Math.max(0, Math.min(duration, Number(value)));
-                const parts = ['intro', 'recap', 'credits']
+                // A film's credits are cut by the scenes inside or after them.
+                const creditsParts = chapterSegments.credits && Number.isFinite(Number(chapterSegments.credits.start))
+                    ? (window.PlayerSkipControls?.creditsParts?.(chapterSegments.credits, duration) || []) : [];
+                const parts = ['intro', 'recap']
                     .map(kind => ({ kind, part: chapterSegments[kind] }))
                     .filter(({ part }) => part && Number.isFinite(Number(part.start)))
                     .map(({ kind, part }) => ({ kind, start: at(part.start),
                         end: at(Number.isFinite(Number(part.end)) ? part.end : duration) }))
+                    .concat(creditsParts.map(part => ({ kind: part.kind, start: at(part.start), end: at(part.end) })))
                     .filter(part => part.end - part.start >= 1)
                     .sort((left, right) => left.start - right.start);
                 const list = [];
@@ -4284,6 +4288,7 @@
                 if (kind === 'intro') return anime ? pt('chapter_opening', 'Опенинг') : pt('chapter_intro', 'Заставка');
                 if (kind === 'recap') return pt('chapter_recap', 'Пересказ');
                 if (kind === 'credits') return anime ? pt('chapter_ending', 'Эндинг') : pt('chapter_credits', 'Титры');
+                if (kind === 'scene') return pt('chapter_credits_scene', 'Сцена после титров');
                 return (ratingFilmMode || Boolean(skipFilm))
                     ? pt('chapter_film', 'Фильм')
                     : pt('chapter_episode', 'Серия');
@@ -7760,7 +7765,7 @@
                 }
             };
 
-            const looksLikeCredits = (data, width) => window.PlayerSkipControls?.looksLikeCredits?.(data, width) === true;
+            const classifyCreditsFrame = (data, width) => window.PlayerSkipControls?.classifyCreditsFrame?.(data, width) || 'film';
             const CREDITS_FRAME_WIDTH = window.PlayerSkipControls?.CREDITS_FRAME_WIDTH || 64;
             const CREDITS_FRAME_HEIGHT = window.PlayerSkipControls?.CREDITS_FRAME_HEIGHT || 36;
             const lastSubtitleEnd = media => {
@@ -7809,7 +7814,10 @@
                 // Only a run that follows a frame of the film counts for saving the start time;
                 // landing directly inside credits after a seek still triggers the rating prompt
                 // after CREDITS_SEEK_STREAK consecutive seconds without saving a late start time.
-                const credit = looksLikeCredits(pixels, CREDITS_FRAME_WIDTH);
+                // A blank second (a fade, the black before a card) neither counts nor breaks.
+                const kind = classifyCreditsFrame(pixels, CREDITS_FRAME_WIDTH);
+                if (kind === 'blank') return;
+                const credit = kind === 'credits';
                 // Credits over a picture have a second without a line between two blocks of
                 // text: one such second inside a run neither counts nor ends it.
                 if (!credit && probe.streak > 0 && probe.missed === 0) {
@@ -7857,7 +7865,8 @@
                 ratingCreditsSeen = true;
                 ratingCreditsFrom = Math.round(probe.start);
                 const start = Math.round(probe.start);
-                const segments = { ...(skipControls.getSegments?.() || {}), credits: { start, end: Math.round(duration) } };
+                // The background search still looks for scenes inside or after these credits.
+                const segments = { ...(skipControls.getSegments?.() || {}), credits: { start, end: Math.round(duration), scanned: false } };
                 skipControls.setSegments(segments, { isAnime: false, isEpisodic: true });
                 console.info('[MovieExtension] credits seen in the picture', { start, duration: Math.round(duration) });
                 postToHost({ type: 'PLAYER_CREDITS_DETECTED', filmKey: skipFilm.key, start, duration });
@@ -7962,22 +7971,34 @@
                     // A parser may offer a lighter stream of the same film for previews.
                     getPreviewSource: () => permanentVideo?._movieExtensionPreview || null,
                     getChapterLabel: (time) => chapterAtTime(time),
+                    // The tail is read when nothing knows the credits, or only the live
+                    // probe does (`scanned: false`: no scenes looked for yet).
                     shouldProbeCredits: () => {
                         const media = permanentVideo || video;
                         const duration = Number(media?.duration);
                         if (!skipFilm || skipFilm.pending || !skipControls || !(duration > 600)) return null;
-                        if (skipControls.getSegments?.()?.credits) return null;
-                        return { key: skipFilm.key, duration, hint: skipFilm.hint };
+                        const known = skipControls.getSegments?.()?.credits;
+                        if (known && known.scanned !== false) return null;
+                        return { key: skipFilm.key, duration };
                     },
-                    looksLikeCredits,
-                    onCreditsFound: (start, duration, filmKey) => {
+                    classifyCreditsFrame: (data, width) => window.PlayerSkipControls?.classifyCreditsFrame?.(data, width) || 'film',
+                    CreditsSearch: window.PlayerSkipControls?.CreditsTailSearch || null,
+                    onCreditsFound: (found, duration, filmKey) => {
                         if (!skipFilm || skipFilm.key !== filmKey || !skipControls) return;
-                        if (skipControls.getSegments?.()?.credits) return;
+                        const known = skipControls.getSegments?.()?.credits;
+                        if (known && known.scanned !== false) return;
+                        if (!found) {
+                            // Nothing in the tail: what the live probe saw stays, now searched.
+                            if (known) {
+                                postToHost({ type: 'PLAYER_CREDITS_DETECTED', filmKey, start: known.start, duration, scanned: true });
+                            }
+                            return;
+                        }
                         if (creditsProbe) creditsProbe.off = true;
-                        const segments = { ...(skipControls.getSegments?.() || {}), credits: { start, end: Math.round(duration) } };
-                        skipControls.setSegments(segments, { isAnime: false, isEpisodic: true });
-                        console.info('[MovieExtension] credits found in film tail', { start, duration: Math.round(duration) });
-                        postToHost({ type: 'PLAYER_CREDITS_DETECTED', filmKey, start, duration });
+                        const credits = { start: found.start, end: Math.round(duration), scenes: found.scenes, scanned: true };
+                        skipControls.setSegments({ ...(skipControls.getSegments?.() || {}), credits }, { isAnime: false, isEpisodic: true });
+                        console.info('[MovieExtension] credits found in film tail', { start: found.start, scenes: found.scenes, duration: Math.round(duration) });
+                        postToHost({ type: 'PLAYER_CREDITS_DETECTED', filmKey, start: found.start, duration, scenes: found.scenes, scanned: true });
                         evaluateRatingPrompt({ forceEmit: true });
                     },
                     HlsClass: (typeof Hls !== 'undefined') ? Hls : null,
@@ -8007,10 +8028,8 @@
                     if (event.data.requestId !== skipSegmentsRequest.id || !skipControls) return;
                     skipAutomaticBlocked = event.data.automatic === false;
                     ratingFilmMode = event.data.film === true;
-                    const creditsHint = Number(event.data.creditsHint);
                     skipFilm = event.data.episodic === true && event.data.film === true && typeof event.data.episodeKey === 'string'
-                        ? { key: event.data.episodeKey, pending: event.data.pending === true,
-                            hint: Number.isFinite(creditsHint) && creditsHint > 0 ? creditsHint : null } : null;
+                        ? { key: event.data.episodeKey, pending: event.data.pending === true } : null;
                     skipControls.setSegments(event.data.segments || null, {
                         isAnime: event.data.anime === true, isEpisodic: event.data.episodic === true
                     });

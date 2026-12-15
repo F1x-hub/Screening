@@ -123,43 +123,52 @@
   `episodic: false, film: true`, so timeline chapters stay off while near-end rating still works);
   `SkipSegmentsService.getFilmSegments` reads what the player found, then TheIntroDB trying
   `tmdb_id` and falling back to `imdb_id` on miss (no length to compare: only the second-half and
-  30-minute bounds apply; a film's intro is not a chapter). When no DB entry exists, the frame
-  finds credits in the last 15% for videos > 600 s in two ways: (1) a one-shot background binary
-  search via `GhostPlayer` (`shouldProbeCredits` / `_inspectCreditsFrame`, ~8–9 probes once the
-  film plays steadily with `FILL_MIN_AHEAD_S = 12` s buffered, paused immediately on seek/hover)
-  and (2) live playback sampling (`probeCredits`, once a second, 12 s after a film frame, one
-  missed second allowed inside the run -> `PLAYER_CREDITS_DETECTED { filmKey, start, duration }`,
-  kept in `skipSegments:v1:detected2:film:<id>` (`detected:` held the older classifier's finds and
-  is no longer read), up to four lengths, ±20 s; seeking straight into credits for 6 s activates
-  the rating card and «Титры» status without saving a late start time). Both read frames at
-  `PlayerSkipControls.CREDITS_FRAME_WIDTH/HEIGHT` (128×72); the background bisection checks a
-  «film» frame again 5 s later (`CREDITS_RECHECK_S`) and confirms with two frames (hi + 15 / + 30),
-  because credits over a picture have frames without text between blocks. Check the classifier
-  against real frames before changing thresholds: the ghost video sought through a synthetic
-  `mousemove` on `.player-progress-track` gives true frames; setting its `currentTime` directly
-  does not (its hls.js is stopped and shows stale frames).
-  Detections are per video length, so another cut of the film (Allplay's «Версия»:
-  театральная / режиссёрская) starts with none; `SkipSegmentsService.creditsHint` moves the
-  nearest cut's credits length onto the new length, the host sends it as `creditsHint`, and the
-  background search checks hint + 10 s (credits) and hint − 20 s (film) before anything else;
-  a contradicted hint falls back to the full search. A hint is never shown unconfirmed. Without
-  a hint the first viewing of a cut waits for the full search (~25–30 s after playback settles).
-  `PlayerSkipControls.looksLikeCredits(data, width)` matches white text over a picture at 128
-  wide (light grey upright strokes ≥ 0.55% of the frame on ≥ 6 rows; KP 345 and 75871 measured
-  0.55–6% in their credits, ≤ 0.44% in their last minutes before them; stairs and night streets
-  mid-film reach it, so it is only safe in the tail), pure-monochrome credits on a dark or plain
-  card (`avgChroma < 3`: such cards measure 0–1, while dark scenes keep a tint of 3–9 and are
-  refused — the basement of KP 345 had put «Титры» 13 min early) and coloured text on black
-  (`avgChroma >= 10`, `median < 8 && near >= 0.68` with the background pixels' own chroma `< 6`;
-  KP 7118's red names measured 0.6–4.4 there, its scenes 15–40).
+  30-minute bounds apply; a film's intro is not a chapter). Without a DB entry, or with one the
+  live probe left `scanned: false`, the frame searches the last 15% of videos > 600 s:
+  (1) `GhostPlayer` runs `PlayerSkipControls.CreditsTailSearch` once the film plays steadily
+  (`FILL_MIN_AHEAD_S = 12` s buffered, paused at once on seek/hover): a frame every 15 s over the
+  whole tail, then each edge narrowed to ≤ 4 s (~60–75 frames, a minute or two). Points beyond
+  the served end wait (torrents); an undecodable point counts as `blank`, and 6 of them give up
+  without a report. `analyseCreditsTail` judges stretches, not frames: 3 film frames in a row are
+  a scene (2 at the very end, where trailing `blank`/`weak` frames don't count: KP 1287545's
+  last scene ends on a title), a lone `weak`/`blank` frame between two film frames is film, the credits
+  are the last stretch with a `credits` frame, extended back over a scene while the stretch
+  before it holds ≥ 3 of them (KP 1287545: titles, mid-credits scene, roll, post-credits scene),
+  and a ≥ 6-frame text-like last stretch with no film is credits too (KP 75871's small type).
+  The bisection that assumed «film, then only credits» put «Титры» minutes early (bright scenes)
+  and never saw scenes after them; don't bring it back. (2) Live sampling (`probeCredits`, once
+  a second, 12 s run; `blank` frames are neutral) only marks where credits begin, `scanned:
+  false`. Both send `PLAYER_CREDITS_DETECTED { filmKey, start, duration, scenes?, scanned? }`,
+  kept in `skipSegments:v1:detected3:film:<id>` (`detected2:` held bisection finds and is no
+  longer read) with up to 4 scenes, up to four lengths, ±20 s; seeking straight into credits for
+  6 s activates the rating card and «Титры» status without saving a late start time. Another cut
+  (Allplay's «Версия») is another length and gets its own search; there is no hint from cuts.
+  Chapters and the skip button use `creditsParts(credits, duration)`: each scene is a «Сцена
+  после титров» chapter (`chapter_credits_scene`), each stretch of credits skips to the scene
+  after it under its own dismissal key (`credits`, `credits:<i>`).
+  Frames are `CREDITS_FRAME_WIDTH/HEIGHT` (128×72). Check the classifier against real frames
+  before changing thresholds: the ghost video sought through a synthetic `mousemove` on
+  `.player-progress-track` gives true frames; setting its `currentTime` directly does not (its
+  hls.js is stopped and shows stale frames).
+  `PlayerSkipControls.classifyCreditsFrame(data, width)` returns `credits`, `weak`, `blank` or
+  `film`. Text over a picture (from 96 wide) needs light grey upright strokes ≥ 0.55% of the
+  frame on ≥ 6 rows (`weak` alone: bright scenes of KP 41149, 88173 and 1287545 reached it on
+  30–50% of their last minutes) and, for `credits`, ≥ 3 runs of rows exactly 2–3 tall making
+  ≥ 60% of the runs, no run over 4 rows and strokes on ≥ 12% of light pixels (KP 345's credits
+  measured 3–11 runs, ≤ 3 rows, ≥ 15%). Black or one flat tone is `blank`: the black between
+  shots looks like the black before credits. Cards: pure monochrome on a dark or plain card
+  (`avgChroma < 3`: cards measure 0–1, dark scenes keep a tint of 3–9 — KP 345's basement once
+  put «Титры» 13 min early) and coloured text on black (`avgChroma >= 10`, `median < 8 && near
+  >= 0.68`, the background pixels' own chroma `< 6`; KP 7118's red names 0.6–4.4, scenes 15–40).
+  `looksLikeCredits` is `classifyCreditsFrame(...) === 'credits'`.
   `PlayerSkipControls.shouldOfferRating` triggers `#playerRatingPrompt` (windowed, lifted above
   `#playerAutoNextPrompt` via `:has()`) and `.player-rating-inline` (fullscreen only) at credits,
   detected credits, near-end fallback (6% capped at 5 min for films, 8% capped at 2 min for
   episodes) or `ended`, reusing `saveRating` / `RatingDialog` for films and `rateEpisodeByNumbers`
   (`SeriesEpisodeRatingService`) for episodes; signed-out users, broadcasts, unreleased episodes,
-  and already-rated titles/episodes are never prompted. Dark scenes give single credit-like
-  frames, hence the run length / verification probe; a cross-origin video without CORS leaves
-  detection off. Tests: `tests/playerSkipSegments.test.cjs`, `tests/playerInPlayerRatingAndEmbeds.test.cjs`.
+  and already-rated titles/episodes are never prompted. Dark and bright scenes give single
+  credit-like frames, hence the run length and the stretch rules; a cross-origin video without
+  CORS leaves detection off. Tests: `tests/playerSkipSegments.test.cjs`, `tests/playerInPlayerRatingAndEmbeds.test.cjs`.
 - «Запомнить выбор»: `watchPrefs_<kinopoiskId>.rememberOff` (`WatchPreferences.remembers`,
   `patch({ remember })`); while off, dub and quality are neither applied nor written, old ones
   stay. The frame asks with `PLAYER_SOURCE_LIST_REQUEST`, the host answers

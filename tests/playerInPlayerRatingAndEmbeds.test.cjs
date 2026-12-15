@@ -235,7 +235,7 @@ test('GhostPlayer shows hovered chapter label above timestamp for series and fil
     ghost.destroy();
 });
 
-test('GhostPlayer aborts background work on active video seek and binary-searches film credits', () => {
+test('GhostPlayer aborts background work on active video seek and searches the film tail for credits', () => {
     const code = fs.readFileSync(path.join(__dirname, '..', 'src', 'shared', 'services', 'player', 'PlayerGhostPreview.js'), 'utf8');
     const makeEl = tag => {
         const classes = new Set();
@@ -311,17 +311,21 @@ test('GhostPlayer aborts background work on active video seek and binary-searche
     context.globalThis = context;
     vm.runInNewContext(code, context);
 
+    const { CreditsTailSearch } = require('../src/shared/services/player/PlayerSkipControls.js');
     let stopLoadCalls = 0;
     const found = [];
     const GhostPlayer = context.window.GhostPlayer || context.GhostPlayer;
+    // «Мстители: Финал»: credits from 10430 s, a short scene in the middle of them.
+    const endgameKind = time => (time >= 10430 && !(time >= 10700 && time < 10760) ? 'credits' : 'film');
     const ghost = new GhostPlayer({
         progressContainer: track,
         getActiveVideo: () => activeVideo,
         getCurrentUrl: () => 'https://cdn.example/video.m3u8',
         getCurrentHls: () => null,
         shouldProbeCredits: () => (found.length ? null : { key: 'film:843650', duration: 10896 }),
-        looksLikeCredits: () => ghost._ghostVideo.currentTime >= 10430,
-        onCreditsFound: (start, duration, key) => found.push({ start, duration, key })
+        classifyCreditsFrame: () => endgameKind(ghost._ghostVideo.currentTime),
+        CreditsSearch: CreditsTailSearch,
+        onCreditsFound: (result, duration, key) => found.push({ result, duration, key })
     });
     ghost._ghostHls = { stopLoad: () => { stopLoadCalls += 1; }, destroy() {}, startLoad() {} };
 
@@ -333,66 +337,73 @@ test('GhostPlayer aborts background work on active video seek and binary-searche
     assert.equal(stopLoadCalls, 1);
     assert.equal(ghost._isFilmSteady(activeVideo), false);
 
-    // 2. Drive the background binary search to completion for Endgame (credits start at 10430s)
+    // 2. The background search reads the whole tail, then narrows the credits and the scene.
     ghost._lastMainSeekAt = 0;
-    for (let step = 0; step < 15 && !found.length; step += 1) {
+    const probes = [];
+    for (let step = 0; step < 200 && !found.length; step += 1) {
         const scan = ghost._ensureCreditsScan(10896);
         if (!scan) break;
+        probes.push(scan.probeTime);
         ghost._ghostVideo.currentTime = scan.probeTime;
         ghost._inspectCreditsFrame(ghost._ghostVideo);
     }
+    assert.equal(probes[0], Math.round(10896 * 0.85), 'from the last 15 % of the film');
     assert.equal(found.length, 1);
     assert.equal(found[0].key, 'film:843650');
-    assert.ok(Math.abs(found[0].start - 10430) <= 15, `expected ~10430, got ${found[0].start}`);
+    assert.equal(found[0].duration, 10896);
+    assert.ok(found[0].result.start >= 10430 && found[0].result.start <= 10434, `expected ~10430, got ${found[0].result.start}`);
+    assert.equal(found[0].result.scenes.length, 1);
+    assert.ok(Math.abs(found[0].result.scenes[0].start - 10700) <= 4, `scene from ${found[0].result.scenes[0].start}`);
+    assert.equal(ghost._ensureCreditsScan(10896), null, 'reported once');
     ghost.destroy();
 
-    // 3. Another cut of the same film (11090 s) with a hint from the first cut: two frames
-    //    confirm it; a hint the picture contradicts falls back to the full search.
-    const searchCut = (creditsAt, hint, isGap = () => false) => {
-        const result = [];
-        const probes = [];
-        const cut = new GhostPlayer({
-            progressContainer: track,
-            getActiveVideo: () => activeVideo,
-            getCurrentUrl: () => 'https://cdn.example/director.m3u8',
-            getCurrentHls: () => null,
-            shouldProbeCredits: () => (result.length ? null : { key: 'film:843650', duration: 11090, hint }),
-            looksLikeCredits: () => cut._ghostVideo.currentTime >= creditsAt && !isGap(cut._ghostVideo.currentTime),
-            onCreditsFound: (start, duration, key) => result.push({ start, duration, key })
-        });
-        cut._ghostHls = { stopLoad() {}, destroy() {}, startLoad() {} };
-        for (let step = 0; step < 20 && !result.length; step += 1) {
-            const scan = cut._ensureCreditsScan(11090);
-            if (!scan) break;
-            probes.push(scan.probeTime);
-            cut._ghostVideo.currentTime = scan.probeTime;
-            cut._inspectCreditsFrame(cut._ghostVideo);
-        }
-        cut.destroy();
-        return { result, probes };
-    };
-    const confirmed = searchCut(10610, 10624);
-    assert.deepEqual(confirmed.probes, [10634, 10604], 'a right hint costs two frames');
-    assert.equal(confirmed.result.length, 1);
-    assert.equal(confirmed.result[0].start, 10624);
-    assert.equal(confirmed.result[0].duration, 11090);
+    // 3. A source still preparing its tail (a torrent) waits; points that never decode count as
+    //    blank, and after a few the search gives up without reporting anything.
+    const failing = [];
+    const broken = new GhostPlayer({
+        progressContainer: track,
+        getActiveVideo: () => activeVideo,
+        getCurrentUrl: () => 'https://cdn.example/broken.m3u8',
+        getCurrentHls: () => null,
+        shouldProbeCredits: () => ({ key: 'film:77', duration: 7200 }),
+        classifyCreditsFrame: () => 'film',
+        CreditsSearch: CreditsTailSearch,
+        onCreditsFound: result => failing.push(result)
+    });
+    broken._ghostHls = { stopLoad() {}, destroy() {}, startLoad() {} };
+    assert.equal(broken._ensureCreditsScan(1000), null, 'the tail is not served yet');
+    for (let step = 0; step < 10; step += 1) {
+        const scan = broken._ensureCreditsScan(7200);
+        if (!scan) break;
+        broken._request = { kind: 'credits', time: scan.probeTime };
+        broken._failFillRequest();
+    }
+    assert.equal(broken._creditsScan.failures, 6);
+    assert.equal(broken._ensureCreditsScan(7200), null, 'given up');
+    assert.deepEqual(failing, [], 'nothing is reported from frames that never decoded');
+    broken.destroy();
 
-    const rejected = searchCut(10241, 10624);
-    assert.ok(rejected.probes.length > 2, 'a wrong hint falls back to the search');
-    assert.equal(rejected.result.length, 1);
-    assert.ok(Math.abs(rejected.result[0].start - 10241) <= 15, `expected ~10241, got ${rejected.result[0].start}`);
-
-    const late = searchCut(10900, 10624);
-    assert.ok(late.result.length === 1 && Math.abs(late.result[0].start - 10900) <= 15,
-        `credits later than the hint are still found, got ${JSON.stringify(late.result)}`);
-
-    // 4. Credits over a picture («Молчание ягнят»): frames between two blocks of text have no
-    //    line, here the first five seconds of every ten. The frame a few seconds on decides,
-    //    so such a frame does not push the start past the real one.
-    const gappedSearch = searchCut(10241, null, time => Math.floor(time) % 10 < 5);
-    assert.equal(gappedSearch.result.length, 1);
-    assert.ok(Math.abs(gappedSearch.result[0].start - 10241) <= 15,
-        `a frame without text inside the credits does not move the start, got ${gappedSearch.result[0].start}`);
+    // 4. A tail with no credits in it reports null once, so the player stops asking.
+    const empty = [];
+    const plain = new GhostPlayer({
+        progressContainer: track,
+        getActiveVideo: () => activeVideo,
+        getCurrentUrl: () => 'https://cdn.example/plain.m3u8',
+        getCurrentHls: () => null,
+        shouldProbeCredits: () => (empty.length ? null : { key: 'film:78', duration: 7200 }),
+        classifyCreditsFrame: () => 'film',
+        CreditsSearch: CreditsTailSearch,
+        onCreditsFound: (result, duration, key) => empty.push({ result, duration, key })
+    });
+    plain._ghostHls = { stopLoad() {}, destroy() {}, startLoad() {} };
+    for (let step = 0; step < 200 && !empty.length; step += 1) {
+        const scan = plain._ensureCreditsScan(7200);
+        if (!scan) break;
+        plain._ghostVideo.currentTime = scan.probeTime;
+        plain._inspectCreditsFrame(plain._ghostVideo);
+    }
+    assert.deepEqual(empty, [{ result: null, duration: 7200, key: 'film:78' }]);
+    plain.destroy();
 });
 
 test('PlayerHost.submitInPlayerRating publishes immediate saving feedback and settles on success and failure', async () => {
