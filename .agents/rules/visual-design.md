@@ -98,5 +98,8 @@ checklist; `npm run test:visual-design` enforces much of it.
   `enabled` after the switch changed); senders must work without it. The Settings switch writes
   `localStorage['movieExtension.mascot']` (`'off'` keeps it away); other tabs follow through the
   `storage` event, and a switched-off engine is hidden and paused, not torn down. The hello is
-  once per browser session in `chrome.storage.session` (`mascotHello`). The rig sets the switch
+  once per browser session in `chrome.storage.session` (`mascotHello`); the bucket, place and sleep
+  carry to the next page of the tab in `sessionStorage` (`mascotState`, 30 min). A page shows
+  its main empty state to it with the attribute `data-mascot-empty` (it watches visibility, no
+  on/off signal). The rig sets the switch
   off for every journey except `specs/mascot.spec.cjs`.

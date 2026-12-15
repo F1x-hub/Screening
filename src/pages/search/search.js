@@ -964,7 +964,7 @@ class SearchManager {
         this.elements.resultsGrid.removeAttribute('aria-busy');
         this.elements.resultsGrid.classList.add('single-item');
         this.elements.resultsGrid.innerHTML = `
-            <div class="empty-state">
+            <div class="empty-state" data-mascot-empty>
                 <div class="empty-state-icon"><svg data-icon="SEARCH" aria-hidden="true" width="40" height="40" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3A6 6 0 1 0 9 15A6 6 0 1 0 9 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 3L9 15C12.32 15 15 12.31 15 9C15 5.69 12.32 3 9 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13.6 13.6L17.6 17.6"/></svg></div>
                 <h3 class="empty-state-title">${i18n.get(`search.${title}`)}</h3>
                 <p class="empty-state-text">${text}</p>

@@ -71,7 +71,8 @@ lists, provider-aware playback, and Firebase synchronization in one interface.
 - Meet Popcorn, the pixel mascot who lives in the top bar: he breathes, blinks and plays
   small idle acts, walks along the bar, can be picked up, shaken and thrown, flies home
   on rockets, and reacts to a saved score, a film added to a list, a playing film, page
-  loads and errors. A switch in Settings turns him off in every open tab at once.
+  loads, errors and empty lists, and stays the same from page to page. A switch in
+  Settings turns him off in every open tab at once.
 - Use light/dark themes with optional seasonal decor, Popup or Side Panel mode,
   localized UI, and accessible controls.
 - Give administrators tools for user approval, moderation, mappings, and service

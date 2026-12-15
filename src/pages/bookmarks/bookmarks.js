@@ -891,6 +891,8 @@ class BookmarksPage {
             `<a class="btn btn-primary" href="../catalog/catalog.html">${escapeHtml(t('bookmarks.empty.catalog', 'Открыть каталог'))}</a>
              <button type="button" class="btn btn-secondary" data-bm-action="new-collection">${icon('PLUS')}${escapeHtml(t('bookmarks.collections.create', 'Создать коллекцию'))}</button>`,
             t('bookmarks.title', 'Закладки'));
+        // The mascot in the bar looks sad while an empty list is on screen (src/shared/mascot/Mascot.js).
+        this.el.blank.querySelector('.empty-state')?.setAttribute('data-mascot-empty', '');
     }
 
     blankHtml(iconName, title, text, actions, heading) {
@@ -1276,7 +1278,7 @@ class BookmarksPage {
         const shown = items.slice(0, this.state.collLimit);
         this.el.collList.innerHTML = items.length
             ? `<div class="bm-grid">${shown.map(item => this.cardHtml(item)).join('')}</div>`
-            : `<div class="empty-state bm-empty"><span class="empty-state-icon">${window.Icons?.FOLDER || ''}</span>
+            : `<div class="empty-state bm-empty" data-mascot-empty><span class="empty-state-icon">${window.Icons?.FOLDER || ''}</span>
                 <h2 class="empty-state-title">${escapeHtml(t('bookmarks.collection.empty_title', 'Коллекция пуста'))}</h2>
                 <p class="empty-state-text">${escapeHtml(t('bookmarks.collection.empty_text', 'Добавьте фильмы кнопкой выше или через «В коллекцию» на любой карточке.'))}</p></div>`;
         this.renderMore(this.el.collMore, shown.length, items.length, 'coll-more');

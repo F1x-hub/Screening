@@ -30,9 +30,11 @@ for (const { name, path, filter, other } of OLD_LINKS) {
 
         await expect(page).toHaveURL(new RegExp(`/bookmarks/bookmarks\\.html\\?filter=${filter}$`));
         await expect(page.locator(`#bmTabs [data-tab="${filter}"]`)).toHaveAttribute('aria-selected', 'true');
-        // «Продолжить» can show the same title, so only the library grid is checked.
-        await expect(page.locator('#bmList').getByText('Фильм 101')).toBeVisible();
-        await expect(page.locator('#bmList').getByText('Фильм 102')).toHaveCount(0);
+        // «Продолжить» can show the same title, so only the library grid is checked, and there only the
+        // card's title link: a card without a poster also writes the title on its placeholder.
+        const title = name => page.locator('#bmList .bm-card__title', { hasText: name });
+        await expect(title('Фильм 101')).toBeVisible();
+        await expect(title('Фильм 102')).toHaveCount(0);
 
         await page.goBack();
         await expect(page).toHaveURL(before);

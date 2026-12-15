@@ -171,6 +171,61 @@ test('the mascot sits and watches while a film plays', async ({ page, extension 
     await expect.poll(picture, { message: 'standing again after the film' }).not.toBe(watching);
 });
 
+// One tab's walk through the extension is one Popcorn. The state is planted on a page where he is off (nothing
+// saves over it), then a page with him restores it and hands it on to the next.
+test('the bucket and sleep carry over to the next page in the tab', async ({ page, extension }) => {
+    await page.goto(extension.url(HOME));
+    await page.evaluate(() => {
+        localStorage.setItem('movieExtension.mascot', 'on');
+        sessionStorage.setItem('mascotState', JSON.stringify({ at: Date.now(), lv: 3, dx: 0, sleep: true, quiet: 0 }));
+        return chrome.storage.session.set({ mascotHello: true });
+    });
+    await page.reload();
+    await expect(page.locator('.mascot-sprite')).toBeVisible();
+    const first = await mascotState(page);
+    expect(first.mode, 'still asleep').toBe('sleep');
+    expect(first.lv, 'popcorn still missing').toBeLessThan(13);
+
+    await page.goto(extension.url('src/pages/search/search.html'));
+    await expect(page.locator('.mascot-sprite')).toBeVisible();
+    expect((await mascotState(page)).mode, 'asleep on the next page too').toBe('sleep');
+
+    // A hand near him wakes him, and at home he fills the bucket again.
+    const at = await hitCentre(page);
+    await page.mouse.move(at.x + 40, at.y + 30, { steps: 4 });
+    await expect.poll(() => mascotState(page).then(s => s.mode)).not.toBe('sleep');
+    await expect.poll(() => mascotState(page).then(s => s.lv), { timeout: 20_000 }).toBe(13);
+
+    // A state older than half an hour is dropped (planted again on a page where he is off).
+    await page.evaluate(() => localStorage.setItem('movieExtension.mascot', 'off'));
+    await page.reload();
+    await page.evaluate(() => localStorage.setItem('movieExtension.mascot', 'on'));
+    await page.evaluate(() => sessionStorage.setItem('mascotState', JSON.stringify({ at: Date.now() - 31 * 60 * 1000, lv: 2, dx: 0, sleep: true, quiet: 0 })));
+    await page.reload();
+    await expect(page.locator('.mascot-sprite')).toBeVisible();
+    const fresh = await mascotState(page);
+    expect(fresh.mode).not.toBe('sleep');
+    expect(fresh.lv).toBe(13);
+});
+
+test('an empty list makes the mascot sad, and a full one does not', async ({ page, extension }) => {
+    await page.goto(extension.url(HOME));
+    await page.evaluate(() => { localStorage.setItem('movieExtension.mascot', 'on'); return chrome.storage.session.set({ mascotHello: true }); });
+    await page.goto(extension.url('src/pages/bookmarks/bookmarks.html'));
+    await expect(page.locator('[data-mascot-empty]').first()).toBeVisible();
+    await expect.poll(() => mascotState(page).then(s => s.flags.empty), { message: 'sad over empty Bookmarks' }).toBe(true);
+
+    await page.goto(extension.url(HOME));
+    await expect(page.locator('.mascot-sprite')).toBeVisible();
+    await expect.poll(() => mascotState(page).then(s => s.flags.empty)).toBe(false);
+
+    // A marked empty state that appears and goes away later on the page.
+    await page.evaluate(() => { const e = document.createElement('div'); e.id = 'probeEmpty'; e.dataset.mascotEmpty = ''; e.textContent = 'empty'; document.querySelector('main, body').appendChild(e); });
+    await expect.poll(() => mascotState(page).then(s => s.flags.empty)).toBe(true);
+    await page.evaluate(() => { document.getElementById('probeEmpty').hidden = true; });
+    await expect.poll(() => mascotState(page).then(s => s.flags.empty)).toBe(false);
+});
+
 test('the mascot stays away while the switch is off', async ({ page, extension }) => {
     await page.goto(extension.url(HOME));
     await expect(page.locator('#films-grid .movie-card-component')).toHaveCount(SECTIONS.films.length);

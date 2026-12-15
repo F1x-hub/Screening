@@ -56,7 +56,22 @@ function apply() {
   const bar = document.getElementById('navMenu');
   if (bar) { let first = true; new ResizeObserver(() => { if (first) { first = false; return; } mounted.relayout(); }).observe(bar); }
   motion.addEventListener('change', () => { opt.reduced = motion.matches; mounted.repaint(); });
+  watchEmpty();
   return mounted;
+}
+
+// An empty list: pages mark their main empty state with data-mascot-empty (Ratings, Bookmarks, a search that
+// found nothing), and it looks sad while one is on screen. Its own canvases move every frame: those changes
+// are skipped before anything is checked.
+function watchEmpty() {
+  const own = node => node.parentNode === document.body && typeof node.className === 'string' && node.className.startsWith('mascot-');
+  const check = () => { pending = 0; mounted?.setFlag('empty', [...document.querySelectorAll('[data-mascot-empty]')].some(e => e.checkVisibility())); };
+  let pending = 0;
+  new MutationObserver(records => {
+    if (pending || records.every(r => own(r.target))) return;
+    pending = setTimeout(check, 200);
+  }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['style', 'hidden', 'class'] });
+  check();
 }
 
 function engine(el, opt, flags) {
@@ -599,9 +614,28 @@ addEventListener('pointermove', e => { if (drag || ptr.over || near(400)) kick()
 document.addEventListener('pointerdown', kick, true);
 document.addEventListener('click', kick, true);
 
+const KEEP = 'mascotState', KEEP_MS = 30 * 60 * 1000;
+function saveState() {
+  try {
+    if (paused) { sessionStorage.removeItem(KEEP); return; }
+    const onBar = !busy() && Math.abs(M.y - navFloor) < 1;
+    sessionStorage.setItem(KEEP, JSON.stringify({ at: Date.now(), lv: Math.min(13, M.lv + M.pops.length), dx: onBar ? Math.round(M.x - home) : 0, sleep: M.mode === 'sleep', quiet: Math.round(performance.now() - ptr.active) }));
+  } catch { /* storage off: the next page starts fresh */ }
+}
+function restoreState() {
+  let s = null; try { s = JSON.parse(sessionStorage.getItem(KEEP) || 'null'); } catch { /* unreadable: start fresh */ }
+  if (!s || !(Date.now() - s.at < KEEP_MS)) return;
+  if (Number.isFinite(s.lv)) { M.lv = Math.max(0, Math.min(13, Math.round(s.lv))); M.lost = 13 - M.lv; }
+  if (Number.isFinite(s.dx) && zone[1] >= zone[0]) M.x = M.px = Math.max(zone[0], Math.min(zone[1], home + s.dx));
+  if (Number.isFinite(s.quiet)) ptr.active = performance.now() - Math.max(0, s.quiet);
+  if (s.sleep) set('sleep');
+}
+addEventListener('pagehide', saveState);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveState(); });
 layout(); M.x = M.px = home; M.y = M.py = navFloor; set('idle', { dur: 900 });
+restoreState();
 function helloOnce() { chrome.storage?.session?.get('mascotHello').then(r => { if (r.mascotHello) return; void chrome.storage.session.set({ mascotHello: true }); setTimeout(() => event('hello'), 700); }).catch(() => { /* no session storage: no hello */ }); }
 helloOnce();
 kick();
-return { event, setFlag: (k, v) => { if (flags[k] === v) return; kick(); flags[k] = v; ptr.active = performance.now(); if (!busy() && ['idle', 'walk', 'sleep', 'wake'].includes(M.mode)) set('idle', { dur: v ? 1e9 : rnd(2000, 4000) }); }, repaint, relayout, setEnabled, state: () => ({ mode: M.mode, lv: M.lv, lost: M.lost, tier: M.tier, x: M.x, y: M.y, home, navFloor, act: LIFE.act, emote: M.emo.k }) };
+return { event, setFlag: (k, v) => { if (flags[k] === v) return; kick(); flags[k] = v; ptr.active = performance.now(); if (!busy() && ['idle', 'walk', 'sleep', 'wake'].includes(M.mode)) set('idle', { dur: v ? 1e9 : rnd(2000, 4000) }); }, repaint, relayout, setEnabled, state: () => ({ mode: M.mode, lv: M.lv, lost: M.lost, tier: M.tier, x: M.x, y: M.y, home, navFloor, act: LIFE.act, emote: M.emo.k, flags: { ...flags } }) };
 }
