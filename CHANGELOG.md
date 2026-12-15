@@ -4,6 +4,16 @@ Pending work is in the open Unreleased block; each release below is collapsed.
 The extension manifest is the source of truth for the Chrome build version; `package.json`
 keeps npm-compatible three-component semver metadata.
 
+<details open>
+<summary><strong>Unreleased</strong></summary>
+
+### Fixes
+
+- Awards, the Kinopoisk trailer and the Kinopoisk rating read from Kinopoisk's pages load again. Kinopoisk sends a request without its cookies on to Yandex SSO, where the extension's request was blocked by CORS («Access to fetch ... sso.passport.yandex.ru ... blocked», `[AwardsParser] ... Failed to fetch`, `[TrailerParsing] Error fetching trailer`). These requests now carry Kinopoisk's cookies and try once more after a failed first attempt.
+- Dragging a row of cards in the New Year season no longer freezes the page («This page isn't responding»), as it did in «Похожие фильмы». The pressed card is scaled down while the drag takes away its hover, and the snow on it was rebuilt for the new width in an endless loop within one frame. Snow piles are now rebuilt only when the card's layout width changes, and a rebuilt pile is not visited again in the same frame. The New Year browser rig checks that a scaled card keeps the page drawing.
+
+</details>
+
 <details>
 <summary><strong>1.8.2</strong> — «Сеанс года» compares the year with the one before and opens only from 24 December to 31 January; New Year snow stays inside sideways rows</summary>
 

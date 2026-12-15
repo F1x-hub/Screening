@@ -729,10 +729,13 @@
                 flingCalm = false;
             }
             const pilesHeld = performance.now() < pilesHeldUntil;
-            for (const known of active) {
+            /* A copy: a rebuilt pile joins `active`, and a Set's loop would visit it again. */
+            for (const known of [...active]) {
                 let s = known;
                 const r = s.el.getBoundingClientRect();
-                if (Math.abs(r.width - s.width) > 1) {
+                /* The layout width, not the rect's: a pressed card is scaled by a transform, and
+                   a width that never matches the pile's would rebuild it again and again. */
+                if (Math.abs(s.el.offsetWidth - s.width) > 1) {
                     /* The window changed size: the pile is rebuilt for the new width. */
                     const rebuilt = buildSurface(s.el);
                     active.delete(s);

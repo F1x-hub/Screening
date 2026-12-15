@@ -127,8 +127,12 @@ const ceremonyHtml = `
 
     // Fetching: the film page, then the person page and its cache.
     const requested = [];
-    context.__fetch = async (url) => {
+    let ssoDetours = 1;
+    context.__fetch = async (url, init = {}) => {
         requested.push(url);
+        assert.strictEqual(init.credentials, 'include', 'Kinopoisk cookies go along, or the site detours to Yandex SSO');
+        // The first answer without cookies is a detour the extension cannot read.
+        if (ssoDetours > 0) { ssoDetours -= 1; throw new TypeError('Failed to fetch'); }
         if (url.endsWith('/film/258687/awards/')) return { ok: true, text: async () => filmAwardsHtml };
         if (url.endsWith('/name/37859/awards/')) return { ok: true, text: async () => personAwardsHtml };
         if (url.endsWith('/name/1/awards/')) return { ok: true, text: async () => '<html><body>captcha</body></html>' };
@@ -137,6 +141,7 @@ const ceremonyHtml = `
         throw new Error(`unexpected ${url}`);
     };
     assert.strictEqual((await parser.getAwards(258687)).length, 8, 'getAwards reads the film page');
+    assert.strictEqual(requested.filter(url => url.endsWith('/film/258687/awards/')).length, 2, 'a detour to SSO is tried once more');
     assert.deepStrictEqual(plain(await parser.getAwards('abc')), [], 'an invalid movie ID is not requested');
 
     const first = await parser.getPersonAwards(37859);

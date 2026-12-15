@@ -17,6 +17,11 @@
   whose localized and original titles both match counts; a nearer year alone decides nothing. A
   «ничего не найдено» page answers at once, and rating-required searches wait for the result
   cards' ratings to hydrate.
+- **Kinopoisk HTML pages** (film, awards, video, search): `fetch` them with
+  `credentials: 'include'`. A request without Kinopoisk's cookies gets a 302 to
+  `sso.passport.yandex.ru/push`, which the extension has no host permission for, so it fails
+  with a CORS error. That 302 sets `disable_server_sso_redirect`, so one retry after a failed
+  first attempt passes.
 - **TMDB**: all requests go through `TMDBService`, and through `tmdbProxy` unless the ignored local
   config supplies a token. Requests abort after 12 s, and a page sends at most
   `TMDB_PROXY_MAX_CONCURRENT` (6) proxy requests at once because the proxy cold-starts instances

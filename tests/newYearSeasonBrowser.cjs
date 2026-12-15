@@ -301,6 +301,32 @@ async function main() {
         const skyShows = await page.evaluate(() => getComputedStyle(document.querySelector('.catalog-page')).backgroundColor);
         assert.equal(skyShows, 'rgba(0, 0, 0, 0)', 'the sky must show through the page root');
         await shot(page, 'catalog-1920');
+
+        // A pressed card is scaled down (dragging its row takes away the hover that hides
+        // the press). Its snow is not rebuilt for that width, or the frame never ends.
+        const frozen = new Promise(resolve => setTimeout(() => resolve('frozen'), 8000));
+        const pressed = page.evaluate(async () => {
+            const card = document.querySelector('.movie-card-component');
+            card.scrollIntoView({ block: 'center' });
+            await new Promise(resolve => setTimeout(resolve, 500));
+            card.style.transition = 'none';
+            card.style.transform = 'scale(0.98)';
+            let frames = 0;
+            const started = performance.now();
+            await new Promise(resolve => {
+                const tick = () => (++frames >= 30 ? resolve() : requestAnimationFrame(tick));
+                requestAnimationFrame(tick);
+            });
+            card.style.transform = '';
+            return Math.round(performance.now() - started);
+        });
+        const pressedMs = await Promise.race([pressed, frozen]);
+        if (pressedMs === 'frozen') {
+            // Closing a frozen page never returns: fail now instead of hanging the run.
+            console.error('A scaled card froze the page: its snow pile is rebuilt in an endless loop');
+            process.exit(1);
+        }
+        assert.ok(pressedMs < 3000, `30 frames with a pressed card took ${pressedMs} ms`);
         assert.deepEqual(errors, []);
     });
 

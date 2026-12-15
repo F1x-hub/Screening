@@ -17,11 +17,16 @@ class KinopoiskRatingParsingService {
         }
 
         const url = `${this.baseUrl}/film/${kinopoiskId}/`;
-        const response = await fetch(url, {
-            headers: {
-                Accept: 'text/html'
-            }
-        });
+        // Kinopoisk's cookies go along: without them the site sends the request on to
+        // Yandex SSO, which the extension may not read. That answer sets the cookie that
+        // turns the detour off, so a second try passes.
+        const init = { credentials: 'include', headers: { Accept: 'text/html' } };
+        let response;
+        try {
+            response = await fetch(url, init);
+        } catch {
+            response = await fetch(url, init);
+        }
 
         if (!response.ok) {
             throw new Error(`Kinopoisk rating page returned HTTP ${response.status}`);

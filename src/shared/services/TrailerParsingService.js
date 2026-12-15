@@ -15,7 +15,16 @@ class TrailerParsingService {
 
             const section = isSeries ? 'series' : 'film';
             const url = `https://www.kinopoisk.ru/${section}/${movieId}/video/`;
-            const response = await fetch(url);
+            // Kinopoisk's cookies go along: without them the site sends the request on to
+            // Yandex SSO, which the extension may not read. That answer sets the cookie that
+            // turns the detour off, so a second try passes.
+            const init = { credentials: 'include' };
+            let response;
+            try {
+                response = await fetch(url, init);
+            } catch {
+                response = await fetch(url, init);
+            }
             const text = await response.text();
             
             // Convert to DOM for easier parsing

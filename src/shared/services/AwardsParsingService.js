@@ -69,7 +69,18 @@ class AwardsParsingService {
             timeoutMs ?? AwardsParsingService.FETCH_TIMEOUT_MS
         );
         try {
-            const response = await fetch(`${this.baseUrl}${path}`, { signal: controller.signal });
+            const url = `${this.baseUrl}${path}`;
+            // Kinopoisk's cookies go along: without them the site sends the request on to
+            // Yandex SSO, which the extension may not read. That answer sets the cookie that
+            // turns the detour off, so a second try passes.
+            const init = { credentials: 'include', signal: controller.signal };
+            let response;
+            try {
+                response = await fetch(url, init);
+            } catch (error) {
+                if (controller.signal.aborted) throw error;
+                response = await fetch(url, init);
+            }
             if (!response.ok) {
                 console.warn(`[AwardsParser] ${path}: ${response.status}`);
                 return null;
