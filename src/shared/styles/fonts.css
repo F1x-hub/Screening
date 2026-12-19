@@ -1,0 +1,97 @@
+/**
+ * The extension's own typefaces. Every page with common.css links this file right before it
+ * (checked by npm run test:visual-design); nothing is loaded from the network.
+ *
+ * Inter draws the text (--font-family), Onest the headings and display numbers
+ * (--font-heading). "Inter Data" is the same Inter files with tabular figures switched on,
+ * for --font-data: counters, dates and money keep their columns without a monospaced face.
+ * Licences: OFL.txt beside the files. player.css keeps its own copies, because the player
+ * also runs on pages without this file.
+ */
+
+@font-face {
+    font-family: "Inter";
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url('../assets/fonts/inter/Inter-Regular.woff2') format('woff2');
+}
+
+@font-face {
+    font-family: "Inter";
+    font-style: normal;
+    font-weight: 500;
+    font-display: swap;
+    src: url('../assets/fonts/inter/Inter-Medium.woff2') format('woff2');
+}
+
+@font-face {
+    font-family: "Inter";
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url('../assets/fonts/inter/Inter-SemiBold.woff2') format('woff2');
+}
+
+@font-face {
+    font-family: "Inter";
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    src: url('../assets/fonts/inter/Inter-Bold.woff2') format('woff2');
+}
+
+@font-face {
+    font-family: "Inter Data";
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url('../assets/fonts/inter/Inter-Regular.woff2') format('woff2');
+    font-feature-settings: 'tnum' 1;
+}
+
+@font-face {
+    font-family: "Inter Data";
+    font-style: normal;
+    font-weight: 500;
+    font-display: swap;
+    src: url('../assets/fonts/inter/Inter-Medium.woff2') format('woff2');
+    font-feature-settings: 'tnum' 1;
+}
+
+@font-face {
+    font-family: "Inter Data";
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url('../assets/fonts/inter/Inter-SemiBold.woff2') format('woff2');
+    font-feature-settings: 'tnum' 1;
+}
+
+@font-face {
+    font-family: "Inter Data";
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    src: url('../assets/fonts/inter/Inter-Bold.woff2') format('woff2');
+    font-feature-settings: 'tnum' 1;
+}
+
+/* One variable file per script: any weight from 100 to 900. */
+@font-face {
+    font-family: "Onest";
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url('../assets/fonts/onest/Onest-cyrillic-var.woff2') format('woff2');
+    unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+    font-family: "Onest";
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url('../assets/fonts/onest/Onest-latin-var.woff2') format('woff2');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}

@@ -311,15 +311,15 @@
     // ---------- answer rendering (both kinds) ----------
 
     proto.renderIdentityVerdict = function renderIdentityVerdict(result) {
-        const tone = result.verdict === 'match' ? 'success' : result.verdict === 'uncertain' ? 'neutral' : 'warning';
+        const tone = result.verdict === 'match' ? ' tag--success' : result.verdict === 'uncertain' ? '' : ' tag--warning';
         const who = result.by === 'ai' ? this.escapeHtml(result.model || 'DeepSeek') : (BY_LABELS[result.by] || 'по правилам');
         const reasons = (result.reasons || []).map((reason) => `<li>${this.escapeHtml(reason)}</li>`).join('');
         return `
             <div class="identity-ai-verdict">
-                <div class="identity-task-tags">
-                    <span class="identity-tag" data-tone="${tone}">${VERDICT_LABELS[result.verdict] || this.escapeHtml(result.verdict)}</span>
-                    <span class="identity-tag">Уверенность ${percent(result.confidence)}</span>
-                    <span class="identity-tag">${who}</span>
+                <div class="admin-tags">
+                    <span class="tag${tone}">${VERDICT_LABELS[result.verdict] || this.escapeHtml(result.verdict)}</span>
+                    <span class="tag">Уверенность ${percent(result.confidence)}</span>
+                    <span class="tag">${who}</span>
                 </div>
                 ${reasons ? `<ul class="identity-ai-reasons">${reasons}</ul>` : ''}
             </div>
@@ -364,7 +364,7 @@
         if (!row || !form) return;
         const askBtn = document.createElement('button');
         askBtn.type = 'button';
-        askBtn.className = 'identity-task-find identity-task-ai';
+        askBtn.className = 'btn identity-task-find identity-task-ai';
         askBtn.textContent = 'Спросить ИИ';
         row.append(askBtn);
 
@@ -403,7 +403,7 @@
             if (result.verdict === 'no_match') {
                 const snooze = document.createElement('button');
                 snooze.type = 'button';
-                snooze.className = 'identity-task-find';
+                snooze.className = 'btn identity-task-find';
                 snooze.textContent = 'Отложить на 14 дней: нет на КП';
                 snooze.addEventListener('click', async () => {
                     snooze.disabled = true;
@@ -470,9 +470,9 @@
             <div class="identity-task-head">
                 ${poster}
                 <div class="identity-task-info">
-                    <div class="identity-task-tags">
-                        <span class="identity-tag">Оценки</span>
-                        <span class="identity-tag" title="Без IMDb ID карточку нельзя дополнить данными TMDB">Нужен IMDb ID</span>
+                    <div class="admin-tags">
+                        <span class="tag">Оценки</span>
+                        <span class="tag" title="Без IMDb ID карточку нельзя дополнить данными TMDB">Нужен IMDb ID</span>
                     </div>
                     <h4 class="identity-task-title">${this.escapeHtml(title)}</h4>
                     <p class="identity-task-sub">${subtitle}</p>
@@ -484,19 +484,19 @@
                 </div>
             </div>
             <form class="identity-task-form" novalidate>
-                <label class="identity-task-label" for="identityTaskKpInput">IMDb ID, ссылка IMDb или TMDB</label>
+                <label class="form-label" for="identityTaskKpInput">IMDb ID, ссылка IMDb или TMDB</label>
                 <div class="identity-task-row">
-                    <input type="text" id="identityTaskKpInput" class="admin-input" autocomplete="off" spellcheck="false" placeholder="например, tt1234567">
-                    <button class="btn-verify-kp btn-verify-action" type="submit">Проверить</button>
-                    <button class="identity-task-find identity-task-ai" type="button">Найти</button>
+                    <input type="text" id="identityTaskKpInput" class="form-input" autocomplete="off" spellcheck="false" placeholder="например, tt1234567">
+                    <button class="btn btn-primary btn-verify-action" type="submit">Проверить</button>
+                    <button class="btn identity-task-find identity-task-ai" type="button">Найти</button>
                 </div>
-                <p class="identity-task-hint">Enter показывает фильм на TMDB, затем «Подтвердить» сохраняет IMDb ID. «Найти» ищет сам: данные Кинопоиска, TMDB, затем ИИ.</p>
+                <p class="admin-hint">Enter показывает фильм на TMDB, затем «Подтвердить» сохраняет IMDb ID. «Найти» ищет сам: данные Кинопоиска, TMDB, затем ИИ.</p>
             </form>
             <div class="identity-ai-answer"${task.aiNote?.verdict ? '' : ' hidden'}>${this.renderIdentityNote(task.aiNote)}</div>
             <div class="tmdb-preview-container identity-task-preview" hidden></div>
             <div class="identity-task-footer">
-                <button class="identity-task-defer" type="button" title="Убрать на 30 дней: у фильма ещё нет страницы IMDb или TMDB">Нет на IMDb</button>
-                <button class="identity-task-next" type="button"${items.length < 2 ? ' disabled' : ''}>Следующий ›</button>
+                <button class="btn identity-task-defer" type="button" title="Убрать на 30 дней: у фильма ещё нет страницы IMDb или TMDB">Нет на IMDb</button>
+                <button class="btn identity-task-next" type="button"${items.length < 2 ? ' disabled' : ''}>Следующий ›</button>
                 <span class="identity-task-progress">${position} из ${items.length}</span>
             </div>
         `;
@@ -616,10 +616,10 @@
             const yearDiff = task.year && movieYear ? Math.abs(task.year - movieYear) : 0;
             const checks = [];
             if (task.year && movieYear) {
-                checks.push(`<span class="identity-tag" data-tone="${yearDiff <= 1 ? 'success' : yearDiff > 3 ? 'danger' : 'warning'}">${yearDiff === 0 ? 'год совпадает' : `год: КП ${task.year}, TMDB ${movieYear}`}</span>`);
+                checks.push(`<span class="tag tag--${yearDiff <= 1 ? 'success' : yearDiff > 3 ? 'danger' : 'warning'}">${yearDiff === 0 ? 'год совпадает' : `год: КП ${task.year}, TMDB ${movieYear}`}</span>`);
             }
             if (!IdentityAiJudgeService.isValidImdbId(imdbId)) {
-                checks.push('<span class="identity-tag" data-tone="danger">у этого тайтла на TMDB нет IMDb ID</span>');
+                checks.push('<span class="tag tag--danger">у этого тайтла на TMDB нет IMDb ID</span>');
             }
             preview.innerHTML = `
                 <div class="identity-verdict">
@@ -627,10 +627,10 @@
                     <div class="identity-candidate-text">
                         <span class="identity-candidate-title">${this.escapeHtml(movieTitle)}${movieYear ? ` <span class="identity-candidate-year">${movieYear}</span>` : ''}</span>
                         <span class="identity-candidate-meta">${imdbId ? `IMDb ${this.escapeHtml(imdbId)}` : 'IMDb нет'}${tmdbId ? ` · TMDB ${tmdbId}` : ''}</span>
-                        <span class="identity-task-tags">${checks.join('')}</span>
-                        ${imdbId ? `<a class="identity-verdict-link" href="https://www.imdb.com/title/${encodeURIComponent(imdbId)}/" target="_blank" rel="noopener noreferrer">Открыть на IMDb ↗</a>` : ''}
+                        <span class="admin-tags">${checks.join('')}</span>
+                        ${imdbId ? `<a class="admin-link" href="https://www.imdb.com/title/${encodeURIComponent(imdbId)}/" target="_blank" rel="noopener noreferrer">Открыть на IMDb ↗</a>` : ''}
                     </div>
-                    ${IdentityAiJudgeService.isValidImdbId(imdbId) ? '<button class="btn-confirm-map btn-confirm-action" type="button">Подтвердить</button>' : ''}
+                    ${IdentityAiJudgeService.isValidImdbId(imdbId) ? '<button class="btn btn-primary btn-confirm-action" type="button">Подтвердить</button>' : ''}
                 </div>
             `;
             if (!movie && !imdbId) {

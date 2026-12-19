@@ -24,6 +24,7 @@
 
 .yr-guess__question,
 .yr-guess__headline {
+    font-family: var(--font-heading);
     font-size: calc(var(--yr-title) * 1.25);
     font-weight: 800;
     line-height: 1.02;

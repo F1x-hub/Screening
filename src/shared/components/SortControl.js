@@ -22,7 +22,7 @@ class SortControl {
         this.original = { hidden: select.hidden, tabIndex: select.getAttribute('tabindex'), nativeClass: select.classList.contains('sort-control__native') };
         const id = `sort-control-${++SortControl.nextId}`;
         this.element = this.document.createElement('div');
-        this.element.className = 'sort-control';
+        this.element.className = select.dataset?.size === 'sm' ? 'sort-control sort-control--sm' : 'sort-control';
         this.trigger = this.document.createElement('button');
         this.trigger.type = 'button';
         this.trigger.id = `${id}-trigger`;

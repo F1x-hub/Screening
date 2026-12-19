@@ -3,6 +3,8 @@
  * Pure DOM generation and template rendering with zero service dependencies.
  */
 
+const HOME_WARNING_ICON = '<svg data-icon="WARNING" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3.2L17.4 16H2.6Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3.2L17.4 16H2.6ZM10 7H10A1 1 0 0 1 11 8V10.6A1 1 0 0 1 10 11.6H10A1 1 0 0 1 9 10.6V8A1 1 0 0 1 10 7ZM10 12.45A1.15 1.15 0 1 0 10 14.75A1.15 1.15 0 1 0 10 12.45Z"/></svg>';
+const HOME_FILM_ICON = '<svg data-icon="FILM" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3H15A3 3 0 0 1 18 6V14A3 3 0 0 1 15 17H5A3 3 0 0 1 2 14V6A3 3 0 0 1 5 3ZM7.5 5H12.5A0.5 0.5 0 0 1 13 5.5V8.5A0.5 0.5 0 0 1 12.5 9H7.5A0.5 0.5 0 0 1 7 8.5V5.5A0.5 0.5 0 0 1 7.5 5ZM7.5 11H12.5A0.5 0.5 0 0 1 13 11.5V14.5A0.5 0.5 0 0 1 12.5 15H7.5A0.5 0.5 0 0 1 7 14.5V11.5A0.5 0.5 0 0 1 7.5 11ZM4 5H5A0.5 0.5 0 0 1 5.5 5.5V6.5A0.5 0.5 0 0 1 5 7H4A0.5 0.5 0 0 1 3.5 6.5V5.5A0.5 0.5 0 0 1 4 5ZM4 9H5A0.5 0.5 0 0 1 5.5 9.5V10.5A0.5 0.5 0 0 1 5 11H4A0.5 0.5 0 0 1 3.5 10.5V9.5A0.5 0.5 0 0 1 4 9ZM4 13H5A0.5 0.5 0 0 1 5.5 13.5V14.5A0.5 0.5 0 0 1 5 15H4A0.5 0.5 0 0 1 3.5 14.5V13.5A0.5 0.5 0 0 1 4 13ZM15 5H16A0.5 0.5 0 0 1 16.5 5.5V6.5A0.5 0.5 0 0 1 16 7H15A0.5 0.5 0 0 1 14.5 6.5V5.5A0.5 0.5 0 0 1 15 5ZM15 9H16A0.5 0.5 0 0 1 16.5 9.5V10.5A0.5 0.5 0 0 1 16 11H15A0.5 0.5 0 0 1 14.5 10.5V9.5A0.5 0.5 0 0 1 15 9ZM15 13H16A0.5 0.5 0 0 1 16.5 13.5V14.5A0.5 0.5 0 0 1 16 15H15A0.5 0.5 0 0 1 14.5 14.5V13.5A0.5 0.5 0 0 1 15 13Z"/></svg>';
 // The hero shows one film of the week's top; the list beside it offers this many.
 const HOME_HERO_COUNT = 5;
 const HOME_GRID_SKELETON_COUNT = 7;
@@ -19,6 +21,57 @@ class HomeRenderer {
         this.ratingEnricher = options.ratingEnricher || null;
         this.personalTierStates = new WeakMap();
         this.enteredGrids = new WeakSet();
+        // The film each card was drawn from: what its menu saves with a new bookmark.
+        this.cardFilms = new WeakMap();
+        this.menuRoots = new WeakSet();
+    }
+
+    /**
+     * The ⋮ menu of the cards: statuses and the heart. The cards are drawn without the
+     * viewer's bookmarks and mostly without a Kinopoisk ID, so both are read when a menu opens.
+     * Null on a page that does not load MovieCardActions.js; its cards have no menu.
+     */
+    getCardActions() {
+        if (this.cardActions !== undefined) return this.cardActions;
+        const Actions = typeof window !== 'undefined' ? window.MovieCardActions : null;
+        this.cardActions = Actions ? new Actions({
+            syncOnOpen: true,
+            getUser: () => window.firebaseManager?.getCurrentUser?.() || null,
+            confirmRemove: (movieId, bookmark) => {
+                const carriesData = String(bookmark?.notes || '').trim() !== '' || bookmark?.isFavorite === true;
+                return !carriesData || this.confirmBookmarkRemoval();
+            },
+            resolveMovieId: async card => {
+                const resolved = await this.navigationOptions.resolveMovie?.(this.cardFilms.get(card) || {});
+                return resolved?.kinopoiskId || 0;
+            },
+            getMovie: (movieId, card) => {
+                const film = this.cardFilms.get(card);
+                return film ? {
+                    movieId: Number(movieId),
+                    name: film.name,
+                    posterUrl: film.posterUrl,
+                    year: Number(film.year) || null,
+                    genres: film.genres,
+                    description: film.description,
+                    type: film.type === 'tv' ? 'tv-series' : film.type,
+                    kpRating: Number(card.dataset.kpRating) || 0,
+                    imdbRating: Number(card.dataset.imdbRating) || 0
+                } : null;
+            }
+        }) : null;
+        return this.cardActions;
+    }
+
+    /** Asks before a bookmark goes away with its note or its heart. */
+    async confirmBookmarkRemoval() {
+        if (typeof ConfirmDialog === 'undefined' || !ConfirmDialog.confirm) return false;
+        return ConfirmDialog.confirm({
+            title: this.t('hero.watchlist_remove_title', 'Убрать из закладок?'),
+            message: this.t('hero.watchlist_remove_message', 'У этой закладки есть заметка или отметка «Избранное». Они удалятся вместе с ней.'),
+            confirmLabel: this.t('hero.watchlist_remove_confirm', 'Убрать'),
+            danger: true
+        });
     }
 
     /**
@@ -41,6 +94,10 @@ class HomeRenderer {
     }
 
     bindMovieCardNavigation(container, options = {}) {
+        if (container && !this.menuRoots.has(container)) {
+            this.menuRoots.add(container);
+            this.getCardActions()?.bind(container);
+        }
         if (typeof Utils !== 'undefined' && Utils.bindMovieCardNavigation) {
             Utils.bindMovieCardNavigation(container, { ...this.navigationOptions, ...options });
         }
@@ -133,6 +190,7 @@ class HomeRenderer {
      * @param {Function} onRetry
      */
     renderDiscoveryError(featuredContainer, elements = {}, onRetry = null) {
+        this.setAtmosphere();
         if (featuredContainer) {
             featuredContainer.innerHTML = '';
             featuredContainer.removeAttribute('aria-busy');
@@ -145,9 +203,10 @@ class HomeRenderer {
         grids.forEach(grid => {
             grid.removeAttribute('aria-busy');
             grid.innerHTML = `
-                <div class="home-section-message" role="alert">
-                    <p>${this.escapeHtml(this.t('discovery_error', 'Не удалось загрузить подборки'))}</p>
-                    <button type="button" class="home-section-retry">${this.escapeHtml(this.t('retry', 'Повторить'))}</button>
+                <div class="error-state empty-state--sm home-section-message" role="alert">
+                    <span class="error-state-icon">${HOME_WARNING_ICON}</span>
+                    <h3 class="error-state-title">${this.escapeHtml(this.t('discovery_error', 'Не удалось загрузить подборки'))}</h3>
+                    <button type="button" class="btn error-state-btn home-section-retry">${this.escapeHtml(this.t('retry', 'Повторить'))}</button>
                 </div>
             `;
             const retry = grid.querySelector('.home-section-retry');
@@ -170,6 +229,7 @@ class HomeRenderer {
         const films = Array.isArray(items) ? items.slice(0, HOME_HERO_COUNT) : [];
         this.setHeroVisible(stage, films.length > 0);
         if (films.length === 0) {
+            this.setAtmosphere();
             stage.innerHTML = '';
             if (list) list.innerHTML = '';
             return true;
@@ -224,7 +284,14 @@ class HomeRenderer {
         list?.querySelectorAll('.home-top__item').forEach((button, buttonIndex) => {
             button.setAttribute('aria-pressed', buttonIndex === active ? 'true' : 'false');
         });
+        this.setAtmosphere(cards[active].dataset.backdrop);
         return active;
+    }
+
+    /** The film on screen lends its frame to the top of the page; without one there is no layer. */
+    setAtmosphere(backdrop = '') {
+        const layer = typeof document !== 'undefined' ? document.getElementById?.('home-atmosphere') : null;
+        if (layer && typeof Utils !== 'undefined') Utils.setPageAtmosphere?.(layer, backdrop);
     }
 
     heroEyebrow(index, total) {
@@ -298,17 +365,17 @@ class HomeRenderer {
         const imdbRating = Number(item.imdbRating) || 0;
         const badges = [
             kpRating > 0
-                ? `<span class="featured-rating-badge featured-rating-badge--kp" title="${this.escapeHtml(this.t('rating_kp', 'Оценка Кинопоиска'))}">КП ${kpRating.toFixed(1)}</span>`
-                : `<span class="featured-rating-badge featured-rating-badge--loading" aria-label="${this.escapeHtml(this.t('rating_kp_loading', 'Загрузка рейтинга КП'))}"><span>КП</span><i></i></span>`,
+                ? `<span class="featured-rating-badge featured-rating-badge--kp" title="${this.escapeHtml(this.t('rating_kp', 'Оценка Кинопоиска'))}"><span class="source-badge source-badge--kp">КП</span> ${kpRating.toFixed(1)}</span>`
+                : `<span class="featured-rating-badge featured-rating-badge--loading" aria-label="${this.escapeHtml(this.t('rating_kp_loading', 'Загрузка рейтинга КП'))}"><span class="source-badge">КП</span><i></i></span>`,
             imdbRating > 0
-                ? `<span class="featured-rating-badge featured-rating-badge--imdb" title="${this.escapeHtml(this.t('rating_imdb', 'Оценка IMDb'))}">IMDb ${imdbRating.toFixed(1)}</span>`
-                : `<span class="featured-rating-badge featured-rating-badge--loading" aria-label="${this.escapeHtml(this.t('rating_imdb_loading', 'Загрузка рейтинга IMDb'))}"><span>IMDb</span><i></i></span>`
+                ? `<span class="featured-rating-badge featured-rating-badge--imdb" title="${this.escapeHtml(this.t('rating_imdb', 'Оценка IMDb'))}"><span class="source-badge source-badge--imdb">IMDb</span> ${imdbRating.toFixed(1)}</span>`
+                : `<span class="featured-rating-badge featured-rating-badge--loading" aria-label="${this.escapeHtml(this.t('rating_imdb_loading', 'Загрузка рейтинга IMDb'))}"><span class="source-badge">IMDb</span><i></i></span>`
         ].join('');
         const meta = [item.year, this.genreNamesFor(item).slice(0, 2).join(', ')].filter(Boolean).join(' · ');
         const overview = String(item.description || '').trim();
 
         return `
-            <article class="featured-card home-hero__card" data-hero-index="${index}" ${attributes}>
+            <article class="featured-card home-hero__card" data-hero-index="${index}" data-backdrop="${this.escapeHtml(backdrop)}" ${attributes}>
                 <div class="home-hero__media${backdrop ? '' : ' home-hero__media--poster'}" aria-hidden="true">
                     ${image ? `<img class="home-hero__image" src="${this.escapeHtml(image)}" alt="" draggable="false" ${loading} decoding="async">` : ''}
                 </div>
@@ -319,9 +386,9 @@ class HomeRenderer {
                     ${meta ? `<p class="home-hero__meta">${this.escapeHtml(meta)}</p>` : ''}
                     ${overview ? `<p class="home-hero__overview">${this.escapeHtml(overview)}</p>` : ''}
                     <div class="home-hero__actions">
-                        <button type="button" class="btn btn-primary home-hero__action" data-hero-action="watch">${HOME_PLAY_ICON}<span>${this.escapeHtml(this.t('hero.watch', 'Смотреть'))}</span></button>
-                        <button type="button" class="btn btn-secondary home-hero__action" data-hero-action="watchlist" aria-pressed="false">${HOME_BOOKMARK_ICON}<span>${this.escapeHtml(this.t('hero.watchlist_add', 'Буду смотреть'))}</span></button>
-                        <a href="${linkUrl}" class="btn btn-ghost home-hero__action" data-action="view-details">${this.escapeHtml(this.t('hero.details', 'Подробнее'))}</a>
+                        <button type="button" class="btn btn-primary on-media" data-hero-action="watch">${HOME_PLAY_ICON}<span>${this.escapeHtml(this.t('hero.watch', 'Смотреть'))}</span></button>
+                        <button type="button" class="btn on-media" data-hero-action="watchlist" aria-pressed="false">${HOME_BOOKMARK_ICON}<span>${this.escapeHtml(this.t('hero.watchlist_add', 'Буду смотреть'))}</span></button>
+                        <a href="${linkUrl}" class="btn on-media" data-action="view-details">${this.escapeHtml(this.t('hero.details', 'Подробнее'))}</a>
                     </div>
                 </div>
             </article>
@@ -474,7 +541,7 @@ class HomeRenderer {
         const sections = new Map();
         ['watching', 'watchlist'].forEach(kind => {
             const section = this.createPersonalSection(kind);
-            const count = section.node.querySelector('.section-count-badge');
+            const count = section.node.querySelector('.section-header__count');
             count.textContent = '—';
             count.setAttribute('aria-hidden', 'true');
             this.renderGridSkeleton(section.grid);
@@ -508,9 +575,6 @@ class HomeRenderer {
     getPersonalSectionHeader(kind, total = 0) {
         const watching = kind === 'watching';
         return {
-            icon: watching
-                ? '<svg data-icon="CLOCK" class="section-header-icon" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3A7 7 0 1 0 10 17A7 7 0 1 0 10 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6V10L12.6 12"/></svg>'
-                : '<svg data-icon="BOOKMARK" class="section-header-icon" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5A2 2 0 0 1 7 3H13A2 2 0 0 1 15 5V17L10 13.6L5 17Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3L10 13.6L15 17L15 5C15 3.9 14.1 3 13 3L10 3Z"/></svg>',
             title: watching ? this.t('continue_watching', 'Продолжить просмотр') : this.t('watchlist', 'Буду смотреть'),
             total,
             href: watching ? '../bookmarks/bookmarks.html?filter=watching' : '../bookmarks/bookmarks.html?filter=plan_to_watch',
@@ -520,7 +584,7 @@ class HomeRenderer {
 
     createPersonalSection(kind) {
         const node = document.createElement('div');
-        node.className = 'category-section home-personal-category';
+        node.className = 'home-section';
         const header = this.getPersonalSectionHeader(kind);
         const rowClass = kind === 'watching' ? 'home-row home-row--wide' : 'home-row';
         node.innerHTML = `${this.renderSectionHeader(header)}<div class="grid-container ${rowClass}" id="home-${kind}-grid"></div>`;
@@ -529,10 +593,10 @@ class HomeRenderer {
 
     patchPersonalHeaderText(section, header) {
         if (header.title !== section.header.title) {
-            section.node.querySelector('h2').firstChild.nodeValue = `${header.title} `;
+            section.node.querySelector('h2').textContent = header.title;
         }
         if (header.linkText !== section.header.linkText) {
-            section.node.querySelector('.section-see-all span').textContent = header.linkText;
+            section.node.querySelector('.section-header__link span').textContent = header.linkText;
         }
         section.header = header;
     }
@@ -566,9 +630,10 @@ class HomeRenderer {
             // the others succeeded, so offer a retry next to the message.
             const onRetry = typeof options.onRetry === 'function' ? options.onRetry : null;
             container.innerHTML = `
-                <div class="home-section-message">
-                    <p class="home-section-empty">${this.escapeHtml(this.t('no_data', 'Нет данных'))}</p>
-                    ${onRetry ? `<button type="button" class="home-section-retry">${this.escapeHtml(this.t('retry', 'Повторить'))}</button>` : ''}
+                <div class="empty-state empty-state--sm home-section-message">
+                    <span class="empty-state-icon">${HOME_FILM_ICON}</span>
+                    <h3 class="empty-state-title">${this.escapeHtml(this.t('no_data', 'Нет данных'))}</h3>
+                    ${onRetry ? `<button type="button" class="btn empty-state-btn home-section-retry">${this.escapeHtml(this.t('retry', 'Повторить'))}</button>` : ''}
                 </div>
             `;
             if (onRetry) container.querySelector('.home-section-retry')?.addEventListener('click', onRetry);
@@ -649,16 +714,14 @@ class HomeRenderer {
         });
     }
 
-    renderSectionHeader({ icon, title, total, href, linkText }) {
+    renderSectionHeader({ title, total, href, linkText }) {
         return `
             <div class="section-header">
-                <div class="section-header-title">
-                    ${icon}
-                    <h2>${this.escapeHtml(title)} <span class="section-count-badge">${Number(total) || 0}</span></h2>
-                </div>
-                <a href="${href}" class="section-see-all">
+                <h2>${this.escapeHtml(title)}</h2>
+                <span class="section-header__count">${Number(total) || 0}</span>
+                <a href="${href}" class="section-header__link">
                     <span>${this.escapeHtml(linkText)}</span>
-                    <svg data-icon="ARROW_RIGHT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10H16M11 5L16 10L11 15"/></svg>
+                    ${HOME_ARROW_ICON}
                 </a>
             </div>
         `;
@@ -690,9 +753,10 @@ class HomeRenderer {
             }
             this.resetPersonalTier(container);
             container.innerHTML = `
-                <div class="home-section-message" role="alert">
-                    <p>${this.escapeHtml(errorText)}</p>
-                    <button type="button" class="home-section-retry">${this.escapeHtml(retryText)}</button>
+                <div class="banner banner--danger" role="alert">
+                    <span class="banner__icon">${HOME_WARNING_ICON}</span>
+                    <p class="banner__body">${this.escapeHtml(errorText)}</p>
+                    <button type="button" class="btn btn-sm home-section-retry">${this.escapeHtml(retryText)}</button>
                 </div>
             `;
             state = { mode: 'error', onRetry, textSignature, userId: personalData.userId };
@@ -713,17 +777,15 @@ class HomeRenderer {
             }
             this.resetPersonalTier(container);
             container.innerHTML = `
-                <div class="home-cta-card" data-snow-surface>
-                    <div class="home-cta-content">
-                        <div class="home-cta-icon">
-                            <svg data-icon="BOOKMARK" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5A2 2 0 0 1 7 3H13A2 2 0 0 1 15 5V17L10 13.6L5 17Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3L10 13.6L15 17L15 5C15 3.9 14.1 3 13 3L10 3Z"/></svg>
-                        </div>
+                <div class="banner banner--promo home-cta-card" data-snow-surface>
+                    <div class="banner__body home-cta-content">
+                        <span class="icon-well">${HOME_BOOKMARK_ICON}</span>
                         <div class="home-cta-text">
-                            <h2>${this.escapeHtml(titleText)}</h2>
-                            <p>${this.escapeHtml(bodyText)}</p>
+                            <h2 class="banner__title">${this.escapeHtml(titleText)}</h2>
+                            <p class="banner__text">${this.escapeHtml(bodyText)}</p>
                         </div>
                     </div>
-                    <button type="button" class="home-cta-btn" id="homeSignInBtn">${this.escapeHtml(buttonText)}</button>
+                    <button type="button" class="btn btn-sm btn-primary home-cta-btn" id="homeSignInBtn">${this.escapeHtml(buttonText)}</button>
                 </div>
             `;
 
@@ -742,12 +804,15 @@ class HomeRenderer {
             if (state?.mode === 'empty' && state.textSignature === textSignature) return;
             this.resetPersonalTier(container);
             container.innerHTML = `
-                <div class="home-empty-personal" data-snow-surface>
-                    <div class="home-empty-personal__text">
-                        <h2>${this.escapeHtml(titleText)}</h2>
-                        <p>${this.escapeHtml(emptyText)}</p>
+                <div class="banner banner--promo home-cta-card" data-snow-surface>
+                    <div class="banner__body home-cta-content">
+                        <span class="icon-well">${HOME_BOOKMARK_ICON}</span>
+                        <div class="home-cta-text">
+                            <h2 class="banner__title">${this.escapeHtml(titleText)}</h2>
+                            <p class="banner__text">${this.escapeHtml(emptyText)}</p>
+                        </div>
                     </div>
-                    <a href="../catalog/catalog.html?category=films" class="btn btn-primary home-explore-btn">${this.escapeHtml(exploreText)}</a>
+                    <a href="../catalog/catalog.html?category=films" class="btn btn-sm btn-primary home-cta-btn">${this.escapeHtml(exploreText)}</a>
                 </div>
             `;
             this.personalTierStates.set(container, { mode: 'empty', userId: personalData.userId, textSignature });
@@ -778,7 +843,7 @@ class HomeRenderer {
             }
             const header = this.getPersonalSectionHeader(kind, personalData[`${kind}Total`] ?? items.length);
             this.patchPersonalHeaderText(section, header);
-            const count = section.node.querySelector('.section-count-badge');
+            const count = section.node.querySelector('.section-header__count');
             const totalText = String(Number(header.total) || 0);
             if (count.textContent !== totalText) count.textContent = totalText;
             if (count.hasAttribute('aria-hidden')) count.removeAttribute('aria-hidden');
@@ -888,20 +953,13 @@ class HomeRenderer {
             && isTv(previous?.mediaType || previous?.type) === isTv(current?.mediaType || current?.type);
     }
 
+    /** Where the viewer stopped takes the place of «год · жанр» under the title. */
     patchWatchProgress(card, label) {
-        const poster = card.querySelector('.mc-poster-container');
-        if (!poster) return;
-        let badge = poster.querySelector('.home-progress-badge');
-        if (!label) {
-            badge?.remove();
-            return;
-        }
-        if (!badge) {
-            badge = document.createElement('span');
-            badge.className = 'home-progress-badge';
-            poster.appendChild(badge);
-        }
-        if (badge.textContent !== label) badge.textContent = label;
+        const caption = card.querySelector('.mc-meta-subtitle');
+        if (!caption) return;
+        if (caption.dataset.about === undefined) caption.dataset.about = caption.textContent.trim();
+        const text = label || caption.dataset.about;
+        if (caption.textContent.trim() !== text) caption.textContent = text;
     }
 
     /**
@@ -1007,7 +1065,7 @@ class HomeRenderer {
                 ${part(this.t('dashboard.total_ratings', 'Оценок всего'), stats.totalRatings)}
                 ${part(this.t('dashboard.average_rating', 'Средний балл'), this.formatScore(stats.averageRating))}
                 ${part(this.t('dashboard.watching', 'В процессе'), stats.watchingCount)}
-                <a class="home-stats-line__link" href="../profile/profile.html">${this.escapeHtml(this.t('dashboard.profile', 'Профиль'))}${HOME_ARROW_ICON}</a>
+                <a class="section-header__link" href="../profile/profile.html">${this.escapeHtml(this.t('dashboard.profile', 'Профиль'))}${HOME_ARROW_ICON}</a>
             </div>
         `;
     }
@@ -1055,9 +1113,9 @@ class HomeRenderer {
      */
     getDashboardMarkup(stats, communityMarkup = '') {
         return `
-            <div class="home-panel__header">
-                <h2 id="community-title" class="home-panel__title">${this.escapeHtml(this.t('dashboard.community', 'Выбор сообщества'))}</h2>
-                <a href="../ratings/ratings.html" class="section-see-all">
+            <div class="section-header">
+                <h2 id="community-title">${this.escapeHtml(this.t('dashboard.community', 'Выбор сообщества'))}</h2>
+                <a href="../ratings/ratings.html" class="section-header__link">
                     <span>${this.escapeHtml(this.t('see_all.ratings', 'Все оценки'))}</span>
                     ${HOME_ARROW_ICON}
                 </a>
@@ -1090,7 +1148,7 @@ class HomeRenderer {
             '<li class="home-list__skeleton" aria-hidden="true"><span class="home-skeleton-block home-list__thumb"></span><span class="home-skeleton-line"></span></li>'
         )).join('');
         container.setAttribute('aria-busy', 'true');
-        container.style.display = 'block';
+        container.hidden = false;
     }
 
     /**
@@ -1112,7 +1170,7 @@ class HomeRenderer {
         container.removeAttribute('aria-busy');
 
         if (!dashboardData.isAuthenticated) {
-            container.style.display = 'none';
+            container.hidden = true;
             container.innerHTML = '';
             return;
         }
@@ -1130,7 +1188,7 @@ class HomeRenderer {
 
         const communityList = container.querySelector('#home-community-grid');
         if (communityList && communityDocs.length > 0) this.bindMovieCardNavigation(communityList);
-        container.style.display = 'block';
+        container.hidden = false;
     }
 
     /**
@@ -1148,7 +1206,12 @@ class HomeRenderer {
         const cardData = this.getMovieCardData(item, options);
         const cardOptions = {
             variant: 'search',
-            showThreeDotMenu: false,
+            ratingBadges: 'single',
+            showThreeDotMenu: Boolean(this.getCardActions()),
+            showFavorite: true,
+            showWatching: true,
+            showWatched: true,
+            showWatchlist: true,
             showAverageRating: true,
             showUserRating: false,
             showDescription: false,
@@ -1157,7 +1220,9 @@ class HomeRenderer {
             ...options
         };
 
-        return movieCardComponent.create(cardData, cardOptions);
+        const card = movieCardComponent.create(cardData, cardOptions);
+        if (card) this.cardFilms.set(card, cardData.movie);
+        return card;
     }
 
     getMovieCardData(item, options = {}) {

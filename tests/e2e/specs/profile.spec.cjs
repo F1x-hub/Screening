@@ -307,14 +307,9 @@ for (const theme of ['dark', 'light']) {
                 await expect(panel.locator('.insight-films__grid > li:visible')).toHaveCount(Math.min(parseInt(count, 10), 14));
                 const scores = await panel.locator('.insight-films__score b').allInnerTexts();
                 expect(scores.map(Number)).toEqual(scores.map(Number).sort((a, b) => b - a));
-                // The pointer stands under the chosen photo.
-                const offset = await person.locator('.insight-person__photo').evaluate(photo => {
-                    const box = photo.getBoundingClientRect();
-                    const films = document.querySelector('#insightFilms');
-                    const left = parseFloat(getComputedStyle(films, '::before').left) + films.parentElement.getBoundingClientRect().left + 6;
-                    return Math.abs(left - (box.left + box.width / 2));
-                });
-                expect(offset).toBeLessThan(2);
+                // The frame of the chosen card says whose films these are.
+                const frames = await people.evaluateAll(items => items.map(item => getComputedStyle(item).borderTopColor));
+                expect(frames.filter(color => color === frames[index])).toHaveLength(1);
                 await page.screenshot({ path: testInfo.outputPath(`statistics-films-${index}-${theme}.png`), fullPage: true });
             }
             await expect(panel.locator('.insight-films__link')).toHaveAttribute('href', /personKey=kp:\d+$/);
@@ -503,6 +498,9 @@ for (const theme of ['dark', 'light']) {
             await page.reload();
             await expect(page.locator('.utils-toast').filter({ hasText: 'залез в вашу коробку' })).toBeVisible();
             expect((await trail()).steps).toBe(2);
+            // The first rating gave a rank, so «Без рамки» stands between its frame and the cat.
+            await page.locator('#achFramePrev').click();
+            await expect(label).toHaveText('Без рамки');
             await page.locator('#achFramePrev').click();
             await expect(label).toHaveText('Залез в вашу коробку');
             await page.locator('.cat-peek').scrollIntoViewIfNeeded();
@@ -560,6 +558,8 @@ for (const theme of ['dark', 'light']) {
             const [photo, overlay] = await Promise.all([page.locator('.profile-photo').boundingBox(), frame.locator('svg').boundingBox()]);
             expect(Math.abs(photo.x + photo.width / 2 - overlay.x - overlay.width / 2)).toBeLessThan(1);
             expect(Math.abs(photo.y + photo.height / 2 - overlay.y - overlay.height / 2)).toBeLessThan(1);
+            // The frame grows and turns while it is put on; its whiskers are measured once it rests.
+            await frame.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
             const [whiskers, name] = await Promise.all([frame.locator('image').boundingBox(), page.locator('.profile-name').first().boundingBox()]);
             expect(whiskers.x + whiskers.width * 2259 / 2280).toBeLessThanOrEqual(name.x);
             // Other pages draw it in the bar, without the lettering.
@@ -575,6 +575,8 @@ for (const theme of ['dark', 'light']) {
             await page.setViewportSize({ width: 390, height: 900 });
             expect(await overflow(page)).toBeLessThanOrEqual(0);
             await page.setViewportSize(config.VIEWPORT);
+            await page.locator('#achFrameNext').click();
+            await expect(label).toHaveText('Без рамки');
             await page.locator('#achFrameNext').click();
             await expect.poll(async () => (await user()).rankFrameLevel).toBeUndefined();
             await page.locator('[data-id="cat_trail"]').click();

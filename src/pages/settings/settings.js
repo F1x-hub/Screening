@@ -233,6 +233,13 @@ function readActivePane() {
     }
 }
 
+/** The part of a slider's track before its knob, drawn by settings.css. */
+function showRangeFill(range) {
+    if (!range) return;
+    const min = Number(range.min);
+    range.style.setProperty('--range-fill', `${(Number(range.value) - min) / (Number(range.max) - min) * 100}%`);
+}
+
 function persistActivePane(target) {
     try {
         if (typeof localStorage !== 'undefined') {
@@ -250,6 +257,9 @@ function setActivePane(target, { persist = true } = {}) {
         link.classList.toggle('active', isActive);
         if (isActive) link.setAttribute('aria-current', 'page');
         else link.removeAttribute('aria-current');
+        // On a narrow page the sections are one scrolling row: keep the open one in sight.
+        const row = isActive ? link.parentElement : null;
+        if (row?.scrollWidth > row?.clientWidth) row.scrollLeft = link.offsetLeft - row.offsetLeft - (row.clientWidth - link.offsetWidth) / 2;
     });
     settingsPanes.forEach((pane) => {
         pane.classList.toggle('active', pane.id === `pane-${activeTarget}`);
@@ -544,11 +554,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         // Update header
         const selectedItem = Array.from(dropdownItems).find(item => item.dataset.value === lang);
         if (selectedItem) {
-            const flag = selectedItem.querySelector('.item-flag').textContent;
-            const name = selectedItem.querySelector('.native-name').textContent;
-            
-            dropdownHeader.querySelector('.selected-flag').textContent = flag;
-            dropdownHeader.querySelector('.selected-name').textContent = name;
+            dropdownHeader.querySelector('.selected-name').textContent = selectedItem.querySelector('.native-name').textContent;
         }
 
         // Update active state in list
@@ -716,6 +722,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (subtitleBackgroundOpacityInput) subtitleBackgroundOpacityInput.value = String(appearance.backgroundOpacity);
         if (subtitleBackgroundOpacityOutput) subtitleBackgroundOpacityOutput.textContent = `${Math.round(appearance.backgroundOpacity * 100)}%`;
         if (subtitleTextShadowSelect) subtitleTextShadowSelect.value = appearance.textShadow;
+        [subtitleFontSizePercentInput, subtitleOffsetPercentInput, subtitleBackgroundOpacityInput].forEach(showRangeFill);
 
         if (subtitleAppearancePreviewFrame) {
             subtitleAppearancePreviewFrame.dataset.position = appearance.position;
@@ -994,13 +1001,19 @@ document.addEventListener('DOMContentLoaded', async () => {
             row.className = 'mediaplayer-indexer-row';
             row.setAttribute('role', 'listitem');
 
+            const toggleSwitch = document.createElement('label');
+            toggleSwitch.className = 'toggle-switch';
             const toggle = document.createElement('input');
             toggle.className = 'mediaplayer-indexer-toggle';
+            toggle.setAttribute('role', 'switch');
             toggle.type = 'checkbox';
             toggle.checked = indexer.enabled === true;
             toggle.disabled = !ready || jackettIndexersLoading || jackettIndexerMutation;
             toggle.dataset.indexerId = indexer.id;
             toggle.setAttribute('aria-label', `Использовать ${indexer.name}`);
+            const toggleSlider = document.createElement('span');
+            toggleSlider.className = 'toggle-slider';
+            toggleSwitch.append(toggle, toggleSlider);
 
             const info = document.createElement('div');
             info.className = 'mediaplayer-indexer-info';
@@ -1013,7 +1026,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             info.append(name, meta);
 
             const testBtn = document.createElement('button');
-            testBtn.className = 'btn btn-secondary mediaplayer-indexer-test';
+            testBtn.className = 'btn btn-sm mediaplayer-indexer-test';
             testBtn.type = 'button';
             testBtn.textContent = 'Проверить';
             testBtn.disabled = !ready || jackettIndexersLoading || jackettIndexerMutation;
@@ -1023,7 +1036,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             actions.className = 'mediaplayer-indexer-actions';
 
             const configureBtn = document.createElement('button');
-            configureBtn.className = 'btn btn-secondary mediaplayer-indexer-configure';
+            configureBtn.className = 'btn btn-sm mediaplayer-indexer-configure';
             configureBtn.type = 'button';
             configureBtn.textContent = 'Настроить';
             configureBtn.disabled = !ready || jackettIndexersLoading || jackettIndexerMutation;
@@ -1031,15 +1044,15 @@ document.addEventListener('DOMContentLoaded', async () => {
             configureBtn.setAttribute('aria-label', `Настроить ${indexer.name}`);
 
             const deleteBtn = document.createElement('button');
-            deleteBtn.className = 'btn btn-danger mediaplayer-indexer-delete';
+            deleteBtn.className = 'btn btn-sm btn-danger mediaplayer-indexer-delete';
             deleteBtn.type = 'button';
             deleteBtn.textContent = 'Удалить';
             deleteBtn.disabled = !ready || jackettIndexersLoading || jackettIndexerMutation;
             deleteBtn.dataset.indexerDeleteId = indexer.id;
             deleteBtn.setAttribute('aria-label', `Удалить ${indexer.name} из Jackett`);
 
-            actions.append(configureBtn, testBtn, deleteBtn);
-            row.append(toggle, info, actions);
+            actions.append(testBtn, configureBtn, deleteBtn);
+            row.append(toggleSwitch, info, actions);
             jackettIndexersList.appendChild(row);
         });
     }
@@ -1194,32 +1207,43 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     }
 
-    function createJackettDialogBase(className, titleText, descriptionText) {
+    function createSettingsDialog(className, titleText, descriptionText) {
         const overlay = document.createElement('div');
-        overlay.className = `unsaved-dialog-overlay ${className}`;
+        overlay.className = `modal-overlay settings-dialog-overlay ${className}`;
         const dialog = document.createElement('div');
-        dialog.className = 'unsaved-dialog jackett-indexer-dialog';
+        dialog.className = 'modal settings-dialog';
         dialog.setAttribute('role', 'dialog');
         dialog.setAttribute('aria-modal', 'true');
         dialog.setAttribute('aria-label', titleText);
-        const title = document.createElement('h3');
+        const header = document.createElement('div');
+        header.className = 'modal-header';
+        const title = document.createElement('h2');
+        title.className = 'modal-title';
         title.textContent = titleText;
+        header.appendChild(title);
+        const body = document.createElement('div');
+        body.className = 'modal-body';
         const description = document.createElement('p');
+        description.className = 'settings-dialog__text';
         description.textContent = descriptionText;
-        dialog.append(title, description);
+        body.appendChild(description);
+        const footer = document.createElement('div');
+        footer.className = 'modal-footer';
+        dialog.append(header, body, footer);
         overlay.appendChild(dialog);
-        return { overlay, dialog };
+        return { overlay, dialog, body, footer };
     }
 
     function showJackettIndexerAddDialog(indexers) {
         return new Promise(resolve => {
-            const { overlay, dialog } = createJackettDialogBase(
+            const { overlay, dialog, body, footer } = createSettingsDialog(
                 'jackett-add-dialog-overlay',
                 'Добавить индексер Jackett',
                 'Найдите источник в каталоге Jackett и добавьте его. Секретные параметры настраиваются после добавления.'
             );
+            dialog.classList.add('settings-dialog--catalog');
             const searchInput = document.createElement('input');
-            searchInput.className = 'jackett-available-search';
+            searchInput.className = 'form-input jackett-available-search';
             searchInput.type = 'search';
             searchInput.placeholder = 'Поиск по имени, ID или описанию…';
             searchInput.setAttribute('aria-label', 'Поиск доступных индексеров');
@@ -1242,9 +1266,10 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const wrapper = document.createElement('label');
                 wrapper.className = 'jackett-available-filter';
                 const label = document.createElement('span');
+                label.className = 'form-label';
                 label.textContent = labelText;
                 const select = document.createElement('select');
-                select.className = className;
+                select.className = `form-input ${className}`;
                 select.setAttribute('aria-label', labelText);
                 const allOption = document.createElement('option');
                 allOption.value = '';
@@ -1286,16 +1311,13 @@ document.addEventListener('DOMContentLoaded', async () => {
             const list = document.createElement('div');
             list.className = 'jackett-available-list';
             list.setAttribute('role', 'list');
-            dialog.append(searchInput, filters, summary, list);
+            body.append(searchInput, filters, summary, list);
 
-            const actions = document.createElement('div');
-            actions.className = 'unsaved-dialog-actions';
             const cancelBtn = document.createElement('button');
-            cancelBtn.className = 'btn btn-secondary';
+            cancelBtn.className = 'btn';
             cancelBtn.type = 'button';
             cancelBtn.textContent = 'Отмена';
-            actions.appendChild(cancelBtn);
-            dialog.appendChild(actions);
+            footer.appendChild(cancelBtn);
 
             let settled = false;
             const finish = value => {
@@ -1359,7 +1381,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         info.appendChild(description);
                     }
                     const addBtn = document.createElement('button');
-                    addBtn.className = 'btn btn-primary';
+                    addBtn.className = 'btn btn-sm';
                     addBtn.type = 'button';
                     addBtn.textContent = 'Добавить';
                     addBtn.addEventListener('click', () => finish(indexer.id));
@@ -1397,13 +1419,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     function showJackettIndexerConfigDialog(indexer, config) {
         return new Promise(resolve => {
-            const { overlay, dialog } = createJackettDialogBase(
+            const { overlay, body, footer } = createSettingsDialog(
                 'jackett-config-dialog-overlay',
                 `Настройка ${indexer.name}`,
                 'Параметры сохраняются в Jackett. Секретные поля не показываются; оставьте их пустыми, чтобы сохранить текущее значение.'
             );
             const form = document.createElement('form');
             form.className = 'jackett-config-form';
+            form.id = 'jackettConfigForm';
             const fields = Array.isArray(config?.fields) ? config.fields : [];
             fields.forEach(field => {
                 const type = String(field.type || 'inputstring').toLowerCase();
@@ -1418,7 +1441,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const wrapper = document.createElement('label');
                 wrapper.className = 'jackett-config-field';
                 const label = document.createElement('span');
-                label.className = 'jackett-config-label';
+                label.className = 'form-label jackett-config-label';
                 label.textContent = field.name || field.id;
                 wrapper.appendChild(label);
 
@@ -1445,6 +1468,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     if (field.pattern) input.pattern = field.pattern;
                     if (field.separator) input.dataset.separator = field.separator;
                 }
+                if (type !== 'inputbool') input.className = 'form-input';
                 input.dataset.jackettConfigField = field.id;
                 input.dataset.jackettConfigType = type;
                 input.dataset.jackettConfigSensitive = field.sensitive === true ? 'true' : 'false';
@@ -1452,19 +1476,17 @@ document.addEventListener('DOMContentLoaded', async () => {
                 form.appendChild(wrapper);
             });
 
-            const actions = document.createElement('div');
-            actions.className = 'unsaved-dialog-actions';
             const cancelBtn = document.createElement('button');
-            cancelBtn.className = 'btn btn-secondary';
+            cancelBtn.className = 'btn';
             cancelBtn.type = 'button';
             cancelBtn.textContent = 'Отмена';
             const saveBtn = document.createElement('button');
             saveBtn.className = 'btn btn-primary';
             saveBtn.type = 'submit';
+            saveBtn.setAttribute('form', form.id);
             saveBtn.textContent = 'Сохранить';
-            actions.append(cancelBtn, saveBtn);
-            form.appendChild(actions);
-            dialog.appendChild(form);
+            footer.append(cancelBtn, saveBtn);
+            body.appendChild(form);
 
             let settled = false;
             const finish = value => {
@@ -2152,6 +2174,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         const { min: softMin, max: softMax } = cursors.LIMITS.softness;
         const softnessPercent = value => Math.round((value - softMin) / (softMax - softMin) * 100);
 
+        const pageInk = () => (document.documentElement.classList.contains('light-theme') ? 'light' : 'dark');
+
         const imageRow = (settings, ink) => {
             const sources = cursors.images({ ...settings, enabled: true }, ink);
             return ['default', 'pointer', 'text'].map(name => {
@@ -2167,6 +2191,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             body.hidden = !settings.enabled;
             size.value = String(settings.size);
             softness.value = String(settings.softness);
+            [size, softness].forEach(showRangeFill);
             if (sizeOutput) sizeOutput.textContent = `${settings.size} px`;
             if (softnessOutput) softnessOutput.textContent = `${softnessPercent(settings.softness)}%`;
             variantRadios.forEach(radio => { radio.checked = radio.value === settings.variant; });
@@ -2176,12 +2201,13 @@ document.addEventListener('DOMContentLoaded', async () => {
                 scene.replaceChildren(...imageRow(settings, scene.dataset.cursorPreview));
             });
             document.querySelectorAll('[data-cursor-variant-preview]').forEach(card => {
-                card.replaceChildren(...imageRow({ ...settings, variant: card.dataset.cursorVariantPreview }, 'dark'));
+                card.replaceChildren(...imageRow({ ...settings, variant: card.dataset.cursorVariantPreview }, pageInk()));
             });
         };
 
         cursors.subscribe(show);
         show(cursors.getSettings());
+        window.ThemeService?.subscribe(() => show(cursors.getSettings()));
 
         toggle.addEventListener('change', () => cursors.update({ enabled: toggle.checked }));
         size.addEventListener('input', () => cursors.update({ size: Number(size.value) }));
@@ -2215,23 +2241,15 @@ document.addEventListener('DOMContentLoaded', async () => {
      * Custom Unsaved Dialog UI
      */
     function showUnsavedDialog(onCancel, onSave) {
-        const overlay = document.createElement('div');
-        overlay.className = 'unsaved-dialog-overlay';
-
-        const dialog = document.createElement('div');
-        dialog.className = 'unsaved-dialog';
-
-        const title = document.createElement('h3');
-        title.textContent = 'Внимание';
-
-        const text = document.createElement('p');
-        text.textContent = 'У вас есть несохранённые изменения. Что хотите сделать?';
-
-        const actions = document.createElement('div');
-        actions.className = 'unsaved-dialog-actions';
+        const { overlay, footer } = createSettingsDialog(
+            'unsaved-dialog-overlay',
+            'Внимание',
+            'У вас есть несохранённые изменения. Что хотите сделать?'
+        );
 
         const cancelBtn = document.createElement('button');
-        cancelBtn.className = 'btn btn-secondary';
+        cancelBtn.className = 'btn';
+        cancelBtn.type = 'button';
         cancelBtn.textContent = 'Отменить изменения';
         cancelBtn.addEventListener('click', async () => {
             overlay.classList.remove('active');
@@ -2258,7 +2276,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         const confirmBtn = document.createElement('button');
         confirmBtn.className = 'btn btn-primary';
-        confirmBtn.style.backgroundColor = '#22c55e';
+        confirmBtn.type = 'button';
         confirmBtn.textContent = 'Сохранить';
         confirmBtn.addEventListener('click', async () => {
             overlay.classList.remove('active');
@@ -2268,13 +2286,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (saved && onSave) onSave();
         });
 
-        actions.appendChild(cancelBtn);
-        actions.appendChild(confirmBtn);
-
-        dialog.appendChild(title);
-        dialog.appendChild(text);
-        dialog.appendChild(actions);
-        overlay.appendChild(dialog);
+        footer.append(cancelBtn, confirmBtn);
 
         document.body.appendChild(overlay);
 
@@ -2419,10 +2431,8 @@ function bindRatingIntegration(provider, SyncClass, toggleId, statusId) {
         toggle.checked = Boolean(status.connected || status.pendingConnect);
         let text;
         if (status.connected) {
-            text = i18n.get('settings.integrations.status_connected');
-            if (status.pending > 0) {
-                text += ` · ${i18n.get('settings.integrations.status_pending').replace('{count}', status.pending)}`;
-            }
+            text = status.pending > 0
+                ? ` ${i18n.get('settings.integrations.status_pending').replace('{count}', status.pending)}` : '';
         } else if (status.pendingConnect) {
             text = i18n.get(`settings.integrations.status_waiting_${provider}`);
         } else if (status.enabled && !status.signedIn) {
@@ -2432,7 +2442,12 @@ function bindRatingIntegration(provider, SyncClass, toggleId, statusId) {
         }
         if (statusEl) {
             statusEl.textContent = text;
-            statusEl.dataset.state = status.connected ? 'connected' : status.pendingConnect ? 'waiting' : 'off';
+            if (status.connected) {
+                const tag = document.createElement('span');
+                tag.className = 'tag tag--success';
+                tag.textContent = i18n.get('settings.integrations.status_connected');
+                statusEl.prepend(tag);
+            }
         }
     };
     const refresh = async () => {

@@ -392,7 +392,7 @@ class AdminPanelManager {
         if (this.displayedUsers.length === 0) {
             tableBody.innerHTML = `
                 <tr>
-                    <td colspan="5" class="admin-table-empty">
+                    <td colspan="5" class="admin-note">
                         Пользователи не найдены
                     </td>
                 </tr>
@@ -452,16 +452,16 @@ class AdminPanelManager {
                     <div class="user-info-text">
                         <button class="user-row-open" type="button" data-user-id="${this.escapeHtml(user.id)}" aria-controls="userDetailPanel">
                             <span class="user-name">${this.escapeHtml(name)}</span>
-                            ${user.isAdmin ? '<span class="admin-badge">Админ</span>' : ''}
-                            ${isCurrentUser ? '<span class="you-badge">Вы</span>' : ''}
+                            ${user.isAdmin ? '<span class="tag">Админ</span>' : ''}
+                            ${isCurrentUser ? '<span class="tag tag--outline">Вы</span>' : ''}
                         </button>
                         <div class="user-email">${this.escapeHtml(user.email || 'Нет email')}</div>
                     </div>
                 </div>
             </td>
             <td>${this.renderUserStatusBadge(status)}</td>
-            <td><div class="user-stats" data-user-count="ratings">${this.formatUserCount(user.ratingsCount)}</div></td>
-            <td><div class="user-stats" data-user-count="collections">${this.formatUserCount(user.collectionCount)}</div></td>
+            <td class="admin-num"><div class="user-stats" data-user-count="ratings">${this.formatUserCount(user.ratingsCount)}</div></td>
+            <td class="admin-num"><div class="user-stats" data-user-count="collections">${this.formatUserCount(user.collectionCount)}</div></td>
             <td class="user-joined">${this.formatUserJoinDate(user)}</td>
         `;
 
@@ -481,10 +481,10 @@ class AdminPanelManager {
     }
 
     renderUserStatusBadge(status) {
-        if (status === 'approved') return '<span class="status-badge status-badge-approved">Одобрен</span>';
-        if (status === 'pending') return '<span class="status-badge status-badge-pending">Ожидает</span>';
-        if (status === 'rejected') return '<span class="status-badge status-badge-rejected">Заблокирован</span>';
-        return `<span class="status-badge status-badge-approved">${this.escapeHtml(status)}</span>`;
+        if (status === 'approved') return '<span class="tag tag--success">Одобрен</span>';
+        if (status === 'pending') return '<span class="tag tag--warning">Ожидает</span>';
+        if (status === 'rejected') return '<span class="tag tag--danger">Заблокирован</span>';
+        return `<span class="tag">${this.escapeHtml(status)}</span>`;
     }
 
     formatUserCount(value) {
@@ -544,7 +544,7 @@ class AdminPanelManager {
         const panel = document.getElementById('userDetailPanel');
         if (!panel) return;
         if (!user) {
-            panel.innerHTML = '<p class="admin-user-panel-empty">Выберите пользователя в таблице, чтобы увидеть его карточку и действия.</p>';
+            panel.innerHTML = '<p class="admin-note">Выберите пользователя в таблице, чтобы увидеть его карточку и действия.</p>';
             return;
         }
 
@@ -554,14 +554,14 @@ class AdminPanelManager {
         const statusButtons = [];
         if (!isCurrentUser) {
             if (status === 'approved') {
-                statusButtons.push('<button class="btn-status-toggle btn-reject-sm" data-action="reject" type="button">Заблокировать</button>');
-                statusButtons.push('<button class="btn-status-toggle" data-action="pending" type="button">В ожидание</button>');
+                statusButtons.push('<button class="btn btn-danger btn-sm btn-reject-sm" data-action="reject" type="button">Заблокировать</button>');
+                statusButtons.push('<button class="btn btn-sm" data-action="pending" type="button">В ожидание</button>');
             } else if (status === 'pending') {
-                statusButtons.push('<button class="btn-approve-sm" data-action="approve" type="button">Одобрить</button>');
-                statusButtons.push('<button class="btn-reject-sm" data-action="reject" type="button">Отклонить</button>');
+                statusButtons.push('<button class="btn btn-primary btn-sm btn-approve-sm" data-action="approve" type="button">Одобрить</button>');
+                statusButtons.push('<button class="btn btn-sm btn-reject-sm" data-action="reject" type="button">Отклонить</button>');
             } else if (status === 'rejected') {
-                statusButtons.push('<button class="btn-approve-sm" data-action="approve" type="button">Разблокировать</button>');
-                statusButtons.push('<button class="btn-status-toggle" data-action="pending" type="button">В ожидание</button>');
+                statusButtons.push('<button class="btn btn-primary btn-sm btn-approve-sm" data-action="approve" type="button">Разблокировать</button>');
+                statusButtons.push('<button class="btn btn-sm" data-action="pending" type="button">В ожидание</button>');
             }
         }
         const profileUrl = typeof chrome !== 'undefined' && chrome.runtime?.getURL
@@ -582,7 +582,7 @@ class AdminPanelManager {
                 </div>
                 ${this.renderUserStatusBadge(status)}
             </div>
-            ${status === 'pending' ? '<p class="admin-user-notice">Заявка ждёт решения. Пока аккаунт не одобрен, его оценки и комментарии не видны другим.</p>' : ''}
+            ${status === 'pending' ? '<p class="admin-notice">Заявка ждёт решения. Пока аккаунт не одобрен, его оценки и комментарии не видны другим.</p>' : ''}
             <div class="admin-user-stats">
                 ${stat(user.ratingsCount, 'оценок')}
                 ${stat(user.collectionCount, 'коллекций')}
@@ -590,12 +590,12 @@ class AdminPanelManager {
             <dl class="admin-user-facts">
                 <div><dt>С нами с</dt><dd>${this.formatUserJoinDate(user)}</dd></div>
                 <div><dt>Роль</dt><dd>${user.isAdmin ? 'Администратор' : 'Участник'}${isCurrentUser ? ' · это вы' : ''}</dd></div>
-                <div><dt>UID</dt><dd><code class="admin-user-uid">${this.escapeHtml(user.id)}</code></dd></div>
+                <div><dt>UID</dt><dd><code class="admin-code">${this.escapeHtml(user.id)}</code></dd></div>
             </dl>
-            <div class="admin-user-actions">
+            <div class="admin-actions">
                 ${statusButtons.join('')}
-                <a class="btn-status-toggle admin-user-profile-link" href="${this.escapeHtml(profileUrl)}">Открыть профиль</a>
-                <button class="btn-delete" type="button" ${isCurrentUser ? 'disabled title="Нельзя удалить собственный аккаунт"' : ''}>Удалить</button>
+                <a class="btn btn-sm" href="${this.escapeHtml(profileUrl)}">Открыть профиль</a>
+                <button class="btn btn-danger btn-sm btn-delete" type="button" ${isCurrentUser ? 'disabled title="Нельзя удалить собственный аккаунт"' : ''}>Удалить</button>
             </div>
         `;
 
@@ -1035,7 +1035,7 @@ class AdminPanelManager {
         this.renderOverview?.();
 
         if (!keys.length) {
-            list.innerHTML = '<div class="provider-keys-empty">Ключи ещё не добавлены. Добавьте первый ключ для подключения провайдера.</div>';
+            list.innerHTML = '<div class="admin-note">Ключи ещё не добавлены. Добавьте первый ключ для подключения провайдера.</div>';
             return;
         }
 
@@ -1068,16 +1068,16 @@ class AdminPanelManager {
                     <strong class="provider-key-label">${this.escapeHtml(key.label || 'Без названия')}</strong>
                     <span class="provider-key-purpose">${this.escapeHtml(key.purpose || 'Назначение не указано')}</span>
                 </td>
-                <td data-label="Ключ"><code class="provider-key-mask">${this.escapeHtml(key.maskedValue || '••••')}</code></td>
-                <td data-label="Статус"><span class="provider-key-status provider-key-status--${status}">${statusLabel}</span></td>
+                <td data-label="Ключ"><code class="admin-code">${this.escapeHtml(key.maskedValue || '••••')}</code></td>
+                <td data-label="Статус"><span class="tag${status === 'active' ? ' tag--success' : ''}">${statusLabel}</span></td>
                 <td data-label="Квота"><span class="provider-key-quota">${this.escapeHtml(this.formatProviderKeyQuota(key.quota))}</span><small>${key.quota?.mode === 'provider_exact' ? 'Точные данные' : key.quota?.mode === 'balance' ? 'Деньги на счёте DeepSeek' : key.quota?.unit === 'requests_per_second' ? 'TMDB: суточная квота не публикуется' : key.quota?.mode === 'local_estimate' ? 'Оценка' : 'Нет данных'}</small></td>
                 <td data-label="Последняя проверка"><span class="provider-key-date">${this.escapeHtml(this.formatProviderKeyDate(key.lastCheckedAt))}</span></td>
                 <td data-label="Действия">
                     <div class="provider-key-actions">
-                        <button class="provider-key-action" type="button" data-provider-key-action="test" data-provider-key-id="${this.escapeHtml(key.id || '')}">Проверить</button>
-                        <button class="provider-key-action" type="button" data-provider-key-action="quota" data-provider-key-id="${this.escapeHtml(key.id || '')}">Квота</button>
-                        <button class="provider-key-action" type="button" data-provider-key-action="${action}" data-provider-key-id="${this.escapeHtml(key.id || '')}">${actionLabel}</button>
-                        <button class="provider-key-action provider-key-action--danger" type="button" data-provider-key-action="revoke" data-provider-key-id="${this.escapeHtml(key.id || '')}">Отозвать</button>
+                        <button class="btn btn-sm" type="button" data-provider-key-action="test" data-provider-key-id="${this.escapeHtml(key.id || '')}">Проверить</button>
+                        <button class="btn btn-sm" type="button" data-provider-key-action="quota" data-provider-key-id="${this.escapeHtml(key.id || '')}">Квота</button>
+                        <button class="btn btn-sm" type="button" data-provider-key-action="${action}" data-provider-key-id="${this.escapeHtml(key.id || '')}">${actionLabel}</button>
+                        <button class="btn btn-danger btn-sm" type="button" data-provider-key-action="revoke" data-provider-key-id="${this.escapeHtml(key.id || '')}">Отозвать</button>
                     </div>
                 </td>
             `;
@@ -1151,7 +1151,7 @@ class AdminPanelManager {
         if (status) status.textContent = reactions.length ? 'Синхронизировано' : 'Каталог пуст';
 
         if (!reactions.length) {
-            list.innerHTML = '<div class="comment-reaction-admin-state">Добавьте первую реакцию.</div>';
+            list.innerHTML = '<div class="admin-note">Добавьте первую реакцию.</div>';
             return;
         }
 
@@ -1159,8 +1159,8 @@ class AdminPanelManager {
             <div class="comment-reaction-admin-item">
                 ${this.renderCommentReactionAdminPreview(reaction)}
                 <span class="comment-reaction-admin-name">${this.escapeHtml(reaction.label)}</span>
-                <code class="comment-reaction-admin-id">${this.escapeHtml(reaction.id)}</code>
-                <button type="button" class="comment-reaction-delete" data-reaction-id="${this.escapeHtml(reaction.id)}"
+                <code class="admin-code comment-reaction-admin-id">${this.escapeHtml(reaction.id)}</code>
+                <button type="button" class="btn btn-danger btn-sm comment-reaction-delete" data-reaction-id="${this.escapeHtml(reaction.id)}"
                     aria-label="Удалить реакцию ${this.escapeHtml(reaction.label)}">Удалить</button>
             </div>
         `).join('');
@@ -1622,6 +1622,7 @@ class AdminPanelManager {
             critical: 'Критично',
             unavailable: 'Недоступно'
         };
+        const statusTones = { normal: ' tag--success', warning: ' tag--warning', critical: ' tag--danger' };
 
         if (valueElement) {
             valueElement.textContent = isAvailable ? options.formatValue(metric[name === 'storage' ? 'usedBytes' : 'usedToday']) : '—';
@@ -1632,7 +1633,7 @@ class AdminPanelManager {
         if (barElement) barElement.style.width = `${percent}%`;
         if (progressElement) progressElement.setAttribute('aria-valuenow', String(Math.round(percent)));
         if (statusElement) {
-            statusElement.className = `firestore-usage-status usage-status--${status}`;
+            statusElement.className = `tag${statusTones[status] || ''}`;
             statusElement.textContent = statusLabels[status] || statusLabels.unavailable;
         }
         if (noteElement) {
@@ -1671,7 +1672,7 @@ class AdminPanelManager {
         if (this.pendingUsers.length === 0) {
             tableBody.innerHTML = `
                 <tr>
-                    <td colspan="7" style="text-align: center; padding: var(--space-xl); color: var(--text-secondary);">
+                    <td colspan="7" class="admin-note">
                         Нет ожидающих заявок на одобрение
                     </td>
                 </tr>
@@ -1688,8 +1689,8 @@ class AdminPanelManager {
             const isChecked = this.selectedApprovalIds.has(user.id);
 
             row.innerHTML = `
-                <td style="text-align: center;">
-                    <input type="checkbox" class="approval-checkbox" data-user-id="${this.escapeHtml(user.id)}" ${isChecked ? 'checked' : ''}>
+                <td class="col-checkbox">
+                    <input type="checkbox" class="admin-checkbox approval-checkbox" data-user-id="${this.escapeHtml(user.id)}" ${isChecked ? 'checked' : ''}>
                 </td>
                 <td>
                     <div class="user-info">
@@ -1708,17 +1709,17 @@ class AdminPanelManager {
                     <div class="user-email">${this.escapeHtml(user.email || 'Нет email')}</div>
                 </td>
                 <td>
-                    <div class="user-id">${this.escapeHtml(user.id.substring(0, 12))}...</div>
+                    <div class="admin-code">${this.escapeHtml(user.id.substring(0, 12))}...</div>
                 </td>
                 <td>${joinDate}</td>
                 <td>
-                    <span class="status-badge status-badge-pending">Ожидает</span>
+                    <span class="tag tag--warning">Ожидает</span>
                 </td>
-                <td style="text-align: right;">
-                    <div class="row-actions-group">
-                        <button class="btn-approve-sm" data-action="approve" data-user-id="${user.id}">Одобрить</button>
-                        <button class="btn-reject-sm" data-action="reject" data-user-id="${user.id}">Отклонить</button>
-                        <button class="btn-delete" data-user-id="${user.id}">Удалить</button>
+                <td class="col-actions">
+                    <div class="admin-actions admin-actions--end">
+                        <button class="btn btn-primary btn-sm btn-approve-sm" data-action="approve" data-user-id="${user.id}">Одобрить</button>
+                        <button class="btn btn-sm btn-reject-sm" data-action="reject" data-user-id="${user.id}">Отклонить</button>
+                        <button class="btn btn-danger btn-sm btn-delete" data-user-id="${user.id}">Удалить</button>
                     </div>
                 </td>
             `;
@@ -1811,7 +1812,7 @@ class AdminPanelManager {
 
         const cell = document.createElement('td');
         cell.colSpan = colspan;
-        cell.className = 'admin-table-state-cell';
+        cell.className = 'admin-note admin-table-state-cell';
 
         const messageElement = document.createElement('div');
         messageElement.className = 'admin-table-state-message';
@@ -1821,7 +1822,7 @@ class AdminPanelManager {
         if (typeof onRetry === 'function') {
             const retryButton = document.createElement('button');
             retryButton.type = 'button';
-            retryButton.className = 'admin-table-state-retry';
+            retryButton.className = 'btn btn-sm admin-table-state-retry';
             retryButton.textContent = retryLabel || 'Повторить';
             retryButton.addEventListener('click', onRetry);
             cell.appendChild(retryButton);
@@ -1968,7 +1969,6 @@ class AdminPanelManager {
                 this.userStatusFilter = tab.dataset.userStatus;
                 document.querySelectorAll('#userStatusTabs [data-user-status]').forEach((other) => {
                     const isActive = other === tab;
-                    other.classList.toggle('is-active', isActive);
                     other.setAttribute('aria-pressed', String(isActive));
                 });
                 this.applyUserFilters();
@@ -2265,13 +2265,13 @@ class AdminPanelManager {
         
         if (errorDiv && errorText) {
             errorText.textContent = message;
-            errorDiv.style.display = 'block';
+            errorDiv.style.display = 'flex';
             errorDiv.setAttribute('aria-hidden', 'false');
             errorDiv.querySelector('.admin-error-retry')?.remove();
             if (retry) {
                 const button = document.createElement('button');
                 button.type = 'button';
-                button.className = 'button-refresh admin-error-retry';
+                button.className = 'btn btn-sm admin-error-retry';
                 button.textContent = 'Повторить';
                 button.addEventListener('click', () => window.location.reload());
                 errorDiv.appendChild(button);
@@ -2504,7 +2504,7 @@ class AdminPanelManager {
             const message = this.ratings.length === 0 ? 'Оценок пока нет' : 'Под эти фильтры оценок нет';
             tableBody.innerHTML = `
                 <tr>
-                    <td colspan="7" class="admin-table-state-cell">${message}</td>
+                    <td colspan="7" class="admin-note admin-table-state-cell">${message}</td>
                 </tr>
             `;
             return;
@@ -2521,7 +2521,7 @@ class AdminPanelManager {
         const comment = rating.comment ? String(rating.comment) : '';
         const truncatedComment = comment.length > 80 ? `${comment.substring(0, 80)}…` : comment;
         const reviewIndicator = rating.hasReview
-            ? `<span class="admin-review-indicator" title="Рецензия: ${rating.reviewLength || 0} символов">Есть рецензия</span>`
+            ? `<span class="tag" title="Рецензия: ${rating.reviewLength || 0} символов">Есть рецензия</span>`
             : '';
         const edited = rating.adminEditedAt ? '<span class="admin-rating-edited" title="Изменено администратором">изм.</span>' : '';
         const movieHref = `../movie-details/movie-details.html?movieId=${encodeURIComponent(rating.movieId)}`;
@@ -2540,7 +2540,7 @@ class AdminPanelManager {
                     ${movie.posterUrl ? `<img src="${this.escapeHtml(movie.posterUrl)}" alt="" class="movie-poster" loading="lazy">` : '<span class="movie-poster movie-poster--empty" aria-hidden="true"></span>'}
                     <div class="movie-info-text">
                         <a class="movie-title" href="${this.escapeHtml(movieHref)}">${this.escapeHtml(movie.title)}${movie.year ? ` (${this.escapeHtml(String(movie.year))})` : ''}</a>
-                        <div class="movie-id">ID: ${this.escapeHtml(String(rating.movieId))}</div>
+                        <div class="admin-code">ID: ${this.escapeHtml(String(rating.movieId))}</div>
                     </div>
                 </div>
             </td>
@@ -2570,9 +2570,9 @@ class AdminPanelManager {
                 <div class="rating-date">${this.formatAdminDate(rating.updatedAt || rating.createdAt)} ${edited}</div>
             </td>
             <td class="col-actions">
-                <div class="row-actions-group">
-                    <button type="button" class="admin-rating-action" data-rating-action="edit">Изменить</button>
-                    <button type="button" class="admin-rating-action admin-rating-action--danger" data-rating-action="delete">Удалить</button>
+                <div class="admin-actions admin-actions--end">
+                    <button type="button" class="btn btn-sm" data-rating-action="edit">Изменить</button>
+                    <button type="button" class="btn btn-danger btn-sm" data-rating-action="delete">Удалить</button>
                 </div>
             </td>
         `;
@@ -3139,13 +3139,13 @@ class AdminPanelManager {
     renderReportsList(container, reports, isPending) {
         container.innerHTML = '';
         if (reports.length === 0) {
-            container.innerHTML = '<div class="reports-empty">Нет репортов</div>';
+            container.innerHTML = '<div class="admin-note">Нет репортов</div>';
             return;
         }
         
         reports.forEach(report => {
             const card = document.createElement('div');
-            card.className = 'report-card';
+            card.className = 'card report-card';
             
             const dateStr = report.createdAt ? 
                 this.formatAdminDate(report.createdAt, true)
@@ -3161,9 +3161,9 @@ class AdminPanelManager {
 
             let actionHtml = '';
             if (isPending) {
-                actionHtml = `<button class="btn-resolve" data-id="${reportId}">Решено</button>`;
+                actionHtml = `<button class="btn btn-sm btn-resolve" data-id="${reportId}">Решено</button>`;
             }
-            actionHtml += `<button class="btn-report-delete" data-id="${reportId}" data-photo="${this.escapeHtml(report.photoPath || '')}">Удалить</button>`;
+            actionHtml += `<button class="btn btn-danger btn-sm btn-report-delete" data-id="${reportId}" data-photo="${this.escapeHtml(report.photoPath || '')}">Удалить</button>`;
 
             const pageUrl = String(report.pageUrl || '');
             const pageLabel = this.escapeHtml(`${pageUrl.replace('chrome-extension://', '').substring(0, 30)}...`);
@@ -3250,11 +3250,10 @@ class AdminPanelManager {
         });
 
         // Queue filter bar buttons
-        const filterBtns = document.querySelectorAll('#tmdbQueueFilterBar .queue-filter-btn');
+        const filterBtns = document.querySelectorAll('#tmdbQueueFilterBar [data-filter]');
         filterBtns.forEach(btn => {
             btn.addEventListener('click', () => {
-                filterBtns.forEach(b => b.classList.remove('active'));
-                btn.classList.add('active');
+                filterBtns.forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
                 this.activeQueueFilter = btn.dataset.filter || 'all';
                 this.applyQueueFiltersAndRender();
             });
@@ -3433,7 +3432,7 @@ class AdminPanelManager {
 
         submitBtn.disabled = true;
         submitBtn.textContent = 'Проверяем...';
-        preview.innerHTML = '<div class="identity-verification-message">Загружаем карточку Кинопоиска для проверки.</div>';
+        preview.innerHTML = '<div class="admin-notice">Загружаем карточку Кинопоиска для проверки.</div>';
 
         try {
             if (!this.idMappingService) this.idMappingService = new IdMappingService();
@@ -3457,13 +3456,12 @@ class AdminPanelManager {
             const yearText = kpYear ? `Год в Кинопоиске: ${kpYear}.` : 'Год в Кинопоиске не указан.';
 
             preview.innerHTML = `
-                <article class="identity-verification-card" aria-label="Проверка кандидата Кинопоиска">
+                <article class="card identity-verification-card" aria-label="Проверка кандидата Кинопоиска">
                     <div class="identity-verification-heading">
                         <div>
-                            <p class="identity-workspace-eyebrow">Проверка кандидата</p>
                             <h4>${this.escapeHtml(candidateTitle)}</h4>
                         </div>
-                        <a class="tmdb-link-btn" href="https://www.kinopoisk.ru/film/${resolvedKpId}/" target="_blank" rel="noopener noreferrer">Открыть Кинопоиск</a>
+                        <a class="btn btn-sm" href="https://www.kinopoisk.ru/film/${resolvedKpId}/" target="_blank" rel="noopener noreferrer">Открыть Кинопоиск</a>
                     </div>
                     <div class="identity-verification-content">
                         ${posterUrl ? `<img class="identity-verification-poster" src="${this.escapeHtml(posterUrl)}" alt="Постер: ${this.escapeHtml(candidateTitle)}">` : ''}
@@ -3476,8 +3474,8 @@ class AdminPanelManager {
                     </div>
                     <div class="identity-verification-actions">
                         ${isCompatible
-                            ? '<button class="tmdb-btn-bind identity-confirm-manual-mapping" type="button">Подтвердить связь</button>'
-                            : '<p class="identity-verification-block">Подтверждение заблокировано: выберите совместимый тип медиа или другой ID Кинопоиска.</p>'}
+                            ? '<button class="btn btn-primary identity-confirm-manual-mapping" type="button">Подтвердить связь</button>'
+                            : '<p class="admin-alert">Подтверждение заблокировано: выберите совместимый тип медиа или другой ID Кинопоиска.</p>'}
                     </div>
                 </article>
             `;
@@ -3507,7 +3505,7 @@ class AdminPanelManager {
             }
         } catch (error) {
             console.error('Error verifying quick manual mapping:', error);
-            preview.innerHTML = `<div class="identity-verification-message identity-verification-message-error">Не удалось проверить кандидата: ${this.escapeHtml(error.message)}</div>`;
+            preview.innerHTML = `<div class="admin-alert">Не удалось проверить кандидата: ${this.escapeHtml(error.message)}</div>`;
         } finally {
             submitBtn.disabled = false;
             submitBtn.textContent = 'Проверить кандидата';
@@ -3527,8 +3525,8 @@ class AdminPanelManager {
         const unmappedList = document.getElementById('tmdbUnmappedList');
         const manualList = document.getElementById('tmdbManualMappingsList');
 
-        if (unmappedList && !this.identityTasks) unmappedList.innerHTML = '<div class="reports-loading">Загрузка очереди…</div>';
-        if (manualList) manualList.innerHTML = '<div class="reports-loading">Загрузка списка привязок...</div>';
+        if (unmappedList && !this.identityTasks) unmappedList.innerHTML = '<div class="admin-note">Загрузка очереди…</div>';
+        if (manualList) manualList.innerHTML = '<div class="admin-note">Загрузка списка привязок...</div>';
 
         try {
             if (!this.idMappingService) this.idMappingService = new IdMappingService();
@@ -3578,8 +3576,8 @@ class AdminPanelManager {
             console.error('Error loading the identity queue:', error);
             this.identityLoadFailed = true;
             this.renderOverview?.();
-            if (unmappedList) unmappedList.innerHTML = `<div class="reports-empty" style="color: var(--status-error);">Ошибка: ${this.escapeHtml(error.message)}</div>`;
-            if (manualList) manualList.innerHTML = `<div class="reports-empty" style="color: var(--status-error);">Ошибка: ${this.escapeHtml(error.message)}</div>`;
+            if (unmappedList) unmappedList.innerHTML = `<div class="admin-note">Ошибка: ${this.escapeHtml(error.message)}</div>`;
+            if (manualList) manualList.innerHTML = `<div class="admin-note">Ошибка: ${this.escapeHtml(error.message)}</div>`;
         }
     }
 
@@ -3606,7 +3604,7 @@ class AdminPanelManager {
 
         if (!items.length) {
             const filterLabel = this.activeQueueFilter === 'snoozed' ? 'Отложенных тайтлов нет.' : 'В этой категории нечего проверять.';
-            container.innerHTML = `<div class="identity-queue-empty">${filterLabel}</div>`;
+            container.innerHTML = `<div class="admin-note">${filterLabel}</div>`;
             this.selectedIdentityKey = null;
             this.renderIdentityTask(null);
             return;
@@ -3631,8 +3629,8 @@ class AdminPanelManager {
                     <span class="identity-queue-title">${this.escapeHtml(item.title || item.originalTitle || fallbackTitle)}</span>
                     <span class="identity-queue-meta">${item.year ? `${this.escapeHtml(String(item.year))} · ` : ''}${where}</span>
                 </span>
-                ${item.priority === 'CRITICAL' ? '<span class="identity-queue-flag" title="Влияет на топ-12 Главной">Топ-12</span>' : ''}
-                ${item.aiNote?.verdict === 'uncertain' ? `<span class="identity-queue-flag identity-queue-flag--ai" title="ИИ не уверен: ${this.escapeHtml(item.aiNote.reason || 'без причины')}">ИИ?</span>` : ''}
+                ${item.priority === 'CRITICAL' ? '<span class="tag" title="Влияет на топ-12 Главной">Топ-12</span>' : ''}
+                ${item.aiNote?.verdict === 'uncertain' ? `<span class="tag" title="ИИ не уверен: ${this.escapeHtml(item.aiNote.reason || 'без причины')}">ИИ?</span>` : ''}
             `;
             button.querySelector('img')?.addEventListener('error', (event) => {
                 event.currentTarget.replaceWith(Object.assign(document.createElement('span'), { className: 'identity-queue-poster identity-queue-poster--empty' }));
@@ -3677,7 +3675,7 @@ class AdminPanelManager {
         const panel = document.getElementById('tmdbTaskPanel');
         if (!panel) return;
         if (!item) {
-            panel.innerHTML = '<p class="identity-task-empty">Очередь пуста. Задачи появятся, когда Главная встретит фильм без связи с Кинопоиском или карточке Кинопоиска не хватит IMDb ID.</p>';
+            panel.innerHTML = '<p class="admin-note">Очередь пуста. Задачи появятся, когда Главная встретит фильм без связи с Кинопоиском или карточке Кинопоиска не хватит IMDb ID.</p>';
             return;
         }
         // Kinopoisk films without an IMDb ID have their own panel (AdminIdentityAi.js).
@@ -3692,12 +3690,12 @@ class AdminPanelManager {
         const priorityNames = { CRITICAL: 'Топ-12 Главной', HIGH: 'Высокий приоритет', MEDIUM: 'Средний приоритет' };
         const section = item.section || (item.mediaType === 'tv' ? 'series' : 'films');
         const tags = [];
-        if (priorityNames[item.priority]) tags.push(`<span class="identity-tag" data-tone="${item.priority === 'CRITICAL' ? 'warning' : 'neutral'}">${priorityNames[item.priority]}</span>`);
-        tags.push(`<span class="identity-tag">${sectionNames[section] || this.escapeHtml(section)}</span>`);
-        if (Number.isInteger(item.productRank) && item.productRank > 0) tags.push(`<span class="identity-tag" title="Позиция в витрине Главной">Витрина #${item.productRank}</span>`);
-        if (Number.isInteger(item.tmdbRank) && item.tmdbRank > 0) tags.push(`<span class="identity-tag" title="Позиция в ответе TMDB">TMDB #${item.tmdbRank}</span>`);
-        if (Number(item.popularity) > 50 || Number(item.voteCount) > 100) tags.push('<span class="identity-tag">Популярный</span>');
-        if (item.timesSeen >= 2) tags.push(`<span class="identity-tag">Встречался ${item.timesSeen} раз</span>`);
+        if (priorityNames[item.priority]) tags.push(`<span class="tag${item.priority === 'CRITICAL' ? ' tag--warning' : ''}">${priorityNames[item.priority]}</span>`);
+        tags.push(`<span class="tag">${sectionNames[section] || this.escapeHtml(section)}</span>`);
+        if (Number.isInteger(item.productRank) && item.productRank > 0) tags.push(`<span class="tag" title="Позиция в витрине Главной">Витрина #${item.productRank}</span>`);
+        if (Number.isInteger(item.tmdbRank) && item.tmdbRank > 0) tags.push(`<span class="tag" title="Позиция в ответе TMDB">TMDB #${item.tmdbRank}</span>`);
+        if (Number(item.popularity) > 50 || Number(item.voteCount) > 100) tags.push('<span class="tag">Популярный</span>');
+        if (item.timesSeen >= 2) tags.push(`<span class="tag">Встречался ${item.timesSeen} раз</span>`);
 
         const title = item.title || item.originalTitle || `TMDB ${item.tmdbId}`;
         const tmdbUrl = `https://www.themoviedb.org/${item.mediaType === 'tv' ? 'tv' : 'movie'}/${encodeURIComponent(item.tmdbId)}`;
@@ -3715,7 +3713,7 @@ class AdminPanelManager {
             <div class="identity-task-head">
                 ${poster}
                 <div class="identity-task-info">
-                    <div class="identity-task-tags">${tags.join('')}</div>
+                    <div class="admin-tags">${tags.join('')}</div>
                     <h4 class="identity-task-title">${this.escapeHtml(title)}</h4>
                     <p class="identity-task-sub">${subtitle}</p>
                     <div class="identity-task-links">
@@ -3725,19 +3723,19 @@ class AdminPanelManager {
                 </div>
             </div>
             <form class="identity-task-form" novalidate>
-                <label class="identity-task-label" for="identityTaskKpInput">Kinopoisk ID или ссылка</label>
+                <label class="form-label" for="identityTaskKpInput">Kinopoisk ID или ссылка</label>
                 <div class="identity-task-row">
-                    <input type="text" id="identityTaskKpInput" class="admin-input tmdb-unmapped-kp-input" autocomplete="off" spellcheck="false" placeholder="например, 1143242">
-                    <button class="btn-verify-kp btn-verify-action" type="submit">Проверить</button>
-                    <button class="identity-task-find" type="button">Подобрать</button>
+                    <input type="text" id="identityTaskKpInput" class="form-input" autocomplete="off" spellcheck="false" placeholder="например, 1143242">
+                    <button class="btn btn-primary btn-verify-action" type="submit">Проверить</button>
+                    <button class="btn identity-task-find" type="button">Подобрать</button>
                 </div>
-                <p class="identity-task-hint">Enter проверяет карточку, затем «Подтвердить» сохраняет связь. «Подобрать» ищет на Кинопоиске по названию и тратит запрос из квоты.</p>
+                <p class="admin-hint">Enter проверяет карточку, затем «Подтвердить» сохраняет связь. «Подобрать» ищет на Кинопоиске по названию и тратит запрос из квоты.</p>
             </form>
             <div class="identity-candidates" hidden></div>
             <div class="tmdb-preview-container identity-task-preview" hidden></div>
             <div class="identity-task-footer">
-                <button class="btn-snooze-kp btn-snooze-action" type="button" title="Отложить тайтл на 7 дней: страницы на Кинопоиске ещё нет">Нет страницы на КП</button>
-                <button class="identity-task-next" type="button"${items.length < 2 ? ' disabled' : ''}>Следующий ›</button>
+                <button class="btn btn-snooze-action" type="button" title="Отложить тайтл на 7 дней: страницы на Кинопоиске ещё нет">Нет страницы на КП</button>
+                <button class="btn identity-task-next" type="button"${items.length < 2 ? ' disabled' : ''}>Следующий ›</button>
                 <span class="identity-task-progress">${position} из ${items.length}</span>
             </div>
         `;
@@ -3811,8 +3809,8 @@ class AdminPanelManager {
                 const yearMatch = tmdbYear && movie.year ? Math.abs(tmdbYear - movie.year) <= 1 : null;
                 const titleMatch = original && movie.original ? movie.original.trim().toLowerCase() === original : null;
                 const checks = [];
-                if (yearMatch !== null) checks.push(`<span class="identity-tag" data-tone="${yearMatch ? 'success' : 'danger'}">${yearMatch ? 'год совпадает' : 'другой год'}</span>`);
-                if (titleMatch !== null) checks.push(`<span class="identity-tag" data-tone="${titleMatch ? 'success' : 'neutral'}">${titleMatch ? 'оригинальное название совпадает' : 'другое оригинальное название'}</span>`);
+                if (yearMatch !== null) checks.push(`<span class="tag tag--${yearMatch ? 'success' : 'danger'}">${yearMatch ? 'год совпадает' : 'другой год'}</span>`);
+                if (titleMatch !== null) checks.push(`<span class="tag${titleMatch ? ' tag--success' : ''}">${titleMatch ? 'оригинальное название совпадает' : 'другое оригинальное название'}</span>`);
                 const candidate = document.createElement('button');
                 candidate.type = 'button';
                 candidate.className = 'identity-candidate';
@@ -3821,7 +3819,7 @@ class AdminPanelManager {
                     <span class="identity-candidate-text">
                         <span class="identity-candidate-title">${this.escapeHtml(movie.name)}${movie.year ? ` <span class="identity-candidate-year">${movie.year}</span>` : ''}</span>
                         <span class="identity-candidate-meta">KP ${movie.kpId}${movie.original ? ` · ${this.escapeHtml(movie.original)}` : ''}</span>
-                        <span class="identity-task-tags">${checks.join('')}</span>
+                        <span class="admin-tags">${checks.join('')}</span>
                     </span>
                     <span class="identity-candidate-pick">Проверить</span>
                 `;
@@ -3866,10 +3864,10 @@ class AdminPanelManager {
                 ? kpMovie.genres.map((genre) => (typeof genre === 'string' ? genre : genre?.name)).filter(Boolean).slice(0, 3).join(', ')
                 : '';
             const checks = [
-                `<span class="identity-tag" data-tone="${isCompatible ? 'success' : 'danger'}">${isCompatible ? 'тип совпадает' : `другой тип: TMDB ${this.escapeHtml(mediaType)}, КП ${this.escapeHtml(kpType)}`}</span>`
+                `<span class="tag tag--${isCompatible ? 'success' : 'danger'}">${isCompatible ? 'тип совпадает' : `другой тип: TMDB ${this.escapeHtml(mediaType)}, КП ${this.escapeHtml(kpType)}`}</span>`
             ];
             if (tmdbYear && kpYear) {
-                checks.push(`<span class="identity-tag" data-tone="${yearDiff <= 1 ? 'success' : yearDiff > 3 ? 'danger' : 'warning'}">${yearDiff === 0 ? 'год совпадает' : `год: TMDB ${tmdbYear}, КП ${kpYear}`}</span>`);
+                checks.push(`<span class="tag tag--${yearDiff <= 1 ? 'success' : yearDiff > 3 ? 'danger' : 'warning'}">${yearDiff === 0 ? 'год совпадает' : `год: TMDB ${tmdbYear}, КП ${kpYear}`}</span>`);
             }
 
             preview.innerHTML = `
@@ -3878,10 +3876,10 @@ class AdminPanelManager {
                     <div class="identity-candidate-text">
                         <span class="identity-candidate-title">${this.escapeHtml(kpTitle)}${kpYear ? ` <span class="identity-candidate-year">${kpYear}</span>` : ''}</span>
                         <span class="identity-candidate-meta">KP ${resolvedKpId}${kpMovie.alternativeName && kpMovie.alternativeName !== kpMovie.name ? ` · ${this.escapeHtml(kpMovie.alternativeName)}` : ''}${genres ? ` · ${this.escapeHtml(genres)}` : ''}</span>
-                        <span class="identity-task-tags">${checks.join('')}</span>
-                        <a class="identity-verdict-link" href="https://www.kinopoisk.ru/film/${resolvedKpId}/" target="_blank" rel="noopener noreferrer">Открыть на Кинопоиске ↗</a>
+                        <span class="admin-tags">${checks.join('')}</span>
+                        <a class="admin-link" href="https://www.kinopoisk.ru/film/${resolvedKpId}/" target="_blank" rel="noopener noreferrer">Открыть на Кинопоиске ↗</a>
                     </div>
-                    <button class="btn-confirm-map btn-confirm-action" type="button">Подтвердить связь</button>
+                    <button class="btn btn-primary btn-confirm-action" type="button">Подтвердить связь</button>
                 </div>
             `;
             preview.querySelector('img')?.addEventListener('error', (event) => {
@@ -3925,9 +3923,9 @@ class AdminPanelManager {
 
         if (!manualMappings || manualMappings.length === 0) {
             container.innerHTML = `
-                <div class="tmdb-empty-state">
-                                        <div class="tmdb-empty-title">Нет пользовательских привязок</div>
-                    <div class="tmdb-empty-desc">Здесь появятся связи TMDB → Кинопоиск, созданные вручную.</div>
+                <div class="empty-state empty-state--sm">
+                                        <div class="empty-state-title">Нет пользовательских привязок</div>
+                    <div class="empty-state-text">Здесь появятся связи TMDB → Кинопоиск, созданные вручную.</div>
                 </div>
             `;
             return;
@@ -3938,12 +3936,12 @@ class AdminPanelManager {
         table.innerHTML = `
             <thead>
                 <tr>
-                    <th style="text-align: left;">Тайтл / Название</th>
-                    <th style="text-align: center;">Тип</th>
-                    <th style="text-align: center;">TMDB ID</th>
-                    <th style="text-align: center;">Kinopoisk ID</th>
-                    <th style="text-align: center;">Дата привязки</th>
-                    <th style="text-align: right;">Действие</th>
+                    <th>Тайтл / Название</th>
+                    <th>Тип</th>
+                    <th>TMDB ID</th>
+                    <th>Kinopoisk ID</th>
+                    <th>Дата привязки</th>
+                    <th class="col-actions">Действие</th>
                 </tr>
             </thead>
             <tbody></tbody>
@@ -3954,20 +3952,19 @@ class AdminPanelManager {
         manualMappings.forEach(item => {
             const tr = document.createElement('tr');
             const dateStr = this.formatAdminDate(item.resolvedAt);
-            const tagClass = item.mediaType === 'movie' ? 'tmdb-tag-movie' : 'tmdb-tag-tv';
 
             tr.innerHTML = `
-                <td style="font-weight: 500; color: var(--theme-text-primary);">
+                <td>
                     ${this.escapeHtml(item.title || `TMDB #${item.tmdbId}`)}
-                    ${item.year ? `<span style="color: var(--theme-text-secondary); font-size: 12px; margin-left: 4px;">(${item.year})</span>` : ''}
-                    ${item.resolvedBy === 'ai' ? `<span class="identity-tag identity-tag--ai" title="${this.escapeHtml(`Связал ИИ (${item.ai?.model || 'DeepSeek'}, уверенность ${Math.round((item.ai?.confidence || 0) * 100)}%)${item.ai?.reason ? `: ${item.ai.reason}` : ''}`)}">ИИ</span>` : ''}
+                    ${item.year ? `<span class="identity-candidate-year">(${item.year})</span>` : ''}
+                    ${item.resolvedBy === 'ai' ? `<span class="tag" title="${this.escapeHtml(`Связал ИИ (${item.ai?.model || 'DeepSeek'}, уверенность ${Math.round((item.ai?.confidence || 0) * 100)}%)${item.ai?.reason ? `: ${item.ai.reason}` : ''}`)}">ИИ</span>` : ''}
                 </td>
-                <td style="text-align: center;"><span class="tmdb-tag-pill ${tagClass}">${item.mediaType}</span></td>
-                <td style="text-align: center;"><code style="background: var(--theme-bg-tertiary); padding: 2px 6px; border-radius: var(--radius-sm); color: var(--theme-text-primary);">${item.tmdbId}</code></td>
-                <td style="text-align: center;"><a href="https://www.kinopoisk.ru/film/${item.kpId}/" target="_blank" rel="noopener noreferrer" style="color: var(--theme-text-primary); font-weight: 600;">${item.kpId} ↗</a></td>
-                <td style="text-align: center; color: var(--theme-text-secondary); font-size: 12px;">${dateStr}</td>
-                <td style="text-align: right;">
-                    <button class="btn-delete-mapping btn-delete-manual-mapping" data-media-type="${item.mediaType}" data-tmdb-id="${item.tmdbId}" type="button">
+                <td><span class="tag">${item.mediaType}</span></td>
+                <td><code class="admin-code">${item.tmdbId}</code></td>
+                <td><a href="https://www.kinopoisk.ru/film/${item.kpId}/" target="_blank" rel="noopener noreferrer" class="admin-link">${item.kpId} ↗</a></td>
+                <td class="rating-date">${dateStr}</td>
+                <td class="col-actions">
+                    <button class="btn btn-danger btn-sm btn-delete-manual-mapping" data-media-type="${item.mediaType}" data-tmdb-id="${item.tmdbId}" type="button">
                         Отвязать
                     </button>
                 </td>

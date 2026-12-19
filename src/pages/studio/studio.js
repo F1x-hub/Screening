@@ -31,9 +31,12 @@ class StudioPage {
             media: byId('studioMedia'),
             sort: byId('studioSort'),
             note: byId('studioNote'),
+            noteText: byId('studioNoteText'),
             grid: byId('studioGrid'),
             empty: byId('studioEmpty'),
+            emptyText: byId('studioEmptyText'),
             status: byId('studioStatus'),
+            listRetry: byId('studioListRetry'),
             more: byId('studioMore')
         };
         this.tmdbService = typeof TMDBService !== 'undefined' ? new TMDBService() : null;
@@ -49,7 +52,12 @@ class StudioPage {
                 enableDetailFallback: true
             })
             : null;
-        this.renderer = typeof HomeRenderer !== 'undefined' ? new HomeRenderer({ ratingEnricher: this.ratingEnricher }) : null;
+        this.renderer = typeof HomeRenderer !== 'undefined'
+            ? new HomeRenderer({
+                ratingEnricher: this.ratingEnricher,
+                resolveMovie: item => this.navigationService?.resolve(item) ?? null
+            })
+            : null;
         this.sortControl = null;
 
         this.companyId = null;
@@ -180,9 +188,9 @@ class StudioPage {
             this.storeSort(sort);
             void this.loadList({ reset: true });
         });
-        this.elements.more?.addEventListener('click', () => {
+        this.elements.more?.addEventListener('click', () => void this.loadList({ reset: false }));
+        this.elements.listRetry?.addEventListener('click', () => {
             if (this.listFailed) void this.loadList({ reset: this.listFailed === 'reset' });
-            else void this.loadList({ reset: false });
         });
     }
 
@@ -366,7 +374,6 @@ class StudioPage {
         this.elements.media.hidden = !both;
         this.elements.media.querySelectorAll('[data-media]').forEach(button => {
             const active = button.dataset.media === this.media;
-            button.classList.toggle('is-active', active);
             button.setAttribute('aria-pressed', String(active));
             const count = button.querySelector('[data-count-for]');
             if (count) count.textContent = this.formatNumber(this.totals[button.dataset.media] || 0);
@@ -460,30 +467,32 @@ class StudioPage {
         this.scheduleUserScores();
     }
 
-    /** Note, empty text, status and the «Показать ещё» button after any list change. */
+    /** Note, empty state, failure banner and the «Показать ещё» button after any list change. */
     renderListChrome() {
-        const { note, empty, status, more } = this.elements;
+        const { note, noteText, empty, emptyText, status, more } = this.elements;
         const shown = this.list.keys.size;
         const loading = this.isListLoading;
 
-        note.hidden = this.sort !== 'rating';
-        note.textContent = this.sort === 'rating' ? this.t('rating_note', { count: TMDBService.COMPANY_RATING_MIN_VOTES }) : '';
-
         const isEmpty = !loading && !this.listFailed && shown === 0;
-        empty.hidden = !isEmpty;
-        if (isEmpty) {
-            const nothingAtAll = this.totals.movie === 0 && this.totals.tv === 0;
-            empty.textContent = this.t(nothingAtAll ? 'empty_studio' : (this.sort === 'rating' ? 'empty_rating' : 'empty_list'));
-        }
+        const nothingAtAll = isEmpty && this.totals.movie === 0 && this.totals.tv === 0;
+        // The rating order explains itself in the note, an empty result included.
+        const byRating = this.sort === 'rating' && !nothingAtAll;
+        note.hidden = !byRating;
+        noteText.textContent = !byRating ? '' : isEmpty
+            ? this.t('empty_rating')
+            : this.t('rating_note', { count: TMDBService.COMPANY_RATING_MIN_VOTES });
 
-        status.textContent = this.listFailed ? this.t('list_error') : '';
+        empty.hidden = !isEmpty || byRating;
+        emptyText.hidden = !nothingAtAll;
+        emptyText.textContent = nothingAtAll ? this.t('empty_studio') : '';
+
+        status.hidden = !this.listFailed;
 
         const remaining = Math.max(0, this.list.totalResults - shown);
         const canMore = !this.listFailed && this.list.page < this.list.totalPages && remaining > 0;
-        more.hidden = !(this.listFailed || canMore);
+        more.hidden = !canMore;
         more.disabled = loading;
-        if (this.listFailed) more.textContent = this.t('retry');
-        else if (loading && !more.hidden) more.textContent = this.t('loading_more');
+        if (loading && !more.hidden) more.textContent = this.t('loading_more');
         else more.textContent = this.t('show_more', { count: this.formatNumber(Math.min(20, remaining)) });
     }
 

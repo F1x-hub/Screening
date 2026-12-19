@@ -19,7 +19,7 @@
 }
 
 .zalp-page kbd {
-    font: 700 var(--font-size-2xs)/1 var(--font-family);
+    font: 500 var(--font-size-xs)/1.2 var(--font-family);
     color: var(--ui-color-content);
     background: var(--ui-color-surface-muted);
     border: 1px solid var(--ui-color-border);
@@ -28,8 +28,7 @@
     padding: 2px 5px;
 }
 
-.zalp-page button:focus-visible,
-.zl-back:focus-visible {
+.zalp-page button:focus-visible {
     outline: 2px solid var(--ui-color-content);
     outline-offset: 2px;
 }
@@ -48,7 +47,7 @@
 }
 
 #zlCanvas {
-    cursor: grab;
+    cursor: var(--cursor-grab, grab);
 }
 
 #zlCanvas.is-targeting {
@@ -82,12 +81,10 @@
 }
 
 .zl-chip {
-    background: color-mix(in srgb, var(--ui-color-surface) 86%, transparent);
+    background: var(--ui-color-surface);
     color: var(--ui-color-content);
     border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--elevation-2);
-    backdrop-filter: blur(8px);
+    border-radius: var(--radius-md);
     padding: 8px 12px;
 }
 
@@ -113,7 +110,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: var(--font-size-base);
-    font-weight: 800;
+    font-weight: 600;
 }
 
 .zl-turn span {
@@ -129,19 +126,19 @@
     height: 56px;
     display: grid;
     place-items: center;
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-md);
     background: var(--ui-color-surface);
     border: 2px solid var(--ui-color-content);
-    box-shadow: var(--elevation-2);
+    font-family: var(--font-heading);
     font-size: var(--font-size-2xl);
-    font-weight: 800;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
 }
 
 /* the last ten seconds: danger colour plus a heavier ring */
 .zl-timer.is-warning {
-    color: var(--ui-color-status-danger);
-    border: 4px solid var(--ui-color-status-danger);
+    color: var(--ui-color-danger-text);
+    border: 4px solid var(--ui-color-danger-text);
 }
 
 .zl-timer.is-idle {
@@ -167,17 +164,15 @@
     justify-content: space-between;
     gap: 8px;
     color: var(--ui-color-content-muted);
-    font-size: var(--font-size-2xs);
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font-size: var(--font-size-xs);
+    font-variant-numeric: tabular-nums;
 }
 
 .zl-wind__track {
     position: relative;
     height: 8px;
     overflow: hidden;
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-xs);
     background: var(--ui-color-surface-muted);
 }
 
@@ -199,27 +194,16 @@
     background: var(--ui-color-content);
 }
 
-.zl-icon-btn {
-    width: 40px;
-    height: 40px;
-    display: grid;
-    place-items: center;
-    padding: 0;
-    color: var(--ui-color-content);
+/* The shared icon button over the 3D scene takes a solid ground. */
+.zl-hud .icon-btn {
+    border-color: var(--ui-color-border);
+}
+
+.zl-hud .icon-btn:not([aria-pressed="true"], :hover) {
     background: var(--ui-color-surface);
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-md);
-    box-shadow: var(--elevation-1);
-    cursor: var(--cursor-pointer, pointer);
-    transition: var(--ui-control-transition);
 }
 
-.zl-icon-btn:hover {
-    background: var(--ui-color-surface-muted);
-    border-color: var(--ui-color-border-hover);
-}
-
-.zl-icon-btn svg {
+.zl-hud .icon-btn svg {
     width: 20px;
     height: 20px;
 }
@@ -234,11 +218,6 @@
 #zlSound[aria-pressed="true"] .zl-snd-off,
 #zlFullscreen.is-on .zl-fs-exit {
     display: inline;
-}
-
-#zlFast[aria-pressed="true"] {
-    border-color: var(--ui-color-content);
-    box-shadow: inset 0 0 0 1px var(--ui-color-content);
 }
 
 .zl-hud__bottom {
@@ -272,7 +251,7 @@
 .zl-weapon-chip b {
     display: block;
     font-size: var(--font-size-md);
-    font-weight: 800;
+    font-weight: 600;
 }
 
 .zl-weapon-chip small {
@@ -302,7 +281,7 @@
     align-items: center;
     gap: 6px;
     min-width: 0;
-    font-weight: 800;
+    font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -322,7 +301,7 @@
 .zl-team__bar {
     height: 10px;
     overflow: hidden;
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-xs);
     background: var(--ui-color-surface-muted);
 }
 
@@ -348,7 +327,7 @@
 
 .zl-hint:not(:empty) {
     padding: 4px 10px;
-    background: color-mix(in srgb, var(--ui-color-surface) 86%, transparent);
+    background: var(--ui-color-surface);
     border: 1px solid var(--ui-color-border);
     border-radius: var(--radius-md);
 }
@@ -363,7 +342,7 @@
     padding: 12px;
     background: var(--ui-color-surface);
     border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-xl);
     box-shadow: var(--elevation-3);
 }
 
@@ -375,8 +354,9 @@
 }
 
 .zl-weapons header b {
-    font-size: var(--font-size-md);
-    font-weight: 800;
+    font-family: var(--font-heading);
+    font-size: var(--font-size-base);
+    font-weight: 600;
 }
 
 .zl-weapons header small,
@@ -398,10 +378,10 @@
     gap: 2px;
     padding: 8px 4px 6px;
     color: var(--ui-color-content);
-    background: var(--ui-color-surface-muted);
-    border: 1px solid var(--ui-color-border);
+    background: var(--ui-color-surface);
+    border: 1px solid var(--ui-color-border-hover);
     border-radius: var(--radius-md);
-    font: 700 var(--font-size-xs)/1.2 var(--font-family);
+    font: 500 var(--font-size-xs)/1.2 var(--font-family);
     cursor: var(--cursor-pointer, pointer);
     transition: var(--ui-control-transition);
 }
@@ -412,7 +392,7 @@
 }
 
 .zl-wbtn:hover:not(:disabled) {
-    border-color: var(--ui-color-border-hover);
+    background: var(--ui-color-surface-muted);
 }
 
 /* the chosen weapon: a heavier outline, not a colour */
@@ -436,8 +416,8 @@
     top: 4px;
     right: 6px;
     color: var(--ui-color-content-muted);
-    font-size: var(--font-size-2xs);
-    font-weight: 800;
+    font-size: var(--font-size-xs);
+    font-variant-numeric: tabular-nums;
 }
 
 .zl-weapons__desc {
@@ -458,8 +438,9 @@
     border: 1px solid var(--ui-color-border);
     border-radius: var(--radius-lg);
     box-shadow: var(--elevation-3);
+    font-family: var(--font-heading);
     font-size: var(--font-size-xl);
-    font-weight: 800;
+    font-weight: 600;
     text-align: center;
     text-wrap: balance;
     pointer-events: none;
@@ -477,8 +458,9 @@
     display: block;
     margin-top: 4px;
     color: var(--ui-color-content-muted);
+    font-family: var(--font-family);
     font-size: var(--font-size-sm);
-    font-weight: 600;
+    font-weight: 500;
 }
 
 /* ---------------------------------------------------------------- menu, pause, result */
@@ -490,56 +472,44 @@
     place-items: center;
     overflow-y: auto;
     padding: 16px;
-    background: color-mix(in srgb, var(--ui-color-page) 45%, transparent);
-    backdrop-filter: blur(3px);
+    background: var(--ui-color-scrim);
 }
 
+/* The shared .modal as a card: the menu, the room, the pause and the result. */
 .zl-card {
-    width: min(560px, 100%);
+    width: min(540px, 100%);
+    max-height: none;
     display: grid;
     gap: 16px;
-    padding: 22px;
-    background: var(--ui-color-surface);
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-xl);
-    box-shadow: var(--elevation-3);
+    padding: 24px;
 }
 
 .zl-card h2 {
     margin: 0;
-    font-size: var(--font-size-3xl);
-    font-weight: 800;
+    font-family: var(--font-heading);
+    font-size: var(--font-size-xl);
+    font-weight: 600;
+    line-height: 1.25;
     text-wrap: balance;
 }
 
 .zl-back {
     justify-self: start;
-    margin: -6px 0 -8px -8px;
-    padding: 4px 8px;
-    color: var(--ui-color-content-muted);
-    border-radius: var(--radius-md);
-    font-size: var(--font-size-sm);
-    font-weight: 700;
-    text-decoration: none;
-}
-
-.zl-back:hover {
-    color: var(--ui-color-content);
-    background: var(--ui-color-surface-muted);
+    margin: -8px 0 -12px;
 }
 
 .zl-logo h1 {
     margin: 0;
-    font-size: clamp(56px, 12vw, 88px);
-    font-weight: 800;
-    line-height: 0.9;
-    letter-spacing: 0.06em;
+    font-family: var(--font-heading);
+    font-size: var(--font-size-3xl);
+    font-weight: 700;
+    line-height: 1.1;
 }
 
 .zl-logo p {
     margin: 6px 0 0;
     color: var(--ui-color-content-muted);
-    font-weight: 600;
+    font-size: var(--font-size-md);
 }
 
 .zl-field {
@@ -549,113 +519,31 @@
 
 .zl-field > span {
     color: var(--ui-color-content-muted);
-    font-size: var(--font-size-2xs);
-    font-weight: 800;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: var(--font-size-xs);
+    font-weight: 500;
 }
 
-.zl-seg {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
+/* The terrains do not fit a phone in one line: the row grows with its words and scrolls. */
+.zl-field > .segmented {
+    overflow-x: auto;
+    scrollbar-width: none;
 }
 
-.zl-seg input {
-    position: absolute;
-    opacity: 0;
-    pointer-events: none;
-}
-
-.zl-seg label {
-    flex: 1 1 auto;
-    padding: 8px 12px;
-    color: var(--ui-color-content);
-    background: var(--ui-color-surface-muted);
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-md);
-    font-size: var(--font-size-md);
-    font-weight: 700;
-    text-align: center;
-    cursor: var(--cursor-pointer, pointer);
-    transition: var(--ui-control-transition);
-}
-
-.zl-seg label:hover {
-    border-color: var(--ui-color-border-hover);
-}
-
-.zl-seg input:checked + label {
-    color: var(--ui-button-primary-content);
-    background: var(--ui-button-primary-bg);
-    border-color: var(--ui-button-primary-border);
-}
-
-.zl-seg input:focus-visible + label {
-    outline: 2px solid var(--ui-color-content);
-    outline-offset: 2px;
-}
-
-.zl-btn {
-    padding: 12px 18px;
-    color: var(--ui-button-primary-content);
-    background: var(--ui-button-primary-bg);
-    border: 1px solid var(--ui-button-primary-border);
-    border-radius: var(--radius-md);
-    font: 800 var(--font-size-base)/1.2 var(--font-family);
-    cursor: var(--cursor-pointer, pointer);
-    transition: var(--ui-control-transition);
-}
-
-.zl-btn:hover {
-    color: var(--ui-button-primary-content-hover);
-    background: var(--ui-button-primary-bg-hover);
-    box-shadow: var(--ui-button-primary-shadow-hover);
-}
-
-.zl-btn:active {
-    transform: translateY(1px);
-}
-
-.zl-btn:disabled {
-    color: var(--ui-color-content-subtle);
-    background: var(--ui-color-surface-muted);
-    border-style: dashed;
-    border-color: var(--ui-color-border);
-    cursor: not-allowed;
+.zl-field > .segmented > label {
+    flex: 1 0 auto;
 }
 
 /* waiting for the server: the button keeps its look and shows progress */
 .zl-btn[aria-busy="true"],
 .zl-lobby__item[aria-busy="true"] {
-    color: var(--ui-button-primary-content);
-    background: var(--ui-button-primary-bg);
-    border-style: solid;
+    opacity: 1;
     cursor: progress;
-}
-
-.zl-btn--ghost[aria-busy="true"],
-.zl-lobby__item[aria-busy="true"] {
-    color: var(--ui-color-content);
-    background: var(--ui-color-surface-muted);
-}
-
-.zl-btn--ghost,
-.zl-btn--ghost:hover {
-    color: var(--ui-color-content);
-    background: var(--ui-color-surface-muted);
-    border-color: var(--ui-color-border);
-    box-shadow: none;
-}
-
-.zl-btn--ghost:hover {
-    border-color: var(--ui-color-border-hover);
 }
 
 .zl-row {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
+    gap: 8px;
 }
 
 .zl-row .zl-btn {
@@ -664,10 +552,9 @@
 
 .zl-error {
     margin: 0;
-    padding-left: 10px;
-    color: var(--ui-color-content);
-    border-left: 3px solid var(--ui-color-status-danger);
-    font-weight: 700;
+    color: var(--ui-color-danger-text);
+    font-size: var(--font-size-sm);
+    font-weight: 500;
 }
 
 .zl-guest {
@@ -676,22 +563,36 @@
     gap: 10px;
 }
 
+.zl-help {
+    padding-top: 12px;
+    border-top: 1px solid var(--ui-color-border);
+}
+
 .zl-help summary {
-    color: var(--ui-color-content-muted);
-    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: var(--font-size-md);
+    font-weight: 500;
+    list-style: none;
     cursor: var(--cursor-pointer, pointer);
 }
 
-.zl-help summary::before {
-    content: "▸ ";
+.zl-help summary::-webkit-details-marker {
+    display: none;
+}
+
+.zl-help summary svg {
+    color: var(--ui-color-content-muted);
+    transition: transform var(--motion-duration-base) var(--motion-ease-out);
 }
 
 .zl-help[open] summary {
-    margin-bottom: 10px;
+    margin-bottom: 12px;
 }
 
-.zl-help[open] summary::before {
-    content: "▾ ";
+.zl-help[open] summary svg {
+    transform: rotate(90deg);
 }
 
 .zl-keys {
@@ -730,7 +631,7 @@
 .zl-panel,
 .zl-online {
     display: grid;
-    gap: 14px;
+    gap: 16px;
 }
 
 .zl-note {
@@ -742,7 +643,7 @@
 .zl-split {
     display: grid;
     grid-template-columns: 1.3fr 1fr;
-    gap: 14px;
+    gap: 16px;
 }
 
 .zl-join {
@@ -750,22 +651,17 @@
     gap: 8px;
 }
 
+.zl-join .zl-btn { flex: none; width: auto; }
+
 .zl-input {
     flex: 1 1 auto;
     min-width: 0;
-    padding: 10px 12px;
-    color: var(--ui-color-content);
-    background: var(--ui-color-surface-muted);
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-md);
-    font: 700 var(--font-size-md)/1.2 var(--font-family);
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
 }
 
-.zl-input:focus-visible {
-    outline: 2px solid var(--ui-color-content);
-    outline-offset: 2px;
+.zl-input:not(:placeholder-shown) {
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
 }
 
 .zl-lobby {
@@ -780,23 +676,24 @@
     justify-content: space-between;
     align-items: center;
     gap: 12px;
-    padding: 9px 12px;
+    padding: 10px 12px;
     color: var(--ui-color-content);
-    background: var(--ui-color-surface-muted);
-    border: 1px solid var(--ui-color-border);
+    background: var(--ui-color-surface);
+    border: 1px solid var(--ui-color-border-hover);
     border-radius: var(--radius-md);
-    font: 700 var(--font-size-sm)/1.3 var(--font-family);
+    font: 600 var(--font-size-md)/1.3 var(--font-family);
     text-align: left;
     cursor: var(--cursor-pointer, pointer);
 }
 
 .zl-lobby__item:hover {
-    border-color: var(--ui-color-border-hover);
+    background: var(--ui-color-surface-muted);
 }
 
 .zl-lobby__item small {
     color: var(--ui-color-content-muted);
-    font-weight: 600;
+    font-size: var(--font-size-sm);
+    font-weight: 400;
     white-space: nowrap;
 }
 
@@ -817,9 +714,10 @@
 
 .zl-room__code b {
     color: var(--ui-color-content);
+    font-family: var(--font-heading);
     font-size: var(--font-size-2xl);
-    font-weight: 800;
-    letter-spacing: 0.14em;
+    font-weight: 700;
+    letter-spacing: 0.12em;
     font-variant-numeric: tabular-nums;
 }
 
@@ -839,18 +737,14 @@
     background: var(--ui-color-surface-muted);
     border: 1px solid var(--ui-color-border);
     border-radius: var(--radius-md);
-    font-weight: 700;
+    font-weight: 600;
 }
 
 .zl-room__players li small {
     margin-left: auto;
     color: var(--ui-color-content-muted);
-    font-weight: 600;
-}
-
-.zl-btn--small {
-    padding: 6px 10px;
     font-size: var(--font-size-sm);
+    font-weight: 400;
 }
 
 /* ---------------------------------------------------------------- touch screens */
@@ -884,7 +778,7 @@
     background: color-mix(in srgb, var(--ui-color-surface) 70%, transparent);
     border: 1px solid var(--ui-color-border);
     border-radius: var(--radius-md);
-    font: 800 var(--font-size-lg)/1 var(--font-family);
+    font: 600 var(--font-size-lg)/1 var(--font-family);
     touch-action: none;
 }
 
@@ -932,11 +826,6 @@
         display: none;
     }
 
-    .zl-icon-btn {
-        width: 36px;
-        height: 36px;
-    }
-
     .zl-hud__right {
         flex-wrap: wrap;
         justify-content: flex-end;
@@ -954,10 +843,8 @@
 @media (prefers-reduced-motion: reduce) {
     .zl-toast,
     .zl-team__fill,
-    .zl-btn,
-    .zl-seg label,
-    .zl-wbtn,
-    .zl-icon-btn {
+    .zl-help summary svg,
+    .zl-wbtn {
         transition: none;
     }
 }

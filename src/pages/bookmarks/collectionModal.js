@@ -38,28 +38,30 @@ export function openCollectionModal({ collection = null, collectionService, t })
     const escape = text => Utils.escapeHtml(String(text ?? ''));
     const isEdit = Boolean(collection);
     const dialog = document.createElement('dialog');
-    dialog.className = 'bm-dialog';
+    dialog.className = 'modal bm-dialog';
     dialog.setAttribute('aria-labelledby', 'bmDialogTitle');
     dialog.innerHTML = `
         <form method="dialog" class="bm-dialog__form">
-            <header class="bm-dialog__head">
-                <h2 id="bmDialogTitle">${escape(isEdit ? t('bookmarks.collection_modal.edit_title', 'Коллекция') : t('bookmarks.collection_modal.create_title', 'Новая коллекция'))}</h2>
-                <button type="button" class="btn btn-ghost bm-icon-btn" data-close aria-label="${escape(t('bookmarks.collection_modal.close', 'Закрыть'))}">${window.Icons?.CLOSE || '×'}</button>
+            <header class="modal-header">
+                <h2 class="modal-title" id="bmDialogTitle">${escape(isEdit ? t('bookmarks.collection_modal.edit_title', 'Коллекция') : t('bookmarks.collection_modal.create_title', 'Новая коллекция'))}</h2>
+                <button type="button" class="modal-close" data-close aria-label="${escape(t('bookmarks.collection_modal.close', 'Закрыть'))}">${window.Icons?.CLOSE || '×'}</button>
             </header>
-            <label class="bm-dialog__field">
-                <span>${escape(t('bookmarks.collection_modal.name', 'Название'))}</span>
-                <input type="text" name="name" maxlength="50" required autocomplete="off"
+            <div class="modal-body bm-dialog__body">
+            <label class="form-group">
+                <span class="form-label">${escape(t('bookmarks.collection_modal.name', 'Название'))}</span>
+                <input class="form-input" type="text" name="name" maxlength="50" required autocomplete="off"
                        value="${escape(collection?.name || '')}"
                        placeholder="${escape(t('bookmarks.collection_modal.name_placeholder', 'Например, Комедии 90-х'))}">
-                <small class="bm-dialog__hint"><span data-count>0</span>/50</small>
+                <small class="form-hint"><span data-count>0</span>/50</small>
             </label>
-            <div class="bm-dialog__field">
-                <span>${escape(t('bookmarks.collection_modal.icon', 'Иконка'))}</span>
+            <div class="form-group">
+                <span class="form-label">${escape(t('bookmarks.collection_modal.icon', 'Иконка'))}</span>
                 <div class="bm-icons" role="radiogroup" aria-label="${escape(t('bookmarks.collection_modal.icon', 'Иконка'))}"></div>
             </div>
             <p class="bm-dialog__error" role="alert" hidden></p>
-            <footer class="bm-dialog__foot">
-                <button type="button" class="btn btn-secondary" data-close>${escape(t('bookmarks.collection_modal.cancel', 'Отмена'))}</button>
+            </div>
+            <footer class="modal-footer">
+                <button type="button" class="btn" data-close>${escape(t('bookmarks.collection_modal.cancel', 'Отмена'))}</button>
                 <button type="submit" class="btn btn-primary" value="save">${escape(isEdit ? t('bookmarks.collection_modal.save', 'Сохранить') : t('bookmarks.collection_modal.create', 'Создать'))}</button>
             </footer>
         </form>`;

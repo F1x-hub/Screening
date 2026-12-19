@@ -50,6 +50,21 @@
     }
 }
 
+/* Where the page's column begins at the window's edge, only a thin strip of the handle is
+   drawn, so it stands clear of the text. The target keeps its 24px, and the whole handle
+   with its icon comes out under the pointer or the focus. */
+@media (max-width: 1024px) {
+    .report-widget-btn:not(:hover, :focus-visible) {
+        width: 24px;
+        background: linear-gradient(var(--ui-color-interactive) 0 0) 0 / 10px 100% no-repeat;
+        box-shadow: none;
+    }
+
+    .report-widget-btn:not(:hover, :focus-visible) svg {
+        opacity: 0;
+    }
+}
+
 @media (max-width: 640px) {
     .report-widget-container {
         top: auto;
@@ -234,8 +249,8 @@
     position: absolute;
     top: var(--space-xs, 4px);
     right: var(--space-xs, 4px);
-    background: rgba(0, 0, 0, 0.6);
-    color: white;
+    background: var(--ui-media-bg);
+    color: var(--ui-media-content);
     border: none;
     border-radius: var(--radius-md, 8px);
     width: 28px;
@@ -245,13 +260,11 @@
     align-items: center;
     justify-content: center;
     font-size: var(--font-size-md);
-    transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast), box-shadow var(--transition-fast), filter var(--transition-fast);
-    backdrop-filter: blur(4px);
+    transition: background-color var(--transition-fast);
 }
 
 .report-remove-photo-btn:hover {
-    background: rgba(0, 0, 0, 0.8);
-    transform: scale(1.1);
+    background: var(--ui-media-bg-hover);
 }
 
 .report-drawer-footer {
@@ -262,67 +275,43 @@
 
 .report-submit-btn {
     width: 100%;
-    height: 44px;
+    height: var(--ui-control-height);
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    gap: 8px;
     padding: 0 20px;
+    box-sizing: border-box;
+    border: 1px solid transparent;
+    border-radius: var(--ui-control-radius);
+    background: var(--ui-color-inverse);
+    color: var(--ui-color-on-inverse);
     font-family: var(--font-family, inherit);
     font-size: var(--font-size-md);
     font-weight: 600;
     line-height: 1;
-    color: #09090b;
-    background: linear-gradient(135deg, #ffffff 0%, #e4e4e7 100%);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: var(--radius-md);
     cursor: var(--cursor-pointer, pointer);
-    gap: 8px;
-    transition: var(--transition, all 0.2s ease);
-    box-shadow: 0 4px 14px rgba(255, 255, 255, 0.12);
-    box-sizing: border-box;
-}
-
-.light-theme .report-submit-btn {
-    background: linear-gradient(135deg, #09090b 0%, #27272a 100%);
-    color: #ffffff;
-    box-shadow: var(--elevation-2);
+    transition: background-color var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
 }
 
 .report-submit-btn:hover:not(:disabled) {
-    filter: brightness(1.05);
-    transform: translateY(-1px);
-    box-shadow: 0 6px 18px rgba(255, 255, 255, 0.18);
-}
-
-.light-theme .report-submit-btn:hover:not(:disabled) {
-    box-shadow: var(--elevation-2);
+    background: var(--ui-color-inverse-hover);
 }
 
 .report-submit-btn:active:not(:disabled) {
-    transform: translateY(0) scale(0.98);
+    transform: scale(var(--motion-scale-press));
 }
 
 .report-submit-btn:disabled {
     opacity: 0.6;
     cursor: not-allowed;
-    background: rgba(255, 255, 255, 0.08) !important;
-    color: rgba(255, 255, 255, 0.3) !important;
-    border: 1px solid rgba(255, 255, 255, 0.05) !important;
-    box-shadow: none !important;
-    transform: none !important;
-}
-
-.light-theme .report-submit-btn:disabled {
-    background: rgba(9, 9, 11, 0.06) !important;
-    color: rgba(9, 9, 11, 0.3) !important;
-    border: 1px solid rgba(9, 9, 11, 0.05) !important;
 }
 
 .report-spinner {
     width: 16px;
     height: 16px;
-    border: 2px solid var(--text-muted, rgba(255, 255, 255, 0.3));
-    border-top-color: var(--accent-light, white);
+    border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
+    border-top-color: currentColor;
     border-radius: var(--radius-circle);
     animation: report-spin 1s linear infinite;
     display: none;
@@ -338,8 +327,7 @@
     left: 0;
     width: 100vw;
     height: 100vh;
-    /* Plain scrim: a full-page blur read like the player backdrop. */
-    background: rgba(0, 0, 0, 0.5);
+    background: var(--ui-color-scrim);
     z-index: var(--z-modal);
     opacity: 0;
     visibility: hidden;

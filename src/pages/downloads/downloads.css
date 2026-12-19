@@ -1,123 +1,63 @@
 /**
- * Downloads page: a summary with the storage bar on top, «Качаются и ждут» as
- * wide rows with progress, «Готовы к просмотру» as a poster grid. Neutral chrome
- * only: posters bring the colour, and danger keeps its semantic red together
- * with an icon and a label.
+ * Downloads page: the storage card on top, «Качаются и ждут» as wide rows with progress,
+ * «Готовы к просмотру» as posters with their button on them. The header, the toolbar, buttons,
+ * tags, banners and empty states are the shared ones; posters bring the colour.
  */
-
-.downloads-page {
-    --downloads-overlay: rgba(var(--theme-ink-rgb), 0.06);
-    --downloads-overlay-strong: rgba(var(--theme-ink-rgb), 0.1);
-    --downloads-card-bg: var(--ui-color-surface-card);
-    --downloads-track: rgba(var(--theme-ink-rgb), 0.12);
-    min-height: 100vh;
-    background: var(--ui-color-page);
-}
-
-.light-theme .downloads-page {
-    --downloads-card-bg: var(--ui-color-surface);
-}
 
 .downloads-page [hidden] {
     display: none !important;
 }
 
-.downloads-shell {
-    display: grid;
-    gap: var(--space-mlg);
-    max-width: 1280px;
-    margin: 0 auto;
-    padding: 32px 24px 120px;
+/* The selection bar floats over the list's foot: leave room under it. */
+.downloads-page:has(.downloads-bulkbar:not([hidden])) .page-shell {
+    padding-bottom: 128px;
 }
 
-/* ---------- Head: title, summary line, storage ---------- */
-
-.downloads-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: var(--space-md) 32px;
-}
-
-.downloads-head__text {
-    display: grid;
-    gap: 6px;
-    min-width: 0;
-}
-
-.downloads-head h1 {
-    margin: 0;
-    color: var(--ui-color-content);
-    font-size: var(--font-size-3xl);
-    font-weight: 700;
-    line-height: 1.1;
-    letter-spacing: -0.02em;
-}
-
-.downloads-summary {
-    margin: 0;
-    color: var(--ui-color-content-muted);
-    font-size: var(--font-size-md);
-    font-variant-numeric: tabular-nums;
-}
+/* ---------- Storage ---------- */
 
 .downloads-storage {
     display: grid;
-    /* A long folder path shortens instead of widening the block. */
-    grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
-    width: min(320px, 100%);
-    color: var(--ui-color-content-muted);
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px var(--space-lg);
+    margin-bottom: var(--space-lg);
     font-size: var(--font-size-sm);
-    line-height: 1.4;
     font-variant-numeric: tabular-nums;
 }
 
-.downloads-storage p {
-    margin: 0;
-}
-
 .downloads-storage__top {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-sm);
+    display: grid;
+    gap: 2px;
 }
 
-.downloads-storage__title {
-    min-width: 0;
+.downloads-storage .downloads-storage__title {
     margin: 0;
-    overflow: hidden;
-    color: var(--ui-color-content-muted);
-    font-size: var(--font-size-sm);
-    font-weight: 500;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    font-size: var(--font-size-base);
+    font-weight: 600;
+    line-height: 1.3;
 }
 
 .downloads-storage__used {
-    flex: 0 0 auto;
+    color: var(--ui-color-content-subtle);
 }
 
 .downloads-storage__bar {
     display: flex;
     gap: 2px;
-    height: 6px;
-    overflow: hidden;
-    border-radius: var(--radius-pill);
-    background: var(--downloads-track);
+    height: 8px;
 }
 
 .downloads-storage__part {
     flex: 0 0 auto;
-    min-width: 3px;
-    background: var(--ui-color-content);
+    min-width: 4px;
+    box-sizing: border-box;
+    border-radius: var(--radius-xs);
+    background: var(--ui-color-inverse);
     transition: flex-grow var(--motion-duration-base) var(--motion-ease-out);
 }
 
 .downloads-storage__part[data-part="partial"] {
-    background: var(--ui-color-content-muted);
+    background: var(--ui-color-content-subtle);
 }
 
 /* With the disk known (MediaPlayer 0.1.9+): other files on it, then its free space. */
@@ -126,37 +66,24 @@
 }
 
 .downloads-storage__part[data-part="free"] {
-    min-width: 0;
-    background: transparent;
+    background: var(--ui-color-surface-strong);
 }
 
-/* What is still to come is told by the stripes as well as the shade. */
+/* What is still to come is told by the outline as well as the shade. */
 .downloads-storage__part[data-part="left"] {
-    background: repeating-linear-gradient(90deg, var(--ui-color-border-hover) 0 4px, transparent 4px 7px);
+    border: 1px dashed var(--ui-color-content-subtle);
+    background: none;
 }
 
-/* No downloads: no disk line and no bar, only the retention line with its link, under the title. */
-.downloads-head:has(.downloads-storage[data-empty="true"]) {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 10px;
-}
-
-.downloads-storage[data-empty="true"] {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 4px 12px;
-    width: auto;
-}
-
-.downloads-storage[data-empty="true"] .downloads-storage__top,
-.downloads-storage[data-empty="true"] .downloads-storage__bar {
-    display: none;
+.downloads-storage .downloads-storage__line {
+    grid-column: 2;
+    margin: 0;
+    color: var(--ui-color-content-muted);
 }
 
 .downloads-storage__link {
-    justify-self: start;
+    grid-column: 3;
+    grid-row: 1;
     color: var(--ui-color-content);
     text-decoration: underline;
     text-decoration-color: var(--ui-color-border-hover);
@@ -168,172 +95,64 @@
     text-decoration-color: currentColor;
 }
 
-/* ---------- Banner ---------- */
+/* No downloads: no disk line and no bar, only how long they stay and the settings link. */
+.downloads-storage[data-empty="true"] {
+    grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.downloads-storage[data-empty="true"] :is(.downloads-storage__top, .downloads-storage__bar) {
+    display: none;
+}
+
+.downloads-storage[data-empty="true"] .downloads-storage__line {
+    grid-column: 1;
+}
+
+.downloads-storage[data-empty="true"] .downloads-storage__link {
+    grid-column: 2;
+}
+
+/* ---------- Banner and toolbar ---------- */
 
 .downloads-banner {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 12px 16px;
-    border: 1px dashed var(--ui-color-status-warning);
-    border-radius: var(--radius-lg);
-    background: var(--downloads-card-bg);
-    color: var(--ui-color-content);
-    font-size: var(--font-size-md);
+    margin-bottom: var(--space-md);
 }
 
-.downloads-banner > svg {
-    flex: 0 0 auto;
-    color: var(--ui-color-status-warning);
+/* The row holds the count and the controls; with neither it takes no room. */
+.downloads-tools:not(:has(> :not([hidden]))) {
+    display: none;
 }
 
-.downloads-banner p {
-    flex: 1 1 auto;
+.downloads-tools .result-count {
     margin: 0;
-    font-weight: 600;
-}
-
-.downloads-banner small {
-    display: block;
-    color: var(--ui-color-content-muted);
     font-size: var(--font-size-sm);
-    font-weight: 400;
 }
 
-/* ---------- Tools: filters, search, sort, «Выбрать» ---------- */
-
-.downloads-tools {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
-}
-
-.downloads-filters {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px;
-    padding: 3px;
-    border-radius: var(--radius-md);
-    background: var(--downloads-overlay);
-}
-
-.downloads-filter {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 7px 12px;
-    border: 0;
-    border-radius: calc(var(--radius-md) - 2px);
-    background: transparent;
-    color: var(--ui-color-content-muted);
-    font: inherit;
-    font-size: var(--font-size-sm);
-    font-weight: 500;
-    cursor: var(--cursor-pointer, pointer);
-    transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
-        color var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.downloads-filter:hover {
-    color: var(--ui-color-content);
-}
-
-.downloads-filter.is-active {
-    background: var(--downloads-card-bg);
-    color: var(--ui-color-content);
-    box-shadow: var(--elevation-1);
-}
-
-.downloads-filter__count {
-    color: var(--ui-color-content-subtle);
-    font-variant-numeric: tabular-nums;
-}
-
-.downloads-filter.is-active .downloads-filter__count {
-    color: var(--ui-color-content-muted);
+.downloads-controls {
+    display: contents;
 }
 
 .downloads-search {
-    position: relative;
-    flex: 1 1 200px;
-    max-width: 300px;
-}
-
-.downloads-search input {
-    box-sizing: border-box;
-    width: 100%;
-    height: 38px;
-    padding: 0 12px 0 36px;
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-md);
-    background: var(--downloads-card-bg);
-    color: var(--ui-color-content);
-    font: inherit;
-    font-size: var(--font-size-md);
-    cursor: var(--cursor-text, text);
-}
-
-.downloads-search input::placeholder {
-    color: var(--ui-color-content-subtle);
-}
-
-.downloads-search input:focus-visible {
-    border-color: var(--ui-color-border-hover);
+    width: 180px;
+    margin-inline-start: auto;
 }
 
 .downloads-search input::-webkit-search-cancel-button {
     display: none;
 }
 
-.downloads-search svg {
-    position: absolute;
-    top: 50%;
-    left: 11px;
-    width: 16px;
-    height: 16px;
-    color: var(--ui-color-content-subtle);
-    transform: translateY(-50%);
-    pointer-events: none;
-}
-
-.downloads-tools .sort-control {
-    flex: 0 0 210px;
-    width: 210px;
-}
-
-.downloads-tools .sort-control__trigger {
-    min-height: 38px;
-    padding: 7px 12px;
-    background: var(--downloads-card-bg);
-    font-size: var(--font-size-sm);
-}
-
-.downloads-select-btn {
-    min-height: 38px;
-    margin-left: auto;
-}
-
-.downloads-select-btn.is-active {
-    border-color: var(--ui-color-content);
-    background: var(--ui-color-content);
-    color: var(--ui-color-page);
+.downloads-sort {
+    width: 184px;
 }
 
 .downloads-toolbar {
-    display: flex;
-    align-items: center;
-    min-height: 28px;
-    margin-bottom: -8px;
-    padding: 0 15px;
+    margin-bottom: var(--space-md);
 }
 
 .downloads-check {
     display: inline-flex;
     align-items: center;
     gap: 10px;
-    color: var(--ui-color-content-muted);
-    font-size: var(--font-size-sm);
     cursor: var(--cursor-pointer, pointer);
 }
 
@@ -342,7 +161,7 @@
     width: 18px;
     height: 18px;
     margin: 0;
-    accent-color: var(--ui-color-content);
+    accent-color: var(--ui-color-inverse);
     cursor: var(--cursor-pointer, pointer);
 }
 
@@ -350,36 +169,16 @@
     min-height: 180px;
 }
 
-/* ---------- Sections ---------- */
+/* ---------- Shared parts ---------- */
 
-.downloads-section {
-    display: grid;
-    gap: 12px;
-}
-
-.downloads-section__title {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-sm);
-    margin: 0;
-    color: var(--ui-color-content);
-    font-size: var(--font-size-lg);
-    font-weight: 700;
-}
-
-.downloads-section__meta {
-    color: var(--ui-color-content-muted);
-    font-size: var(--font-size-sm);
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
+.downloads-section + .downloads-section {
+    margin-top: var(--space-xl);
 }
 
 .downloads-rows {
     display: grid;
-    gap: var(--space-sm);
+    gap: var(--space-smd);
 }
-
-/* ---------- Shared parts ---------- */
 
 .dl-select {
     display: grid;
@@ -393,9 +192,11 @@
     position: relative;
     width: 100%;
     aspect-ratio: 2 / 3;
-    overflow: hidden;
+    box-sizing: border-box;
+    border: 1px solid var(--ui-color-border);
     border-radius: var(--radius-md);
     background: var(--ui-color-surface-muted);
+    overflow: hidden;
 }
 
 .dl-poster img {
@@ -415,22 +216,14 @@
     color: var(--ui-color-content-subtle);
 }
 
-.dl-title {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 2px 8px;
-    min-width: 0;
-}
-
-.dl-title__name {
+.dl-title .dl-title__name {
     min-width: 0;
     margin: 0;
     overflow: hidden;
-    color: var(--ui-color-content);
-    font-size: var(--font-size-base);
+    font-family: var(--font-family);
+    font-size: var(--font-size-md);
     font-weight: 600;
-    line-height: 1.3;
+    line-height: 1.4;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -449,187 +242,83 @@
 .dl-title__sub {
     min-width: 0;
     overflow: hidden;
-    color: var(--ui-color-content-muted);
-    font-size: var(--font-size-xs);
+    color: var(--ui-color-content-subtle);
+    font-size: var(--font-size-sm);
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.dl-live {
-    display: grid;
-    gap: 7px;
-    min-width: 0;
-}
-
-.dl-status {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 12px;
-    color: var(--ui-color-content-muted);
-    font-size: var(--font-size-xs);
-    line-height: 1.4;
-    font-variant-numeric: tabular-nums;
-}
-
-.dl-status__state {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    color: var(--ui-color-content);
-    font-weight: 600;
-}
-
-.dl-status__state svg {
-    flex: 0 0 auto;
+.dl-state svg {
+    flex: none;
     width: 14px;
     height: 14px;
 }
 
-.dl-live[data-state="error"] .dl-status__state {
-    color: var(--ui-color-status-danger);
-}
-
-.dl-live[data-stale="true"] .dl-status__state {
-    color: var(--ui-color-content-muted);
-}
-
-.dl-status__error {
-    flex-basis: 100%;
-    color: var(--ui-color-content);
-    font-size: var(--font-size-sm);
-}
-
-.dl-tag {
-    padding: 2px 7px;
-    border-radius: var(--radius-sm);
-    background: var(--downloads-overlay-strong);
-    color: var(--ui-color-content);
-    font-weight: 600;
-}
-
 .dl-progress {
-    height: 5px;
+    height: 4px;
     overflow: hidden;
-    border-radius: var(--radius-pill);
-    background: var(--downloads-track);
+    border-radius: var(--radius-xs);
+    background: var(--ui-color-border-hover);
 }
 
 .dl-progress span {
     display: block;
     height: 100%;
     border-radius: inherit;
-    background: var(--ui-color-content);
+    background: var(--ui-color-inverse);
     transition: width 600ms var(--motion-ease-out);
 }
 
-/* Paused is told by the label and the icon; the dashed bar repeats it as a shape. */
-.dl-live[data-state="paused"] .dl-progress span {
-    background: repeating-linear-gradient(90deg, var(--ui-color-content-muted) 0 6px, transparent 6px 9px);
+.dl-live[data-state="error"] .dl-progress span {
+    background: var(--ui-color-danger-text);
 }
 
-.dl-live[data-state="error"] .dl-progress span,
+.dl-live[data-state="paused"] .dl-progress span,
 .dl-live[data-stale="true"] .dl-progress span {
     background: var(--ui-color-content-subtle);
 }
 
-.dl-live--compact .dl-progress {
-    height: 4px;
+.dl-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-sm);
+    font-variant-numeric: tabular-nums;
+}
+
+.dl-status__error {
+    color: var(--ui-color-danger-text);
+}
+
+.dl-tag {
+    border: 1px solid var(--ui-color-border-hover);
+    background: none;
 }
 
 .dl-note {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
     color: var(--ui-color-content-subtle);
     font-size: var(--font-size-xs);
-    line-height: 1.4;
+    line-height: 1.5;
 }
 
 .dl-note svg {
-    flex: 0 0 auto;
+    margin-inline-end: 6px;
+    vertical-align: -3px;
 }
 
 .dl-actions {
     display: flex;
     flex-wrap: wrap;
-    justify-content: flex-end;
     align-items: center;
-    gap: 6px;
+    justify-content: flex-end;
+    gap: var(--space-sm);
 }
 
-.dl-actions .btn,
-.dl-tile__action .btn {
-    gap: 6px;
-    white-space: nowrap;
-}
-
-.dl-actions .btn svg,
-.dl-tile__action .btn svg {
-    width: 16px;
-    height: 16px;
-}
-
-.dl-actions .btn[aria-disabled="true"],
-.dl-tile__action .btn[aria-disabled="true"] {
-    color: var(--ui-color-content-subtle);
+.dl-item [data-action="play-blocked"] {
+    opacity: 0.6;
     cursor: not-allowed;
-}
-
-.dl-icon-btn {
-    display: grid;
-    place-items: center;
-    width: 34px;
-    height: 34px;
-    padding: 0;
-    border: 1px solid transparent;
-    border-radius: var(--radius-md);
-    background: none;
-    color: var(--ui-color-content-muted);
-    cursor: var(--cursor-pointer, pointer);
-    transition: color var(--motion-duration-fast) var(--motion-ease-out),
-        background-color var(--motion-duration-fast) var(--motion-ease-out),
-        border-color var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.dl-icon-btn:hover:not(:disabled) {
-    border-color: var(--ui-color-border);
-    background: var(--downloads-overlay);
-    color: var(--ui-color-content);
-}
-
-.dl-icon-btn:disabled,
-.dl-icon-btn[aria-disabled="true"] {
-    color: var(--ui-color-content-subtle);
-    cursor: not-allowed;
-}
-
-.dl-icon-btn--danger:hover:not(:disabled) {
-    color: var(--ui-color-status-danger);
-}
-
-.dl-more[aria-expanded="true"] {
-    border-color: var(--ui-color-border-hover);
-    background: var(--downloads-overlay);
-    color: var(--ui-color-content);
-}
-
-/* «⋯» over a poster stays legible on any picture. */
-.dl-more--over {
-    position: absolute;
-    top: 6px;
-    right: 6px;
-    z-index: 2;
-    width: 30px;
-    height: 30px;
-    background: rgba(0, 0, 0, 0.55);
-    color: #ffffff;
-}
-
-.dl-more--over:hover:not(:disabled) {
-    border-color: transparent;
-    background: rgba(0, 0, 0, 0.72);
-    color: #ffffff;
 }
 
 /* ---------- The «⋯» menu ---------- */
@@ -640,154 +329,150 @@
     position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
     min-width: 220px;
     margin: 6px 0;
-    padding: 4px;
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-lg);
-    background: var(--ui-color-surface);
+    padding: 6px;
     color: var(--ui-color-content);
-    box-shadow: var(--elevation-2);
-}
-
-.dl-menu:popover-open {
-    display: grid;
-}
-
-.dl-menu__item {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: 100%;
-    padding: 9px 10px;
-    border: 0;
-    border-radius: var(--radius-md);
-    background: none;
-    color: var(--ui-color-content);
-    font: inherit;
-    font-size: var(--font-size-sm);
-    text-align: left;
-    text-decoration: none;
     white-space: nowrap;
-    cursor: var(--cursor-pointer, pointer);
+    /* A tile's menu sits in its cover, where .card-media lets clicks through. */
+    pointer-events: auto;
 }
 
-.dl-menu__item svg {
-    flex: 0 0 auto;
-    width: 16px;
-    height: 16px;
-    color: var(--ui-color-content-muted);
-}
-
-.dl-menu__item:hover:not(:disabled),
-.dl-menu__item:focus-visible {
-    background: var(--downloads-overlay);
-}
-
-.dl-menu__item--danger:hover:not(:disabled) svg {
-    color: var(--ui-color-status-danger);
-}
-
-.dl-menu__item:disabled {
-    color: var(--ui-color-content-subtle);
-    cursor: not-allowed;
+.dl-menu__rule {
+    margin: 6px 4px;
+    border: 0;
+    border-top: 1px solid var(--ui-color-border);
 }
 
 /* ---------- «Качаются и ждут»: rows ---------- */
 
 .dl-row {
     display: grid;
-    grid-template-columns: 52px minmax(0, 1fr) auto;
-    gap: 14px;
+    grid-template-columns: 56px minmax(0, 1fr) auto;
     align-items: center;
-    padding: 12px 14px;
+    gap: 0 var(--space-md);
+    padding: 12px 16px 12px 12px;
     border: 1px solid var(--ui-color-border);
     border-radius: var(--radius-lg);
-    background: var(--downloads-card-bg);
-    transition: border-color var(--motion-duration-fast) var(--motion-ease-out);
+    background: var(--ui-color-surface-card);
 }
 
 .dl-row:has(> .dl-select) {
-    grid-template-columns: 24px 52px minmax(0, 1fr) auto;
-}
-
-.dl-row:hover {
-    border-color: var(--ui-color-border-hover);
+    grid-template-columns: 24px 56px minmax(0, 1fr) auto;
 }
 
 .dl-row[data-selected="true"] {
     border-color: var(--ui-color-content);
 }
 
+/* The title and the live part share one grid, so the state stands right after the name. */
 .dl-row__body {
     display: grid;
-    gap: 8px;
+    grid-template-columns: fit-content(70%) minmax(0, 1fr);
+    align-items: center;
+    column-gap: var(--space-sm);
     min-width: 0;
 }
 
-.dl-toggle svg {
+.dl-row__body > :is(.dl-title, .dl-live) {
+    display: contents;
+}
+
+.dl-row__body .dl-state {
+    grid-area: 1 / 2;
+    justify-self: start;
+}
+
+.dl-row__body :is(.dl-title__sub, .dl-progress, .dl-status, .dl-note) {
+    grid-column: 1 / -1;
+}
+
+.dl-row__body .dl-progress {
+    margin: 8px 0 6px;
+}
+
+.dl-row__body .dl-note {
+    margin-top: 6px;
+}
+
+.dl-toggle svg,
+.dl-drawer-toggle svg {
     transition: transform var(--motion-duration-base) var(--motion-ease-out);
 }
 
-.dl-toggle[aria-expanded="false"] svg,
-.dl-drawer-toggle[aria-expanded="false"] svg {
-    transform: rotate(-90deg);
+.dl-toggle[aria-expanded="true"] svg,
+.dl-drawer-toggle[aria-expanded="true"] svg {
+    transform: rotate(180deg);
 }
 
+/* The episodes line up with the row's title. */
 .dl-episodes {
-    grid-column: 2 / -1;
-    display: grid;
-    gap: 4px;
+    grid-column: 1 / -1;
+    margin: 12px 0 0 72px;
+    border-top: 1px solid var(--ui-color-border);
 }
 
 .dl-row:has(> .dl-select) > .dl-episodes {
-    grid-column: 3 / -1;
+    margin-left: 112px;
 }
 
 .dl-episode {
     display: grid;
-    grid-template-columns: 56px minmax(0, 1fr) auto;
-    gap: 12px;
+    grid-template-columns: 72px minmax(0, 1fr) 200px auto;
     align-items: center;
-    padding: 6px 8px;
-    border-radius: var(--radius-md);
-    background: var(--downloads-overlay);
+    column-gap: var(--space-md);
+    padding: 10px 0;
+    border-bottom: 1px solid var(--ui-color-border);
+}
+
+.dl-episode:last-child {
+    padding-bottom: 0;
+    border-bottom: 0;
 }
 
 .dl-episode:has(> .dl-select) {
-    grid-template-columns: 24px 56px minmax(0, 1fr) auto;
+    grid-template-columns: 24px 72px minmax(0, 1fr) 200px auto;
+}
+
+.dl-episode > :is(.dl-select, .dl-episode__code, .dl-actions) {
+    grid-row: 1 / span 2;
 }
 
 .dl-episode__code {
-    color: var(--ui-color-content);
-    font-size: var(--font-size-sm);
-    font-weight: 700;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
 }
 
-.dl-episode__body {
-    display: grid;
-    gap: 5px;
-    min-width: 0;
+.dl-episode :is(.dl-episode__body, .dl-live) {
+    display: contents;
+}
+
+.dl-episode :is(.dl-episode__name, .dl-status) {
+    grid-column: -4 / -3;
 }
 
 .dl-episode__name {
     overflow: hidden;
-    color: var(--ui-color-content-muted);
-    font-size: var(--font-size-xs);
+    color: var(--ui-color-content-subtle);
+    font-size: var(--font-size-sm);
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.dl-episode .dl-actions {
-    gap: 2px;
+.dl-episode .dl-progress {
+    grid-area: 1 / -3 / span 2 / -2;
 }
 
-/* ---------- «Готовы к просмотру»: poster grid ---------- */
+.dl-episode .dl-actions {
+    grid-column: -2 / -1;
+    flex-wrap: nowrap;
+}
+
+/* ---------- «Готовы к просмотру»: posters ---------- */
 
 .downloads-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(178px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
     grid-auto-flow: row dense;
-    gap: 20px 16px;
+    gap: var(--space-lg) var(--space-md);
 }
 
 .dl-cell {
@@ -795,185 +480,164 @@
 }
 
 .dl-tile {
+    position: relative;
     display: grid;
     align-content: start;
-    gap: 6px;
+    gap: 4px;
     min-width: 0;
 }
 
 .dl-tile__cover {
-    position: relative;
+    margin-bottom: 6px;
     border-radius: var(--radius-lg);
     outline: 2px solid transparent;
     outline-offset: 2px;
-    transition: outline-color var(--motion-duration-fast) var(--motion-ease-out);
+    transition: outline-color var(--motion-duration-fast) var(--motion-ease-out),
+        transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+/* Only a tile that opens its film lifts. */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .dl-tile:has(.card-link):hover .dl-tile__cover {
+        transform: translateY(-2px);
+    }
 }
 
 .dl-tile__cover .dl-poster {
     border-radius: var(--radius-lg);
+    transition: border-color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.dl-tile:hover .dl-poster {
+    border-color: var(--ui-color-border-hover);
 }
 
 .dl-tile[data-selected="true"] .dl-tile__cover {
     outline-color: var(--ui-color-content);
 }
 
-.dl-tile__badge {
+.dl-tile__badge,
+.dl-tile__cover > .dl-select {
     position: absolute;
     top: 8px;
     left: 8px;
     z-index: 2;
-    padding: 2px 7px;
     border-radius: var(--radius-sm);
-    background: rgba(0, 0, 0, 0.6);
-    color: #ffffff;
+    background: var(--ui-media-bg);
+}
+
+.dl-tile__badge {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 6px;
+    color: var(--ui-media-content);
     font-size: var(--font-size-xs);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
 }
 
 .dl-tile__cover > .dl-select {
+    width: 32px;
+    height: 32px;
+}
+
+.dl-more--over {
     position: absolute;
-    top: 6px;
-    left: 6px;
+    top: 8px;
+    right: 8px;
     z-index: 2;
-    width: 30px;
-    height: 30px;
-    border-radius: var(--radius-md);
-    background: rgba(0, 0, 0, 0.55);
 }
 
 .dl-tile__action {
     position: absolute;
     right: 8px;
-    bottom: 8px;
+    bottom: 16px;
     left: 8px;
     z-index: 2;
     display: grid;
-    opacity: 0;
-    transform: translateY(4px);
-    transition: opacity var(--motion-duration-fast) var(--motion-ease-out),
-        transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.dl-tile__action .btn {
-    justify-content: center;
-}
-
-.dl-tile:hover .dl-tile__action,
-.dl-tile:focus-within .dl-tile__action,
-.dl-tile__action[data-open="true"] {
-    opacity: 1;
-    transform: none;
-}
-
-@media (hover: none) {
-    .dl-tile__action {
-        opacity: 1;
-        transform: none;
-    }
-}
-
-.dl-tile .dl-title {
+.dl-title {
     display: grid;
-    gap: 2px;
-}
-
-.dl-tile .dl-title__name {
-    font-size: var(--font-size-md);
+    min-width: 0;
 }
 
 /* How far the person got, along the poster's bottom edge. */
 .dl-tile__seen {
     position: absolute;
-    right: 0;
-    bottom: 0;
-    left: 0;
+    right: 8px;
+    bottom: 7px;
+    left: 8px;
     z-index: 1;
-    height: 4px;
-    background: rgba(255, 255, 255, 0.3);
+    height: 3px;
+    border-radius: var(--radius-xs);
+    background: var(--ui-media-border);
+    overflow: hidden;
 }
 
 .dl-tile__seen i {
     display: block;
     height: 100%;
-    background: #ffffff;
+    background: var(--ui-media-inverse);
 }
 
 .dl-tile__line {
-    color: var(--ui-color-content-subtle);
-    font-size: var(--font-size-xs);
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-sm);
 }
 
 .dl-drawer {
     grid-column: 1 / -1;
-    display: grid;
-    gap: 8px;
-    padding: 12px 14px;
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-lg);
-    background: var(--downloads-card-bg);
 }
 
-.dl-drawer__title {
+.dl-drawer .dl-drawer__title {
     margin: 0;
-    color: var(--ui-color-content);
-    font-size: var(--font-size-md);
+    font-size: var(--font-size-base);
     font-weight: 600;
 }
 
-/* ---------- Empty and not-connected states ---------- */
+.dl-drawer .dl-episodes {
+    margin: 8px 0 0;
+    border-top: 0;
+}
+
+/* ---------- Empty state: the two ways to start a download ---------- */
 
 .downloads-empty__steps {
     display: grid;
     gap: 4px;
-    margin: 10px 0 0;
-    padding: 0;
-    color: var(--ui-color-content-muted);
-    font-size: var(--font-size-md);
-    list-style: none;
+    max-width: 420px;
+    margin: 8px 0 0;
+    padding-left: 20px;
+    text-align: left;
 }
 
-/* ---------- Bulk bar ---------- */
+/* ---------- Selection bar ---------- */
 
 .downloads-bulkbar {
     position: fixed;
-    left: 50%;
     bottom: 24px;
+    left: 50%;
     z-index: var(--z-dropdown);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: center;
-    gap: 10px 18px;
+    gap: 8px 16px;
     box-sizing: border-box;
     width: max-content;
     max-width: calc(100vw - 32px);
-    padding: 8px 8px 8px 18px;
-    border: 0;
+    padding: 8px 8px 8px 16px;
+    border: 1px solid var(--ui-color-border);
     border-radius: var(--radius-lg);
-    background: var(--ui-color-content);
-    color: var(--ui-color-page);
-    box-shadow: var(--elevation-3, 0 12px 40px rgba(0, 0, 0, 0.35));
+    background: var(--ui-color-surface);
+    box-shadow: var(--elevation-3);
     transform: translateX(-50%);
 }
 
-.downloads-bulkbar .btn {
-    border: 0;
-    background: color-mix(in srgb, var(--ui-color-page) 12%, transparent);
-    color: var(--ui-color-page);
-    box-shadow: none;
-}
-
-.downloads-bulkbar .btn:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--ui-color-page) 22%, transparent);
-    color: var(--ui-color-page);
-}
-
-.downloads-bulkbar .btn:disabled {
-    opacity: 0.5;
-}
-
 .downloads-bulkbar__count {
+    color: var(--ui-color-content);
     font-size: var(--font-size-md);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
@@ -982,79 +646,123 @@
 .downloads-bulkbar__actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    justify-content: center;
+    gap: var(--space-sm);
 }
 
 /* ---------- Narrow screens ---------- */
 
+@media (max-width: 1024px) {
+    .dl-episode {
+        grid-template-columns: 72px minmax(0, 1fr) auto;
+    }
+
+    .dl-episode:has(> .dl-select) {
+        grid-template-columns: 24px 72px minmax(0, 1fr) auto;
+    }
+
+    .dl-episode :is(.dl-episode__name, .dl-status) {
+        grid-column: -3 / -2;
+    }
+
+    .dl-episode .dl-progress {
+        display: none;
+    }
+}
+
 @media (max-width: 768px) {
-    .downloads-shell {
-        padding: 20px 16px 120px;
-    }
-
-    .downloads-head h1 {
-        font-size: var(--font-size-2xl);
-    }
-
     .downloads-storage {
-        width: 100%;
+        grid-template-columns: minmax(0, 1fr);
     }
 
-    .downloads-search {
-        max-width: none;
+    .downloads-storage :is(.downloads-storage__line, .downloads-storage__link) {
+        grid-column: auto;
+        grid-row: auto;
+        justify-self: start;
     }
 
-    .dl-row,
-    .dl-row:has(> .dl-select) {
-        grid-template-columns: 44px minmax(0, 1fr);
-        gap: 12px;
+    .downloads-search,
+    .downloads-sort {
+        flex: 1 1 180px;
+        width: auto;
     }
 
     .dl-row {
         position: relative;
+        grid-template-columns: 56px minmax(0, 1fr);
+    }
+
+    .dl-row:has(> .dl-select) {
+        grid-template-columns: 56px minmax(0, 1fr);
     }
 
     /* The box sits on the poster's corner, so the row keeps two columns. */
+    .dl-row > .dl-poster {
+        align-self: start;
+    }
+
     .dl-row > .dl-select {
         position: absolute;
-        top: 8px;
-        left: 8px;
+        top: 16px;
+        left: 16px;
         z-index: 2;
         border-radius: var(--radius-sm);
-        background: var(--downloads-card-bg);
+        background: var(--ui-color-surface-card);
     }
 
     .dl-row > .dl-actions {
         grid-column: 1 / -1;
-        justify-content: flex-start;
+        margin-top: var(--space-smd);
     }
 
     .dl-episodes,
     .dl-row:has(> .dl-select) > .dl-episodes {
-        grid-column: 1 / -1;
-    }
-
-    .dl-episode {
-        grid-template-columns: 48px minmax(0, 1fr);
-    }
-
-    .dl-episode:has(> .dl-select) {
-        grid-template-columns: 24px 48px minmax(0, 1fr);
-    }
-
-    .dl-episode > .dl-actions {
-        grid-column: -2;
-        justify-content: flex-start;
-    }
-
-    .downloads-grid {
-        grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-        gap: 16px 12px;
+        margin-left: 0;
     }
 }
 
-.downloads-bulkbar .btn-sm {
-    min-height: 34px;
-    padding-inline: 12px;
-    font-size: var(--font-size-sm);
+@media (max-width: 640px) {
+    /* The state takes its own line: the name keeps the width. */
+    .dl-row__body .dl-state {
+        grid-area: auto / 1 / auto / -1;
+        margin-block: 4px;
+    }
+
+    .dl-row__body .dl-title__name {
+        grid-column: 1 / -1;
+    }
+
+    /* «⋯» stays beside the buttons, so the list's toggle keeps only its chevron. */
+    .dl-row > .dl-actions {
+        flex-wrap: nowrap;
+        gap: 6px;
+    }
+
+    .dl-row > .dl-actions > .btn {
+        min-width: 0;
+        padding-inline: var(--space-sm);
+    }
+
+    .dl-toggle__text {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    .dl-episode {
+        grid-template-columns: 48px minmax(0, 1fr) auto;
+        column-gap: var(--space-smd);
+    }
+
+    .dl-episode:has(> .dl-select) {
+        grid-template-columns: 24px 48px minmax(0, 1fr) auto;
+    }
+
+    .downloads-grid {
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        gap: var(--space-mlg) var(--space-smd);
+    }
 }

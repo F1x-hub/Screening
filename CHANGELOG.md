@@ -12,11 +12,79 @@ keeps npm-compatible three-component semver metadata.
 - Popcorn, the mascot, stays the same character from page to page in a tab: his bucket, his place on the bar, his sleep and the quiet time before it carry over to the next page (for half an hour, in `sessionStorage`), so popcorn spilled on one page is refilled on the next instead of reappearing. He also looks sad over an empty list: Ratings with nothing to show, empty Bookmarks or an empty collection, and a search that found nothing mark their empty state with `data-mascot-empty`, and he takes the «empty» pose while one is on screen. `specs/mascot.spec.cjs` checks both, sleep and the bucket across two pages and the pose over empty Bookmarks.
 - Popcorn, a pixel mascot, now lives in the top bar of every page with the bar except the admin panel, between the logo and the sections. He breathes and blinks, now and then plays a short random act (looks around, snacks, hums, yawns, hops, dozes off) and walks along the bar. He can be picked up and shaken, which spills popcorn, or thrown: a short drop leaves him on his feet, a high one knocks him out. He then flies home on rockets and refills his bucket. He cheers a saved score, catches a kernel when a new film goes into a list, waits while a page loads, gets upset at a page error, sits and watches while a film plays (in the player, in «Кинозал» and in picture-in-picture), says hello once per browser session (kept in `chrome.storage.session`, so a new tab does not greet again) and falls asleep after three minutes without the pointer, keys or the wheel. He follows the theme and reduced motion, draws on canvases above the bar and below every menu and dialog, and does nothing while the tab is hidden. Settings has a «Маскот» switch beside the cursor's: turned off he disappears at once in every open tab and stops his loop, turned on he comes back home with a full bucket, no reload needed (`localStorage['movieExtension.mascot']`, `'off'` keeps him away). The browser rig switches him off for its other journeys, and `specs/mascot.spec.cjs` checks him in both themes, with real hands (thrown from the bar, shaken and clicked, he must lose popcorn, fly home and refill without a page error), through the Settings switch with a second tab open, and in the watching pose. ESLint reports undefined names in `src/shared/mascot/` (the project keeps that rule off elsewhere): a constant missing from an import there stopped the refill at home with `CX is not defined` and froze him. A page that keeps sending «loading» no longer interrupts his walks and acts or wakes him, and a loader that never reports its end stops holding him after 15 s.
 
+- One design for every page («вариант А»). Text is Inter and headings are Onest, both bundled in `src/shared/styles/fonts.css`, so Windows no longer falls back to Segoe UI and Profile, Ratings, Settings and «Сеанс года» stopped loading fonts from Google. Cards, menus, dialogs, hints and the top bar are solid surfaces with a thin line instead of see-through glass, and a dialog darkens the page without blurring it. The top bar is 56px tall and lines up with the 1280px page column. From 641 to 1024px its sections shrink to icons with their names in a tooltip, and a menu button takes over at 640px and below.
+- Film cards in rows and grids have no frame: the poster, one line of title and one line of year and genres. A poster on Home, the catalogue, the studio page and Search shows one score with its source, Kinopoisk or else IMDb, and your own rating under the ⋮ button. The ⋮ button is always visible: «Избранное», «Смотрю», «Просмотрено» and «Буду смотреть», with the film's saved status. A bookmark with a note or a heart asks before it is removed. The whole card opens the film, while the buttons on the poster keep their own click.
+- Home and the film page show the film's own frame, blurred, behind the top of the page. On Home it follows the film picked in «Топ недели».
+- The film page is rebuilt from the shared parts. The poster, one ratings plate, «Смотреть» with «Скачать» joined to it and «Оценить» stand in a column that stays in view. The title and tabs sit beside it, followed by details as named groups of rows, then the description, videos, related titles and reviews. From 768px down the column stands above the title.
+- A series opens on «Серии», with the next episode under its title and how much is watched under the watch button. An episode is one row: still, date and length, the audience score with a bar against the season, your rating, «Просмотрено» and «Смотреть». A season of more than 30 episodes is split into ranges with a field that goes to an episode by number. A series of more than six seasons has a season menu with previous and next buttons. Marking an episode offers to mark the earlier ones of the season, all in one write.
+- Ratings, Bookmarks, Search, the catalogue, Random, Person, Studio, Box office, News, Live, Calendar, Profile, Downloads, Settings, the admin panel and the popup all use the shared page frame, header, tabs and controls. Bookmarks has tabs with counts and switches for the kind and the view. Random's pool and marathon are single lists of rows. News shows «Главное» beside the feed on wide screens. The chess and Battleship lobbies share one layout. The games rail names its games and lies above the board in a narrow window. Settings reads as sections with one row per choice. The popup has a 52px header, a switch between everyone's ratings and yours, and one message bar.
+- Profile is one column with a 168px cover and the 104px photo, still the only circle in the interface. The edit window previews the banner and photo. The achievements frame picker shows your photo inside the frame.
+- Downloads shows the storage as one card with the disk's bar. A download's state is a tag beside its title. A series row tells how much of it is on disk and about how long the rest will take. A paused download and the «MediaPlayer не отвечает» banner are yellow, apart from failures in red.
+
 ### Fixes
 
+- The primary button, fields and chosen filters read clearly in the light theme. The main action is the inverse of the page, field borders have 3:1 contrast, and the fade over a poster stays dark in both themes. The card menu on Ratings was dark text on a black panel in the light theme and is now readable. A danger action is a red outline, and empty or failed lists share one frame with an icon, text and button.
+- Unsaved settings are marked by a square dot in «Сохранить» instead of turning the button green. Buttons, fields and tabs of Settings and the admin panel have the shared heights, and monospace is left only for IDs, keys and logs. A wrong value gives a field a red frame on every page.
+- Side columns and headers that should stay in view while a page scrolls now do so on the film page, News, Calendar, Profile and Settings. `body` clips its sideways overflow instead of being a scroll area of its own. The fonts start loading before the first paint (`ThemeService.js`), so buttons and headings no longer shift by up to 15px when a font arrives.
+- Arrow keys on the episode rating scale only move along it, and a rating is saved with Enter or Space; before, every arrow press saved one. Marking an episode keeps the focus on its button and ignores a second press while saving. Opening a card menu puts the focus on its first item.
+- The card menu on Search knows which films are in Favourites, so a film can be taken out of them there. Search also offers «Просмотрено» like Home and the catalogue.
+- Catalogue cards name the genres next to the year: the page did not load the genre names. Random's result card follows the interface language; its facts, vote counts, premiere date and buttons were always Russian.
+- The headers of Box office and Live keep their right part in the title's row at tablet width. The table view of Bookmarks, the admin ratings table and the News feed settings no longer make a narrow window scroll sideways. In a narrow window the report handle at the left edge is a thin strip and no longer covers the start of the page's lines.
+- On a narrow window «Топ недели» on Home lists all five films instead of three. The New Year sign keeps its wide layout on the 1280px column, starts as a one-line strip, and stays open for the season once opened.
+- The cat's frame in Achievements no longer jumps 80px away from the photo while it is put on. «Сеанс года» sets Cyrillic headings in its own face; Outfit has no Cyrillic, so they fell back to a system font. The numbers in 2048 and Snake wait for the interface fonts instead of keeping a fallback.
+- In Downloads, a download whose MediaPlayer stops answering reads «Состояние неизвестно» instead of its last known state. A finished download not linked to a film says why it cannot be opened from there.
+- The grabbing cursors of the Ratings and Random sliders and the wheel follow the extension's own cursor set. The cursor pictures in Settings follow the page theme. In the narrow chess and Battleship layouts the hint under the board reads in the light theme, and «Войти» in Salvo is no longer cut off.
+- Fixes after a review of the new design against the approved mocks.
+  - Home: opens on its placeholders instead of a full-page spinner, and «Выбор сообщества» keeps its line of numbers at the bottom.
+  - Film page:
+    - on a narrow window the poster's glow no longer covers «Ваша оценка»;
+    - a series without a season list no longer hangs on an endless «Серии» skeleton;
+    - folded episode lines say what they hold;
+    - screen-reader labels and the season and episode counts follow the interface language.
+  - The chosen option of a scrolling row of segments shows its focus ring.
+  - Rated:
+    - «+N ещё» is a button, so the list of raters opens with a click or the keyboard;
+    - the list stays open with its focus when new ratings arrive;
+    - scores stay on one line on narrow cards.
+  - Search and the catalogue load with poster placeholders, and Search keeps its count when filters hide every result.
+  - Mini-games: a game opens as one card in the page column.
+  - Salvo's buttons have icons of one size again.
+  - Chess and the computer's seat use square icons, leaving circles to people.
+  - Studio and Battleship messages are the shared banner.
+  - Settings choose the theme, cursor, display mode and radio with the shared option tiles, and their switches have names for screen readers.
+  - Popup: «Retry» no longer stays between older and newer ratings.
+  - Downloads:
+    - the whole tile of a finished film opens it;
+    - without MediaPlayer a row keeps only its disabled «Смотреть»;
+    - on a phone a row's buttons stay on one line.
+  - Profile tabs keep their focus ring inside the row.
+  - Shared parts:
+    - the sign-in window, date picker, report widget, image viewer and «Back to top» are solid surfaces without blur;
+    - titles of empty and error states use the main text colour in the light theme.
 - Awards, the Kinopoisk trailer and the Kinopoisk rating read from Kinopoisk's pages load again. Kinopoisk sends a request without its cookies on to Yandex SSO, where the extension's request was blocked by CORS («Access to fetch ... sso.passport.yandex.ru ... blocked», `[AwardsParser] ... Failed to fetch`, `[TrailerParsing] Error fetching trailer`). These requests now carry Kinopoisk's cookies and try once more after a failed first attempt.
 - A film's «Титры» chapter no longer starts minutes early or breaks off before the end («Даун Хаус», «Алита: Боевой ангел», «Фантастическая четвёрка: Первые шаги»). The background search took bright film shots for text over a picture and assumed only credits follow the film, so it never saw scenes inside or after them. It now reads the film's last 15% every 15 s, judges stretches of frames instead of single ones, and narrows each edge to 4 s. Text over a picture now needs real lines of lettering, and black frames count as neither film nor credits. Scenes in the middle of or after the credits get their own «Сцена после титров» chapter, and the skip button skips each stretch of credits to the scene after it. Credits found before are dropped from storage (`detected2:` → `detected3:`), so every film is searched again on its next viewing.
 - Dragging a row of cards in the New Year season no longer freezes the page («This page isn't responding»), as it did in «Похожие фильмы». The pressed card is scaled down while the drag takes away its hover, and the snow on it was rebuilt for the new width in an endless loop within one frame. Snow piles are now rebuilt only when the card's layout width changes, and a rebuilt pile is not visited again in the same frame. The New Year browser rig checks that a scaled card keeps the page drawing.
+
+### Refactor
+
+- `components.css` holds the parts pages used to draw for themselves:
+  - buttons (`.btn`, `.btn-sm`, `.icon-btn`, `.on-media`);
+  - `.tabs`, `.segmented`, `.chip`, the `.tag` variants, `.field-box`, `.panel`, `.banner`, `.card-link`;
+  - switches, one-value sliders, the section menu of Settings and the admin panel, choice tiles, the 32px sort menu and screen-reader text;
+  - the page frame `.page-shell`, `.page-header` and `.section-header`.
+  Breakpoints are 1024, 768 and 640px. The pages' own copies are gone. So are frosted glass, gradient buttons, card lifts and 44px controls. The stylesheets of Settings, the admin panel and the popup lost about 3,400 lines, `profile.css` about 1,100, `movie-details.css` about 1,450 and Home's about 500.
+- The shared styles no longer carry generic names that set a size on every page (`.movie-info`, `.movie-poster`), or rules for parts that are gone. Removed: the unused animated card variant of `MovieCard.js`, `src/shared/utils/asyncStyles.js` (it only loaded Google Fonts) and the catalogue's private `--catalog-*` colours.
+- `MovieCardActions` can read a film's bookmark when its menu opens (`syncOnOpen`), for pages that draw cards without bookmarks. The design contract test now checks:
+  - the bundled fonts on every page;
+  - solid surfaces;
+  - the bar and column widths;
+  - no copies of the shared classes in pages;
+  - which files may still use `backdrop-filter`.
+  New browser specs: `card-menu.spec.cjs` walks the card menu on Home, the catalogue and the studio page. `series-episodes.spec.cjs` walks seasons, marks, the earlier-episodes offer, keyboard rating, ranges and the number field. Browser and contract tests written for the earlier design now match the current pages. The rig's reference screenshots for Home, the film page, the rating dialog, saving a rating and the top bar (guest and with the mascot) are retaken in both themes from the new design.
+
+### Docs
+
+- `docs/design-system.md` has a «Shared component classes» section: markup, variants, what each class replaces, the state text colours and the type, surface and breakpoint rules. `.agents/rules/visual-design.md` and the page rules follow the new pages.
 
 </details>
 

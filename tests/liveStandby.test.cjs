@@ -7,7 +7,7 @@ const cinema = require('../src/shared/services/CinemaChannelService.js');
 
 const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'src/pages/live/live.html'), 'utf8');
-const markup = html.match(/<main class="live-root">[\s\S]*?<\/main>/)[0];
+const markup = html.match(/<main class="page-shell live-root">[\s\S]*?<\/main>/)[0];
 const code = fs.readFileSync(path.join(root, 'src/pages/live/LiveStandby.js'), 'utf8');
 const NOW = new Date(2026, 9, 25, 12, 0, 0).getTime();
 

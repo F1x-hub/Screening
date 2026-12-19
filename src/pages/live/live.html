@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Эфир — Сеанс</title>
 
+    <link rel="stylesheet" href="../../shared/styles/fonts.css">
     <link rel="stylesheet" href="../../shared/styles/common.css">
     <script defer src="../../shared/components/NumberStepper.js"></script>
     <link rel="stylesheet" href="../../shared/styles/theme.css">
@@ -25,30 +26,32 @@
 <body class="live-page">
     <!-- Navigation will be inserted here by Navigation.js -->
 
-    <main class="live-root">
-        <header class="live-header">
-            <div class="live-heading">
-                <span class="live-badge" id="liveBadge" hidden><span class="live-badge__dot" aria-hidden="true"></span><span id="liveBadgeText">В эфире</span></span>
-                <h1 class="live-title" id="liveTitle">Эфир</h1>
-                <p class="live-subtitle" id="liveSubtitle">Общий показ для всех: заходите — и смотрите с того же момента, что и остальные.</p>
+    <main class="page-shell live-root">
+        <header class="page-header live-header">
+            <div class="page-header__body">
+                <div class="live-heading">
+                    <h1 id="liveTitle">Эфир</h1>
+                    <span class="tag live-badge" id="liveBadge" hidden><span class="live-badge__dot" aria-hidden="true"></span><span id="liveBadgeText">В эфире</span></span>
+                </div>
+                <p class="page-header__sub" id="liveSubtitle">Общий показ для всех: заходите — и смотрите с того же момента, что и остальные.</p>
             </div>
-            <div class="live-meta">
-                <button type="button" class="btn btn-secondary live-programme-button" id="liveProgrammeButton" aria-controls="liveProgrammePanel" hidden><span>Вся программа</span></button>
-                <span class="live-clock" id="liveClock" hidden></span>
-                <button type="button" class="btn btn-secondary live-sync-btn" id="liveRelayWatchBtn" hidden>Смотреть трансляцию ведущего</button>
-                <button type="button" class="btn btn-secondary live-sync-btn" id="liveRelayHostBtn" hidden>Транслировать мою вкладку</button>
+            <div class="page-header__actions">
+                <span class="live-clock" id="liveClock" hidden><svg data-icon="CLOCK" aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3A7 7 0 1 0 10 17A7 7 0 1 0 10 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6V10L12.6 12"/></svg><svg data-icon="PAUSE" aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5.2 3H6.8A1.2 1.2 0 0 1 8 4.2V15.8A1.2 1.2 0 0 1 6.8 17H5.2A1.2 1.2 0 0 1 4 15.8V4.2A1.2 1.2 0 0 1 5.2 3ZM13.2 3H14.8A1.2 1.2 0 0 1 16 4.2V15.8A1.2 1.2 0 0 1 14.8 17H13.2A1.2 1.2 0 0 1 12 15.8V4.2A1.2 1.2 0 0 1 13.2 3Z"/></svg><span id="liveClockText"></span></span>
+                <button type="button" class="btn live-programme-button" id="liveProgrammeButton" aria-controls="liveProgrammePanel" hidden><span>Вся программа</span></button>
+                <button type="button" class="btn live-sync-btn" id="liveRelayWatchBtn" hidden>Смотреть трансляцию ведущего</button>
+                <button type="button" class="btn live-sync-btn" id="liveRelayHostBtn" hidden><svg data-icon="VIDEO_CAMERA" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5H10A2 2 0 0 1 12 7V13A2 2 0 0 1 10 15H5A2 2 0 0 1 3 13V7A2 2 0 0 1 5 5Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M13 9L17 6.3A.7 .7 0 0 1 18 6.9V13.1A.7 .7 0 0 1 17 13.7L13 11Z"/></svg><span id="liveRelayHostText">Транслировать мою вкладку</span></button>
             </div>
         </header>
 
-        <p class="live-notice" id="liveNotice" role="status" hidden></p>
+        <p class="banner live-notice" id="liveNotice" role="status" hidden></p>
 
         <section class="live-stage" id="liveStage" aria-live="polite">
             <!-- Viewer controls for the relay video (movies and YouTube use the movie player). -->
             <div class="live-controls" id="liveControls" hidden>
-                <button type="button" class="live-control" id="liveMuteBtn" aria-label="Выключить звук"><svg data-icon="VOLUME_HIGH" class="live-icon-on" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.4A3.8 3.8 0 0 1 13.6 12.6M15.8 4.6A7.6 7.6 0 0 1 15.8 15.4"/></svg><svg data-icon="VOLUME_MUTE" class="live-icon-off" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.8L18 12.2M18 7.8L13.6 12.2"/></svg></button>
+                <button type="button" class="icon-btn icon-btn--sm on-media live-control" id="liveMuteBtn" aria-label="Выключить звук"><svg data-icon="VOLUME_HIGH" class="live-icon-on" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.4A3.8 3.8 0 0 1 13.6 12.6M15.8 4.6A7.6 7.6 0 0 1 15.8 15.4"/></svg><svg data-icon="VOLUME_MUTE" class="live-icon-off" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.8L18 12.2M18 7.8L13.6 12.2"/></svg></button>
                 <input type="range" class="live-volume" id="liveVolume" min="0" max="1" step="0.05" value="1" aria-label="Громкость" data-i18n="[aria-label]live_page.volume">
                 <span class="live-controls__spacer"></span>
-                <button type="button" class="live-control" id="liveFullscreenBtn" aria-label="На весь экран" data-i18n="[aria-label]live_page.fullscreen"><svg data-icon="FULLSCREEN" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7V5A2 2 0 0 1 5 3H7M13 3H15A2 2 0 0 1 17 5V7M17 13V15A2 2 0 0 1 15 17H13M7 17H5A2 2 0 0 1 3 15V13"/></svg></button>
+                <button type="button" class="icon-btn icon-btn--sm on-media live-control" id="liveFullscreenBtn" aria-label="На весь экран" data-i18n="[aria-label]live_page.fullscreen"><svg data-icon="FULLSCREEN" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7V5A2 2 0 0 1 5 3H7M13 3H15A2 2 0 0 1 17 5V7M17 13V15A2 2 0 0 1 15 17H13M7 17H5A2 2 0 0 1 3 15V13"/></svg></button>
             </div>
             <div class="live-screen" id="liveScreen">
                 <div class="app-loader app-loader--section" id="liveLoading" role="status">
@@ -63,23 +66,23 @@
                 <img class="live-standby__pattern" src="../../shared/assets/live/standby-pattern.webp" alt="" aria-hidden="true">
                 <div class="live-standby__top"><div class="live-standby__brand"><img src="../../shared/assets/icons/app/icon48-white.png" alt=""><div><strong data-i18n="app.name">Сеанс</strong><small data-standby-i18n="standby_station">Кино на одной волне</small></div></div><div class="live-standby__clock"><time id="liveStandbyClock"></time><small id="liveStandbyZone"></small></div></div>
                 <div class="live-standby__content"><span class="live-standby__label" id="liveStandbyLabel">Канал ожидает программу</span><h2 id="liveEmptyTitle" aria-live="polite">Эфир пока не начался</h2><p id="liveEmptyText">Новые показы появятся здесь.</p><div id="liveStandbyCountdownWrap" hidden><small data-standby-i18n="standby_countdown">До следующего показа</small><div class="live-standby__countdown" id="liveStandbyCountdown" role="timer"></div></div><span class="live-standby__no-time" id="liveStandbyNoTime">Новых показов пока нет</span></div>
-                <div class="live-standby__bottom"><div class="live-standby__next" id="liveStandbyNext" hidden><img id="liveStandbyPoster" alt="" hidden><div><small id="liveStandbyNextTime"></small><strong id="liveStandbyNextName"></strong></div></div><button type="button" class="live-control" id="liveStandbyFullscreen" aria-label="Полный экран"></button></div>
+                <div class="live-standby__bottom"><div class="live-standby__next" id="liveStandbyNext" hidden><img id="liveStandbyPoster" alt="" hidden><div><small id="liveStandbyNextTime"></small><strong id="liveStandbyNextName"></strong></div></div><button type="button" class="icon-btn on-media live-control" id="liveStandbyFullscreen" aria-label="Полный экран"></button></div>
             </section>
         </div>
         <section class="live-programme" id="liveProgramme" aria-label="Программа эфира" hidden>
             <div class="live-programme__next" id="liveProgrammeNext">
                 <div class="live-programme__next-time"><small id="liveProgrammeEyebrow">Далее</small><strong id="liveProgrammeTime">—</strong></div>
                 <img class="live-programme__next-poster" id="liveProgrammePoster" alt="" hidden>
-                <div class="live-programme__next-copy"><h2 id="liveProgrammeName">Загружаем программу…</h2><p id="liveProgrammeMeta"></p></div>
+                <div class="live-programme__next-copy"><h2 class="panel-title" id="liveProgrammeName">Загружаем программу…</h2><p id="liveProgrammeMeta"></p></div>
                 <span class="live-programme__wait" id="liveProgrammeWait" hidden></span>
-                <button type="button" class="live-programme__toggle" id="liveProgrammeToggle" aria-expanded="false" aria-controls="liveProgrammePanel"><span id="liveProgrammeToggleText">Программа на сегодня</span><span data-programme-icon="CHEVRON_DOWN" aria-hidden="true"></span></button>
+                <button type="button" class="btn btn-sm live-programme__toggle" id="liveProgrammeToggle" aria-expanded="false" aria-controls="liveProgrammePanel"><span id="liveProgrammeToggleText">Программа на сегодня</span><span data-programme-icon="CHEVRON_DOWN" aria-hidden="true"></span></button>
             </div>
             <div class="live-programme__panel" id="liveProgrammePanel" hidden>
-                <header class="live-programme__heading"><div><h2 id="liveProgrammeTitle">Программа на сегодня</h2><p id="liveProgrammeDate"></p></div><div class="live-programme__controls"><div class="live-programme__filters live-programme__ranges" id="liveProgrammeRanges" role="group" aria-label="Период программы"><button type="button" data-programme-range="past" id="liveProgrammeRangePast" aria-pressed="false">Прошлая неделя</button><button type="button" data-programme-range="today" id="liveProgrammeRangeToday" aria-pressed="true">Сегодня</button><button type="button" data-programme-range="week" id="liveProgrammeRangeWeek" aria-pressed="false">На неделю вперёд</button></div><div class="live-programme__filters" id="liveProgrammeFilters" role="group" aria-label="Показы в программе"><button type="button" data-programme-filter="all" id="liveProgrammeAll" aria-pressed="true">Весь день</button><button type="button" data-programme-filter="upcoming" id="liveProgrammeUpcoming" aria-pressed="false">Сейчас и далее</button></div></div></header>
-                <p class="live-programme__notice" id="liveProgrammeNotice" role="status" hidden></p>
+                <header class="live-programme__heading"><div><h2 class="panel-title" id="liveProgrammeTitle">Программа на сегодня</h2><p id="liveProgrammeDate"></p></div><div class="live-programme__controls"><div class="segmented segmented--scroll" id="liveProgrammeRanges" role="group" aria-label="Период программы"><button type="button" data-programme-range="past" id="liveProgrammeRangePast" aria-pressed="false">Прошлая неделя</button><button type="button" data-programme-range="today" id="liveProgrammeRangeToday" aria-pressed="true">Сегодня</button><button type="button" data-programme-range="week" id="liveProgrammeRangeWeek" aria-pressed="false">На неделю вперёд</button></div><div class="segmented segmented--scroll" id="liveProgrammeFilters" role="group" aria-label="Показы в программе"><button type="button" data-programme-filter="all" id="liveProgrammeAll" aria-pressed="true">Весь день</button><button type="button" data-programme-filter="upcoming" id="liveProgrammeUpcoming" aria-pressed="false">Сейчас и далее</button></div></div></header>
+                <p class="banner live-programme__notice" id="liveProgrammeNotice" role="status" hidden></p>
                 <ol class="live-programme__list" id="liveProgrammeList"></ol>
-                <div class="live-programme__empty" id="liveProgrammeEmpty"><h3 id="liveProgrammeEmptyTitle"></h3><p id="liveProgrammeEmptyText"></p></div>
-                <footer class="live-programme__footer"><span id="liveProgrammeFootnote"></span><button type="button" id="liveProgrammeCollapse"><span>Свернуть программу</span><span data-programme-icon="CHEVRON_UP" aria-hidden="true"></span></button></footer>
+                <div class="empty-state empty-state--sm" id="liveProgrammeEmpty"><h3 class="empty-state-title" id="liveProgrammeEmptyTitle"></h3><p class="empty-state-text" id="liveProgrammeEmptyText"></p></div>
+                <footer class="live-programme__footer"><span id="liveProgrammeFootnote"></span><button type="button" class="btn btn-ghost btn-sm" id="liveProgrammeCollapse"><span>Свернуть программу</span><span data-programme-icon="CHEVRON_UP" aria-hidden="true"></span></button></footer>
             </div>
         </section>
     </main>

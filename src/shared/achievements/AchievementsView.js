@@ -20,8 +20,8 @@ const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
 const NO_FRAME_MARK = '<span class="ach-frame-none"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true">'
     + '<path stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg></span>';
 
-const ELEMENT_IDS = ['achIntro', 'achFramePrev', 'achFrameNext', 'achFrameName', 'achRankFrame', 'achRankName', 'achRankNext', 'achRankBar',
-    'achEarned', 'achTiers', 'achTiersBar', 'achFilters', 'achFilterProgress', 'achNote', 'achSections', 'achEmpty', 'achLoader',
+const ELEMENT_IDS = ['achIntro', 'achFramePrev', 'achFrameNext', 'achFrameName', 'achFramePhoto', 'achRankFrame', 'achRankName', 'achRankNext', 'achRankBar',
+    'achEarned', 'achTiers', 'achTiersBar', 'achFilters', 'achFilterProgress', 'achNote', 'achSections', 'achEmpty', 'achEmptyText', 'achLoader',
     'achMessage', 'achMessageText', 'achRetry', 'achModal', 'achClose', 'achPrev', 'achNext', 'achDialogTags', 'achDialogBadge',
     'achDialogTitle', 'achDialogCondition', 'achDialogLevel', 'achDialogText', 'achDialogProgress', 'achDialogBar'];
 /** A tier earned this recently is marked «Новое». */
@@ -64,7 +64,19 @@ export class AchievementsView {
         this.preview = null;
         this.dialog = null;
         this.el = Object.fromEntries(ELEMENT_IDS.map(id => [id, document.getElementById(id)]));
+        this.photo = document.getElementById('profilePhoto');
+        if (this.photo && this.el.achFramePhoto) {
+            new MutationObserver(() => this.copyPhoto()).observe(this.photo, { subtree: true, childList: true, characterData: true, attributeFilter: ['src', 'style'] });
+            this.copyPhoto();
+        }
         this.bindEvents();
+    }
+
+    /** The header's photo (or initials) drawn inside the previewed frame; the header loads it late and can replace it. */
+    copyPhoto() {
+        const copy = this.photo.cloneNode(true);
+        copy.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'));
+        this.el.achFramePhoto.replaceChildren(...copy.childNodes);
     }
 
     t(key, params = {}) {
@@ -197,7 +209,7 @@ export class AchievementsView {
         if (share.only) return `<span class="ach-chip ach-chip--rare">${escape(this.t('share_only'))}</span>`;
         return share.rare
             ? `<span class="ach-chip ach-chip--rare">${escape(this.t('share_rare', { n: share.percent }))}</span>`
-            : `<span class="ach-chip">${escape(this.t('share', { n: share.percent }))}</span>`;
+            : `<span class="ach-chip ach-chip--share">${escape(this.t('share', { n: share.percent }))}</span>`;
     }
 
     /** The open den plays a step the recompute found; false when it is closed. */
@@ -299,7 +311,7 @@ export class AchievementsView {
             if (!all.length) return '';
             const got = all.filter(def => this.tierOf(def.id) > 0).length;
             return `<section class="ach-section" data-category="${category}">
-                <h2 class="ach-section__title">${escape(this.t(`cat_${category}`))} <span>${got} / ${all.length}</span></h2>
+                <div class="section-header"><h2>${escape(this.t(`cat_${category}`))}</h2><span class="section-header__count">${got} / ${all.length}</span></div>
                 <div class="ach-grid">${all.map(def => this.cardHTML(def)).join('')}</div>
             </section>`;
         }).join('');
@@ -322,14 +334,13 @@ export class AchievementsView {
             shown += inSection;
         });
         this.el.achEmpty.hidden = shown > 0;
-        this.el.achEmpty.textContent = shown > 0 ? '' : this.t(`empty_${this.filter}`);
+        this.el.achEmptyText.textContent = shown > 0 ? '' : this.t(`empty_${this.filter}`);
     }
 
     setFilter(filter) {
         this.filter = filter;
         this.el.achFilters?.querySelectorAll('[data-filter]').forEach(item => {
             const active = item.dataset.filter === filter;
-            item.classList.toggle('is-active', active);
             item.setAttribute('aria-pressed', String(active));
         });
         this.applyFilter();
@@ -380,6 +391,8 @@ export class AchievementsView {
             // No frame: a crossed-out empty slot, so the choice reads as a choice and not as a blank.
             this.el.achRankFrame.innerHTML = shown ? renderAvatarFrame(shown, { label: false }) : NO_FRAME_MARK;
         }
+        // The cat's silhouette and the empty slot stand on their own.
+        if (this.el.achFramePhoto) this.el.achFramePhoto.hidden = peeking || !shown;
         this.el.achRankFrame.ariaHidden = String(!peeking);
         this.el.achRankFrame.classList.toggle('is-locked', locked);
         const choices = frameChoices();
@@ -462,11 +475,12 @@ export class AchievementsView {
         const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
         frame?.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' });
         if (still) return;
+        // The frame is centred on the photo by its offsets, so only scale and turn are animated.
         frame?.animate([
-            { opacity: 0, transform: 'translate(-50%, -50%) scale(1.6) rotate(-12deg)' },
-            { opacity: 1, transform: 'translate(-50%, -50%) scale(0.93) rotate(3deg)', offset: 0.55 },
-            { opacity: 1, transform: 'translate(-50%, -50%) scale(1.03) rotate(-1deg)', offset: 0.8 },
-            { opacity: 1, transform: 'translate(-50%, -50%)' }
+            { opacity: 0, transform: 'scale(1.6) rotate(-12deg)' },
+            { opacity: 1, transform: 'scale(0.93) rotate(3deg)', offset: 0.55 },
+            { opacity: 1, transform: 'scale(1.03) rotate(-1deg)', offset: 0.8 },
+            { opacity: 1, transform: 'none' }
         ], { duration: 820, delay: 320, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'backwards' });
     }
 

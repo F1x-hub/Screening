@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title data-i18n="app.titles.bookmarks">Закладки — Сеанс</title>
     <!-- Styles -->
+    <link rel="stylesheet" href="../../shared/styles/fonts.css">
     <link rel="stylesheet" href="../../shared/styles/common.css">
     <script defer src="../../shared/components/NumberStepper.js"></script>
     <link rel="stylesheet" href="../../shared/styles/theme.css">
@@ -22,136 +23,137 @@
 <body class="dark-theme">
     <!-- Navigation will be inserted here -->
 
-    <main class="main-content">
-        <div class="bookmarks-page" id="bookmarksPage">
-            <div id="bmLoader" class="app-loader app-loader--section" role="status" aria-live="polite">
-                <div class="app-loader__indicator" aria-label="Загружаем закладки" data-i18n="[aria-label]bookmarks.loading"></div>
-            </div>
+    <main class="page-shell bookmarks-page" id="bookmarksPage">
+        <div id="bmLoader" class="app-loader app-loader--section" role="status" aria-live="polite">
+            <div class="app-loader__indicator" aria-label="Загружаем закладки" data-i18n="[aria-label]bookmarks.loading"></div>
+        </div>
 
-            <!-- Guest and new user: one screen with an explanation and an action -->
-            <section id="bmBlank" class="bm-blank" hidden></section>
+        <!-- Guest and new user: one screen with an explanation and an action -->
+        <section id="bmBlank" hidden></section>
 
-            <!-- Shelf: header, «Продолжить», collections, library -->
-            <div id="bmShelf" class="bm-page" hidden>
-                <header class="bm-head">
-                    <div class="bm-head__text">
-                        <h1 data-i18n="bookmarks.title">Закладки</h1>
-                        <p class="bm-head__sub" id="bmSummary"></p>
-                    </div>
-                    <div class="bm-head__actions">
-                        <label class="bm-search">
-                            <span class="bm-search__icon" data-bm-icon="SEARCH"></span>
-                            <input id="bmSearch" type="search" autocomplete="off" placeholder="Найти по названию"
-                                   data-i18n="[placeholder]bookmarks.search.placeholder" aria-label="Найти в закладках">
-                        </label>
-                        <button type="button" class="btn btn-secondary bm-random" id="bmRandomBtn" hidden>
-                            <span class="btn-icon" data-bm-icon="DICE"></span><span data-i18n="bookmarks.random">Что посмотреть?</span>
-                        </button>
-                    </div>
-                </header>
+        <!-- Shelf: header, «Продолжить», collections, library -->
+        <div id="bmShelf" hidden>
+            <header class="page-header">
+                <div class="page-header__body">
+                    <h1 data-i18n="bookmarks.title">Закладки</h1>
+                </div>
+                <div class="page-header__actions">
+                    <label class="field-box bm-search">
+                        <span class="bm-i" data-bm-icon="SEARCH"></span>
+                        <input id="bmSearch" type="search" autocomplete="off" placeholder="Найти по названию"
+                               data-i18n="[placeholder]bookmarks.search.placeholder" aria-label="Найти в закладках">
+                    </label>
+                    <button type="button" class="btn" id="bmRandomBtn" hidden>
+                        <span class="bm-i" data-bm-icon="DICE"></span><span data-i18n="bookmarks.random">Что посмотреть?</span>
+                    </button>
+                </div>
+            </header>
 
-                <section class="bm-section" id="bmContinue" hidden aria-labelledby="bmContinueTitle">
-                    <div class="bm-section__head">
+            <div class="bm-stack">
+                <section id="bmContinue" hidden aria-labelledby="bmContinueTitle">
+                    <div class="section-header">
                         <h2 id="bmContinueTitle" data-i18n="bookmarks.continue.title">Продолжить</h2>
-                        <span class="bm-section__meta" data-i18n="bookmarks.continue.meta">по последнему просмотру</span>
-                        <div class="bm-section__right" id="bmContinueAll"></div>
+                        <span class="section-header__count" data-i18n="bookmarks.continue.meta">по последнему просмотру</span>
+                        <div class="bm-section-link" id="bmContinueAll"></div>
                     </div>
                     <div class="bm-continue" id="bmContinueList"></div>
                 </section>
 
-                <section class="bm-section" id="bmCollections" hidden aria-labelledby="bmCollectionsTitle">
-                    <div class="bm-section__head">
+                <section id="bmCollections" hidden aria-labelledby="bmCollectionsTitle">
+                    <div class="section-header">
                         <h2 id="bmCollectionsTitle" data-i18n="bookmarks.collections.title">Коллекции</h2>
-                        <span class="bm-section__meta" data-i18n="bookmarks.collections.meta">недавно изменённые</span>
-                        <div class="bm-section__right" id="bmCollectionsAll"></div>
+                        <span class="section-header__count" data-i18n="bookmarks.collections.meta">недавно изменённые</span>
+                        <div class="bm-section-link" id="bmCollectionsAll"></div>
                     </div>
                     <div class="bm-shelves" id="bmShelves"></div>
                 </section>
 
-                <section class="bm-section bm-library" aria-label="Библиотека" data-i18n="[aria-label]bookmarks.library.label">
-                    <div class="bm-tabs" role="tablist" id="bmTabs" aria-label="Статус" data-i18n="[aria-label]bookmarks.tabs.label">
-                        <button type="button" role="tab" data-tab="all" aria-selected="true"><span data-i18n="bookmarks.tabs.all">Все</span><span class="bm-count" data-count="all">0</span></button>
-                        <button type="button" role="tab" data-tab="watching" aria-selected="false"><span class="btn-icon" data-bm-icon="EYE"></span><span data-i18n="bookmarks.tabs.watching">Смотрю</span><span class="bm-count" data-count="watching">0</span></button>
-                        <button type="button" role="tab" data-tab="plan_to_watch" aria-selected="false"><span class="btn-icon" data-bm-icon="BOOKMARK"></span><span data-i18n="bookmarks.tabs.plan_to_watch">Буду смотреть</span><span class="bm-count" data-count="plan_to_watch">0</span></button>
-                        <button type="button" role="tab" data-tab="watched" aria-selected="false"><span class="btn-icon" data-bm-icon="WATCHED"></span><span data-i18n="bookmarks.tabs.watched">Просмотрено</span><span class="bm-count" data-count="watched">0</span></button>
-                        <button type="button" role="tab" data-tab="favorite" aria-selected="false"><span class="btn-icon" data-bm-icon="HEART"></span><span data-i18n="bookmarks.tabs.favorite">Избранное</span><span class="bm-count" data-count="favorite">0</span></button>
-                        <span class="bm-tabs__sep" aria-hidden="true"></span>
-                        <button type="button" role="tab" data-tab="collections" aria-selected="false"><span class="btn-icon" data-bm-icon="FOLDER"></span><span data-i18n="bookmarks.tabs.collections">Коллекции</span><span class="bm-count" data-count="collections">0</span></button>
+                <section aria-label="Библиотека" data-i18n="[aria-label]bookmarks.library.label">
+                    <div class="tabs" role="tablist" id="bmTabs" aria-label="Статус" data-i18n="[aria-label]bookmarks.tabs.label">
+                        <button type="button" role="tab" data-tab="all" aria-selected="true"><span data-i18n="bookmarks.tabs.all">Все</span><span class="tabs__count" data-count="all">0</span></button>
+                        <button type="button" role="tab" data-tab="watching" aria-selected="false"><span data-i18n="bookmarks.tabs.watching">Смотрю</span><span class="tabs__count" data-count="watching">0</span></button>
+                        <button type="button" role="tab" data-tab="plan_to_watch" aria-selected="false"><span data-i18n="bookmarks.tabs.plan_to_watch">Буду смотреть</span><span class="tabs__count" data-count="plan_to_watch">0</span></button>
+                        <button type="button" role="tab" data-tab="watched" aria-selected="false"><span data-i18n="bookmarks.tabs.watched">Просмотрено</span><span class="tabs__count" data-count="watched">0</span></button>
+                        <button type="button" role="tab" data-tab="favorite" aria-selected="false"><span data-i18n="bookmarks.tabs.favorite">Избранное</span><span class="tabs__count" data-count="favorite">0</span></button>
+                        <span class="bm-tabs-sep" aria-hidden="true"></span>
+                        <button type="button" role="tab" data-tab="collections" aria-selected="false"><span data-i18n="bookmarks.tabs.collections">Коллекции</span><span class="tabs__count" data-count="collections">0</span></button>
                     </div>
 
-                    <div class="bm-toolbar" id="bmLibBar">
-                        <div class="bm-chips" role="group" aria-label="Тип" data-i18n="[aria-label]bookmarks.kind.label">
-                            <button type="button" class="bm-chip" data-kind="all" aria-pressed="true" data-i18n="bookmarks.kind.all">Всё</button>
-                            <button type="button" class="bm-chip" data-kind="movie" aria-pressed="false" data-i18n="bookmarks.kind.movie">Фильмы</button>
-                            <button type="button" class="bm-chip" data-kind="series" aria-pressed="false" data-i18n="bookmarks.kind.series">Сериалы</button>
+                    <div class="list-toolbar" id="bmLibBar">
+                        <span class="result-count" id="bmSummary" aria-live="polite"></span>
+                        <div class="segmented" role="group" aria-label="Тип" data-i18n="[aria-label]bookmarks.kind.label">
+                            <button type="button" data-kind="all" aria-pressed="true" data-i18n="bookmarks.kind.all">Всё</button>
+                            <button type="button" data-kind="movie" aria-pressed="false" data-i18n="bookmarks.kind.movie">Фильмы</button>
+                            <button type="button" data-kind="series" aria-pressed="false" data-i18n="bookmarks.kind.series">Сериалы</button>
                         </div>
-                        <span class="bm-toolbar__spacer"></span>
-                        <label class="sort-control__label--sr-only" for="bmSort" data-i18n="bookmarks.sort.label">Сортировка</label>
-                        <select id="bmSort" data-sort-control>
-                            <option value="activity" data-i18n="bookmarks.sort.activity">Последние действия</option>
-                            <option value="title" data-i18n="bookmarks.sort.title">По названию</option>
-                            <option value="year" data-i18n="bookmarks.sort.year">По году</option>
-                            <option value="mine" data-i18n="bookmarks.sort.mine">По моей оценке</option>
-                        </select>
-                        <div class="bm-seg" role="group" aria-label="Вид" data-i18n="[aria-label]bookmarks.view.label">
-                            <button type="button" data-view="grid" aria-pressed="true" title="Постеры" aria-label="Постеры" data-i18n="[aria-label]bookmarks.view.grid"><span class="btn-icon" data-bm-icon="GRID"></span></button>
-                            <button type="button" data-view="list" aria-pressed="false" title="Список" aria-label="Список" data-i18n="[aria-label]bookmarks.view.list"><span class="btn-icon" data-bm-icon="LIST"></span></button>
+                        <div class="bm-toolbar-end">
+                            <label class="sr-only" for="bmSort" data-i18n="bookmarks.sort.label">Сортировка</label>
+                            <select id="bmSort" data-sort-control data-size="sm">
+                                <option value="activity" data-i18n="bookmarks.sort.activity">Последние действия</option>
+                                <option value="title" data-i18n="bookmarks.sort.title">По названию</option>
+                                <option value="year" data-i18n="bookmarks.sort.year">По году</option>
+                                <option value="mine" data-i18n="bookmarks.sort.mine">По моей оценке</option>
+                            </select>
+                            <div class="segmented" role="group" aria-label="Вид" data-i18n="[aria-label]bookmarks.view.label">
+                                <button type="button" data-view="grid" aria-pressed="true" title="Постеры" aria-label="Постеры" data-i18n="[aria-label]bookmarks.view.grid"><span class="bm-i" data-bm-icon="GRID"></span></button>
+                                <button type="button" data-view="list" aria-pressed="false" title="Список" aria-label="Список" data-i18n="[aria-label]bookmarks.view.list"><span class="bm-i" data-bm-icon="LIST"></span></button>
+                            </div>
+                            <button type="button" class="btn btn-sm" id="bmSelectBtn"><span class="bm-i" data-bm-icon="WATCHED"></span><span data-i18n="bookmarks.select.start">Выбрать</span></button>
                         </div>
-                        <button type="button" class="btn btn-secondary btn-sm" id="bmSelectBtn"><span class="btn-icon" data-bm-icon="WATCHED"></span><span data-i18n="bookmarks.select.start">Выбрать</span></button>
                     </div>
 
-                    <div class="bm-toolbar" id="bmCollBar" hidden>
-                        <label class="bm-search bm-search--small">
-                            <span class="bm-search__icon" data-bm-icon="SEARCH"></span>
+                    <div class="list-toolbar" id="bmCollBar" hidden>
+                        <span class="result-count" id="bmCollCount" aria-live="polite"></span>
+                        <label class="field-box field-box--sm bm-search">
+                            <span class="bm-i" data-bm-icon="SEARCH"></span>
                             <input id="bmCollSearch" type="search" autocomplete="off" placeholder="Найти коллекцию"
                                    data-i18n="[placeholder]bookmarks.collections.search" aria-label="Найти коллекцию">
                         </label>
-                        <span class="bm-toolbar__spacer"></span>
-                        <label class="sort-control__label--sr-only" for="bmCollSort" data-i18n="bookmarks.collections.sort_label">Порядок коллекций</label>
-                        <select id="bmCollSort" data-sort-control>
-                            <option value="recent" data-i18n="bookmarks.collections.sort_recent">Недавно изменённые</option>
-                            <option value="name" data-i18n="bookmarks.collections.sort_name">По названию</option>
-                            <option value="size" data-i18n="bookmarks.collections.sort_size">По размеру</option>
-                        </select>
-                        <button type="button" class="btn btn-secondary btn-sm" data-bm-action="new-collection"><span class="btn-icon" data-bm-icon="PLUS"></span><span data-i18n="bookmarks.collections.new">Новая коллекция</span></button>
+                        <div class="bm-toolbar-end">
+                            <label class="sr-only" for="bmCollSort" data-i18n="bookmarks.collections.sort_label">Порядок коллекций</label>
+                            <select id="bmCollSort" data-sort-control data-size="sm">
+                                <option value="recent" data-i18n="bookmarks.collections.sort_recent">Недавно изменённые</option>
+                                <option value="name" data-i18n="bookmarks.collections.sort_name">По названию</option>
+                                <option value="size" data-i18n="bookmarks.collections.sort_size">По размеру</option>
+                            </select>
+                            <button type="button" class="btn btn-sm" data-bm-action="new-collection"><span class="bm-i" data-bm-icon="PLUS"></span><span data-i18n="bookmarks.collections.new">Новая коллекция</span></button>
+                        </div>
                     </div>
 
-                    <div id="bmList" class="bm-list-root"></div>
+                    <div id="bmList"></div>
                     <div id="bmMore" class="bm-loadmore" hidden></div>
                 </section>
             </div>
+        </div>
 
-            <!-- An open collection -->
-            <div id="bmCollection" class="bm-page" hidden>
-                <div><button type="button" class="bm-link" data-bm-action="close-collection"><span class="btn-icon" data-bm-icon="ARROW_LEFT"></span><span data-i18n="bookmarks.title">Закладки</span></button></div>
-                <header class="bm-head">
-                    <div class="bm-coll-head">
-                        <div class="bm-coll-fan" id="bmCollFan" aria-hidden="true"></div>
-                        <div class="bm-head__text">
-                            <h1 class="bm-clamp2" id="bmCollTitle"></h1>
-                            <p class="bm-head__sub" id="bmCollSummary"></p>
-                        </div>
-                    </div>
-                    <div class="bm-head__actions">
-                        <button type="button" class="btn btn-secondary" data-bm-action="add-to-collection"><span class="btn-icon" data-bm-icon="PLUS"></span><span data-i18n="bookmarks.collection.add">Добавить</span></button>
-                        <button type="button" class="btn btn-secondary bm-icon-btn" id="bmCollMenuBtn" data-bm-action="collection-menu"
-                                aria-haspopup="menu" aria-label="Переименовать, иконка, удалить" data-i18n="[aria-label]bookmarks.collection.menu"><span class="btn-icon" data-bm-icon="MORE"></span></button>
-                    </div>
-                </header>
-                <div id="bmCollList" class="bm-list-root"></div>
-                <div id="bmCollMore" class="bm-loadmore" hidden></div>
-            </div>
+        <!-- An open collection -->
+        <div id="bmCollection" hidden>
+            <button type="button" class="page-back" data-bm-action="close-collection"><span class="bm-i" data-bm-icon="ARROW_LEFT"></span><span data-i18n="bookmarks.title">Закладки</span></button>
+            <header class="page-header">
+                <div class="page-header__body">
+                    <h1 class="bm-clamp2" id="bmCollTitle"></h1>
+                    <p class="page-header__sub" id="bmCollSummary"></p>
+                </div>
+                <div class="page-header__actions">
+                    <div class="bm-coll-fan" id="bmCollFan" aria-hidden="true"></div>
+                    <button type="button" class="btn" data-bm-action="add-to-collection"><span class="bm-i" data-bm-icon="PLUS"></span><span data-i18n="bookmarks.collection.add">Добавить</span></button>
+                    <button type="button" class="icon-btn icon-btn--lg icon-btn--outline" id="bmCollMenuBtn" data-bm-action="collection-menu"
+                            aria-haspopup="menu" aria-label="Переименовать, иконка, удалить" data-i18n="[aria-label]bookmarks.collection.menu"><span class="bm-i" data-bm-icon="MORE"></span></button>
+                </div>
+            </header>
+            <div id="bmCollList"></div>
+            <div id="bmCollMore" class="bm-loadmore" hidden></div>
         </div>
     </main>
 
     <!-- Selection toolbar -->
-    <div class="bm-bulk" id="bmBulk" role="toolbar" aria-label="Действия с выбранными" data-i18n="[aria-label]bookmarks.select.toolbar" hidden>
+    <div class="bm-bulk popover-surface" id="bmBulk" role="toolbar" aria-label="Действия с выбранными" data-i18n="[aria-label]bookmarks.select.toolbar" hidden>
         <span class="bm-bulk__count" id="bmBulkCount" aria-live="polite"></span>
         <button type="button" class="btn btn-sm" data-bm-action="bulk-all" data-i18n="bookmarks.select.all">Выбрать все</button>
         <button type="button" class="btn btn-sm" data-bm-action="bulk-status" data-i18n="bookmarks.select.status">Перенести в статус</button>
         <button type="button" class="btn btn-sm" data-bm-action="bulk-collection" data-i18n="bookmarks.select.collection">В коллекцию</button>
-        <button type="button" class="btn btn-sm" data-bm-action="bulk-remove" data-i18n="bookmarks.select.remove">Удалить</button>
-        <button type="button" class="btn btn-sm" data-bm-action="bulk-done" data-i18n="bookmarks.select.done">Готово</button>
+        <button type="button" class="btn btn-sm btn-danger" data-bm-action="bulk-remove" data-i18n="bookmarks.select.remove">Удалить</button>
+        <button type="button" class="btn btn-sm btn-primary" data-bm-action="bulk-done" data-i18n="bookmarks.select.done">Готово</button>
     </div>
 
     <!-- One popover for every menu and list of the page («В коллекцию», «⋯», statuses) -->

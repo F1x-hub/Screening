@@ -165,6 +165,175 @@ class MovieDetailsMetaRendererMethods {
             </details>`;
     }
 
+    /**
+     * «О фильме» / «О сериале»: one column of «label — value» rows in four named groups.
+     * An empty group is left out; the release group stays hidden in place, because the
+     * box office numbers arrive later (updateFinanceSection).
+     */
+    renderAboutTab(movie, {
+        isSeries = false, kinopoiskService = null, duration = 0, localizedCountries = '', localizedGenres = '', ageDisplayStr = '',
+        tmdbRating = 0, tmdbVotes = 0, crew = [], premiereRussiaStr = '', premiereWorldStr = '', premiereDigitalStr = ''
+    } = {}) {
+        const label = key => this.metaLabel(`movie_details.meta.${key}`);
+        const row = (key, value, { item = '', valueClass = '' } = {}) => value
+            ? `<div class="meta-item${item ? ` ${item}` : ''}"><span class="meta-label">${label(key)}</span><span class="meta-value${valueClass ? ` ${valueClass}` : ''}">${value}</span></div>`
+            : '';
+        const text = value => this.escapeHtml(value || '');
+        const people = (role, limit) => this.formatCrewCategory(crew, role, limit);
+
+        const statusLabel = this.translateStatus(movie.status);
+        const main = [
+            isSeries ? row('years', text(this.getSeriesYears(movie))) : row('year', text(movie.year)),
+            row('country', text(localizedCountries)),
+            row('genre', text(localizedGenres)),
+            isSeries ? row('seasons', text(this.getSeriesCountLabel(movie)), { item: 'meta-item--seasons' }) : '',
+            row(isSeries ? 'episode_length' : 'duration', duration ? text(this.formatDurationLabel(duration)) : ''),
+            row('age_rating', text(ageDisplayStr)),
+            row('slogan', movie.slogan ? `«${text(movie.slogan)}»` : ''),
+            row('status', text(statusLabel), { item: 'meta-item-status', valueClass: `status-badge status-badge--${this.getStatusBadgeClass(movie.status)}` })
+        ];
+
+        const tmdbValue = tmdbRating > 0 ? `
+                <strong class="meta-tmdb-score">${parseFloat(tmdbRating.toFixed(1))}</strong>
+                ${tmdbVotes > 0 ? `<span class="meta-tmdb-separator">·</span><span class="meta-tmdb-votes">${i18n.get('movie_details.votes_count').replace('{count}', this.formatVotes(tmdbVotes))}</span>` : ''}` : '';
+        const ratings = [
+            row('tmdb_rating', tmdbValue, { item: 'meta-item--tmdb', valueClass: 'meta-value--tmdb' }),
+            row('critics', this.renderCriticRatings(movie.criticRatings), { item: 'meta-item--critics' })
+        ];
+
+        const makers = [
+            row('director', people('DIRECTOR', 3)),
+            row('writer', people('WRITER', 5)),
+            row('producer', people('PRODUCER', 5)),
+            row('studios', this.renderProductionCompanies(movie.productionCompanies, { isSeries }), { item: 'meta-item--companies' }),
+            this.renderSecondaryCrew([
+                row('operator', people('CINEMATOGRAPHY', 3), { item: 'meta-item--nested' }),
+                row('composer', people('COMPOSER', 3), { item: 'meta-item--nested' }),
+                row('designer', people('DESIGNER', 3), { item: 'meta-item--nested' }),
+                row('editor', people('EDITOR', 3), { item: 'meta-item--nested' })
+            ])
+        ];
+
+        const release = [
+            row('premiere_world', text(premiereWorldStr)),
+            row('premiere_russia', text(premiereRussiaStr)),
+            row('premiere_digital', text(premiereDigitalStr)),
+            isSeries ? row('last_episode', this.renderEpisodeDateValue(movie.lastEpisode, movie), { item: 'meta-item--last-episode' }) : '',
+            isSeries ? row('next_episode', this.renderEpisodeDateValue(movie.nextEpisode, movie), { item: 'meta-item--next-episode' }) : '',
+            this.renderFinanceMetaItem(movie, kinopoiskService)
+        ];
+
+        const group = (id, rows, { keep = false } = {}) => {
+            const body = rows.filter(Boolean).join('');
+            if (!body && !keep) return '';
+            return `
+                <section class="meta-group" data-meta-group="${id}" aria-labelledby="metaGroup-${id}"${body ? '' : ' hidden'}>
+                    <h3 class="meta-group__title" id="metaGroup-${id}">${this.escapeHtml(i18n.get(`movie_details.meta.group_${id}${isSeries && id === 'release' ? '_series' : ''}`))}</h3>
+                    ${body}
+                </section>`;
+        };
+
+        return `<div class="movie-detail-meta-grid">
+                ${group('main', main)}
+                ${group('ratings', ratings)}
+                ${group('makers', makers)}
+                ${group('release', release, { keep: true })}
+            </div>`;
+    }
+
+    /** «2024 — сейчас» while it airs, «2024 — 2026» once it ended, or one year. */
+    getSeriesYears(movie) {
+        const start = Number(movie?.year) || 0;
+        if (!start) return '';
+        const status = String(movie?.status || '').trim().toLowerCase();
+        if (status === 'returning series' || status === 'in production') return `${start} — ${i18n.get('movie_details.meta.years_now')}`;
+        const end = new Date(movie?.lastEpisode?.airDate || '').getFullYear();
+        return Number.isFinite(end) && end > start ? `${start} — ${end}` : String(start);
+    }
+
+    /** Seasons and episodes of a series, announced and out; specials are not counted. */
+    getSeriesCounts(movie) {
+        const list = (Array.isArray(movie?.seasons) && movie.seasons.length ? movie.seasons : movie?.seasonsInfo) || [];
+        const regular = list.filter(season => Number(season?.number) > 0);
+        const size = season => Number(season?.episodeCount ?? season?.episodesCount) || season?.episodes?.length || 0;
+        const total = seasons => seasons.reduce((sum, season) => sum + size(season), 0);
+        const released = this.getEpisodeReleaseHelpers?.()?.getReleasedSeasons?.(regular, { lastEpisode: movie?.lastEpisode, nextEpisode: movie?.nextEpisode });
+        return { seasons: regular.length, episodes: total(regular), released: total(released || regular) };
+    }
+
+    countLabel(count, kind) {
+        const form = new Intl.PluralRules(i18n?.currentLocale || 'ru').select(count);
+        return i18n.get(`movie_details.meta.${kind}s_count.${form}`).replace('{count}', count);
+    }
+
+    /** «Сериал · 2 сезона» for the tag above the title. */
+    getSeriesTypeLabel(movie, label) {
+        const { seasons } = this.getSeriesCounts(movie);
+        return seasons > 0 ? `${label} · ${this.countLabel(seasons, 'season')}` : label;
+    }
+
+    /** «2 сезона · 20 серий, вышло 16» */
+    getSeriesCountLabel(movie) {
+        const { seasons, episodes, released } = this.getSeriesCounts(movie);
+        if (!seasons) return '';
+        const out = released > 0 && released < episodes ? `, ${i18n.get('movie_details.meta.episodes_out').replace('{count}', released)}` : '';
+        return this.countLabel(seasons, 'season') + (episodes ? ` · ${this.countLabel(episodes, 'episode')}${out}` : '');
+    }
+
+    /** «S2E6 · 17 декабря 2026»; nothing for an announcement of a series that has ended. */
+    renderEpisodeDateValue(episode, movie = null) {
+        const season = Number(episode?.seasonNumber);
+        const number = Number(episode?.episodeNumber);
+        if (!Number.isInteger(season) || !Number.isInteger(number)) return '';
+        const ended = ['ended', 'canceled', 'cancelled', 'completed'].includes(String(movie?.status || '').trim().toLowerCase());
+        if (ended && episode === movie?.nextEpisode) return '';
+        const date = episode.airDate ? this.formatDate(episode.airDate) : '';
+        return this.escapeHtml(`${this.getEpisodeCode(season, number)}${date ? ` · ${date}` : ''}`);
+    }
+
+    /** The series' main facts in one line under its title; the full table is in «О сериале». */
+    renderHeroFacts(movie, { localizedCountries = '', localizedGenres = '', ageDisplayStr = '', duration = 0 } = {}) {
+        const facts = [
+            this.getSeriesYears(movie),
+            localizedCountries,
+            localizedGenres.split(', ').slice(0, 3).join(', '),
+            ageDisplayStr.replace(' • ', ' '),
+            duration ? i18n.get('movie_details.meta.episode_length_fact').replace('{time}', this.formatDurationLabel(duration)) : ''
+        ].filter(Boolean);
+        return facts.length ? `<p class="movie-detail-facts">${facts.map(fact => `<span>${this.escapeHtml(fact)}</span>`).join('')}</p>` : '';
+    }
+
+    /** «Вся съёмочная группа»: the quieter professions behind a full-width row button. */
+    renderSecondaryCrew(rows) {
+        const body = rows.filter(Boolean).join('');
+        if (!body) return '';
+        let expanded = false;
+        try {
+            expanded = localStorage.getItem('movie_details_crew_expanded') === 'true';
+        } catch {
+            // Safe fallback if localStorage is restricted
+        }
+        return `
+            <div class="meta-item meta-item--secondary-crew">
+                <button type="button" class="meta-toggle-btn meta-crew-toggle" data-action="toggle-crew" aria-expanded="${expanded}" aria-controls="metaSecondaryCrew">
+                    <span class="meta-toggle-text">${this.metaLabel('movie_details.meta.crew')}</span>
+                    <svg data-icon="CHEVRON_DOWN" class="meta-toggle-icon" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 7.5L10 12.5L15 7.5"/></svg>
+                </button>
+                <div class="meta-secondary-crew" id="metaSecondaryCrew"${expanded ? '' : ' hidden'}>${body}</div>
+            </div>`;
+    }
+
+    /** «$714,1 млн»: the summary's short form; the exact sum stays in the details. */
+    formatMoneyShort(value) {
+        const amount = Number(value && typeof value === 'object' ? value.value : value);
+        if (!Number.isFinite(amount) || amount <= 0) return '';
+        const currency = value && typeof value === 'object' ? (value.currency || 'USD') : 'USD';
+        const symbol = { USD: '$', RUB: '₽', EUR: '€' }[currency] || currency;
+        const locale = typeof i18n !== 'undefined' && i18n.currentLocale === 'en' ? 'en-US' : 'ru-RU';
+        const text = new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(amount);
+        return currency === 'RUB' ? `${text} ${symbol}` : `${symbol}${text}`;
+    }
+
     renderFinanceMetaItem(movie, kinopoiskService = null) {
         const service = kinopoiskService || new KinopoiskService();
         const budgetStr = service.formatCurrency(movie?.budget);
@@ -212,10 +381,25 @@ class MovieDetailsMetaRendererMethods {
             <div class="meta-finance-row"><span class="meta-finance-tag">${label}</span><span class="meta-finance-val">${value}</span></div>
         `).join('');
 
+        // Up to four numbers at a glance; everything else is behind «Подробнее о деньгах».
+        const summary = [
+            [this.metaLabel('movie_details.meta.finance_budget'), this.formatMoneyShort(movie?.budget), budgetStr],
+            [this.metaLabel('movie_details.meta.finance_world'), this.formatMoneyShort(hasAmount(theatrical.worldwide) ? theatrical.worldwide : movie?.fees?.world), hasAmount(theatrical.worldwide) ? this.formatTheNumbersAmount(theatrical.worldwide) : feesWorldStr],
+            [this.metaLabel('movie_details.meta.finance_russia'), this.formatMoneyShort(movie?.fees?.russia), feesRussiaStr]
+        ].filter(([, value]) => value)
+            .map(([name, value, exact]) => `<span class="meta-finance-summary__item"${exact ? ` title="${this.escapeHtml(exact)}"` : ''}>${this.escapeHtml(name)} <b>${this.escapeHtml(value)}</b></span>`);
+        const placeShort = this.renderBoxOfficePlaceLabel(movie?.boxOfficePlace);
+        if (placeShort) summary.push(`<span class="meta-finance-summary__item meta-finance-summary__item--place">${placeShort}</span>`);
+
         return `
             <div class="meta-item meta-item--finance">
                 <span class="meta-label">${this.metaLabel('movie_details.meta.finance')}</span>
-                <div class="meta-value meta-finance-group">
+                <div class="meta-value">
+                    ${summary.length ? `<div class="meta-finance-summary">${summary.join('')}</div>` : ''}
+                    ${hasTheNumbers || feesUsaStr || placeHtml || summary.length === 0 ? `<details class="meta-finance-more">
+                    <summary>${this.escapeHtml(i18n.get('movie_details.meta.finance_more'))}<svg data-icon="CHEVRON_DOWN" class="meta-toggle-icon" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 7.5L10 12.5L15 7.5"/></svg></summary>
+                    <div class="meta-finance-group">
+                    <div class="meta-finance-groups">
                     ${hasKinopoiskFinance ? `
                     <div class="meta-finance-subgroup">
                         <span class="meta-finance-heading">Kinopoisk</span>
@@ -242,14 +426,24 @@ class MovieDetailsMetaRendererMethods {
                         <span class="meta-finance-heading">Продажи физических носителей</span>
                         ${renderRows(physicalRows)}
                     </div>` : ''}
+                    </div>
                     ${hasTheNumbers ? `
                     <div class="meta-finance-source ${isStale ? 'meta-finance-source--stale' : ''}">
                         ${isStale ? 'Данные устарели' : (updatedAt ? `Обновлено: ${this.escapeHtml(updatedAt)}` : 'Данные загружены')}
                         ${sourceUrl ? ` · <a href="${sourceUrl}" target="_blank" rel="noopener noreferrer">Источник</a>` : ''}
                     </div>` : ''}
                     ${chartHtml}
+                    </div>
+                    </details>` : ''}
                 </div>
             </div>`;
+    }
+
+    /** «№2 в прокате США и Канады» without the date or the link, for the summary row. */
+    renderBoxOfficePlaceLabel(place) {
+        if (!place || typeof BoxOfficeService !== 'function' || !Number.isFinite(Number(place.rank))) return '';
+        const text = String(i18n.get(`box_office.${place.kind === 'weekend' ? 'place_weekend' : 'place_records'}`) || '');
+        return this.escapeHtml(text.replaceAll('{rank}', String(Number(place.rank))));
     }
 
     /**
@@ -334,24 +528,24 @@ class MovieDetailsMetaRendererMethods {
                 ? (typeof Utils !== 'undefined' && typeof Utils.resolveTmdbImageUrl === 'function' ? Utils.resolveTmdbImageUrl(c.logoUrl) : c.logoUrl)
                 : '';
             const inner = `
-                        ${resolvedLogoUrl ? `<img src="${this.escapeHtml(resolvedLogoUrl)}" alt="" class="production-company-logo" data-fallback="company-logo" loading="lazy" decoding="async">` : ''}
+                        ${resolvedLogoUrl ? `<img src="${this.escapeHtml(resolvedLogoUrl)}" alt="" class="production-company-logo" data-fallback="company-logo" loading="lazy" decoding="async">` : globalThis.Icons?.BUILDING || ''}
                         <span class="production-company-name">${name}</span>`;
             const tmdbId = Number(c.tmdbId);
             if (Number.isSafeInteger(tmdbId) && tmdbId > 0) {
                 const href = `../studio/studio.html?id=${tmdbId}${isSeries ? '&amp;media=tv' : ''}`;
                 return `
-                    <a class="production-company-pill production-company-pill--link" href="${href}" title="${this.escapeHtml(label('row_open', '{name}: открыть страницу студии', { name: c.name }))}"${extraAttrs}>${inner}
+                    <a class="chip production-company-pill production-company-pill--link" href="${href}" title="${this.escapeHtml(label('row_open', '{name}: открыть страницу студии', { name: c.name }))}"${extraAttrs}>${inner}
                     </a>`;
             }
             return `
-                    <span class="production-company-pill" title="${title}"${extraAttrs}>${inner}
+                    <span class="chip production-company-pill" title="${title}"${extraAttrs}>${inner}
                     </span>`;
         };
 
         return `
             <div class="production-companies-list" data-companies-expanded="false">
                 ${valid.map(pill).join('')}
-                ${remaining > 0 ? `<button type="button" class="production-company-more" data-action="toggle-production-companies" data-more-count="${remaining}" aria-expanded="false" aria-label="${this.escapeHtml(label('row_more', 'Показать ещё студии: {count}', { count: remaining }))}">+${remaining}</button>` : ''}
+                ${remaining > 0 ? `<button type="button" class="btn btn-ghost btn-sm production-company-more" data-action="toggle-production-companies" data-more-count="${remaining}" aria-expanded="false" aria-label="${this.escapeHtml(label('row_more', 'Показать ещё студии: {count}', { count: remaining }))}">+${remaining}</button>` : ''}
             </div>
         `;
     }
@@ -392,7 +586,7 @@ class MovieDetailsMetaRendererMethods {
             items.push(`Российские: <strong class="critic-score">${r}%</strong>${v > 0 ? ` <span class="critic-votes">(${v})</span>` : ''}`);
         }
         if (items.length === 0) return '';
-        return items.join(' • ');
+        return items.join(' · ');
     }
 
     // Utility Methods

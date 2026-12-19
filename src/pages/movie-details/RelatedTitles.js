@@ -29,10 +29,10 @@ class MovieDetailsRelatedTitlesMethods {
         const idAttr = navId ? ` id="${navId}"` : '';
         return `
                     <div class="md-rail-nav"${idAttr} data-rail-nav="${railId}" hidden>
-                        <button type="button" class="movie-carousel-btn movie-carousel-btn--prev" data-action="scroll-rail" data-direction="prev" aria-controls="${railId}" aria-label="Предыдущие">
+                        <button type="button" class="icon-btn icon-btn--outline movie-carousel-btn movie-carousel-btn--prev" data-action="scroll-rail" data-direction="prev" aria-controls="${railId}" aria-label="Предыдущие">
                             <svg data-icon="CHEVRON_LEFT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12.5 5L7.5 10L12.5 15"/></svg>
                         </button>
-                        <button type="button" class="movie-carousel-btn movie-carousel-btn--next" data-action="scroll-rail" data-direction="next" aria-controls="${railId}" aria-label="Следующие">
+                        <button type="button" class="icon-btn icon-btn--outline movie-carousel-btn movie-carousel-btn--next" data-action="scroll-rail" data-direction="next" aria-controls="${railId}" aria-label="Следующие">
                             <svg data-icon="CHEVRON_RIGHT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 5L12.5 10L7.5 15"/></svg>
                         </button>
                     </div>`;
@@ -512,7 +512,7 @@ class MovieDetailsRelatedTitlesMethods {
                     <div class="md-rail-header md-history-header">
                         <div class="md-history-heading">
                             <span class="md-section-label">${this.escapeHtml(label)}</span>
-                            <h3 class="md-section-title" id="movieHistoryTitle">${this.escapeHtml(title)}</h3>
+                            <h2 class="md-section-title" id="movieHistoryTitle">${this.escapeHtml(title)}</h2>
                         </div>
                         <div class="md-rail-aside">
                             <div class="md-history-progress" hidden>
@@ -717,10 +717,10 @@ class MovieDetailsRelatedTitlesMethods {
             <section class="movie-recommendations-section md-rail-section md-collapsible" id="movieRecommendationsSection" data-movie-id="${movie.kinopoiskId}" aria-labelledby="movieRecommendationsTitle">
                 <div class="md-collapsible-body">
                     <div class="movie-recommendations-header md-rail-header">
-                        <h3 class="movie-recommendations-title md-section-title" id="movieRecommendationsTitle">${this.escapeHtml(sectionTitle)}</h3>
+                        <h2 class="movie-recommendations-title md-section-title" id="movieRecommendationsTitle">${this.escapeHtml(sectionTitle)}</h2>
                         <div class="md-rail-aside">
                             <button type="button" class="md-switch" id="movieSimilarHideWatched" role="switch" aria-checked="${hideWatched}" data-action="toggle-hide-watched-similar" hidden>
-                                <span class="md-switch-track" aria-hidden="true"><span class="md-switch-knob"></span></span>
+                                <span class="toggle-switch" aria-hidden="true"><span class="toggle-slider"></span></span>
                                 <span class="md-switch-label">${this.escapeHtml(this.relatedText('movie_details.similar.hide_watched', 'Скрыть просмотренные'))}</span>
                             </button>
                             ${this.renderRailNav('movieRecommendationsCarousel', 'movieRecommendationsNav')}

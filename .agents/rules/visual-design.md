@@ -12,20 +12,30 @@ checklist; `npm run test:visual-design` enforces much of it.
 - `src/shared/styles/tokens.css` owns the semantic `--ui-*` roles and `theme.css` maps them per
   theme; legacy variables in `common.css` and page-local tokens are aliases only. New colour
   literals go only into the token layer or a documented exception, never into fallbacks, inline
-  styles, SVG attributes or JS templates. New accent variables are normally rejected, and the
-  existing cyan, indigo and purple declarations (catalogue, admin) are migration debt not to
-  extend.
+  styles, SVG attributes or JS templates. New accent variables are normally rejected.
 - Dark and light keep the same hierarchy, states and geometry. `--theme-text-muted` is `#85858e`
   in dark and `#66666e` in light to stay at 4.5:1; low opacity is never the only disabled cue.
+- Surfaces are solid (page → surface → muted → strong): no frosted glass, gradients or glow.
+  `test:visual-design` allows `backdrop-filter` in the player only. Typefaces are local: Inter for text, Onest for
+  headings (`fonts.css`, linked before `common.css` on every page).
+- The frame of every page is `.page-shell` with `.page-header` and `.section-header`; the bar is
+  `--nav-height` tall and `body` leaves that room, so sticky parts use `top: var(--nav-height)`.
+  Markup and variants of all shared classes: "Shared component classes" in
+  `docs/design-system.md`.
+- **Stretched card links**: a card's title link covers the card at z-index 1, and its poster
+  (`.mc-poster-container`, `.card-media`) and buttons stay above it at 2 or more. A poster that
+  lifts on hover is a layer of its own: a button on it that falls under the link opens the film.
 - One owner per shared component, all in `src/shared/styles/components.css`: `.btn` and its
-  variants, the modal shells, `.custom-dropdown` (only the Settings language list; list pages
-  sort and filter with native selects enhanced by `SortControl`), `.menu-item`,
+  variants, `.icon-btn`, `.tabs`, `.segmented`, `.chip`, `.option-tile`, `.toggle-switch`, `.range`,
+  `.sidebar-link`, `.tag`, `.sr-only`, fields, banners, the modal shells, `.custom-dropdown` (only the
+  Settings language list; list pages sort and filter with native selects enhanced by
+  `SortControl`, `data-size="sm"` in toolbars), `.menu-item`,
   `.tooltip-surface`, `.popover-surface` (owns `--popover-surface-*`; do not restore
   `--popover-bg`/`--popover-border`) and `.movie-actions-container`. Page styles add only scoped
   layout, placement, density or content variants. Loaders use the `app-loader` namespace from
   `common.css`. Every movie card is `src/shared/components/MovieCard.js`, which also owns its menu.
 - Card menu quick actions (three status items, the «Избранное» heart and the collection items)
-  on Search, Ratings and Bookmarks run through `src/shared/components/MovieCardActions.js`,
+  on Search, Ratings, Bookmarks, Home and the catalogue run through `src/shared/components/MovieCardActions.js`,
   loaded before the page script (after `MovieCard.js` where the page has it). One status per
   film: the shown one removes the bookmark, another switches it. The heart (`toggleFavorite`,
   `FavoriteService.setFavorite`) sits on top of the status and never changes it; on a film
@@ -35,11 +45,11 @@ checklist; `npm run test:visual-design` enforces much of it.
   confirmation); keep no per-page copies. Bookmarks draws its own cards (no MovieCard), so there
   `paint` is a no-op and the page redraws from the callbacks. Movie Details has its own status
   buttons. Person Details draws the status items but nothing handles them yet.
+- Generic names (`.movie-info`, `.movie-poster`, `.icon`) never go into `components.css`: it is on every
+  page, so such a rule repaints markup its author has not seen. A page's own row is styled by the page.
 - HTML entry points link `common.css` and `components.css` once, and no stylesheet re-imports
   them. Adding or moving a stylesheet means updating its classification in `test:visual-design`.
-- **Search compatibility boundary**: `search.css` is still loaded by Ratings for its filters,
-  search input and results. Add no consumers or selectors; remove the dependency only after
-  runtime checks cover the page.
+- `search.css` belongs to the Search page alone; no other page links it.
 - **One rating dialog**: rating a film, on Movie Details and on Ratings, is
   `src/shared/components/RatingDialog.js` with `src/shared/styles/rating-dialog.css`. It builds
   its own markup (`#ratingModal`), keeps Escape, Tab and focus return, locks the choice until
@@ -52,7 +62,7 @@ checklist; `npm run test:visual-design` enforces much of it.
   so the sections sit in the page's middle while the sides allow it. The bar shows «Случайный» and
   «Оценённые» (`[data-nav-section]`) and «Афиша» (`#navMoreItem`/`#navMoreBtn`, `navbar.afisha`),
   whose menu always lists the `[data-nav-afisha]` entries («Эфир», «Прокат», «Новости»; hidden in the bar
-  above 768px, burger rows on phones). `fitSections()` adds the last sections to that menu while
+  above 640px, burger rows on phones). `fitSections()` adds the last sections to that menu while
   they do not fit between the 16px column gaps or would lie under the open search field (it holds
   the left column while the field is open), and marks «Афиша» when the open page is in it; the
   open page's links carry `aria-current="page"`. A new section is a `[data-nav-section]` or a
@@ -68,7 +78,9 @@ checklist; `npm run test:visual-design` enforces much of it.
   `#navRadioPanel` (station choice writes `animeRadioSource`, which the background turns into the
   stream); `showAnimeRadio` is read before the first paint, because it sits in the bar's flow, and
   followed live; Settings also shows and hides it by `#navigationLeft`. Below 640px the radio panel
-  and the open search field are anchored to their buttons across the bar. Phones (768px and down)
+  and the open search field are anchored to their buttons across the bar. From 641 to 1024px
+  the sections are icons: their names stay in the page for screen readers and `fitSections()`
+  repeats them in `title`. Phones (640px and down)
   keep search, radio and the account in the bar and list sections, lists and games in the burger
   menu (`.nav-menu-mine` mirrors the downloads and games visibility). Pages can create Navigation
   twice (Home: the auto-init and the page's own): the bar's controls are bound once
@@ -81,7 +93,8 @@ checklist; `npm run test:visual-design` enforces much of it.
   The `M8 5v14l11-7z` Play path needs a 1.5px left and 0.5px up optical correction, only in the
   Play state and only in the control's owner. Controls use the rounded-square radius; circles are
   for avatars, dots and spinners. Fixed report controls keep a narrow-screen safe area and never
-  cover alerts.
+  cover alerts; up to 1024px the report handle draws a 10px strip of its 24px target, so it stays
+  off the first letters of the page's column.
 - Player geometry lives in `player.css`, not inline markup; `player-cleaner.js` adds only
   iframe-safe boundary styles and placement variants.
 - Page-level app-icon fallbacks use `IconUtils.getCurrentThemeIconPath(size)`; the icons live in

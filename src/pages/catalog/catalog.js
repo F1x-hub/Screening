@@ -8,6 +8,7 @@ class CatalogPage {
             title: document.getElementById('catalogTitle'),
             description: document.getElementById('catalogDescription'),
             count: document.getElementById('catalogCount'),
+            toolbar: document.getElementById('catalogToolbar'),
             grid: document.getElementById('catalogGrid'),
             status: document.getElementById('catalogStatus'),
             empty: document.getElementById('catalogEmpty'),
@@ -48,7 +49,10 @@ class CatalogPage {
                 enableDetailFallback: true
             })
             : null;
-        this.renderer = new HomeRenderer({ ratingEnricher: this.ratingEnricher });
+        this.renderer = new HomeRenderer({
+            ratingEnricher: this.ratingEnricher,
+            resolveMovie: item => this.navigationService?.resolve(item) ?? null
+        });
         this.seenCatalogKeys = new Set();
         this.currentPage = 0;
         this.totalPages = 1;
@@ -95,7 +99,7 @@ class CatalogPage {
         this.setLoadingState(this.isLoading);
         this.setStatus(this.statusKey);
         if (this.errorKey) this.elements.errorMessage.textContent = this.t(this.errorKey);
-        if (this.totalResults > 0) this.elements.count.textContent = this.formatCount(this.totalResults);
+        this.renderCount();
     }
 
     bindLocaleChanges() {
@@ -226,7 +230,6 @@ class CatalogPage {
         document.title = `${copy.title} — ${window.i18n?.get?.('app.name') || 'Screening'}`;
 
         document.querySelectorAll('[data-catalog-category]').forEach(link => {
-            link.classList.toggle('is-active', link.dataset.catalogCategory === this.state.category);
             link.setAttribute('aria-current', link.dataset.catalogCategory === this.state.category ? 'page' : 'false');
         });
     }
@@ -327,7 +330,7 @@ class CatalogPage {
         this.elements.error.hidden = true;
         this.errorKey = '';
         this.elements.loadMore.hidden = true;
-        this.elements.count.textContent = '—';
+        this.renderCount();
         await this.loadPage(1, { replace: true, forceRefresh });
     }
 
@@ -364,7 +367,7 @@ class CatalogPage {
             this.currentPage = Number(result.page) || page;
             this.totalPages = Math.max(this.currentPage, Number(result.totalPages) || this.currentPage);
             this.totalResults = Number(result.totalResults) || this.seenCatalogKeys.size;
-            this.elements.count.textContent = this.formatCount(this.totalResults);
+            this.renderCount();
             this.elements.empty.hidden = this.seenCatalogKeys.size > 0;
             this.elements.error.hidden = true;
             this.elements.loadMore.hidden = !this.hasMorePages();
@@ -405,7 +408,13 @@ class CatalogPage {
     }
 
     renderSkeletons() {
-        return Array.from({ length: 12 }, () => '<div class="catalog-skeleton" aria-hidden="true"></div>').join('');
+        const card = '<div class="catalog-skeleton" aria-hidden="true"><i class="mc-skeleton"></i><i class="mc-skeleton"></i><i class="mc-skeleton"></i></div>';
+        return `<span class="sr-only" role="status">${this.t('loading')}</span>${card.repeat(12)}`;
+    }
+
+    renderCount() {
+        this.elements.toolbar.hidden = !(this.totalResults > 0);
+        this.elements.count.textContent = this.formatCount(this.totalResults);
     }
 
     getCatalogItemKey(item) {
@@ -418,7 +427,8 @@ class CatalogPage {
     }
 
     setLoadingState(isLoading) {
-        this.elements.progress.hidden = !isLoading;
+        // The first page has its own skeletons in the grid.
+        this.elements.progress.hidden = !isLoading || this.currentPage === 0;
         this.elements.loadMoreButton.disabled = isLoading;
         this.elements.loadMoreButton.textContent = this.t(isLoading ? 'loading' : 'load_more');
     }
@@ -426,7 +436,15 @@ class CatalogPage {
     /* Takes a `catalog` locale key, so a language change can render the same status again. */
     setStatus(key) {
         this.statusKey = key || '';
-        this.elements.status.textContent = this.statusKey ? this.t(this.statusKey) : '';
+        const { status } = this.elements;
+        const isError = this.statusKey.startsWith('error');
+        status.textContent = this.statusKey ? this.t(this.statusKey) : '';
+        status.classList?.toggle('banner--danger', isError);
+        status.classList?.toggle('banner--warning', this.statusKey === 'stale');
+        if (this.statusKey) {
+            const icon = window.Icons?.[isError ? 'WARNING' : 'INFO'] || '';
+            status.insertAdjacentHTML?.('afterbegin', `<span class="banner__icon" aria-hidden="true">${icon}</span>`);
+        }
     }
 
     formatCount(value) {

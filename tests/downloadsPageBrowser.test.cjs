@@ -196,6 +196,24 @@ async function settle(page) {
         assert.match(await page.locator('.dl-item', { hasText: 'Planet.Earth' }).textContent(), /не связано с каталогом/);
         assert.equal(await page.locator('.dl-item', { hasText: 'Planet.Earth' }).locator('[data-action="play-blocked"]').getAttribute('aria-disabled'), 'true');
         assert.equal(await page.locator('.dl-item', { hasText: 'Бегущий' }).locator('.dl-live[data-state="error"]').count(), 1);
+        assert.equal(await page.locator('#downloadsReadyMeta').textContent(), String(await page.locator('.dl-tile').count()), 'a section counts its titles');
+        // A tile is one link to its film, with the buttons on the poster above it.
+        const layers = await page.locator('.dl-tile', { hasText: 'Интерстеллар' }).evaluate((tile) => {
+            tile.scrollIntoView({ block: 'center' });
+            const at = (node, x = 0.5, y = 0.5) => {
+                const box = node.getBoundingClientRect();
+                return document.elementFromPoint(box.left + box.width * x, box.top + box.height * y)?.closest('a, button');
+            };
+            const cover = tile.querySelector('.dl-tile__cover');
+            return {
+                poster: at(cover)?.matches('a.card-link') && at(cover).href.includes('movie-details'),
+                badge: at(tile.querySelector('.dl-tile__badge'))?.matches('a.card-link'),
+                more: at(tile.querySelector('.dl-more'))?.matches('.dl-more'),
+                watch: at(tile.querySelector('.dl-tile__action .btn'))?.dataset.action
+            };
+        });
+        assert.deepEqual(layers, { poster: true, badge: true, more: true, watch: 'play' });
+        assert.equal(await page.locator('.dl-tile', { hasText: 'Planet.Earth' }).locator('.card-link').count(), 0, 'a file without a film stays without a link');
         // The «⋯» menu of a poster: the film's page and deletion with its size.
         await page.locator('.dl-tile', { hasText: 'Интерстеллар' }).locator('.dl-more').click();
         const menu = page.locator('.dl-menu:popover-open');
@@ -375,7 +393,29 @@ async function settle(page) {
         await page.setViewportSize({ width: 390, height: 844 });
         await page.waitForTimeout(300);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no horizontal scroll at 390px');
+        for (const width of [390, 360]) {
+            await page.setViewportSize({ width, height: 844 });
+            const rows = await page.locator('.dl-row > .dl-actions').evaluateAll(nodes => nodes.map((node) => {
+                // The longest label: a film left after its first hour.
+                const play = node.querySelector('[data-action="play"]');
+                if (play?.lastChild.data === 'Смотреть') play.lastChild.data = 'Смотреть с 1:12:30';
+                const boxes = [...node.children].filter(child => child.offsetParent).map(child => child.getBoundingClientRect());
+                return { lines: new Set(boxes.map(box => Math.round(box.top + box.height / 2))).size, fits: node.scrollWidth <= node.clientWidth && [...node.querySelectorAll('.btn')].every(button => button.scrollWidth <= button.clientWidth) };
+            }));
+            assert.ok(rows.length && rows.every(row => row.lines === 1 && row.fits), `a row's buttons stay on one line at ${width}px: ${JSON.stringify(rows)}`);
+        }
+        await page.screenshot({ path: path.join(shots, 'light-360.png'), fullPage: true });
+        await page.setViewportSize({ width: 390, height: 844 });
         await page.screenshot({ path: path.join(shots, 'light-390.png'), fullPage: true });
+        await page.locator('#downloadsSelectBtn').click();
+        const corner = await page.locator('.dl-row').first().evaluate((row) => {
+            const poster = row.querySelector('.dl-poster').getBoundingClientRect();
+            const box = row.querySelector('.dl-select').getBoundingClientRect();
+            return { x: box.left - poster.left, y: box.top - poster.top };
+        });
+        assert.ok(corner.x >= 0 && corner.x < 8 && corner.y >= 0 && corner.y < 8, `the box sits on the poster's corner: ${JSON.stringify(corner)}`);
+        await page.screenshot({ path: path.join(shots, 'light-390-selection.png'), fullPage: true });
+        await page.locator('#downloadsSelectBtn').click();
         assert.deepEqual(state.errors, []);
         await page.close();
 
@@ -393,8 +433,10 @@ async function settle(page) {
         await page.evaluate(() => window.downloadsPage.refreshNow());
         await page.waitForFunction(() => !document.getElementById('downloadsBanner').hidden);
         assert.equal(await page.locator('.dl-item').count(), 6, 'the last list stays');
-        assert.equal(await page.locator(`[data-action="pause"][data-id="${uuid(1)}"]`).isDisabled(), true, 'actions wait for the service');
+        assert.equal(await page.locator('.dl-row :is([data-action="pause"], [data-action="resume"], [data-action="delete"], .dl-more)').count(), 0, 'nothing to press in a row without the service');
+        assert.equal(await page.locator(`[data-action="play"][data-id="${uuid(1)}"]`).isDisabled(), true, 'watching waits for the service');
         assert.match(await page.locator('.dl-item').first().textContent(), /данные устарели/);
+        assert.equal(await page.locator('.dl-status__error, .dl-state.tag--warning, .dl-state.tag--danger').count(), 0, 'an unknown state claims neither an error nor a pause');
         await page.screenshot({ path: path.join(shots, 'dark-service-down.png') });
         await page.close();
 

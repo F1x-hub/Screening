@@ -6,6 +6,9 @@ const { chromium } = require('playwright');
 
 const root = path.resolve(__dirname, '..');
 const currentVersion = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8')).version;
+// The newest entry's own date, so a release does not break the check.
+const newestDate = new Date(/\bdate: '(\d{4}-\d{2}-\d{2})'/.exec(fs.readFileSync(path.join(root, 'src/shared/config/whatsNew.js'), 'utf8'))[1])
+    .toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).replace(/\s*г\.$/, '');
 async function checkLayout(page) {
     await page.waitForFunction(() => {
         const panel = document.querySelector('.whats-new-version-panel');
@@ -77,7 +80,7 @@ window.ready = true;
                 }, language);
                 await checkLayout(page);
             }
-            assert.equal(await page.locator('.whats-new-version-date').first().textContent(), '· 10 октября 2026');
+            assert.equal(await page.locator('.whats-new-version-date').first().textContent(), `· ${newestDate}`);
             const toggle = page.locator('.whats-new-version-toggle').first();
             await toggle.focus(); await page.keyboard.press('Enter');
             assert.equal(await toggle.getAttribute('aria-expanded'), 'false');

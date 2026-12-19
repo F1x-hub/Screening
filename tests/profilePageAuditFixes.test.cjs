@@ -937,7 +937,7 @@ function createManager() {
         assert.doesNotMatch(pageSource, /twitterInput|toggleMenu\(|closeMenu\(/);
         assert.match(pageHtml, /id="currentPasswordInput"[^>]*autocomplete="current-password"/);
         assert.match(pageHtml, /id="newPasswordInput"[^>]*autocomplete="new-password"/);
-        assert.match(pageHtml, /data-async-style/, 'Google Fonts no longer block the first paint');
+        assert.doesNotMatch(pageHtml, /fonts\.googleapis|data-async-style/, 'the page takes its fonts from the extension, not from the network');
 
         const formManager = createManager();
         const passwordInputs = [field('a'), field('b'), field('c')].map(input => input);

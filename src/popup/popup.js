@@ -227,12 +227,20 @@ class PopupManager {
     }
 
     showSuccess(message) {
+        this.showStatus(message, 'success');
+    }
+
+    /** The bar at the bottom of the popup: 'error', 'notice' (saved ratings shown) or 'success'. */
+    showStatus(message, kind) {
         const status = this.elements.errorMessage;
         if (!status) return;
         const text = status.querySelector('#popupStatusText');
         if (text) text.textContent = message;
-        status.dataset.kind = 'success';
-        status.setAttribute('role', 'status');
+        const icon = status.querySelector('#popupStatusIcon');
+        if (icon) icon.innerHTML = kind === 'error' ? Icons.WARNING : kind === 'success' ? Icons.CHECK : Icons.INFO;
+        status.dataset.kind = kind;
+        status.classList.toggle('banner--danger', kind === 'error');
+        status.setAttribute('role', kind === 'success' ? 'status' : 'alert');
         status.hidden = false;
         status.style.display = 'flex';
     }
@@ -257,33 +265,43 @@ class PopupManager {
     }
 
     renderFeedState(kind) {
+        const failed = kind === 'error';
+        const block = failed ? 'error-state' : 'empty-state';
         const state = document.createElement('div');
-        state.className = 'feed-state' + (kind === 'empty' ? ' empty-state' : '');
+        state.className = kind === 'loading' ? 'feed-loading' : `${block} popup-state`;
         state.dataset.state = kind;
-        state.setAttribute('role', kind === 'error' ? 'alert' : 'status');
-        const title = document.createElement('h3');
-        title.className = 'feed-state__title';
-        const text = document.createElement('p');
-        text.className = 'feed-state__text';
+        state.setAttribute('role', failed ? 'alert' : 'status');
         const prefix = this.currentFilter === 'my' ? 'empty_my' : 'empty_all';
-        title.textContent = i18n.get(kind === 'loading' ? 'popup.content.loading'
-            : kind === 'error' ? 'popup.content.load_failed' : 'popup.content.' + prefix + '_title');
-        text.textContent = kind === 'empty' ? i18n.get('popup.content.' + prefix + '_text') : '';
-        state.append(title, text);
-        if (kind !== 'loading') {
-            const actions = document.createElement('div');
-            actions.className = 'feed-state__actions';
-            const action = document.createElement(kind === 'error' ? 'button' : 'a');
-            if (kind === 'error') action.type = 'button';
-            action.className = 'btn btn-primary ' + (kind === 'error' ? 'feed-state-retry' : 'feed-state-search');
-            action.textContent = i18n.get(kind === 'error' ? 'popup.content.retry' : 'popup.content.find_movie');
-            if (kind === 'error') action.addEventListener('click', () => this.forceRefreshRatings());
-            else {
+        if (kind === 'loading') {
+            state.innerHTML = '<div class="app-loader app-loader--section"><div class="app-loader__indicator" aria-hidden="true"></div><span class="app-loader__label"></span></div>';
+            state.querySelector('.app-loader__label').textContent = i18n.get('popup.content.loading');
+        } else {
+            const icon = document.createElement('div');
+            icon.className = `${block}-icon`;
+            icon.setAttribute('aria-hidden', 'true');
+            icon.innerHTML = failed ? Icons.WARNING : Icons.RATED;
+            const title = document.createElement('h3');
+            title.className = `${block}-title`;
+            title.textContent = i18n.get(failed ? 'popup.content.load_failed' : 'popup.content.' + prefix + '_title');
+            state.append(icon, title);
+            if (!failed) {
+                const text = document.createElement('p');
+                text.className = 'empty-state-text';
+                text.textContent = i18n.get('popup.content.' + prefix + '_text');
+                state.append(text);
+            }
+            const action = document.createElement(failed ? 'button' : 'a');
+            action.className = failed ? 'btn btn-sm feed-state-retry' : 'btn btn-sm';
+            action.innerHTML = failed ? Icons.REFRESH : Icons.SEARCH;
+            action.append(i18n.get(failed ? 'popup.content.retry' : 'popup.content.find_movie'));
+            if (failed) {
+                action.type = 'button';
+                action.addEventListener('click', () => this.forceRefreshRatings());
+            } else {
                 action.href = chrome.runtime.getURL('src/pages/search/search.html');
                 this.bindNavigationLink(action);
             }
-            actions.append(action);
-            state.append(actions);
+            state.append(action);
         }
         this.elements.feedContent.replaceChildren(state);
         this.hideTrigger();
@@ -301,7 +319,7 @@ class PopupManager {
         this.feedRevision++;
         this.renderRatings();
         this.showMainContent();
-        if (result.isStale) this.showError(i18n.get('popup.content.stale_data'));
+        if (result.isStale) this.showStatus(i18n.get('popup.content.stale_data'), 'notice');
         return true;
     }
 
@@ -315,7 +333,7 @@ class PopupManager {
             this.elements.feedContent.scrollTop = scrollTop;
         }).catch(error => {
             if (this.isFeedContextCurrent(context) && this.feedRevision === revision) {
-                this.showError(i18n.get('popup.content.stale_data'));
+                this.showStatus(i18n.get('popup.content.stale_data'), 'notice');
             }
             this.debug('Background ratings refresh unavailable', error);
         }).finally(() => {
@@ -327,8 +345,9 @@ class PopupManager {
         if (this.elements.feedContent.querySelector('.feed-state-retry')) return;
         const retry = document.createElement('button');
         retry.type = 'button';
-        retry.className = 'btn btn-secondary feed-state-retry';
-        retry.textContent = i18n.get('popup.content.retry');
+        retry.className = 'btn btn-sm feed-state-retry';
+        retry.innerHTML = Icons.REFRESH;
+        retry.append(i18n.get('popup.content.retry'));
         retry.addEventListener('click', () => this.forceRefreshRatings());
         this.elements.feedContent.append(retry);
     }
@@ -372,14 +391,14 @@ class PopupManager {
         content.setAttribute('aria-labelledby', titleId);
         content.tabIndex = -1;
         const header = document.createElement('div');
-        header.className = 'popup-dialog__header';
+        header.className = 'modal-header';
         const heading = document.createElement('h2');
-        heading.className = 'popup-dialog__title';
+        heading.className = 'modal-title';
         heading.id = titleId;
         heading.textContent = title;
         const closeButton = document.createElement('button');
         closeButton.type = 'button';
-        closeButton.className = 'popup-dialog__close';
+        closeButton.className = 'modal-close';
         if (closeId) closeButton.id = closeId;
         closeButton.setAttribute('aria-label', i18n.get('popup.auth.close'));
         closeButton.innerHTML = Icons.CLOSE;
@@ -434,13 +453,13 @@ class PopupManager {
     showPasswordResetDialog() {
         const body = document.createElement('form');
         body.id = 'passwordResetFormPopup';
-        body.className = 'popup-dialog__body';
+        body.className = 'popup-dialog__form';
         body.noValidate = true;
-        body.innerHTML = '<p id="passwordResetHelpPopup" class="popup-dialog__help"></p>' +
-            '<div class="popup-dialog__field"><label for="passwordResetEmailPopup"></label>' +
+        body.innerHTML = '<div class="modal-body"><p id="passwordResetHelpPopup" class="popup-dialog__help"></p>' +
+            '<div class="form-group"><label class="form-label" for="passwordResetEmailPopup"></label>' +
             '<input id="passwordResetEmailPopup" class="form-input" type="email" autocomplete="email" required aria-invalid="false" aria-describedby="passwordResetHelpPopup passwordResetStatusPopup"></div>' +
-            '<p id="passwordResetStatusPopup" class="popup-dialog__status" role="status" hidden></p>' +
-            '<div class="popup-dialog__footer"><button class="btn btn-primary" type="submit" id="passwordResetSubmitPopup"></button></div>';
+            '<p id="passwordResetStatusPopup" class="popup-dialog__status" role="status" hidden></p></div>' +
+            '<div class="modal-footer"><button class="btn btn-primary" type="submit" id="passwordResetSubmitPopup"></button></div>';
         body.querySelector('label').textContent = i18n.get('popup.password_reset.email_label');
         body.querySelector('#passwordResetHelpPopup').textContent = i18n.get('popup.password_reset.help');
         const email = body.querySelector('input');
@@ -458,7 +477,7 @@ class PopupManager {
             const address = email.value.trim();
             if (!this.isValidEmail(address)) {
                 email.setAttribute('aria-invalid', 'true');
-                status.className = 'popup-dialog__error';
+                status.className = 'banner banner--danger popup-dialog__status';
                 status.setAttribute('role', 'alert');
                 status.textContent = i18n.get('popup.auth.email_invalid');
                 status.hidden = false;
@@ -486,7 +505,7 @@ class PopupManager {
                     status.hidden = false;
                     return;
                 }
-                status.className = 'popup-dialog__error';
+                status.className = 'banner banner--danger popup-dialog__status';
                 status.setAttribute('role', 'alert');
                 status.textContent = i18n.get('popup.password_reset.error');
                 status.hidden = false;
@@ -663,18 +682,11 @@ class PopupManager {
 
     setButtonLoading(btn, isLoading, loadingTextKey = null) {
         if (!btn) return;
-        if (isLoading) {
-            btn.dataset.originalHtml = btn.innerHTML;
-            btn.disabled = true;
-            const text = (typeof i18n !== 'undefined' && i18n.get && loadingTextKey) ? i18n.get(loadingTextKey) : 'Загрузка...';
-            btn.innerHTML = `<span class="app-loader__indicator app-loader__indicator--btn" style="width: 14px; height: 14px; border-width: 2px; margin-right: 6px; display: inline-block; vertical-align: middle;" aria-hidden="true"></span><span class="btn-text">${text}</span>`;
-        } else {
-            btn.disabled = false;
-            if (btn.dataset.originalHtml) {
-                btn.innerHTML = btn.dataset.originalHtml;
-                delete btn.dataset.originalHtml;
-            }
-        }
+        btn.disabled = isLoading;
+        btn.classList.toggle('btn--pending', isLoading);
+        btn.setAttribute('aria-busy', String(isLoading));
+        if (isLoading && loadingTextKey) btn.setAttribute('aria-label', i18n.get(loadingTextKey));
+        else btn.removeAttribute('aria-label');
     }
 
     showAuthError(message, inputElement = null, errorElement = null) {
@@ -690,7 +702,6 @@ class PopupManager {
             this.showError(message);
         }
         if (inputElement) {
-            inputElement.classList.add('input-error');
             inputElement.setAttribute('aria-invalid', 'true');
             if (errorElement?.id) inputElement.setAttribute('aria-describedby', errorElement.id);
             inputElement.focus();
@@ -702,8 +713,7 @@ class PopupManager {
             this.elements.authErrorMessage.textContent = '';
             this.elements.authErrorMessage.style.display = 'none';
         }
-        document.querySelectorAll('.form-input').forEach(input => {
-            input.classList.remove('input-error');
+        document.querySelectorAll('.auth-form input').forEach(input => {
             input.setAttribute('aria-invalid', 'false');
         });
         document.querySelectorAll('.field-error-message').forEach(error => {
@@ -745,8 +755,7 @@ class PopupManager {
                 }
             } finally { this.setButtonLoading(this.elements.approvalBackToLoginBtn, false); }
         });
-        document.querySelectorAll('.form-input').forEach(input => on(input, 'input', () => {
-            input.classList.remove('input-error');
+        document.querySelectorAll('.auth-form input').forEach(input => on(input, 'input', () => {
             input.setAttribute('aria-invalid', 'false');
             const error = input.closest('.form-group')?.querySelector('.field-error-message');
             if (error) { error.textContent = ''; error.style.display = 'none'; }
@@ -817,8 +826,6 @@ class PopupManager {
     async setFilter(filter) {
         if (!['all', 'my'].includes(filter) || this.currentFilter === filter) return;
         this.currentFilter = filter;
-        this.elements.filterAllRatings?.classList.toggle('active', filter === 'all');
-        this.elements.filterMyRatings?.classList.toggle('active', filter === 'my');
         this.syncAccessibleLabels();
         this.invalidateFeed(true);
         await this.loadRatings();
@@ -1136,30 +1143,35 @@ class PopupManager {
         this.updatePlaybackDialogOpen = true;
         return new Promise((resolve) => {
             const overlay = document.createElement('div');
-            overlay.className = 'update-playback-dialog-overlay';
+            overlay.className = 'modal-overlay popup-dialog-overlay';
             overlay.setAttribute('role', 'presentation');
 
             const dialog = document.createElement('div');
-            dialog.className = 'update-playback-dialog';
+            dialog.className = 'modal popup-dialog';
             dialog.setAttribute('role', 'dialog');
             dialog.setAttribute('aria-modal', 'true');
             dialog.setAttribute('aria-label', i18n.get('settings.updates.playback_warning_title'));
 
-            const title = document.createElement('h3');
+            const header = document.createElement('div');
+            header.className = 'modal-header';
+            const title = document.createElement('h2');
+            title.className = 'modal-title';
             title.textContent = i18n.get('settings.updates.playback_warning_title');
+            header.append(title);
             const text = document.createElement('p');
+            text.className = 'modal-body popup-dialog__text';
             text.textContent = i18n.get('settings.updates.playback_warning')
                 .replace('{version}', version || 'latest');
 
             const actions = document.createElement('div');
-            actions.className = 'update-playback-dialog-actions';
+            actions.className = 'modal-footer';
             const declineBtn = document.createElement('button');
             declineBtn.type = 'button';
-            declineBtn.className = 'btn-dismiss';
+            declineBtn.className = 'btn';
             declineBtn.textContent = i18n.get('settings.updates.playback_decline_button');
             const confirmBtn = document.createElement('button');
             confirmBtn.type = 'button';
-            confirmBtn.className = 'btn-update';
+            confirmBtn.className = 'btn btn-primary';
             confirmBtn.textContent = i18n.get('settings.updates.playback_confirm_button');
 
             let settled = false;
@@ -1195,7 +1207,7 @@ class PopupManager {
             document.addEventListener('keydown', onKeyDown);
 
             actions.append(declineBtn, confirmBtn);
-            dialog.append(title, text, actions);
+            dialog.append(header, text, actions);
             overlay.appendChild(dialog);
             document.body.appendChild(overlay);
             confirmBtn.focus();
@@ -1640,9 +1652,10 @@ class PopupManager {
         const iconEl = this.elements.approvalStatusIcon;
         const titleEl = this.elements.approvalStatusTitle;
         const msgEl = this.elements.approvalStatusMessage;
-        
+        if (iconWrapper) iconWrapper.hidden = false;
+
         if (status === 'pending') {
-            if (iconWrapper) iconWrapper.className = 'approval-status-icon-wrapper status-pending';
+            if (iconWrapper) iconWrapper.className = 'icon-well approval-status-icon-wrapper';
             if (iconEl) iconEl.innerHTML = (typeof Icons !== 'undefined' && Icons.CLOCK) ? Icons.CLOCK : '<svg data-icon="CLOCK" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3A7 7 0 1 0 10 17A7 7 0 1 0 10 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6V10L12.6 12"/></svg>';
             
             if (isNewRegistration) {
@@ -1653,7 +1666,7 @@ class PopupManager {
                 if (msgEl) msgEl.textContent = (typeof i18n !== 'undefined' && i18n.get) ? i18n.get('popup.approval.pending_login_msg') : 'Ваша регистрация находится на рассмотрении у администратора. Доступ будет открыт сразу после проверки.';
             }
         } else if (status === 'rejected') {
-            if (iconWrapper) iconWrapper.className = 'approval-status-icon-wrapper status-rejected';
+            if (iconWrapper) iconWrapper.className = 'icon-well approval-status-icon-wrapper';
             if (iconEl) iconEl.innerHTML = (typeof Icons !== 'undefined' && Icons.SHIELD_ALERT) ? Icons.SHIELD_ALERT : '<svg data-icon="SHIELD_ALERT" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 2.4C11.8 3.7 13.8 4.4 16 4.5V9.6C16 13.2 13.8 15.9 10 17.6C6.2 15.9 4 13.2 4 9.6V4.5C6.2 4.4 8.2 3.7 10 2.4Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6.6V9.6"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 11.55A1.25 1.25 0 1 0 10 14.05A1.25 1.25 0 1 0 10 11.55Z"/></svg>';
             if (titleEl) titleEl.textContent = (typeof i18n !== 'undefined' && i18n.get) ? i18n.get('popup.approval.rejected_title') : 'Доступ ограничен';
             if (msgEl) msgEl.textContent = (typeof i18n !== 'undefined' && i18n.get) ? i18n.get('popup.approval.rejected_msg') : 'Ваша регистрация была отклонена администратором.';
@@ -1683,6 +1696,7 @@ class PopupManager {
             this.elements.authSection.style.display = 'block';
             this.switchAuthForm('approval');
             this.approvalCheckUserId = userId;
+            this.elements.approvalStatusIconWrapper.hidden = true;
             this.elements.approvalStatusTitle.textContent = i18n.get('popup.approval.unavailable_title');
             this.elements.approvalStatusMessage.textContent = i18n.get('popup.approval.unavailable_msg');
             this.elements.approvalBackBtnText.textContent = i18n.get('popup.approval.retry');
@@ -1764,7 +1778,7 @@ class PopupManager {
             const href = this.movieDetailsUrl(movie.kinopoiskId || movie.id);
             if (!href) continue;
             const link = document.createElement('a');
-            link.className = 'search-result-item';
+            link.className = 'menu-item search-result-item';
             link.href = href;
             link.dataset.movieId = String(movie.kinopoiskId || movie.id);
             const name = String(movie.name || i18n.get('popup.rating.unknown_movie'));
@@ -1929,6 +1943,9 @@ class PopupManager {
             this.popupMenus.clear();
             document.querySelectorAll('body > .average-score-tooltip').forEach(tooltip => tooltip.remove());
             this.elements.feedContent.replaceChildren();
+        } else {
+            // A failed refresh left its button at the end: the next cards would go under it.
+            this.elements.feedContent.querySelector('.feed-state-retry')?.remove();
         }
         const generation = this.renderGeneration;
         if (!this.ratings.length) { this.renderFeedState('empty'); return; }
@@ -1972,24 +1989,24 @@ class PopupManager {
         const own = currentUser?.uid === rating.userId;
         // Only trusted structure/icons use HTML. Every provider/user field is assigned as text or a safe URL.
         card.innerHTML = '<a class="rating-poster-link"><img class="rating-poster"></a><div class="rating-content">' +
-            '<div class="rating-title-row"><a class="rating-movie-link"><h3 class="rating-movie-title"></h3></a></div>' +
-            '<div class="rating-header-row"><a class="rating-author-group"><img class="rating-author-avatar"><span class="rating-author-name"></span></a>' +
-            '<span class="rating-timestamp"></span><div class="rating-actions-group"><div class="rating-menu">' +
-            '<button type="button" class="rating-menu-btn" aria-haspopup="menu" aria-expanded="false">⋮</button>' +
+            '<h3 class="rating-movie-title"><a class="rating-movie-link"></a></h3>' +
+            '<div class="rating-author-row"><a class="rating-author-group"><img class="rating-author-avatar"><span class="rating-author-name"></span></a>' +
+            '<span class="rating-timestamp"></span></div>' +
+            '<p class="rating-comment-snippet"><span class="comment-text"></span></p>' +
+            '<p class="rating-genres-snippet"></p></div>' +
+            '<div class="rating-side"><button type="button" class="btn btn-sm rating-score-badge">' + Icons.STAR + '<span class="score-value"></span>' +
+            '<span class="tooltip-surface average-score-tooltip" hidden></span></button>' +
+            '<div class="rating-menu"><button type="button" class="icon-btn rating-menu-btn" aria-haspopup="menu" aria-expanded="false">' + Icons.MORE_VERTICAL + '</button>' +
             '<div class="popover-surface rating-menu-dropdown" role="menu" hidden>' +
             '<button type="button" class="menu-item edit-item" role="menuitem" data-action="edit"></button>' +
-            '<button type="button" class="menu-item delete-item" role="menuitem" data-action="delete"></button></div></div>' +
-            '<button type="button" class="rating-score-badge"><span class="score-star" aria-hidden="true">★</span><span class="score-value"></span>' +
-            '<span class="tooltip-surface average-score-tooltip" hidden></span></button></div></div>' +
-            '<div class="rating-context-row"><p class="rating-comment-snippet"><span class="comment-text"></span></p>' +
-            '<p class="rating-genres-snippet"></p></div></div>';
+            '<button type="button" class="menu-item delete-item" role="menuitem" data-action="delete"></button></div></div></div>';
         for (const link of card.querySelectorAll('.rating-poster-link, .rating-movie-link')) {
             if (movieUrl) { link.href = movieUrl; this.bindNavigationLink(link); }
             else link.removeAttribute('href');
         }
         card.dataset.movieId = String(movieId || '');
         const heading = card.querySelector('.rating-movie-title');
-        heading.textContent = title;
+        heading.firstElementChild.textContent = title;
         heading.title = title;
         if (movie.year) {
             const year = document.createElement('span');
@@ -2028,8 +2045,12 @@ class PopupManager {
         const button = card.querySelector('.rating-menu-btn');
         button.setAttribute('aria-controls', menu.id);
         button.setAttribute('aria-label', i18n.get('popup.rating.menu'));
-        card.querySelector('.edit-item').textContent = i18n.get('movie_details.edit');
-        card.querySelector('.delete-item').textContent = i18n.get('movie_details.delete');
+        const editItem = card.querySelector('.edit-item');
+        editItem.innerHTML = Icons.EDIT;
+        editItem.append(i18n.get('movie_details.edit'));
+        const deleteItem = card.querySelector('.delete-item');
+        deleteItem.innerHTML = Icons.TRASH;
+        deleteItem.append(i18n.get('movie_details.delete'));
         if (own) this.setupPopupRatingMenu(card, rating.id);
         else card.querySelector('.rating-menu').remove();
         this.setupScoreBadgeTooltip(card, rating.id);
@@ -2099,14 +2120,14 @@ class PopupManager {
         const generation = this.authGeneration;
         const body = document.createElement('form');
         body.id = 'editRatingFormPopup';
-        body.className = 'popup-dialog__body';
-        body.innerHTML = '<div class="popup-dialog__field"><label for="editRatingSliderPopup"><span class="rating-label"></span>: <output id="editRatingValuePopup" for="editRatingSliderPopup"></output></label>' +
-            '<input type="range" id="editRatingSliderPopup" min="1" max="10" step="1"></div>' +
-            '<div class="popup-dialog__field"><label for="editRatingCommentPopup" class="comment-label"></label>' +
+        body.className = 'popup-dialog__form';
+        body.innerHTML = '<div class="modal-body"><div class="form-group"><label class="form-label" for="editRatingSliderPopup"><span class="rating-label"></span>: <output id="editRatingValuePopup" for="editRatingSliderPopup"></output></label>' +
+            '<input type="range" class="range" id="editRatingSliderPopup" min="1" max="10" step="1"></div>' +
+            '<div class="form-group"><label for="editRatingCommentPopup" class="form-label comment-label"></label>' +
             '<textarea id="editRatingCommentPopup" class="form-input" rows="4" maxlength="500" aria-describedby="editCommentCountPopup"></textarea>' +
-            '<span id="editCommentCountPopup" class="popup-dialog__count"></span></div>' +
-            '<p class="popup-dialog__error" role="alert" hidden></p>' +
-            '<div class="popup-dialog__footer"><button type="button" id="cancelEditBtnPopup" class="btn btn-secondary"></button>' +
+            '<span id="editCommentCountPopup" class="form-hint popup-dialog__count"></span></div>' +
+            '<p class="banner banner--danger popup-dialog__status" data-edit-error role="alert" hidden></p></div>' +
+            '<div class="modal-footer"><button type="button" id="cancelEditBtnPopup" class="btn"></button>' +
             '<button type="submit" id="saveEditBtnPopup" class="btn btn-primary"></button></div>';
         body.querySelector('.rating-label').textContent = i18n.get('popup.rating.edit_rating');
         body.querySelector('.comment-label').textContent = i18n.get('popup.rating.edit_comment');
@@ -2116,8 +2137,12 @@ class PopupManager {
         const slider = body.querySelector('#editRatingSliderPopup');
         const value = body.querySelector('#editRatingValuePopup');
         slider.value = String(Math.max(1, Math.min(10, Number(ratingData.rating) || 1)));
-        value.textContent = slider.value;
-        slider.addEventListener('input', () => { value.textContent = slider.value; });
+        const syncSlider = () => {
+            value.textContent = slider.value;
+            slider.style.setProperty('--range-fill', `${(Number(slider.value) - 1) / 9 * 100}%`);
+        };
+        syncSlider();
+        slider.addEventListener('input', syncSlider);
         const comment = body.querySelector('#editRatingCommentPopup');
         comment.value = Utils.normalizeRatingComment(ratingData.comment);
         const count = body.querySelector('#editCommentCountPopup');
@@ -2135,7 +2160,7 @@ class PopupManager {
             pending = true;
             save.disabled = true;
             body.setAttribute('aria-busy', 'true');
-            const error = body.querySelector('.popup-dialog__error');
+            const error = body.querySelector('[data-edit-error]');
             error.hidden = true;
             const newRating = Number(slider.value);
             const newComment = comment.value.trim();
@@ -2202,14 +2227,7 @@ class PopupManager {
     }
 
     showError(message) {
-        const status = this.elements.errorMessage;
-        if (!status) return;
-        const text = status.querySelector('#popupStatusText');
-        if (text) text.textContent = message;
-        status.dataset.kind = 'error';
-        status.setAttribute('role', 'alert');
-        status.hidden = false;
-        status.style.display = 'flex';
+        this.showStatus(message, 'error');
     }
 
     hideError() {

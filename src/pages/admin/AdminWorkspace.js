@@ -81,6 +81,9 @@
 
         const initial = sectionFromHash() || 'overview';
         this.showSection(initial, { replaceHistory: true });
+        // The row gets its width after the admin check, and grows when the counters arrive.
+        const sections = document.querySelector('.admin-section-nav .sidebar-nav');
+        if (sections) new ResizeObserver(centreOpenSection).observe(sections);
         // The overview also feeds the menu counters, so it loads whichever section opened first.
         if (initial !== 'overview') this.loadOverview();
     };
@@ -95,6 +98,13 @@
         if (section !== 'overview') this.loadOverview(true);
     };
 
+    // On a narrow page the sections are one scrolling row: keep the open one in sight.
+    function centreOpenSection() {
+        const link = document.querySelector('.admin-section-nav .sidebar-link.active');
+        const row = link?.closest('.admin-section-nav');
+        if (row?.scrollWidth > row?.clientWidth) row.scrollLeft += link.getBoundingClientRect().left - row.getBoundingClientRect().left - (row.clientWidth - link.offsetWidth) / 2;
+    }
+
     proto.showSection = function showSection(target, options = {}) {
         const section = Object.prototype.hasOwnProperty.call(SECTIONS, target) ? target : 'overview';
         const alreadyShown = this.currentSection === section;
@@ -106,6 +116,7 @@
             if (isActive) link.setAttribute('aria-current', 'page');
             else link.removeAttribute('aria-current');
         });
+        centreOpenSection();
         document.querySelectorAll('#adminContent > .settings-pane').forEach((pane) => {
             pane.classList.toggle('active', pane.id === `pane-${section}`);
         });
@@ -386,7 +397,7 @@
 
         const mark = document.createElement('span');
         mark.className = 'admin-attention-mark';
-        mark.setAttribute('aria-hidden', 'true');
+        mark.innerHTML = window.Icons?.WARNING || '';
 
         const text = document.createElement('div');
         text.className = 'admin-attention-text';
@@ -398,7 +409,7 @@
 
         const button = document.createElement('button');
         button.type = 'button';
-        button.className = 'admin-attention-action';
+        button.className = 'btn btn-sm';
         button.textContent = item.action;
         button.addEventListener('click', () => {
             if (item.run) item.run();
@@ -411,7 +422,7 @@
 
     proto.createAttentionEmpty = function createAttentionEmpty() {
         const li = document.createElement('li');
-        li.className = 'admin-attention-empty';
+        li.className = 'admin-note';
         li.textContent = 'Новых заявок, репортов и задач проверки нет. Ключи и лимиты в норме.';
         return li;
     };
@@ -420,7 +431,7 @@
         const badge = $(id);
         if (!badge) return;
         badge.textContent = text;
-        badge.dataset.tone = tone || 'neutral';
+        badge.className = tone && tone !== 'neutral' ? `tag tag--${tone}` : 'tag';
     };
 
     proto.renderHealthCards = function renderHealthCards() {
@@ -499,11 +510,11 @@
         const metaEl = $('adminHealthLiveMeta');
         if (titleEl && title) titleEl.textContent = title;
         if (metaEl) metaEl.textContent = meta;
-        this.setHealthBadge('adminHealthLiveBadge', stateText || (onAir ? 'В эфире' : 'Выключен'), onAir ? 'danger' : 'neutral');
+        this.setHealthBadge('adminHealthLiveBadge', stateText || (onAir ? 'В эфире' : 'Выключен'), onAir ? 'live' : 'neutral');
         const nav = $('adminNavLiveState');
         if (nav) {
             nav.textContent = onAir ? 'В эфире' : '';
-            nav.dataset.tone = onAir ? 'danger' : '';
+            nav.dataset.tone = onAir ? 'live' : '';
         }
     };
 
@@ -639,7 +650,7 @@
         let lastGroup = '';
         if (!this.searchResults.length) {
             const empty = document.createElement('div');
-            empty.className = 'admin-search-empty';
+            empty.className = 'admin-note';
             empty.textContent = 'Ничего не нашлось. Пользователи ищутся среди загруженных страниц.';
             nodes.push(empty);
         }

@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title data-i18n="games.battleship.page_title">Морской бой</title>
+    <link rel="stylesheet" href="../../shared/styles/fonts.css">
     <link rel="stylesheet" href="../../shared/styles/common.css">
     <script defer src="../../shared/components/NumberStepper.js"></script>
     <link rel="stylesheet" href="../../shared/styles/theme.css">
@@ -19,13 +20,13 @@
 </head>
 <body class="dark-theme">
     <main class="main-content battleship-page" id="battleshipPage">
-        <div class="bs-shell">
-            <header class="bs-header">
-                <div class="bs-header__copy">
-                    <h1 class="bs-title" id="bsTitle" data-i18n="games.battleship.title">Морской бой</h1>
-                    <p class="bs-subtitle" data-i18n="games.battleship.subtitle">С компьютером или по сети с другим пользователем расширения</p>
+        <div class="page-shell bs-shell">
+            <header class="page-header bs-header">
+                <div class="page-header__body">
+                    <h1 id="bsTitle" data-i18n="games.battleship.title">Морской бой</h1>
+                    <p class="page-header__sub" data-i18n="games.battleship.subtitle">С компьютером или по сети с другим пользователем расширения</p>
                 </div>
-                <button class="bs-icon-btn" id="bsMuteBtn" type="button" aria-pressed="false">
+                <button class="icon-btn icon-btn--outline bs-mute" id="bsMuteBtn" type="button" aria-pressed="false">
                     <svg data-icon="VOLUME_HIGH" class="bs-icon-sound-on" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.4A3.8 3.8 0 0 1 13.6 12.6M15.8 4.6A7.6 7.6 0 0 1 15.8 15.4"/></svg>
                     <svg data-icon="VOLUME_MUTE" class="bs-icon-sound-off" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.8L18 12.2M18 7.8L13.6 12.2"/></svg>
                     <span class="sr-only" id="bsMuteLabel"></span>
@@ -44,8 +45,8 @@
             <section class="bs-view" id="bsLobby" hidden>
                 <div class="bs-lobby" id="bsLobbyGrid">
                     <div class="bs-lobby__main">
-                        <section class="bs-panel" id="bsBotPanel" aria-labelledby="bsBotTitle">
-                            <h2 class="bs-panel__title bs-panel__title--icon" id="bsBotTitle">
+                        <section class="panel bs-panel" id="bsBotPanel" aria-labelledby="bsBotTitle">
+                            <h2 class="bs-panel__title" id="bsBotTitle">
                                 <svg data-icon="ROBOT" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 7H14A3 3 0 0 1 17 10V14A3 3 0 0 1 14 17H6A3 3 0 0 1 3 14V10A3 3 0 0 1 6 7Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 7V4"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 1.2A1.6 1.6 0 1 0 10 4.4A1.6 1.6 0 1 0 10 1.2ZM7.2 9.9A1.3 1.3 0 1 0 7.2 12.5A1.3 1.3 0 1 0 7.2 9.9ZM12.8 9.9A1.3 1.3 0 1 0 12.8 12.5A1.3 1.3 0 1 0 12.8 9.9Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M8.4 14.2H11.6"/></svg>
                                 <span data-i18n="games.battleship.bot.title">С компьютером</span>
                             </h2>
@@ -58,13 +59,13 @@
                             <div class="bs-resume" id="bsBotResume" hidden></div>
                         </section>
 
-                        <section class="bs-panel bs-guest-note" id="bsGuestNote" aria-labelledby="bsGuestTitle" hidden>
+                        <section class="panel bs-panel bs-guest-note" id="bsGuestNote" aria-labelledby="bsGuestTitle" hidden>
                             <h2 class="bs-panel__title" id="bsGuestTitle" data-i18n="games.battleship.guest.title">Онлайн — с аккаунтом</h2>
                             <p class="bs-panel__lead" data-i18n="games.battleship.guest.text">Партии по сети идут между пользователями расширения, поэтому для них нужен аккаунт. С компьютером можно играть и без него.</p>
-                            <button class="btn btn-secondary" id="bsSignInBtn" type="button" data-i18n="games.battleship.guest.sign_in">Войти</button>
+                            <button class="btn btn-primary" id="bsSignInBtn" type="button" data-i18n="games.battleship.guest.sign_in">Войти</button>
                         </section>
 
-                        <section class="bs-panel" data-online aria-labelledby="bsNewGameTitle">
+                        <section class="panel bs-panel" data-online aria-labelledby="bsNewGameTitle">
                             <h2 class="bs-panel__title" id="bsNewGameTitle" data-i18n="games.battleship.lobby.new_title">Новая игра</h2>
                             <div class="bs-start-grid">
                                 <button class="bs-start-card" type="button" data-action="create-public">
@@ -86,39 +87,37 @@
                             <form class="bs-field-row" id="bsJoinForm" novalidate>
                                 <label class="bs-field">
                                     <span class="bs-field__label" data-i18n="games.battleship.lobby.join_label">Код игры</span>
-                                    <input class="bs-input bs-input--code" id="bsJoinCode" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="80" aria-describedby="bsJoinError" data-i18n="[placeholder]games.battleship.lobby.join_placeholder">
+                                    <input class="form-input bs-input--code" id="bsJoinCode" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="80" aria-describedby="bsJoinError" data-i18n="[placeholder]games.battleship.lobby.join_placeholder">
                                 </label>
-                                <button class="btn btn-secondary" type="submit" data-i18n="games.battleship.lobby.join_button">Войти в игру</button>
+                                <button class="btn" type="submit" data-i18n="games.battleship.lobby.join_button">Войти в игру</button>
                                 <p class="bs-field-error" id="bsJoinError" role="alert" hidden></p>
                             </form>
 
                             <div class="bs-challenge">
                                 <label class="bs-field">
                                     <span class="bs-field__label" data-i18n="games.battleship.lobby.challenge_label">Вызвать игрока</span>
-                                    <input class="bs-input" id="bsPlayerSearch" type="search" autocomplete="off" spellcheck="false" maxlength="40" aria-describedby="bsPlayerSearchHint" aria-controls="bsPlayerResults" data-i18n="[placeholder]games.battleship.lobby.challenge_placeholder">
+                                    <input class="form-input" id="bsPlayerSearch" type="search" autocomplete="off" spellcheck="false" maxlength="40" aria-describedby="bsPlayerSearchHint" aria-controls="bsPlayerResults" data-i18n="[placeholder]games.battleship.lobby.challenge_placeholder">
                                 </label>
                                 <p class="bs-hint" id="bsPlayerSearchHint" data-i18n="games.battleship.lobby.challenge_hint">Имя или @username, хотя бы две буквы</p>
                                 <ul class="bs-player-list" id="bsPlayerResults" aria-live="polite"></ul>
                             </div>
                         </section>
-
-                        <section class="bs-panel" id="bsInvitesPanel" aria-labelledby="bsInvitesTitle" hidden>
-                            <h2 class="bs-panel__title" id="bsInvitesTitle" data-i18n="games.battleship.lobby.invites_title">Вам бросили вызов</h2>
-                            <ul class="bs-list" id="bsInvites"></ul>
-                        </section>
-
-                        <section class="bs-panel" data-online aria-labelledby="bsMyGamesTitle">
-                            <h2 class="bs-panel__title" id="bsMyGamesTitle" data-i18n="games.battleship.lobby.my_games_title">Ваши игры</h2>
-                            <ul class="bs-list" id="bsMyGames"></ul>
-                        </section>
                     </div>
 
                     <aside class="bs-lobby__side" data-online>
-                        <section class="bs-panel" aria-labelledby="bsOpenGamesTitle">
+                        <section class="panel bs-panel" id="bsInvitesPanel" aria-labelledby="bsInvitesTitle" hidden>
+                            <h2 class="bs-panel__title" id="bsInvitesTitle" data-i18n="games.battleship.lobby.invites_title">Вам бросили вызов</h2>
+                            <ul class="bs-list" id="bsInvites"></ul>
+                        </section>
+                        <section class="panel bs-panel" aria-labelledby="bsMyGamesTitle">
+                            <h2 class="bs-panel__title" id="bsMyGamesTitle" data-i18n="games.battleship.lobby.my_games_title">Ваши игры</h2>
+                            <ul class="bs-list" id="bsMyGames"></ul>
+                        </section>
+                        <section class="panel bs-panel" aria-labelledby="bsOpenGamesTitle">
                             <h2 class="bs-panel__title" id="bsOpenGamesTitle" data-i18n="games.battleship.lobby.open_title">Открытые игры</h2>
                             <ul class="bs-list" id="bsOpenGames" aria-live="polite"></ul>
                         </section>
-                        <section class="bs-panel" aria-labelledby="bsRecentTitle">
+                        <section class="panel bs-panel" aria-labelledby="bsRecentTitle">
                             <h2 class="bs-panel__title" id="bsRecentTitle" data-i18n="games.battleship.lobby.recent_title">Последние партии</h2>
                             <dl class="bs-stats" id="bsStats"></dl>
                             <ul class="bs-list" id="bsRecent"></ul>

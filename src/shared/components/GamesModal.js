@@ -132,10 +132,10 @@ export class GamesModal {
                         <div class="games-tab-bar" role="tablist" aria-label="${escapeHtml(t('modal.tabs_label'))}">${tabs}
                         </div>
                         <div class="games-modal-controls">
-                            <button class="games-icon-btn" id="gamesMuteBtn" type="button" aria-label="${escapeHtml(t('modal.mute'))}" title="${escapeHtml(t('modal.mute'))}">
+                            <button class="icon-btn" id="gamesMuteBtn" type="button" aria-label="${escapeHtml(t('modal.mute'))}" title="${escapeHtml(t('modal.mute'))}">
                                 ${SVG_ICONS.VOLUME_HIGH}
                             </button>
-                            <button class="games-icon-btn games-close-btn" id="gamesCloseBtn" type="button" aria-label="${escapeHtml(t('modal.close'))}" title="${escapeHtml(t('modal.close'))}">
+                            <button class="icon-btn" id="gamesCloseBtn" type="button" aria-label="${escapeHtml(t('modal.close'))}" title="${escapeHtml(t('modal.close'))}">
                                 ${SVG_ICONS.CLOSE}
                             </button>
                         </div>
@@ -196,8 +196,8 @@ ${this.confirmHTML()}
                                     <h3 class="game-overlay-title" id="gameOverlayTitle"></h3>
                                     <p class="game-overlay-score" id="gameOverlayScore"></p>
                                     <div class="game-overlay-actions">
-                                        <button class="game-btn-primary" id="gameContinueBtn" type="button" hidden>${escapeHtml(t('modal.continue'))}</button>
-                                        <button class="game-btn-primary" id="gameRestartBtn" type="button">${escapeHtml(t('modal.play_again'))}</button>
+                                        <button class="btn btn-primary on-media" id="gameContinueBtn" type="button" hidden>${escapeHtml(t('modal.continue'))}</button>
+                                        <button class="btn btn-primary on-media" id="gameRestartBtn" type="button">${escapeHtml(t('modal.play_again'))}</button>
                                     </div>
                                 </div>
                             </div>
@@ -236,12 +236,12 @@ ${this.confirmHTML()}
     confirmHTML() {
         return `
                     <div class="games-close-confirm" id="gamesCloseConfirm" role="alertdialog" aria-modal="true" aria-labelledby="gamesCloseConfirmTitle" aria-describedby="gamesCloseConfirmText" hidden>
-                        <div class="games-close-confirm-card">
-                            <h3 id="gamesCloseConfirmTitle">${escapeHtml(t('confirm.title'))}</h3>
+                        <div class="modal games-close-confirm-card">
+                            <h3 class="modal-title" id="gamesCloseConfirmTitle">${escapeHtml(t('confirm.title'))}</h3>
                             <p id="gamesCloseConfirmText">${escapeHtml(t('confirm.text'))}</p>
                             <div class="games-close-confirm-actions">
-                                <button class="games-confirm-btn" id="gamesCloseCancelBtn" type="button">${escapeHtml(t('confirm.cancel'))}</button>
-                                <button class="games-confirm-btn games-confirm-btn--danger" id="gamesCloseConfirmBtn" type="button">${escapeHtml(t('confirm.confirm'))}</button>
+                                <button class="btn" id="gamesCloseCancelBtn" type="button">${escapeHtml(t('confirm.cancel'))}</button>
+                                <button class="btn btn-danger" id="gamesCloseConfirmBtn" type="button">${escapeHtml(t('confirm.confirm'))}</button>
                             </div>
                         </div>
                     </div>
@@ -276,34 +276,36 @@ ${this.confirmHTML()}
                                     <span>${escapeHtml(t(`menu.${gameKey(game.id)}.tab`))}</span>
                                 </button>`).join('');
         const railLinks = ownPages.map(([id, icon]) => `
-                                <a class="games-rail-link" href="${escapeHtml(chrome.runtime.getURL(`src/pages/${id}/${id}.html`))}" title="${escapeHtml(t(`menu.${id}.title`))}" aria-label="${escapeHtml(t(`menu.${id}.title`))}">${icon}</a>`).join('');
+                                <a class="icon-btn" href="${escapeHtml(chrome.runtime.getURL(`src/pages/${id}/${id}.html`))}" title="${escapeHtml(t(`menu.${id}.title`))}" aria-label="${escapeHtml(t(`menu.${id}.title`))}">${icon}</a>`).join('');
         return `
             <div class="games-modal-overlay games-page active" id="gamesModalOverlay">
                 <section class="games-modal-container games-page-container menu-mode" aria-labelledby="gamesModalTitle" tabindex="-1">
-                    <div class="games-menu" id="gamesMenu">
-                        <header class="games-page-head">
-                            <h1 id="gamesModalTitle">${escapeHtml(t('page.title'))}</h1>
-                            <p>${escapeHtml(t('page.subtitle'))}</p>
+                    <div class="page-shell games-menu" id="gamesMenu">
+                        <header class="page-header">
+                            <div class="page-header__body">
+                                <h1 id="gamesModalTitle">${escapeHtml(t('page.title'))}</h1>
+                                <p class="page-header__sub">${escapeHtml(t('page.subtitle'))}</p>
+                            </div>
                         </header>
                         <section class="games-page-section" aria-labelledby="gamesSectionVersus">
-                            <h2 id="gamesSectionVersus">${escapeHtml(t('page.section_versus'))}</h2>
+                            <div class="section-header"><h2 id="gamesSectionVersus">${escapeHtml(t('page.section_versus'))}</h2></div>
                             <div class="games-page-grid games-page-grid--wide" role="menu" aria-labelledby="gamesSectionVersus">${ownPages.map(([id, icon]) => this.pageLinkHTML(id, icon)).join('')}
                             </div>
                         </section>
                         <section class="games-page-section" aria-labelledby="gamesSectionArcade">
-                            <h2 id="gamesSectionArcade">${escapeHtml(t('page.section_arcade'))}</h2>
+                            <div class="section-header"><h2 id="gamesSectionArcade">${escapeHtml(t('page.section_arcade'))}</h2></div>
                             <div class="games-page-grid" role="menu" aria-labelledby="gamesSectionArcade">${['tetris', 'snake', '2048', 'rubiks'].map(id => this.pageCardHTML(byId[id])).join('')}
                             </div>
                         </section>
                         <section class="games-page-section" aria-labelledby="gamesSectionMovies">
-                            <h2 id="gamesSectionMovies">${escapeHtml(t('page.section_movies'))}</h2>
+                            <div class="section-header"><h2 id="gamesSectionMovies">${escapeHtml(t('page.section_movies'))}</h2></div>
                             <div class="games-page-grid" role="menu" aria-labelledby="gamesSectionMovies">${['quiz', 'word-guess'].map(id => this.pageCardHTML(byId[id])).join('')}
                             </div>
                         </section>
                     </div>
                     <div class="games-play-view" id="gamesPlayView" hidden>
                         <nav class="games-rail" aria-label="${escapeHtml(t('modal.tabs_label'))}">
-                            <button class="games-rail-home" id="gamesBackBtn" type="button" title="${escapeHtml(t('modal.back'))}" aria-label="${escapeHtml(t('modal.back'))}">${SVG_ICONS.GRID}</button>
+                            <button class="icon-btn" id="gamesBackBtn" type="button" title="${escapeHtml(t('modal.back'))}" aria-label="${escapeHtml(t('modal.back'))}">${SVG_ICONS.GRID}</button>
                             <div class="games-tab-bar" role="tablist" aria-orientation="vertical" aria-label="${escapeHtml(t('modal.tabs_label'))}">${tabs}
                             </div>
                             <div class="games-rail-links">${railLinks}
@@ -312,10 +314,10 @@ ${this.confirmHTML()}
                         <div class="games-stage-head">
                             <h2 id="gamesPlayTitle"></h2>
                             <div class="games-modal-controls">
-                                <button class="games-icon-btn" id="gamesMuteBtn" type="button" aria-label="${escapeHtml(t('modal.mute'))}" title="${escapeHtml(t('modal.mute'))}">
+                                <button class="icon-btn" id="gamesMuteBtn" type="button" aria-label="${escapeHtml(t('modal.mute'))}" title="${escapeHtml(t('modal.mute'))}">
                                     ${SVG_ICONS.VOLUME_HIGH}
                                 </button>
-                                <button class="games-icon-btn" id="gamesFullscreenBtn" type="button" aria-label="${escapeHtml(t('page.fullscreen'))}" title="${escapeHtml(t('page.fullscreen'))}">
+                                <button class="icon-btn" id="gamesFullscreenBtn" type="button" aria-label="${escapeHtml(t('page.fullscreen'))}" title="${escapeHtml(t('page.fullscreen'))}">
                                     ${SVG_ICONS.FULLSCREEN}
                                 </button>
                             </div>
@@ -580,7 +582,9 @@ ${this.confirmHTML()}
         if (typeof chrome === 'undefined' || !chrome.storage?.local) return;
         const set = (id, text) => {
             const element = this.overlay?.querySelector(`[data-meta="${id}"]`);
-            if (element) element.textContent = text;
+            if (!element) return;
+            element.textContent = text;
+            element.insertAdjacentHTML('afterbegin', window.Icons?.TROPHY || '');
         };
         try {
             const stored = await chrome.storage.local.get(['tetrisHighScore', 'snakeHighScore', 'game2048HighScore', 'movieQuizHighScore']);

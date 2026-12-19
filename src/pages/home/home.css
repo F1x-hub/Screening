@@ -1,34 +1,28 @@
-/* ==========================================================================
-   Home Page Styles — Obsidian-Zinc Design System (Stage 3, Final P2)
-   ========================================================================== */
+/*
+ * Home. The frame, headers, tabs, buttons, banners and empty states are shared
+ * (components.css); this file holds the hero, the rows and the two list panels.
+ */
 
-/* Main Container */
-.container {
-    max-width: 1400px;
-    /* body already reserves 60px for the fixed navigation; 80px on top of it
-       left an empty band above the hero. Matches the catalogue's 28px. */
-    margin: 18px auto 40px;
-    padding: 0 20px;
-    background-color: transparent;
-    min-height: 100vh;
+.home-atmosphere {
+    --page-atmosphere-opacity: 0.34;
+    --page-atmosphere-height: 560px;
 }
 
-/* Page title for assistive technology; the hero is the visual header. */
-.home-visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
+.light-theme .home-atmosphere {
+    --page-atmosphere-opacity: 0.24;
 }
 
-/* ==========================================================================
-   1. Staggered Entrance Animations (Emil Design Engineering)
-   ========================================================================== */
+/* Margins, not a gap: the New Year season widens the space under the hero, and a hidden
+   or empty block takes none. */
+.home-stack > * + *,
+.home-personal > * + * {
+    margin-top: 32px;
+}
+
+.home-stack > .sr-only + * {
+    margin-top: 0;
+}
+
 @keyframes homeFadeInUp {
     from {
         opacity: 0;
@@ -47,13 +41,12 @@
 }
 
 /* ==========================================================================
-   2. Hero: one film of the week's top, and the list that picks it
+   Hero: one film of the week's top, and the list that picks it
    ========================================================================== */
 .home-hero {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 340px;
-    gap: 20px;
-    margin-bottom: 40px;
+    gap: var(--space-md);
 }
 
 .home-hero[hidden] {
@@ -65,28 +58,21 @@
     min-width: 0;
 }
 
+/* The frame fills the card and is dark in both themes: the text on it and the .on-media
+   buttons keep their light colours. */
 .featured-card.home-hero__card {
     position: relative;
     display: flex;
     align-items: flex-end;
-    min-height: 420px;
+    box-sizing: border-box;
+    min-height: 440px;
     height: 100%;
-    border-radius: var(--radius-xl);
     overflow: hidden;
-    border: 1px solid var(--theme-border);
-    background: var(--ui-color-surface-muted, var(--theme-bg-secondary));
-    color: #f4f4f5;
+    border-radius: var(--radius-xl);
+    background: var(--ui-broadcast-bg);
+    color: var(--ui-media-content);
     cursor: var(--cursor-pointer, pointer);
     isolation: isolate;
-    /* The card is dark in both themes (text on a scrim over a photo), so the light
-       theme's text and button colours are reset to the dark theme's inside it. */
-    --theme-text-primary: #f4f4f5;
-    --theme-text-secondary: rgba(244, 244, 245, 0.84);
-    --ui-button-primary-bg: linear-gradient(135deg, #ffffff 0%, #e4e4e7 100%);
-    --ui-button-primary-bg-hover: linear-gradient(135deg, #f4f4f5 0%, #d4d4d8 100%);
-    --ui-button-primary-content: #09090b;
-    --ui-button-primary-content-hover: #000000;
-    --ui-button-primary-border: rgba(255, 255, 255, 0.15);
 }
 
 .featured-card.home-hero__card[hidden] {
@@ -100,120 +86,145 @@
 }
 
 .home-hero__image {
+    display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
     object-position: center 25%;
-    display: block;
     user-select: none;
     -webkit-user-drag: none;
 }
 
-/* No backdrop: the poster, blurred into a frame. */
+/* No frame: the poster, blurred into one. */
 .home-hero__media--poster .home-hero__image {
     filter: blur(28px) saturate(1.1);
     transform: scale(1.15);
 }
 
-/* The text sits on the left; the picture stays clear on the right. A dark scrim
-   in both themes, as over any photo. */
 .home-hero__media::after {
     content: '';
     position: absolute;
     inset: 0;
     background:
-        linear-gradient(90deg, rgba(9, 9, 11, 0.92) 0%, rgba(9, 9, 11, 0.72) 38%, rgba(9, 9, 11, 0.12) 72%, rgba(9, 9, 11, 0) 100%),
-        linear-gradient(0deg, rgba(9, 9, 11, 0.7) 0%, rgba(9, 9, 11, 0) 45%);
+        linear-gradient(90deg, rgba(9, 9, 11, 0.9) 0, rgba(9, 9, 11, 0.72) 34%, rgba(9, 9, 11, 0.18) 68%, rgba(9, 9, 11, 0) 100%),
+        linear-gradient(0deg, rgba(9, 9, 11, 0.55), rgba(9, 9, 11, 0) 55%);
 }
 
 .home-hero__body {
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    max-width: 560px;
-    padding: 36px 36px 32px;
+    gap: 12px;
+    box-sizing: border-box;
+    max-width: 620px;
+    padding: 40px;
 }
 
-.home-hero__eyebrow {
+.home-hero__body > p {
     margin: 0;
+}
+
+.home-hero__card .home-hero__eyebrow {
+    color: rgba(255, 255, 255, 0.78);
     font-size: var(--font-size-xs);
-    font-weight: 600;
-    color: rgba(244, 244, 245, 0.72);
+    font-weight: 500;
+    line-height: 1.4;
 }
 
-.home-hero__title {
+.home-hero__card .home-hero__title {
     margin: 0;
-    font-size: var(--font-size-3xl, 2rem);
+    color: inherit;
+    font-family: var(--font-heading);
+    font-size: var(--font-size-3xl);
     font-weight: 700;
-    line-height: 1.15;
+    line-height: 1.1;
     letter-spacing: -0.02em;
 }
 
+/* Room for descenders inside the clamped box; the margin takes it back. */
 .home-hero__title .featured-title {
+    display: -webkit-box;
+    margin-bottom: -0.15em;
+    padding-bottom: 0.15em;
+    overflow: hidden;
     color: inherit;
     text-decoration: none;
-    display: -webkit-box;
     -webkit-line-clamp: 2;
     line-clamp: 2;
     -webkit-box-orient: vertical;
-    overflow: hidden;
 }
 
 .home-hero__title .featured-title:hover {
     text-decoration: underline;
-    text-underline-offset: 4px;
     text-decoration-thickness: 2px;
+    text-underline-offset: 4px;
 }
 
-.home-hero__meta {
-    margin: 0;
+.home-hero__card .home-hero__meta {
+    color: rgba(255, 255, 255, 0.78);
     font-size: var(--font-size-sm);
-    color: rgba(244, 244, 245, 0.78);
+    line-height: 1.5;
 }
 
-.home-hero__overview {
-    margin: 0;
-    font-size: var(--font-size-sm);
-    line-height: 1.55;
-    color: rgba(244, 244, 245, 0.86);
+.home-hero__card .home-hero__overview {
     display: -webkit-box;
+    max-width: 520px;
+    overflow: hidden;
+    color: rgba(255, 255, 255, 0.86);
+    font-size: var(--font-size-md);
+    line-height: 1.5;
     -webkit-line-clamp: 3;
     line-clamp: 3;
     -webkit-box-orient: vertical;
-    overflow: hidden;
 }
 
 .home-hero__actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
-    margin-top: 8px;
+    gap: var(--space-sm);
+    margin-top: var(--space-sm);
 }
 
-/* On the dark scrim the secondary and ghost buttons keep the dark theme's colours. */
-.home-hero__card .btn-secondary {
-    background: rgba(255, 255, 255, 0.1);
-    border-color: rgba(255, 255, 255, 0.22);
-    color: #f4f4f5;
+/* Ratings: drawn here and redrawn by MovieRatingsEnrichmentService.updateFeaturedRatings. */
+.featured-badge-overlay {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-height: 20px;
+    pointer-events: none;
 }
 
-.home-hero__card .btn-secondary:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.18);
-    border-color: rgba(255, 255, 255, 0.36);
+.featured-rating-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: rgba(255, 255, 255, 0.9);
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 20px;
 }
 
-.home-hero__card .btn-secondary[aria-pressed="true"] {
+.featured-rating-badge .source-badge:not(.source-badge--kp, .source-badge--imdb) {
     background: rgba(255, 255, 255, 0.2);
+    color: var(--ui-media-content);
 }
 
-.home-hero__card .btn-ghost {
-    color: rgba(244, 244, 245, 0.86);
+.featured-rating-badge--loading {
+    animation: featuredRatingSkeletonPulse 1.2s ease-in-out infinite;
 }
 
-.home-hero__card .btn-ghost:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.1);
-    color: #f4f4f5;
+.featured-rating-badge--loading i {
+    display: block;
+    width: 18px;
+    height: 7px;
+    border-radius: var(--radius-xs);
+    background: rgba(255, 255, 255, 0.34);
+}
+
+@keyframes featuredRatingSkeletonPulse {
+    0%, 100% { opacity: 0.55; }
+    50% { opacity: 1; }
 }
 
 .home-hero__skeleton {
@@ -222,40 +233,44 @@
     border-radius: 0;
 }
 
+.featured-card--skeleton.home-hero__card {
+    cursor: var(--cursor-default, default);
+}
+
 /* «Топ недели» */
 .home-top {
     display: flex;
     flex-direction: column;
     min-width: 0;
     padding: 16px;
-    border: 1px solid var(--theme-border);
-    border-radius: var(--radius-xl);
-    background: var(--theme-bg-card);
 }
 
 .home-top__header {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    gap: 8px;
-    padding: 0 4px 10px;
+    gap: var(--space-sm);
+    padding: 4px 8px 12px;
 }
 
-.home-top__title {
+.home-top .home-top__title {
     margin: 0;
-    font-size: var(--font-size-md);
+    color: var(--ui-color-content);
+    font-family: var(--font-heading);
+    font-size: var(--font-size-base);
     font-weight: 600;
-    color: var(--theme-text-primary);
+    line-height: 1.3;
 }
 
 .home-top__note {
+    color: var(--ui-color-content-muted);
     font-size: var(--font-size-xs);
-    color: var(--theme-text-muted, var(--theme-text-secondary));
 }
 
 .home-top__list {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    flex: 1;
+    align-content: space-between;
     gap: 4px;
     margin: 0;
     padding: 0;
@@ -264,440 +279,104 @@
 
 .home-top__item {
     display: grid;
-    grid-template-columns: 24px 44px minmax(0, 1fr);
+    grid-template-columns: 20px 44px minmax(0, 1fr);
     align-items: center;
     gap: 12px;
+    box-sizing: border-box;
     width: 100%;
     padding: 8px;
-    border: 1px solid transparent;
+    border: 0;
     border-radius: var(--radius-md);
-    background: transparent;
-    color: var(--theme-text-secondary);
+    background: none;
+    color: var(--ui-color-content-muted);
     font: inherit;
     text-align: left;
     cursor: var(--cursor-pointer, pointer);
-    transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
+    transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .home-top__item:hover {
-    background: var(--theme-hover-bg);
-    color: var(--theme-text-primary);
+    background: var(--ui-color-surface-muted);
 }
 
 .home-top__item[aria-pressed="true"] {
-    background: var(--theme-active-bg, var(--theme-hover-bg));
-    border-color: var(--theme-border);
-    color: var(--theme-text-primary);
+    background: var(--ui-color-surface-strong);
 }
 
 .home-top__item--skeleton {
+    grid-template-columns: 44px minmax(0, 1fr);
     cursor: var(--cursor-default, default);
 }
 
-.home-top__rank {
-    font-size: var(--font-size-sm);
-    font-weight: 700;
-    text-align: center;
+.home-top__rank,
+.home-list__rank {
+    color: var(--ui-color-content-muted);
+    font-family: var(--font-heading);
+    font-size: var(--font-size-md);
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
+    line-height: 1;
+    text-align: center;
+}
+
+.home-top__item[aria-pressed="true"] .home-top__rank {
+    color: var(--ui-color-content);
 }
 
 .home-top__thumb {
     display: block;
     width: 44px;
     height: 66px;
+    border-radius: var(--radius-sm);
+    background: var(--ui-color-surface-muted);
     object-fit: cover;
-    border-radius: var(--radius-md);
-    background: var(--ui-color-surface-muted, var(--theme-bg-secondary));
 }
 
 .home-top__text {
     display: flex;
     flex-direction: column;
-    gap: 4px;
     min-width: 0;
 }
 
-.home-top__name {
-    font-size: var(--font-size-sm);
-    font-weight: 600;
-    color: var(--theme-text-primary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.home-top__meta {
-    font-size: var(--font-size-xs);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-/* The hero's ratings: filled by MovieRatingsEnrichmentService.updateFeaturedRatings. */
-.featured-badge-overlay {
-    pointer-events: none;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 24px;
-}
-
-.featured-rating-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 4px 8px;
-    background: rgba(18, 18, 20, 0.75);
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-md);
-    color: var(--ui-color-content);
-    font-size: var(--font-size-xs);
-    font-weight: 700;
-    line-height: 1;
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    box-shadow: var(--elevation-2);
-    letter-spacing: 0.2px;
-}
-
-/* Near-black, as on the IMDb badge: white on this orange is about 3.5:1. */
-.featured-rating-badge--kp {
-    background: rgba(255, 90, 0, 0.88);
-    border-color: rgba(255, 140, 70, 0.55);
-    color: #111111;
-}
-
-.featured-rating-badge--imdb {
-    background: rgba(245, 197, 24, 0.92);
-    border-color: rgba(255, 220, 80, 0.65);
-    color: #111111;
-}
-
-.featured-rating-badge--unavailable {
-    background: rgba(39, 39, 42, 0.78);
-    border-color: rgba(161, 161, 170, 0.32);
-    color: rgba(244, 244, 245, 0.72);
-}
-
-.featured-rating-badge--loading {
-    min-width: 56px;
-    background: rgba(82, 82, 91, 0.72);
-    border-color: rgba(161, 161, 170, 0.28);
-    color: rgba(255, 255, 255, 0.78);
-    animation: featuredRatingSkeletonPulse 1.2s ease-in-out infinite;
-}
-
-.featured-rating-badge--loading i {
-    display: block;
-    width: 18px;
-    height: 6px;
-    border-radius: var(--radius-sm);
-    background: rgba(255, 255, 255, 0.38);
-}
-
-@keyframes featuredRatingSkeletonPulse {
-    0%, 100% { opacity: 0.55; }
-    50% { opacity: 1; }
-}
-
-/* ==========================================================================
-   4. Category Sections & Section Headers
-   ========================================================================== */
-.category-section {
-    margin-bottom: 48px;
-}
-
-.section-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 20px;
-    padding-bottom: 12px;
-    border-bottom: 1px solid var(--theme-border);
-}
-
-.section-header-title {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-
-.section-header-icon {
-    color: var(--ui-color-interactive);
-    flex-shrink: 0;
-}
-
-.section-header h2 {
-    font-size: var(--font-size-xl);
-    font-weight: 600;
-    color: var(--theme-text-primary);
-    margin: 0;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    letter-spacing: -0.01em;
-}
-
-.section-count-badge {
-    font-size: var(--font-size-xs);
-    font-weight: 700;
-    color: var(--ui-color-interactive);
-    background: var(--theme-hover-bg);
-    padding: 2px 8px;
-    border-radius: var(--radius-sm);
-    line-height: 1.4;
-}
-
-.section-see-all {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: var(--font-size-sm);
-    font-weight: 500;
-    color: var(--theme-text-secondary);
-    text-decoration: none;
-    transition: color var(--motion-duration-base), transform var(--motion-duration-base);
-    padding: 4px 8px;
-    border-radius: var(--radius-md);
-}
-
-.section-see-all:hover {
-    color: var(--theme-text-primary);
-    background: var(--theme-hover-bg);
-}
-
-.section-see-all svg {
-    transition: transform var(--motion-duration-base);
-}
-
-.section-see-all:hover svg {
-    transform: translateX(3px);
-}
-
-/* «Популярное»: the title, the tabs and the link share one header. */
-.home-popular__header {
-    flex-wrap: wrap;
-    gap: 12px 20px;
-}
-
-.home-popular__header .section-see-all {
-    margin-left: auto;
-}
-
-.home-tabs {
-    display: flex;
-    gap: 4px;
-    overflow-x: auto;
-    scrollbar-width: none;
-}
-
-.home-tab {
-    flex-shrink: 0;
-    padding: 6px 12px;
-    border: 1px solid transparent;
-    border-radius: var(--radius-md);
-    background: transparent;
-    color: var(--theme-text-secondary);
-    font: inherit;
-    font-size: var(--font-size-sm);
-    font-weight: 500;
-    cursor: var(--cursor-pointer, pointer);
-    transition: background-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.home-tab:hover {
-    background: var(--theme-hover-bg);
-    color: var(--theme-text-primary);
-}
-
-.home-tab[aria-selected="true"] {
-    background: var(--theme-active-bg, var(--theme-hover-bg));
-    border-color: var(--theme-border);
-    color: var(--theme-text-primary);
-}
-
-/* The ring is drawn inside the tab: the list scrolls sideways, and a box that
-   scrolls on one axis clips the other too, so a ring outside the tab lost its top
-   and bottom. */
-.home-tab:focus-visible {
-    outline: 2px solid var(--ui-color-interactive, var(--theme-text-primary));
-    outline-offset: -2px;
-}
-
-/* ==========================================================================
-   3. Bottom panels: «Сейчас в кино» and «Выбор сообщества»
-   ========================================================================== */
-.home-panels {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
-    gap: 20px;
-    margin-bottom: 48px;
-}
-
-.home-panel {
-    min-width: 0;
-    padding: 20px;
-    border: 1px solid var(--theme-border);
-    border-radius: var(--radius-xl);
-    background: var(--theme-bg-card);
-}
-
-.home-panel[hidden] {
-    display: none;
-}
-
-.home-panel__header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-}
-
-.home-panel__title {
-    margin: 0;
-    font-size: var(--font-size-lg);
-    font-weight: 600;
-    color: var(--theme-text-primary);
-    letter-spacing: -0.01em;
-}
-
-.home-panel__note {
-    margin: 2px 0 12px;
-    min-height: 1.4em;
-    font-size: var(--font-size-xs);
-    color: var(--theme-text-muted, var(--theme-text-secondary));
-}
-
-.home-list {
-    display: flex;
-    flex-direction: column;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}
-
-.home-list > li + li {
-    border-top: 1px solid var(--theme-border);
-}
-
-.home-list__item {
-    display: grid;
-    grid-template-columns: 24px 32px minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 12px;
-    padding: 8px 6px;
-    border-radius: var(--radius-md);
-    color: var(--theme-text-secondary);
-    text-decoration: none;
-    cursor: var(--cursor-pointer, pointer);
-    transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.home-list__item:hover {
-    background: var(--theme-hover-bg);
-}
-
-.home-list__item:focus-visible {
-    outline: 2px solid var(--ui-color-interactive, var(--theme-text-primary));
-    outline-offset: -2px;
-}
-
-.home-list__rank {
-    font-size: var(--font-size-sm);
-    font-weight: 700;
-    text-align: center;
-    font-variant-numeric: tabular-nums;
-}
-
-.home-list__thumb {
-    display: block;
-    width: 32px;
-    height: 48px;
-    object-fit: cover;
-    border-radius: var(--radius-sm);
-    background: var(--ui-color-surface-muted, var(--theme-bg-secondary));
-}
-
-.home-list__text {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-}
-
+.home-top__name,
 .home-list__title {
-    font-size: var(--font-size-sm);
-    font-weight: 600;
-    color: var(--theme-text-primary);
-    white-space: nowrap;
     overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.home-list__meta {
-    font-size: var(--font-size-xs);
-}
-
-.home-list__value {
-    font-size: var(--font-size-sm);
+    color: var(--ui-color-content);
+    font-size: var(--font-size-md);
     font-weight: 600;
-    color: var(--theme-text-primary);
-    font-variant-numeric: tabular-nums;
+    line-height: 1.5;
+    text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.home-list__skeleton {
-    display: grid;
-    grid-template-columns: 32px minmax(0, 1fr);
-    align-items: center;
-    gap: 12px;
-    padding: 8px 6px 8px 42px;
-}
-
-.home-stats-line {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 16px;
-    margin: 14px 0 0;
-    padding-top: 14px;
-    border-top: 1px solid var(--theme-border);
+.home-top__meta,
+.home-list__meta {
+    overflow: hidden;
+    color: var(--ui-color-content-muted);
     font-size: var(--font-size-sm);
-    color: var(--theme-text-secondary);
+    line-height: 1.5;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
-.home-stats-line strong {
-    color: var(--theme-text-primary);
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-}
-
-.home-stats-line__link {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    margin-left: auto;
-    color: var(--theme-text-secondary);
-    text-decoration: none;
-    border-radius: var(--radius-md);
-    padding: 2px 6px;
-}
-
-.home-stats-line__link:hover {
-    color: var(--theme-text-primary);
-    background: var(--theme-hover-bg);
+.home-top__item--skeleton .home-top__text {
+    gap: 8px;
 }
 
 /* ==========================================================================
-   5. Rows
+   Rows
    ========================================================================== */
-/* Every list on Home is one row that scrolls sideways: seven posters in view on a wide screen. */
+.home-tabs {
+    margin-bottom: 16px;
+}
+
+/* Every list on Home is one line that scrolls sideways; a part of the next card shows
+   that it goes on. */
 .grid-container.home-row {
-    --home-row-count: 7;
     --home-row-gap: 16px;
     display: grid;
     grid-auto-flow: column;
-    grid-auto-columns: calc((100% - (var(--home-row-count) - 1) * var(--home-row-gap)) / var(--home-row-count));
+    grid-auto-columns: 170px;
     gap: var(--home-row-gap);
     overflow-x: auto;
     overscroll-behavior-x: contain;
@@ -715,75 +394,34 @@
 }
 
 .grid-container.home-row--wide {
-    --home-row-count: 4;
+    grid-auto-columns: calc((100% - 3 * var(--home-row-gap)) / 4);
 }
 
 .grid-container.home-row[hidden] {
     display: none;
 }
 
-/* A message or a retry fills the row instead of one column of it; a hidden tab's
-   panel stays hidden with one. */
-.grid-container.home-row:not([hidden]):has(> .home-section-message, > .home-section-empty) {
+/* A message fills the row instead of one column of it; a hidden tab's panel stays hidden. */
+.grid-container.home-row:not([hidden]):has(> .home-section-message) {
     display: block;
 }
 
-@media (max-width: 1279px) {
-    .grid-container.home-row { --home-row-count: 5; }
-    .grid-container.home-row--wide { --home-row-count: 3; }
+@media (max-width: 1024px) {
+    .grid-container.home-row--wide {
+        grid-auto-columns: calc((100% - var(--home-row-gap)) / 2);
+    }
 }
 
-@media (max-width: 1023px) {
-    .grid-container.home-row { --home-row-count: 4; --home-row-gap: 14px; }
-    .grid-container.home-row--wide { --home-row-count: 2; }
-}
+@media (max-width: 640px) {
+    .grid-container.home-row {
+        --home-row-gap: 12px;
+        grid-auto-columns: 140px;
+    }
 
-@media (max-width: 639px) {
-    /* A part of the next card shows that the row goes on. */
-    .grid-container.home-row { --home-row-count: 2.4; --home-row-gap: 12px; }
-    .grid-container.home-row--wide { --home-row-count: 1.2; }
+    .grid-container.home-row--wide {
+        grid-auto-columns: 82%;
+    }
 }
-
-/* Home's posters: no frame, the picture, its ratings and the title. */
-.home-row .movie-card-component.mc-variant-search {
-    background: transparent;
-    border-color: transparent;
-    box-shadow: none;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-}
-
-.home-row .movie-card-component.mc-variant-search:hover {
-    border-color: transparent;
-    box-shadow: none;
-}
-
-.home-row .mc-variant-search .mc-poster-container {
-    border-radius: var(--radius-lg);
-}
-
-.home-row .mc-variant-search .mc-content {
-    padding: 8px 2px 0;
-}
-
-/* A frameless poster has no light card under it to fade into: the light theme keeps the
-   dark shade, so the picture and the progress bar look the same in both themes. */
-.light-theme .home-row .mc-variant-search .mc-poster-overlay {
-    background: linear-gradient(to top, rgba(18, 18, 20, 0.75) 0%, rgba(18, 18, 20, 0) 100%);
-}
-
-/* The frameless body is 14px shorter (8px of padding instead of 22px); the
-   placeholder follows it. Checked by tests/e2e/specs/home-placeholders.spec.cjs. */
-.home-row > .home-skeleton-card {
-    padding-bottom: 22.69px;
-}
-
-/* «Продолжить просмотр» is a row of 16:9 frames, and so is its placeholder: a 2:3
-   one was twice the row's height and dropped the page by 300px when the cards came. */
-.home-row--wide > .home-skeleton-card .home-skeleton-poster {
-    aspect-ratio: 16 / 9;
-}
-
 
 /* «Продолжить просмотр»: wide frames, the film's picture where this browser has it. */
 .home-row--wide .mc-variant-search .mc-poster-container.home-watch-frame {
@@ -793,10 +431,10 @@
 .home-watch-art {
     position: absolute;
     inset: 0;
+    z-index: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
-    z-index: 0;
 }
 
 .home-watch-frame:not(.home-watch-frame--poster) > .mc-poster {
@@ -817,56 +455,55 @@
 
 .home-progress-bar {
     position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
+    right: 10px;
+    bottom: 10px;
+    left: 10px;
     z-index: 3;
     height: 4px;
-    background: rgba(255, 255, 255, 0.22);
+    overflow: hidden;
+    border-radius: var(--radius-xs);
+    background: rgba(255, 255, 255, 0.3);
     pointer-events: none;
 }
 
 .home-progress-bar > span {
     display: block;
     height: 100%;
-    background: #f4f4f5;
-    border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
+    border-radius: inherit;
+    background: var(--ui-media-inverse);
+}
+
+/* «Новинка» / «N сезон» / «Новые серии» on anime that is coming out now */
+.home-airing-badge {
+    position: absolute;
+    z-index: 5;
+    box-sizing: border-box;
+    height: 22px;
+    padding: 0 6px;
+    border-radius: var(--radius-sm);
+    background: rgba(9, 9, 11, 0.72);
+    color: var(--ui-media-content);
+    font-size: var(--font-size-xs);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 22px;
+    white-space: nowrap;
+    pointer-events: none;
+    bottom: 8px;
+    left: 8px;
+    max-width: calc(100% - 16px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.home-airing-badge--new {
+    background: var(--ui-media-inverse);
+    color: var(--ui-media-on-inverse);
 }
 
 /* ==========================================================================
-   6. Personal Tier Section & CTA Banner
+   An invitation in the place of the personal rows
    ========================================================================== */
-.personal-tier-section {
-    margin-bottom: 48px;
-}
-
-.personal-tier-section .home-personal-category {
-    margin-bottom: 0;
-}
-
-.personal-tier-section .home-personal-category + .home-personal-category {
-    margin-top: 32px;
-}
-
-.home-cta-card {
-    background: linear-gradient(135deg, rgba(39, 39, 42, 0.55) 0%, rgba(24, 24, 27, 0.8) 100%);
-    border: 1px solid var(--theme-border);
-    border-radius: var(--radius-xl);
-    padding: 24px 28px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 24px;
-    box-shadow: var(--elevation-2);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    transition: border-color var(--motion-duration-slow), transform var(--motion-duration-slow);
-}
-
-.home-cta-card:hover {
-    border-color: var(--theme-border-hover);
-}
-
 /* Holds the invitation's place until Firebase says this is a guest. */
 .home-cta-card--reserved {
     visibility: hidden;
@@ -875,58 +512,11 @@
 .home-cta-content {
     display: flex;
     align-items: center;
-    gap: 20px;
+    gap: var(--space-md);
 }
 
-.home-cta-icon {
-    width: 48px;
-    height: 48px;
-    border-radius: var(--radius-lg);
-    background: var(--theme-hover-bg);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--ui-color-interactive);
-    flex-shrink: 0;
-    border: 1px solid var(--theme-border);
-}
-
-.home-cta-text h2 {
-    margin: 0 0 6px 0;
-    font-size: var(--font-size-lg);
-    font-weight: 600;
-    color: var(--theme-text-primary);
-}
-
-.home-cta-text p {
-    margin: 0;
-    font-size: var(--font-size-md);
-    color: var(--theme-text-secondary);
-    line-height: 1.4;
-}
-
-.home-cta-btn {
-    padding: 12px 24px;
-    background: var(--theme-text-primary);
-    color: var(--theme-bg-primary);
-    border: none;
-    border-radius: var(--radius-md);
-    font-size: var(--font-size-md);
-    font-weight: 600;
-    cursor: var(--cursor-pointer, pointer);
-    white-space: nowrap;
-    transition: transform var(--motion-duration-base) var(--motion-ease-out), box-shadow var(--motion-duration-base), opacity var(--motion-duration-base);
-    box-shadow: 0 4px 14px rgba(255, 255, 255, 0.12);
-}
-
-.home-cta-btn:hover {
-    opacity: 0.95;
-    transform: translateY(-2px);
-    box-shadow: 0 6px 20px rgba(255, 255, 255, 0.22);
-}
-
-.home-cta-btn:active {
-    transform: translateY(0);
+.home-cta-text {
+    min-width: 0;
 }
 
 /* Text and button no longer fit on one row, so the button goes underneath.
@@ -934,176 +524,190 @@
    wide, which `max-width: 639px` misses while the row still does not fit. */
 @media (width < 640px) {
     .home-cta-card {
-        flex-direction: column;
+        flex-flow: column;
         align-items: stretch;
-        gap: 16px;
-        padding: 20px;
     }
 
-    .home-cta-content {
-        gap: 14px;
+    .home-cta-card > .home-cta-content {
+        flex: none;
     }
 
     .home-cta-btn {
+        height: auto;
+        min-height: var(--ui-control-height-sm);
         white-space: normal;
     }
 }
 
-/* A new user's strip: what this page becomes, and where to start. */
-.home-empty-personal {
+/* ==========================================================================
+   «Сейчас в кино» and «Выбор сообщества»
+   ========================================================================== */
+.home-panels {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+    gap: var(--space-md);
+}
+
+.home-panel {
+    container: home-panel / inline-size;
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px 24px;
-    padding: 20px 24px;
-    border: 1px solid var(--theme-border);
-    border-radius: var(--radius-xl);
-    background: var(--theme-bg-card);
+    flex-direction: column;
+    min-width: 0;
+    padding: 20px;
 }
 
-.home-empty-personal__text h2 {
-    margin: 0 0 4px;
-    font-size: var(--font-size-lg);
-    font-weight: 600;
-    color: var(--theme-text-primary);
+.home-panel[hidden] {
+    display: none;
 }
 
-.home-empty-personal__text p {
-    margin: 0;
+.home-panel > .section-header {
+    margin-bottom: 2px;
+}
+
+.home-panel > .home-panel__note {
+    min-height: 1.5em;
+    margin: 0 0 12px;
+    color: var(--ui-color-content-muted);
     font-size: var(--font-size-sm);
     line-height: 1.5;
-    color: var(--theme-text-secondary);
 }
 
-.home-explore-btn {
-    flex-shrink: 0;
+.home-list {
+    display: grid;
+    gap: 2px;
+    margin: 0 -8px;
+    padding: 0;
+    list-style: none;
 }
 
-@media (width < 640px) {
-    .home-empty-personal {
-        flex-direction: column;
-        align-items: stretch;
+/* A panel alone in its row is twice as wide: its list reads down two columns. */
+@container home-panel (min-width: 760px) {
+    .home-list {
+        display: block;
+        columns: 2;
+        column-gap: 24px;
     }
 
-    .home-explore-btn {
-        white-space: normal;
+    .home-list > li {
+        break-inside: avoid;
+        margin-bottom: 2px;
     }
 }
 
-.dashboard-section[aria-busy="true"] .home-stats-line {
-    color: var(--theme-text-muted, var(--theme-text-secondary));
-}
-
-/* ==========================================================================
-   8. Loader & Error States
-   ========================================================================== */
-.loader-container {
-    display: flex;
-    flex-direction: column;
+.home-list__item {
+    display: grid;
+    grid-template-columns: 20px 36px minmax(0, 1fr) auto;
     align-items: center;
-    justify-content: center;
-    min-height: 60vh;
-    color: var(--theme-text-secondary);
-}
-
-.error-container {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    min-height: 60vh;
-    text-align: center;
-    color: var(--theme-text-primary);
-}
-
-.error-icon {
-    font-size: var(--font-size-4xl);
-    margin-bottom: 16px;
-}
-
-.retry-button {
-    margin-top: 16px;
-    padding: 10px 24px;
-    background: var(--theme-text-primary);
-    color: var(--theme-bg-primary);
-    border: none;
+    gap: 12px;
+    padding: 6px 8px;
     border-radius: var(--radius-md);
+    color: var(--ui-color-content-muted);
+    text-decoration: none;
     cursor: var(--cursor-pointer, pointer);
-    font-weight: 600;
+    transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.home-list__item:hover {
+    background: var(--ui-color-surface-muted);
+}
+
+.home-list__thumb {
+    display: block;
+    width: 36px;
+    height: 54px;
+    border-radius: var(--radius-sm);
+    background: var(--ui-color-surface-muted);
+    object-fit: cover;
+}
+
+.home-list__text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.home-list__title {
+    font-weight: 500;
+}
+
+.home-list__value {
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-sm);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.home-list__skeleton {
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    padding: 6px 8px 6px 40px;
+}
+
+.home-community-empty {
+    padding: 24px 8px;
+    color: var(--ui-color-content-muted);
     font-size: var(--font-size-md);
-    transition: opacity var(--motion-duration-base), transform var(--motion-duration-base);
 }
 
-.retry-button:hover {
-    opacity: 0.9;
-    transform: translateY(-1px);
+.home-stats-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 20px;
+    margin-top: auto;
+    padding-top: 14px;
+    border-top: 1px solid var(--ui-color-border);
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-sm);
 }
 
-/* ==========================================================================
-   9. Light Theme Overrides
-   ========================================================================== */
-:root.light-theme .home-cta-card {
-    background: linear-gradient(135deg, #f4f4f5 0%, #e4e4e7 100%);
-    border-color: var(--theme-border);
-    box-shadow: var(--elevation-1);
-}
 
-:root.light-theme .home-cta-icon {
-    background: #ffffff;
-    color: var(--ui-color-interactive);
-}
-
-:root.light-theme .home-cta-btn {
-    box-shadow: var(--elevation-2);
-}
-
-:root.light-theme .home-top,
-:root.light-theme .home-panel,
-:root.light-theme .home-empty-personal {
-    box-shadow: var(--elevation-1);
+.home-stats-line strong {
+    color: var(--ui-color-content);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
 }
 
 /* ==========================================================================
-   Loading skeletons, inline section states, and accessibility
+   Placeholders
    ========================================================================== */
 .home-skeleton-card {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    /* A card's poster takes its width, and so its height, from inside the border.
-       Browsers snap a border to device pixels (0.8px at 125%), so without the same
-       border here the two heights only agree at a display scale of 100%. */
-    border: 1px solid transparent;
-    /* Two text lines are shorter than a card body; the rest keeps the card's
+    /* Two text lines are shorter than a card's caption; the rest keeps the card's
        full height. Checked by tests/e2e/specs/home-placeholders.spec.cjs. */
-    padding-bottom: 36.69px;
+    padding-bottom: 9.1px;
 }
 
 .home-skeleton-poster,
 .home-skeleton-line,
 .home-skeleton-block {
-    background: var(--theme-hover-bg);
     border-radius: var(--radius-lg);
+    background: var(--ui-color-surface-strong);
     animation: homeSkeletonPulse 1.4s ease-in-out infinite;
 }
 
 .home-skeleton-poster {
-    aspect-ratio: 2 / 3;
     width: 100%;
+    aspect-ratio: 2 / 3;
+}
+
+/* «Продолжить просмотр» is a row of 16:9 frames, and so is its placeholder. */
+.home-row--wide > .home-skeleton-card .home-skeleton-poster {
+    aspect-ratio: 16 / 9;
 }
 
 .home-skeleton-line {
-    height: 12px;
     width: 85%;
-    border-radius: var(--radius-md);
+    height: 12px;
+    border-radius: var(--radius-sm);
 }
 
 .home-skeleton-line--short {
     width: 50%;
-}
-
-.featured-card--skeleton.home-hero__card {
-    cursor: var(--cursor-default, default);
 }
 
 @keyframes homeSkeletonPulse {
@@ -1111,60 +715,9 @@
     50% { opacity: 1; }
 }
 
-.home-section-empty,
-.home-community-empty {
-    color: var(--theme-text-secondary);
-    text-align: center;
-    grid-column: 1 / -1;
-    padding: 24px 0;
-    margin: 0;
-}
-
-.home-community-empty {
-    font-size: var(--font-size-sm);
-    text-align: left;
-}
-
-.home-section-message {
-    grid-column: 1 / -1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 12px;
-    padding: 32px 16px;
-    border: 1px dashed var(--theme-border);
-    border-radius: var(--radius-lg);
-    color: var(--theme-text-secondary);
-    text-align: center;
-}
-
-.home-section-message p {
-    margin: 0;
-}
-
-.home-section-retry {
-    padding: 8px 18px;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--theme-border);
-    background: var(--theme-hover-bg);
-    color: var(--theme-text-primary);
-    font: inherit;
-    font-size: var(--font-size-sm);
-    cursor: var(--cursor-pointer, pointer);
-}
-
-.home-section-retry:hover {
-    background: var(--theme-active-bg);
-    border-color: var(--theme-border-hover);
-}
-
-.home-top__item:focus-visible,
-.home-hero__title .featured-title:focus-visible,
-.home-section-retry:focus-visible,
-.home-cta-btn:focus-visible,
-.home-explore-btn:focus-visible {
-    outline: 2px solid var(--ui-color-interactive, var(--theme-text-primary));
-    outline-offset: 2px;
+/* `.btn` sets display, which would otherwise override the hidden attribute. */
+.season-banner__cta[hidden] {
+    display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1175,7 +728,6 @@
     }
 
     .home-top__item,
-    .home-tab,
     .home-list__item {
         transition: none !important;
     }
@@ -1188,111 +740,20 @@
     }
 }
 
-.home-progress-badge {
-    position: absolute;
-    left: 8px;
-    right: 8px;
-    bottom: 8px;
-    z-index: 2;
-    padding: 4px 8px;
-    border-radius: var(--radius-sm);
-    background: rgba(9, 9, 11, 0.78);
-    color: #f4f4f5;
-    font-size: var(--font-size-2xs);
-    font-weight: 600;
-    line-height: 1.2;
-    text-align: center;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    pointer-events: none;
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
-}
-
-/* "Новинка" / "N сезон" / "Новые серии" on anime that is coming out now */
-.home-airing-badge {
-    position: absolute;
-    left: 8px;
-    bottom: 8px;
-    z-index: 2;
-    max-width: calc(100% - 16px);
-    padding: 3px 8px;
-    border-radius: var(--radius-sm);
-    font-size: var(--font-size-2xs);
-    font-weight: 700;
-    line-height: 1.3;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    pointer-events: none;
-    color: #f4f4f5;
-    background: rgba(9, 9, 11, 0.78);
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
-}
-
-.home-airing-badge--new {
-    color: #111111;
-    background: rgba(245, 197, 24, 0.95);
-    border-color: rgba(255, 220, 80, 0.65);
-}
-
-/* Discovery card the signed-in user has already rated */
-.movie-card-component.home-rated {
-    position: relative;
-}
-
-.home-rated-badge {
-    position: absolute;
-    /* Top-left belongs to the Kinopoisk/IMDb badges, bottom-left to airing badges. */
-    top: 8px;
-    right: 8px;
-    z-index: 2;
-    padding: 2px 8px;
-    border-radius: var(--radius-sm);
-    font-size: var(--font-size-xs);
-    font-weight: 600;
-    color: var(--theme-bg-primary, #09090b);
-    background: var(--theme-text-primary, #fafafa);
-    border: 1px solid var(--theme-border, rgba(255, 255, 255, 0.2));
-    pointer-events: none;
-}
-
-/* `.btn` sets display, which would otherwise override the hidden attribute. */
-.season-banner__cta[hidden] {
-    display: none;
-}
-
-/* Above the progress bar on a wide «Продолжить просмотр» frame, at the label's width. */
-.home-watch-frame .home-progress-badge {
-    right: auto;
-    max-width: calc(100% - 16px);
-    bottom: 12px;
-}
-
 /* ==========================================================================
    Narrow windows
    ========================================================================== */
-@media (max-width: 1100px) {
+@media (max-width: 1024px) {
     .home-hero {
         grid-template-columns: minmax(0, 1fr);
     }
 
-    /* Under the hero the five films stand in one row that scrolls sideways, like the rows
-       below: columns that wrap left the fifth film alone on a second line. */
-    .home-top__list {
-        display: grid;
-        grid-auto-flow: column;
-        grid-auto-columns: minmax(220px, 1fr);
-        overflow-x: auto;
-        overscroll-behavior-x: contain;
-        padding-bottom: 6px;
+    .featured-card.home-hero__card {
+        min-height: 400px;
     }
 }
 
-@media (max-width: 639px) {
+@media (max-width: 640px) {
     .featured-card.home-hero__card {
         min-height: 360px;
     }
@@ -1301,15 +762,11 @@
         padding: 24px 20px 20px;
     }
 
-    .home-hero__title {
-        font-size: var(--font-size-2xl, 1.5rem);
+    .home-hero__card .home-hero__title {
+        font-size: var(--font-size-2xl);
     }
 
     .home-hero__media::after {
-        background: linear-gradient(0deg, rgba(9, 9, 11, 0.94) 0%, rgba(9, 9, 11, 0.7) 55%, rgba(9, 9, 11, 0.2) 100%);
-    }
-
-    .home-popular__header .section-see-all {
-        margin-left: 0;
+        background: linear-gradient(0deg, rgba(9, 9, 11, 0.94) 0, rgba(9, 9, 11, 0.7) 55%, rgba(9, 9, 11, 0.2) 100%);
     }
 }

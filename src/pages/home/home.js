@@ -6,7 +6,6 @@
 class HomePage {
     constructor() {
         // DOM Elements
-        this.loader = document.getElementById('loader');
         this.errorScreen = document.getElementById('error-screen');
         this.errorMessage = document.getElementById('error-message');
         this.retryBtn = document.getElementById('retry-btn');
@@ -14,7 +13,6 @@ class HomePage {
 
         // UI State Manager
         this.page = Utils.createPageStateManager({
-            loader: this.loader,
             errorScreen: this.errorScreen,
             errorMessage: this.errorMessage,
             contentContainer: this.contentContainer,
@@ -206,10 +204,6 @@ class HomePage {
             // waiting for Firestore or treating unresolved auth as a guest.
             await this.preparePersonalTier();
             this.page.showContent();
-            // Progressive rendering: display content container without full-screen blocking overlay
-            if (this.contentContainer) this.contentContainer.style.display = 'block';
-            if (this.loader) this.loader.style.display = 'none';
-            if (this.errorScreen) this.errorScreen.style.display = 'none';
 
             // Discovery and personal data load independently: a provider
             // failure must not hide the user's own lists.
@@ -513,13 +507,7 @@ class HomePage {
 
     /** @returns {Promise<boolean>} whether the user agreed to delete a bookmark with a note or a heart */
     async confirmHeroWatchlistRemoval() {
-        if (typeof ConfirmDialog === 'undefined' || !ConfirmDialog.confirm) return false;
-        return ConfirmDialog.confirm({
-            title: this.heroText('home.hero.watchlist_remove_title', 'Убрать из закладок?'),
-            message: this.heroText('home.hero.watchlist_remove_message', 'У этой закладки есть заметка или отметка «Избранное». Они удалятся вместе с ней.'),
-            confirmLabel: this.heroText('home.hero.watchlist_remove_confirm', 'Убрать'),
-            danger: true
-        });
+        return this.renderer.confirmBookmarkRemoval();
     }
 
     /** «Буду смотреть»: adds the film to the list, or takes it out when pressed again. */
@@ -799,24 +787,9 @@ class HomePage {
         }
         // A newer user (or sign-out) owns the marks now.
         if (uid !== this.ratedUid) return;
-        const label = window.i18n?.get?.('home.rated_badge');
-        const title = label && label !== 'home.rated_badge' ? label : 'Вы оценили';
         this.getRatedMarkCards().forEach(card => {
             const score = uid ? Number(scores?.get?.(String(Number(card.dataset.movieId)))) || 0 : 0;
-            let badge = card.querySelector(':scope > .home-rated-badge');
-            card.classList.toggle('home-rated', score > 0);
-            if (score <= 0) {
-                badge?.remove();
-                return;
-            }
-            if (!badge) {
-                badge = document.createElement('span');
-                badge.className = 'home-rated-badge';
-                card.append(badge);
-            }
-            const text = `★ ${score}`;
-            if (badge.textContent !== text) badge.textContent = text;
-            if (badge.title !== title) badge.title = title;
+            window.MovieCard?.setUserRating?.(card, score);
         });
     }
 

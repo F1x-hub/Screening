@@ -13,7 +13,7 @@
 
 .word-guess-game {
     width: min(100%, 640px);
-    color: var(--theme-text-primary, #f4f4f5);
+    color: var(--ui-color-content);
     font-family: var(--font-family);
 }
 
@@ -37,24 +37,22 @@
 
 .word-guess-eyebrow,
 .word-guess-victory-label {
-    color: var(--theme-accent, #fbbf24);
-    font-size: var(--font-size-2xs);
-    font-weight: 800;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-sm);
+    font-weight: 500;
 }
 
 .word-guess-heading h2 {
     margin: 3px 0 0;
-    color: var(--theme-text-primary, #f4f4f5);
+    color: var(--ui-color-content);
     font-size: var(--font-size-2xl);
     line-height: 1.1;
 }
 
 .word-guess-puzzle-id,
 .word-guess-history-heading span {
-    color: var(--theme-text-muted, #71717a);
-    font: 600 0.68rem 'Geist Mono', monospace;
+    color: var(--ui-color-content-subtle);
+    font: 500 var(--font-size-sm) var(--font-data);
 }
 
 .word-guess-stats {
@@ -69,32 +67,33 @@
     justify-content: space-between;
     gap: 12px;
     padding: 10px 12px;
-    background: var(--theme-bg-secondary, #121214);
-    border: 1px solid var(--theme-border, rgba(255, 255, 255, 0.08));
+    background: var(--ui-color-surface);
+    border: 1px solid var(--ui-color-border);
     border-radius: var(--radius-md);
 }
 
 .word-guess-stat span {
-    color: var(--theme-text-secondary, #a1a1aa);
+    color: var(--ui-color-content-muted);
     font-size: var(--font-size-xs);
 }
 
 .word-guess-stat strong,
 .word-guess-rank strong,
 .word-guess-victory strong {
-    color: var(--theme-accent, #fbbf24);
-    font-family: 'Geist Mono', monospace;
+    color: var(--ui-color-content);
+    font-family: var(--font-heading);
+    font-variant-numeric: tabular-nums;
 }
 
 .word-guess-status {
     margin: 20px 0;
-    color: var(--theme-text-secondary, #a1a1aa);
+    color: var(--ui-color-content-muted);
     text-align: center;
 }
 
 .word-guess-status--error,
 .word-guess-feedback.is-error {
-    color: var(--ui-color-status-danger, #dc3545);
+    color: var(--ui-color-danger-text);
 }
 
 .word-guess-form {
@@ -104,7 +103,7 @@
 }
 
 .word-guess-form label {
-    color: var(--theme-text-secondary, #a1a1aa);
+    color: var(--ui-color-content-muted);
     font-size: var(--font-size-xs);
     font-weight: 600;
 }
@@ -114,74 +113,27 @@
     gap: 8px;
 }
 
-.word-guess-input-row input {
-    min-width: 0;
-    flex: 1;
-    padding: 12px 12px;
-    color: var(--theme-input-text, #f4f4f5);
-    background: var(--theme-input-bg, #121214);
-    border: 1px solid var(--theme-border, rgba(255, 255, 255, 0.08));
-    border-radius: var(--radius-md);
-    outline: none;
-    font: 600 0.95rem var(--font-family);
-    transition: border-color var(--motion-duration-menu) var(--motion-ease-out), box-shadow var(--motion-duration-menu) var(--motion-ease-out);
-}
-
-.word-guess-input-row input:focus {
-    border-color: var(--theme-accent, #fbbf24);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--theme-accent, #fbbf24) 18%, transparent);
-}
-
-.word-guess-submit {
-    padding: 0 17px;
-    color: var(--ui-color-page, #09090b);
-    background: var(--theme-accent, #fbbf24);
-    border: 1px solid var(--theme-accent, #fbbf24);
-    border-radius: var(--radius-md);
-    cursor: var(--cursor-pointer, pointer);
-    font: 700 0.78rem var(--font-family);
-    transition: transform var(--motion-duration-fast) var(--motion-ease-out), background-color var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.word-guess-submit:hover:not(:disabled) {
-    background: var(--theme-accent-hover, #f59e0b);
-}
-
-.word-guess-submit:active:not(:disabled) {
-    transform: scale(0.97);
-}
-
-.word-guess-submit:focus-visible,
-.word-guess-input-row input:focus-visible {
-    outline: 2px solid var(--theme-accent, #fbbf24);
-    outline-offset: 2px;
-}
-
-.word-guess-submit:disabled,
-.word-guess-input-row input:disabled {
-    cursor: not-allowed;
-    opacity: 0.55;
-}
+.word-guess-input-row input { flex: 1; min-width: 0; width: auto; }
 
 .word-guess-feedback {
     min-height: 20px;
     margin: 0;
-    color: var(--theme-text-secondary, #a1a1aa);
-    font-size: var(--font-size-xs);
-    font-weight: 600;
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-sm);
+    font-weight: 500;
     text-align: center;
 }
 
 .word-guess-feedback.is-success {
-    color: var(--theme-accent, #fbbf24);
+    color: var(--ui-color-content);
 }
 
 .word-guess-feedback.is-duplicate {
-    color: var(--theme-text-secondary, #d4d4d8);
+    color: var(--ui-color-content-muted);
 }
 
 .word-guess-feedback.is-hint {
-    color: var(--theme-text-primary, #f4f4f5);
+    color: var(--ui-color-content);
 }
 
 .word-guess-actions {
@@ -195,58 +147,32 @@
     display: none;
 }
 
-.word-guess-action {
-    min-height: 32px;
-    padding: 0 12px;
-    color: var(--theme-text-secondary, #a1a1aa);
-    background: transparent;
-    border: 1px solid var(--theme-border, rgba(255, 255, 255, 0.12));
-    border-radius: var(--radius-md);
-    cursor: var(--cursor-pointer, pointer);
-    font: 600 0.74rem var(--font-family);
-    transition: transform var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.word-guess-action:hover {
-    color: var(--theme-text-primary, #f4f4f5);
-    border-color: var(--theme-accent, #fbbf24);
-}
-
-.word-guess-action:active {
-    transform: scale(0.97);
-}
-
-.word-guess-action:focus-visible {
-    outline: 2px solid var(--theme-accent, #fbbf24);
-    outline-offset: 2px;
-}
-
-.word-guess-action--danger.is-armed {
-    color: var(--ui-color-status-danger, #dc3545);
-    border-color: var(--ui-color-status-danger, #dc3545);
+.word-guess-give-up.is-armed {
+    color: var(--ui-color-danger-text);
+    border-color: var(--ui-color-danger-text);
 }
 
 .word-guess-hint-badge {
     margin-left: 4px;
     padding: 1px 4px;
-    color: var(--theme-text-secondary, #a1a1aa);
-    font-size: var(--font-size-3xs);
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-xs);
     font-weight: 600;
-    border: 1px solid var(--theme-border, rgba(255, 255, 255, 0.12));
+    border: 1px solid var(--ui-color-border);
     border-radius: var(--radius-sm);
 }
 
 .word-guess-history {
     min-height: 170px;
     padding: 12px;
-    background: var(--theme-bg-secondary, #121214);
-    border: 1px solid var(--theme-border, rgba(255, 255, 255, 0.08));
+    background: var(--ui-color-surface);
+    border: 1px solid var(--ui-color-border);
     border-radius: var(--radius-lg);
 }
 
 .word-guess-history-heading h3 {
     margin: 0;
-    color: var(--theme-text-primary, #f4f4f5);
+    color: var(--ui-color-content);
     font-size: var(--font-size-sm);
 }
 
@@ -264,7 +190,7 @@
 }
 
 .word-guess-history-list:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--theme-accent, #fbbf24) 55%, transparent);
+    outline: 2px solid color-mix(in srgb, var(--ui-color-content) 55%, transparent);
     outline-offset: 4px;
 }
 
@@ -278,8 +204,8 @@
     gap: 10px;
     min-height: 42px;
     padding: 8px 12px;
-    background: var(--theme-bg-tertiary, #18181b);
-    border: 1px solid var(--theme-border, rgba(255, 255, 255, 0.08));
+    background: var(--ui-color-surface-muted);
+    border: 1px solid var(--ui-color-border);
     border-left: 3px solid var(--word-guess-rank-color, #71717a);
     border-radius: var(--radius-md);
     opacity: 1;
@@ -306,18 +232,18 @@
 
 .word-guess-history-item.rank-1,
 .word-guess-history-item.rank-near {
-    border-color: color-mix(in srgb, var(--word-guess-rank-color, #fbbf24) 48%, var(--theme-border, #27272a));
+    border-color: color-mix(in srgb, var(--word-guess-rank-color, #fbbf24) 48%, var(--ui-color-border));
 }
 
 .word-guess-attempt-number {
-    color: var(--word-guess-rank-color, var(--theme-text-muted, #71717a));
-    font: 700 0.7rem 'Geist Mono', monospace;
+    color: var(--word-guess-rank-color, var(--ui-color-content-subtle));
+    font: 600 var(--font-size-xs) var(--font-data);
     text-align: center;
 }
 
 .word-guess-word {
     overflow: hidden;
-    color: var(--theme-text-primary, #f4f4f5);
+    color: var(--ui-color-content);
     font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -325,8 +251,8 @@
 
 .word-guess-rank {
     min-width: 4.2ch;
-    color: var(--word-guess-rank-color, var(--theme-text-secondary, #a1a1aa));
-    font: 700 0.86rem 'Geist Mono', monospace;
+    color: var(--word-guess-rank-color, var(--ui-color-content-muted));
+    font: 600 var(--font-size-md) var(--font-data);
     text-align: right;
 }
 
@@ -336,8 +262,8 @@
 
 .word-guess-empty {
     margin: 28px 0 12px;
-    color: var(--theme-text-muted, #71717a);
-    font-size: var(--font-size-xs);
+    color: var(--ui-color-content-subtle);
+    font-size: var(--font-size-sm);
     text-align: center;
 }
 
@@ -348,8 +274,8 @@
     gap: 8px;
     padding: 22px 16px;
     text-align: center;
-    background: color-mix(in srgb, var(--theme-accent, #fbbf24) 8%, var(--theme-bg-secondary, #121214));
-    border: 1px solid color-mix(in srgb, var(--theme-accent, #fbbf24) 45%, transparent);
+    background: var(--ui-color-surface);
+    border: 1px solid var(--ui-color-border-hover);
     border-radius: var(--radius-lg);
 }
 
@@ -359,7 +285,7 @@
 
 .word-guess-victory p {
     margin: 0;
-    color: var(--theme-text-secondary, #a1a1aa);
+    color: var(--ui-color-content-muted);
     font-size: var(--font-size-sm);
 }
 
@@ -375,16 +301,10 @@
     .word-guess-input-row {
         flex-direction: column;
     }
-
-    .word-guess-submit {
-        min-height: 42px;
-    }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .word-guess-history-item,
-    .word-guess-input-row input,
-    .word-guess-submit {
+    .word-guess-history-item {
         transition-duration: var(--motion-duration-press);
         transition-delay: 0ms;
     }

@@ -47,7 +47,7 @@ async function createWindow({ phone = false, store = {} } = {}) {
         storage: { local: area, sync: area, session: area, onChanged: { addListener: listener => listeners.push(listener) } },
     };
     window.matchMedia = query => ({
-        matches: phone && /max-width:\s*768px/.test(query),
+        matches: phone && /max-width:\s*(?:640|1024)px/.test(query),
         addEventListener() {},
         removeEventListener() {},
     });
@@ -208,7 +208,7 @@ async function run() {
         assert.match(css, /\.nav-group::before,\s*\.nav-user::before\s*\{/, 'search | «Моё» | radio and games | account: a line before each group');
         assert.match(css, /\.nav-item--afisha \{\s*display: none;/, '«Эфир» and «Прокат» stand only in «Афиша» on wider screens');
         assert.match(css, /\.nav-mine-dot \{[^}]*border-radius: var\(--radius-xs\)/, 'the dot is a rounded square, not a circle');
-        const phone = css.slice(css.indexOf('@media (max-width: 768px) {\n    /* Phones: logo on the left'));
+        const phone = css.slice(css.indexOf('@media (max-width: 640px) {\n    /* Phones: logo on the left'));
         assert.ok(phone.length > 0, 'the phone block is present');
         assert.match(phone, /\.nav-item--afisha \{\s*display: block;/, 'phones list them in the burger menu');
         assert.match(phone, /\.nav-group--play:not\(:has\(> #navigationLeft:not\(\[style\*="display: none"\]\)\)\)\s*\{\s*display: none;/,

@@ -332,6 +332,7 @@ profileCover: document.querySelector('.profile-cover'),
             bannerPreview: document.getElementById('bannerPreview'),
             bannerPreviewImg: document.getElementById('bannerPreviewImg'),
             bannerPlaceholder: document.getElementById('bannerPlaceholder'),
+            bannerChange: document.getElementById('bannerChange'),
             bannerInput: document.getElementById('bannerInput'),
             removeBannerBtn: document.getElementById('removeBannerBtn'),
             firstNameInput: document.getElementById('firstNameInput'),
@@ -350,7 +351,6 @@ passwordSection: document.getElementById('passwordSection'),
             saveProfileBtn: document.getElementById('saveProfileBtn'),
             saveBtnText: document.getElementById('saveBtnText'),
             saveBtnLoading: document.getElementById('saveBtnLoading'),
-            profileToast: document.getElementById('profileToast'),
 
             // Cropper elements
             cropperModal: document.getElementById('cropperModal'),
@@ -409,13 +409,6 @@ passwordSection: document.getElementById('passwordSection'),
 onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
 
 
-        onClick(this.elements.viewAllRatingsBtn, () => {
-            if (window.navigation) {
-                window.navigation.navigateToPage('ratings');
-            } else {
-                window.location.href = chrome.runtime.getURL('src/pages/ratings/ratings.html');
-            }
-        });
         onClick(this.elements.retryBtn, () => this.loadProfile());
         onClick(this.elements.editProfileModalClose, () => this.closeEditModal());
         onClick(this.elements.cancelEditBtn, () => this.closeEditModal());
@@ -984,12 +977,10 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
 
         if (items.length === 0) {
             container.innerHTML = `
-                <div class="dashboard-empty-state">
-                    <span class="dashboard-empty-state__mark">+</span>
-                    <div>
-                        <strong>${Utils.escapeHtml(i18n.get('profile.continue_watching.empty_title'))}</strong>
-                        <span>${Utils.escapeHtml(i18n.get('profile.continue_watching.empty_text'))}</span>
-                    </div>
+                <div class="empty-state empty-state--sm">
+                    <span class="empty-state-icon"><svg data-icon="PLAY" aria-hidden="true" width="24" height="24" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3.9C5 2.9 5.9 2.3 6.7 2.9L16.2 8.9C17 9.5 17 10.5 16.2 11.1L6.7 17.1C5.9 17.7 5 17.1 5 16.1Z"/></svg></span>
+                    <h3 class="empty-state-title">${Utils.escapeHtml(i18n.get('profile.continue_watching.empty_title'))}</h3>
+                    <p class="empty-state-text">${Utils.escapeHtml(i18n.get('profile.continue_watching.empty_text'))}</p>
                 </div>`;
             return;
         }
@@ -1067,7 +1058,7 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
                     <p class="continue-watching-meta">${Utils.escapeHtml(meta)}</p>
                     ${progressMarkup}
                 </div>
-                <span class="continue-watching-action" aria-hidden="true">
+                <span class="icon-btn icon-btn--sm icon-btn--outline" aria-hidden="true">
                     <svg data-icon="PLAY" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3.9C5 2.9 5.9 2.3 6.7 2.9L16.2 8.9C17 9.5 17 10.5 16.2 11.1L6.7 17.1C5.9 17.7 5 17.1 5 16.1Z"/></svg>
                 </span>
             </a>`;
@@ -1098,7 +1089,7 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
             const active = this.ratingFilter === rating;
             const label = i18n.get('profile.taste.filter_by_rating').replace('{rating}', rating).replace('{count}', count);
             return `
-                <button type="button" class="rating-distribution__row${active ? ' is-active' : ''}${count === maxCount ? ' is-top' : ''}" data-rating="${rating}"
+                <button type="button" class="rating-distribution__row" data-rating="${rating}"
                     aria-pressed="${active}" aria-label="${Utils.escapeHtml(label)}"${count === 0 && !active ? ' disabled' : ''}>
                     <span>${rating}</span>
                     <span class="rating-distribution__bar"><i style="width: ${(count / maxCount) * 100}%"></i></span>
@@ -1124,7 +1115,6 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
         this.ratingFilter = rating;
         this.elements.ratingDistribution?.querySelectorAll('.rating-distribution__row').forEach(row => {
             const active = Number(row.dataset.rating) === rating;
-            row.classList.toggle('is-active', active);
             row.setAttribute('aria-pressed', String(active));
         });
         this.updateRatingFilterStatus();
@@ -1156,7 +1146,7 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
         if (!button.dataset.bound) {
             button.dataset.bound = 'true';
             button.addEventListener('click', () => {
-                const row = this.elements.ratingDistribution?.querySelector('.rating-distribution__row.is-active');
+                const row = this.elements.ratingDistribution?.querySelector('.rating-distribution__row[aria-pressed="true"]');
                 this.setRatingFilter(null);
                 row?.focus({ preventScroll: true });
             });
@@ -1260,9 +1250,10 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
         const list = this.elements.recentRatingsList;
         if (!list) return;
         list.innerHTML = `
-            <div class="recent-ratings-error" role="alert">
-                <span>${Utils.escapeHtml(i18n.get('profile.recent_ratings_failed'))}</span>
-                <button type="button" class="btn-view-all recent-ratings-retry">${Utils.escapeHtml(i18n.get('profile.try_again'))}</button>
+            <div class="banner banner--danger" role="alert">
+                <span class="banner__icon"><svg data-icon="WARNING" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3.2L17.4 16H2.6Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3.2L17.4 16H2.6ZM10 7H10A1 1 0 0 1 11 8V10.6A1 1 0 0 1 10 11.6H10A1 1 0 0 1 9 10.6V8A1 1 0 0 1 10 7ZM10 12.45A1.15 1.15 0 1 0 10 14.75A1.15 1.15 0 1 0 10 12.45Z"/></svg></span>
+                <p class="banner__body">${Utils.escapeHtml(i18n.get('profile.recent_ratings_failed'))}</p>
+                <button type="button" class="btn btn-sm recent-ratings-retry">${Utils.escapeHtml(i18n.get('profile.try_again'))}</button>
             </div>`;
         list.querySelector('.recent-ratings-retry')?.addEventListener('click', () => {
             list.innerHTML = `
@@ -1357,7 +1348,7 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
         });
 
         return `
-            <div class="recent-rating-item${pinButton ? ' recent-rating-item--pinnable' : ''}">
+            <div class="recent-rating-item">
             <a href="${Utils.escapeHtml(href)}" class="recent-rating-card" data-movie-id="${Utils.escapeHtml(movieId)}">
                 <div class="poster">
                     ${posterUrl 
@@ -1367,11 +1358,10 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
                 </div>
                 <div class="info">
                     <div class="title">${ProfilePageManager.highlightTitle(movieTitle, this.ratingQuery)}${Utils.escapeHtml(movieYear)}</div>
-                    <div class="genres">${Utils.escapeHtml(genres)}</div>
-                    <div class="date">${Utils.escapeHtml(ratedPrefix)}${Utils.escapeHtml(ratingDate)}</div>
+                    <div class="meta">${Utils.escapeHtml(genres)} · ${Utils.escapeHtml(ratedPrefix)}${Utils.escapeHtml(ratingDate)}</div>
                 </div>
                 <div class="rating">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+                    ${globalThis.Icons?.STAR || ''}
                     <span>${Utils.escapeHtml(rating.rating)}</span>
                 </div>
             </a>
@@ -1475,7 +1465,6 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
         this.activeTab = ProfilePageManager.TABS.includes(name) ? name : 'overview';
         document.querySelectorAll('[data-profile-tab]').forEach(tab => {
             const active = tab.dataset.profileTab === this.activeTab;
-            tab.classList.toggle('is-active', active);
             tab.setAttribute('aria-selected', String(active));
             tab.tabIndex = active ? 0 : -1;
             const panel = document.getElementById(tab.getAttribute('aria-controls'));
@@ -1759,7 +1748,7 @@ const photoURL = profile.photoURL || '';
                 this.elements.photoPlaceholder.style.display = 'none';
             }
             if (this.elements.removePhotoBtn) {
-                this.elements.removePhotoBtn.style.display = 'block';
+                this.elements.removePhotoBtn.style.display = '';
             }
         } else {
             if (this.elements.photoPreviewImg) {
@@ -1817,23 +1806,20 @@ const photoURL = profile.photoURL || '';
     }
 
     updateBannerPreview() {
+        // The button over the cover says «upload» or «change».
+        this.elements.bannerPlaceholder?.toggleAttribute('hidden', Boolean(this.bannerPreview));
+        this.elements.bannerChange?.toggleAttribute('hidden', !this.bannerPreview);
         if (this.bannerPreview) {
             if (this.elements.bannerPreviewImg) {
                 this.elements.bannerPreviewImg.src = this.bannerPreview;
                 this.elements.bannerPreviewImg.style.display = 'block';
             }
-            if (this.elements.bannerPlaceholder) {
-                this.elements.bannerPlaceholder.style.display = 'none';
-            }
             if (this.elements.removeBannerBtn) {
-                this.elements.removeBannerBtn.style.display = 'block';
+                this.elements.removeBannerBtn.style.display = '';
             }
         } else {
             if (this.elements.bannerPreviewImg) {
                 this.elements.bannerPreviewImg.style.display = 'none';
-            }
-            if (this.elements.bannerPlaceholder) {
-                this.elements.bannerPlaceholder.style.display = 'flex';
             }
             if (this.elements.removeBannerBtn) {
                 this.elements.removeBannerBtn.style.display = 'none';
@@ -1921,7 +1907,7 @@ const photoURL = profile.photoURL || '';
             this.elements.cropperImage.src = dataUrl;
         }
         if (this.elements.cropperTabs) {
-            this.elements.cropperTabs.style.display = 'flex';
+            this.elements.cropperTabs.style.display = '';
         }
         this.setCropperMode(mode);
         this.showModal(this.elements.cropperModal, this.elements.cropperSelection);
@@ -1940,10 +1926,10 @@ const photoURL = profile.photoURL || '';
     setCropperMode(mode) {
         this.currentCropperMode = mode;
         if (this.elements.cropperTabAvatar) {
-            this.elements.cropperTabAvatar.classList.toggle('active', mode === 'avatar');
+            this.elements.cropperTabAvatar.setAttribute('aria-pressed', String(mode === 'avatar'));
         }
         if (this.elements.cropperTabBanner) {
-            this.elements.cropperTabBanner.classList.toggle('active', mode === 'banner');
+            this.elements.cropperTabBanner.setAttribute('aria-pressed', String(mode === 'banner'));
         }
         if (this.elements.cropperSelection) {
             this.elements.cropperSelection.classList.toggle('mode-banner', mode === 'banner');

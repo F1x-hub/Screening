@@ -27,7 +27,7 @@
         compact: { h: 300, treeW: 304, treeH: 381, treeRight: 244, k: 0.8, gap: 24 },
         stacked: { h: 676, treeW: 266, treeH: 333, treeRight: 0, k: 0.6, gap: 22 }
     };
-    const layoutFor = width => (width >= 1240 ? 'wide' : width >= 1040 ? 'compact' : 'stacked');
+    const layoutFor = width => (width >= 1200 ? 'wide' : width >= 1040 ? 'compact' : 'stacked');
 
     const pad2 = n => String(n).padStart(2, '0');
 

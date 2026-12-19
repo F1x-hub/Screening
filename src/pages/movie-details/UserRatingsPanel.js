@@ -23,6 +23,15 @@ class MovieDetailsUserRatingsMethods {
         return this.setupRatingsListener(movieId);
     }
 
+    renderRatingsEmpty(key) {
+        return `<div class="empty-state empty-state--sm user-ratings-empty"><span class="empty-state-icon">${globalThis.Icons?.STAR || ''}</span><h3 class="empty-state-title">${i18n.get(`movie_details.${key}`)}</h3></div>`;
+    }
+
+    /** The letter that stands for a user without a photo. */
+    getAvatarLetter(name) {
+        return [...String(name || '').trim()][0]?.toLocaleUpperCase() || '?';
+    }
+
     getRatingsRenderElements(movieId) {
         const ratingsSection = document.getElementById('userRatingsSection');
         if (!ratingsSection || String(ratingsSection.dataset.movieId || '') !== String(movieId)) return null;
@@ -42,7 +51,7 @@ class MovieDetailsUserRatingsMethods {
         if (!contentEl) return false;
 
         if (ratings.length === 0) {
-            contentEl.innerHTML = `<div class="user-ratings-empty"><p>${i18n.get('movie_details.empty_reviews')}</p></div>`;
+            contentEl.innerHTML = this.renderRatingsEmpty('be_first');
             this._ratingsListEl = null;
         } else {
             contentEl.innerHTML = this.createUserRatingsSection(
@@ -545,6 +554,10 @@ class MovieDetailsUserRatingsMethods {
         `;
     }
 
+    renderRatingScore(rating) {
+        return `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>${this.escapeHtml(rating.rating)}/10`;
+    }
+
     /**
      * Единая разметка содержимого карточки рейтинга для первичного и инкрементального рендера.
      */
@@ -555,7 +568,7 @@ class MovieDetailsUserRatingsMethods {
         userReaction = this.commentUserReactions?.get(rating.id) || null
     } = {}) {
         const userName = userProfile?.displayName || rating.userName || 'Пользователь';
-        const userPhoto = userProfile?.photoURL || '/src/shared/assets/icons/app/icon48.png';
+        const userPhoto = userProfile?.photoURL;
         const isCurrentUser = Boolean(currentUserId && rating.userId === currentUserId);
 
         let dateStr = '';
@@ -586,14 +599,16 @@ class MovieDetailsUserRatingsMethods {
 
         return `
             <div class="user-rating-header">
-                <img src="${this.escapeHtml(userPhoto)}" alt="${this.escapeHtml(userName)}" class="user-rating-avatar" data-fallback="avatar" loading="lazy" decoding="async">
+                ${userPhoto
+                    ? `<img src="${this.escapeHtml(userPhoto)}" alt="${this.escapeHtml(userName)}" class="user-rating-avatar" data-fallback="avatar" loading="lazy" decoding="async">`
+                    : `<span class="user-rating-avatar" aria-hidden="true">${this.escapeHtml(this.getAvatarLetter(userName))}</span>`}
                 <div class="user-rating-info">
                     <div class="user-rating-name-row">
                         <span class="user-rating-name clickable-username" role="link" tabindex="0" data-user-id="${this.escapeHtml(rating.userId)}">${this.escapeHtml(userName)}</span>
                         ${dateStr}
                     </div>
-                    <div class="user-rating-score"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none" style="color: #eab308; vertical-align: middle; margin-right: 4px;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>${this.escapeHtml(rating.rating)}/10</div>
                 </div>
+                <div class="user-rating-score">${this.renderRatingScore(rating)}</div>
                 ${isCurrentUser ? this._renderRatingMenu(rating.id) : ''}
             </div>
             ${commentHtml}
@@ -626,7 +641,6 @@ class MovieDetailsUserRatingsMethods {
             if (emptyEl) {
                 const container = document.createElement('div');
                 container.className = 'user-ratings-container';
-                container.innerHTML = `<h4 class="user-ratings-title">${i18n.get('movie_details.user_ratings_title')}</h4>`;
                 const list = document.createElement('div');
                 list.className = 'user-ratings-list';
                 container.appendChild(list);
@@ -680,7 +694,7 @@ class MovieDetailsUserRatingsMethods {
 
         // Обновляем оценку
         const scoreEl = existingCard.querySelector('.user-rating-score');
-        if (scoreEl) scoreEl.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none" style="color: #eab308; vertical-align: middle; margin-right: 4px;"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>${this.escapeHtml(rating.rating)}/10`;
+        if (scoreEl) scoreEl.innerHTML = this.renderRatingScore(rating);
 
         // Обновляем комментарий
         let commentEl = existingCard.querySelector('.user-rating-comment');
@@ -751,14 +765,14 @@ class MovieDetailsUserRatingsMethods {
             if (list && list.children.length === 0) {
                 const container = list.closest('.user-ratings-container') || list.parentElement;
                 if (container) {
-                    container.innerHTML = `<div class="user-ratings-empty"><p>${i18n.get('movie_details.be_first')}</p></div>`;
+                    container.innerHTML = this.renderRatingsEmpty('be_first');
                 }
             }
         }, 300);
     }
 
     createUserRatingsSection(ratings, userProfileMap, currentUserId, reactionSummaries = this.commentReactionSummaries, userReactions = this.commentUserReactions) {
-        if (ratings.length === 0) return `<div class="user-ratings-empty"><p>${i18n.get('movie_details.be_first')}</p></div>`;
+        if (ratings.length === 0) return this.renderRatingsEmpty('be_first');
 
         const ratingsHTML = ratings.map(rating => {
             const isCurrentUser = Boolean(currentUserId && rating.userId === currentUserId);
@@ -771,7 +785,7 @@ class MovieDetailsUserRatingsMethods {
             return `<div class="user-rating-card ${isCurrentUser ? 'current-user' : ''}" data-rating-id="${this.escapeHtml(rating.id)}">${innerHtml}</div>`;
         }).join('');
 
-        return `<div class="user-ratings-container"><h4 class="user-ratings-title">${i18n.get('movie_details.user_ratings_title')}</h4><div class="user-ratings-list">${ratingsHTML}</div></div>`;
+        return `<div class="user-ratings-container"><div class="user-ratings-list">${ratingsHTML}</div></div>`;
     }
 
     renderRatingReview(rating) {
@@ -786,7 +800,7 @@ class MovieDetailsUserRatingsMethods {
             <section class="user-rating-review" aria-label="Подробная рецензия">
                 <div class="user-rating-review__label">Рецензия</div>
                 <div class="user-rating-review__preview">${Utils.parseSpoilers(Utils.linkify(this.escapeHtml(preview + suffix)))}</div>
-                <button class="user-rating-review__read btn btn-secondary" type="button" data-action="read-rating-review" data-rating-id="${this.escapeHtml(rating.id)}">Читать рецензию</button>
+                <button class="user-rating-review__read btn btn-sm" type="button" data-action="read-rating-review" data-rating-id="${this.escapeHtml(rating.id)}">Читать рецензию</button>
             </section>
         `;
     }

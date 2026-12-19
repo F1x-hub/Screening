@@ -475,26 +475,23 @@ console.log('\n--- Part 44: Phase UI-3 Dense Actors Grid Tests ---');
     const actorGridBlock = actorCss.match(/\.actors-grid \{[\s\S]*?\n\}/)?.[0] || '';
     const actorPhotoBlock = actorCss.match(/\.actor-photo-container \{[\s\S]*?\n\}/)?.[0] || '';
 
-    assert(actorGridBlock.includes('repeat(auto-fit, minmax(104px, 1fr))'),
-        'Actors grid uses dense auto-fit columns with a 104px minimum');
-    assert(actorGridBlock.includes('gap: 12px'),
-        'Actors grid uses compact 12px spacing');
-    assert(actorPhotoBlock.includes('aspect-ratio: 3 / 4'),
-        'Actor portraits use the stable 3:4 aspect ratio');
+    assert(actorGridBlock.includes('repeat(auto-fill, minmax(124px, 1fr))'),
+        'Actors grid keeps its columns with a 124px minimum');
+    assert(actorPhotoBlock.includes('aspect-ratio: 1;'),
+        'Actor photos are squares of a stable size');
     assert(actorCss.includes('.actor-placeholder {') && actorCss.includes('height: 100%;'),
         'Fallback placeholder fills the same stable portrait container');
     assert(actorCss.includes('.actor-card--link:hover') && !actorCss.includes('.actor-card:hover {'),
         'Hover styling is restricted to clickable actor cards');
     assert(actorCss.includes('.actor-card--link:focus-visible'),
         'Clickable actor cards retain visible keyboard focus styling');
-    assert(actorCss.includes('.light-theme .actor-card {') && actorCss.includes('.actor-card {'),
-        'Both dark and light actor card surfaces are defined');
+    assert(!actorCss.includes('.light-theme .actor-card'), 'Actor cards take both themes from the tokens');
     assert(!actorCss.includes('.actors-grid {\n    display: flex;') && !actorCss.includes('.actors-grid {\n    overflow-x:'),
         'Actors remain a grid and do not become a carousel');
     assert(!actorsTabMethod.includes('fetch(') && !actorsTabMethod.includes('getMovieCast('),
         'Actors tab rendering introduces no network or data-pipeline requests');
 
-    console.log('  ✅ 19. Dense 3:4 responsive grid, stable fallback, semantics, themes, and no-carousel contract verified');
+    console.log('  ✅ 19. Responsive grid of square photos, stable fallback, semantics, themes, and no-carousel contract verified');
 }
 
 // ==========================================
@@ -526,7 +523,7 @@ console.log('\n--- Part 46: Phase UI-3.1 Actors Expansion Layout Tests ---');
     assert(actorCss.includes('.actors-expand-container {') && actorCss.includes('min-height: 0;'), 'action row has no reserved minimum height');
     assert(actorCss.includes('.actors-grid {') && actorCss.includes('padding: 0;'), 'grid has no trailing spacer padding');
     assert(!actorCss.includes('.actors-grid--remaining'), 'second independent grid styling is removed');
-    assert(actorCss.includes('grid-template-columns: repeat(auto-fit, minmax(104px, 1fr))'), 'responsive grid contract remains intact');
+    assert(actorCss.includes('grid-template-columns: repeat(auto-fill, minmax(124px, 1fr))'), 'responsive grid contract remains intact');
     assert(actorCss.includes('.actor-placeholder {') && actorCss.includes('height: 100%;'), 'fallback portraits retain card dimensions');
 
     const repeatedA = manager.renderActorsTab(makeCast(17));

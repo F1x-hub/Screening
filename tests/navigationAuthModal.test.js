@@ -88,6 +88,7 @@ class MockElement {
 
     setAttribute(name, val) { this.attributes[name] = val; }
     getAttribute(name) { return this.attributes[name] || null; }
+    removeAttribute(name) { delete this.attributes[name]; }
     appendChild(child) {
         if (!child) return;
         child.parentNode = this;

@@ -115,11 +115,10 @@ try {
     const revealRule = css.match(/\.movie-card-component \.mc-poster\.motion-image\[data-motion-image\]\s*\{([^}]*)\}/);
     assert(revealRule, 'movie-card.css keeps the poster reveal rule');
     assert.match(revealRule[1], /transition:\s*opacity var\(--motion-duration-base\) var\(--motion-ease-out\), var\(--mc-poster-zoom-transition\)/);
-    for (const selector of ['.anime-style .mc-poster', '.mc-variant-search .mc-poster']) {
+    for (const selector of ['.mc-variant-search .mc-poster']) {
         const start = css.indexOf(`\n${selector} {`);
         assert(start >= 0, `${selector} rule exists`);
         const body = css.slice(css.indexOf('{', start) + 1, css.indexOf('}', start));
-        assert.match(body, /--mc-poster-zoom-transition:/, `${selector} sets only the zoom timing`);
         assert.doesNotMatch(body, /(^|[\s;])transition:/, `${selector} must not reset the poster fade`);
     }
 }

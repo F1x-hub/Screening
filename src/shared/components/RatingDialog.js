@@ -182,7 +182,7 @@ class RatingDialog {
                 </div>
                 <div class="rating-modal-footer">
                     <button type="button" id="cancelRatingBtn" class="btn btn-secondary" data-rating-dialog-text="cancel"></button>
-                    <button type="button" id="saveRatingBtn" class="btn btn-accent" data-rating-dialog-text="save"></button>
+                    <button type="button" id="saveRatingBtn" class="btn btn-primary" data-rating-dialog-text="save"></button>
                 </div>
             </div>
         `;
@@ -319,7 +319,7 @@ class RatingDialog {
         poster.src = posterUrl || FALLBACK_POSTER;
         poster.alt = movie.name || '';
         movieTitle.textContent = movie.name || '';
-        movieMeta.textContent = [movie.year, formatGenres(movie.genres)].filter(Boolean).join(' • ');
+        movieMeta.textContent = [movie.year, formatGenres(movie.genres)].filter(Boolean).join(' · ');
 
         this.renderStars(options.theme || '', options.iconMarkup || DEFAULT_ICON);
         episodeLink.hidden = !options.episodeLink;

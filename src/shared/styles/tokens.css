@@ -35,17 +35,36 @@
 
     /* Surfaces and content */
     --ui-color-page: var(--theme-bg-primary, var(--primary-bg, #09090b));
-    --ui-color-surface: var(--theme-bg-secondary, var(--secondary-bg, #121214));
-    --ui-color-surface-muted: var(--theme-bg-tertiary, var(--accent-bg, #18181b));
-    --ui-color-surface-card: var(--theme-bg-card, var(--secondary-bg, #121214));
+    --ui-color-surface: var(--theme-bg-secondary, var(--secondary-bg, #141417));
+    --ui-color-surface-muted: var(--theme-bg-tertiary, var(--accent-bg, #1c1c20));
+    /* The strongest neutral fill: the open section of the bar, tags. */
+    --ui-color-surface-strong: var(--theme-bg-strong, #232328);
+    --ui-color-surface-card: var(--theme-bg-card, var(--secondary-bg, #141417));
     --ui-color-content: var(--theme-text-primary, var(--text-primary, #f4f4f5));
     --ui-color-content-muted: var(--theme-text-secondary, var(--text-secondary, #a1a1aa));
     --ui-color-content-subtle: var(--theme-text-muted, var(--text-muted, #a1a1aa));
-    --ui-color-border: var(--theme-border, rgba(255, 255, 255, 0.08));
-    --ui-color-border-hover: var(--theme-border-hover, rgba(255, 255, 255, 0.16));
+    --ui-color-border: var(--theme-border, #27272c);
+    /* Also the resting border of outlined buttons and chips. */
+    --ui-color-border-hover: var(--theme-border-hover, #3a3a41);
+    /* Borders of fields and switches: 3:1 on the light theme. */
+    --ui-color-border-field: var(--theme-border-field, #4a4a52);
     /* Canonical theme roles win over legacy page-local aliases. */
     --ui-color-interactive: var(--theme-accent, var(--accent-color, #fafafa));
     --ui-color-interactive-hover: var(--theme-accent-hover, var(--accent-hover, #e4e4e7));
+    /* The one look of "chosen": primary buttons, pressed chips, the current segment. */
+    --ui-color-inverse: #f4f4f5;
+    --ui-color-inverse-hover: #d4d4d8;
+    --ui-color-on-inverse: #09090b;
+    /* Behind dialogs: a plain shade, never a blur. */
+    --ui-color-scrim: rgba(0, 0, 0, 0.6);
+
+    /* Controls on a poster or a film frame: the same in both themes, like the picture. */
+    --ui-media-bg: rgba(9, 9, 11, 0.62);
+    --ui-media-bg-hover: rgba(9, 9, 11, 0.85);
+    --ui-media-border: rgba(255, 255, 255, 0.32);
+    --ui-media-content: #ffffff;
+    --ui-media-inverse: #ffffff;
+    --ui-media-on-inverse: #09090b;
 
     /* Fixed dark broadcast content, like the movie image, independent of shell theme. */
     --ui-broadcast-bg: #09090b;
@@ -58,35 +77,59 @@
     --ui-color-status-warning: var(--warning, #ffc107);
     --ui-color-status-danger: var(--danger, #dc3545);
     --ui-color-status-info: var(--info, #17a2b8);
+    /* Danger as text or an outline: 4.5:1 on every surface of the theme. */
+    --ui-color-danger-text: #f87171;
+    /* The same for "done" and "needs attention": the status colours above are fills, too pale
+       for text on the light theme. */
+    --ui-color-success-text: #4ade80;
+    --ui-color-warning-text: #ffc107;
+
+    /* Layout: the bar's height (body leaves the same room), the column of every page and of the
+       bar, the narrow column for reading and forms, the side gutters. */
+    --nav-height: 56px;
+    --page-width: 1280px;
+    --page-width-narrow: 960px;
+    --page-width-wide: 1440px;
+    --page-gutter: 24px;
+
+    /* Rating sources: a badge fill with near-black text, and the colour of plain text. */
+    --ui-source-kp: #ff5500;
+    --ui-source-kp-text: #ff6b00;
+    --ui-source-imdb: #f5c518;
+    --ui-source-imdb-text: #fbbf24;
+    --ui-source-on-badge: #000000;
 
     /* Controls */
+    --ui-control-height: 40px;
+    --ui-control-height-sm: 32px;
+    --ui-control-height-icon: 36px;
     --ui-control-padding-y: var(--space-sm, 8px);
     --ui-control-padding-x: var(--space-md, 16px);
     --ui-control-radius: var(--radius-md, 8px);
     --ui-control-font-size: var(--font-size-md);
     --ui-control-font-weight: 500;
-    --ui-control-gap: var(--space-xs, 4px);
+    --ui-control-gap: var(--space-sm, 8px);
     --ui-control-transition: var(--transition-base, 0.3s ease);
 
     /* Button semantic roles — neutral Yin-Yang chrome. */
-    --ui-button-primary-bg: linear-gradient(135deg, #ffffff 0%, #e4e4e7 100%);
-    --ui-button-primary-bg-hover: linear-gradient(135deg, #f4f4f5 0%, #d4d4d8 100%);
-    --ui-button-primary-content: #09090b;
-    --ui-button-primary-content-hover: #000000;
-    --ui-button-primary-border: rgba(255, 255, 255, 0.15);
-    --ui-button-primary-shadow-hover: 0 6px 20px rgba(255, 255, 255, 0.2);
-    --ui-button-danger-bg: #ef4444;
-    --ui-button-danger-bg-hover: #dc2626;
-    --ui-button-danger-shadow-hover: 0 4px 12px rgba(239, 68, 68, 0.3);
+    --ui-button-primary-bg: var(--ui-color-inverse);
+    --ui-button-primary-bg-hover: var(--ui-color-inverse-hover);
+    --ui-button-primary-content: var(--ui-color-on-inverse);
+    --ui-button-primary-content-hover: var(--ui-color-on-inverse);
+    --ui-button-primary-border: transparent;
+    --ui-button-primary-shadow-hover: none;
 }
 
 .light-theme {
-    --ui-button-primary-bg: linear-gradient(135deg, #09090b 0%, #27272a 100%);
-    --ui-button-primary-bg-hover: linear-gradient(135deg, #18181b 0%, #3f3f46 100%);
-    --ui-button-primary-content: #ffffff;
-    --ui-button-primary-content-hover: #ffffff;
-    --ui-button-primary-border: rgba(0, 0, 0, 0.1);
-    --ui-button-primary-shadow-hover: 0 6px 20px rgba(9, 9, 11, 0.2);
+    --ui-color-inverse: #09090b;
+    --ui-color-inverse-hover: #3f3f46;
+    --ui-color-on-inverse: #ffffff;
+    --ui-color-scrim: rgba(0, 0, 0, 0.4);
+    --ui-color-danger-text: #b42318;
+    --ui-color-success-text: #166534;
+    --ui-color-warning-text: #92400e;
+    --ui-source-kp-text: #a03b02;
+    --ui-source-imdb-text: #7e5400;
 }
 
 /*
@@ -108,3 +151,9 @@
 @media (resolution: 2.25dppx) { :root { --display-scale: 2.25; } }
 @media (resolution: 2.5dppx) { :root { --display-scale: 2.5; } }
 @media (resolution: 3dppx) { :root { --display-scale: 3; } }
+
+@media (max-width: 640px) {
+    :root {
+        --page-gutter: 16px;
+    }
+}

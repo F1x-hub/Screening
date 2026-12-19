@@ -440,11 +440,11 @@ return isTrustedHostMessage;`);
 
     assert.doesNotMatch(source, /movie\.slogan \? `«\$\{this\.escapeHtml\(movie\.slogan\)\}»` : '—'/, 'empty slogans must not render a dash row');
     assert.doesNotMatch(source, /<span class="meta-label">\$\{i18n\.get\('movie_details\.meta\./, 'metadata labels must go through metaLabel');
-    assert.match(source, /class="btn btn-secondary btn-lg rate-movie-btn"/, '"Оценить" must be secondary to "Смотреть"');
+    assert.match(source, /class="btn rate-movie-btn"/, '"Оценить" must be secondary to "Смотреть"');
 
     const detailsCss = read('../src/pages/movie-details/movie-details.css');
     assert.doesNotMatch(detailsCss, /\.movie-detail-page-title--with-logo/, 'the text title must stay visible next to title artwork');
-    assert.match(detailsCss, /\.production-company-logo,\s*\.light-theme \.production-company-logo\s*\{/, 'studio logos need a contrast well in both themes');
+    assert.match(detailsCss, /\.production-company-logo \{[^}]*background: rgba\(244, 244, 245, 0\.95\)/, 'studio logos need a contrast well in both themes');
     assert.doesNotMatch(detailsCss, /#(?:10b981|f59e0b|ef4444)\b/i, 'details page must use semantic tokens instead of chromatic literals');
     assert.doesNotMatch(html, /style="color: #ef4444;"/);
 }

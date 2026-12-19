@@ -112,7 +112,7 @@
             item.type === 'series' ? t('series', 'сериал') : ''
         ].filter(Boolean).join(', ');
         if (subtitle) text.appendChild(element('span', 'home-match-option__meta', subtitle));
-        const facts = [(item.countries || []).join(', '), formatRuntime(item.runtimeMinutes)].filter(Boolean).join(' • ');
+        const facts = [(item.countries || []).join(', '), formatRuntime(item.runtimeMinutes)].filter(Boolean).join(' · ');
         if (facts) text.appendChild(element('span', 'home-match-option__meta', facts));
         if (item.director) text.appendChild(element('span', 'home-match-option__meta', t('director', 'Режиссёр: {name}', { name: item.director })));
         button.appendChild(text);

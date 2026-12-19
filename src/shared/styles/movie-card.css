@@ -1,39 +1,45 @@
 /**
- * Reusable Movie Card Component Styles
- * Theme-aware styling for the MovieCard component
+ * The shared film card (MovieCard.js): the poster, its ratings in the corner, the menu
+ * button that is always visible, a title and a line about the film.
+ *
+ * .movie-card-component                     a solid card with everything about the film
+ * .movie-card-component.mc-variant-search   a poster with a caption and no frame: rows, grids
+ *
+ * The title link is stretched over the whole card (z-index 1). The poster, and every
+ * button or link of the card, lies above it: the lift on hover makes the poster a layer of
+ * its own, and a button under the link would open the film instead of doing its job.
+ * A row that scrolls sideways switches the lift off with --mc-lift: 0px.
  */
 
-/* Base Card Styles */
 .movie-card-component {
-    background: var(--gradient-card);
-    border-radius: var(--radius-xl);
-    /* overflow: hidden; Removed to allow menu to overflow */
-    box-shadow: var(--elevation-2, var(--shadow-lg));
-    transition: transform var(--motion-duration-menu) var(--motion-ease-out), background-color var(--motion-duration-menu) var(--motion-ease-out), box-shadow var(--motion-duration-menu) var(--motion-ease-out);
-    cursor: var(--cursor-pointer, pointer);
-    backdrop-filter: blur(10px);
-    border: 1px solid var(--theme-border);
+    --mc-lift: -2px;
+    position: relative;
+    z-index: 1;
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     height: 100%;
     min-height: 400px;
-    position: relative;
-    z-index: 1; /* Establish stacking context */
-    text-decoration: none; /* Reset for <a> wrappers */
+    background: var(--ui-color-surface-card);
+    border: 1px solid var(--ui-color-border);
+    border-radius: var(--radius-lg);
     color: inherit;
+    text-decoration: none;
+    cursor: var(--cursor-pointer, pointer);
+    transition: transform var(--motion-duration-fast) var(--motion-ease-out),
+        border-color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .movie-card-component a {
-    text-decoration: none;
-    color: inherit;
     display: block;
+    color: inherit;
+    text-decoration: none;
 }
 
 .movie-card-component:hover {
-    transform: translateY(-5px);
-    box-shadow: var(--elevation-3, var(--shadow-xl));
-    border-color: var(--theme-border-hover);
-    z-index: 10; /* Bring to front on hover so menu doesn't get hidden by next card */
+    transform: translateY(var(--mc-lift));
+    border-color: var(--ui-color-border-hover);
+    z-index: 10; /* the open menu of this card stays above the next one */
 }
 
 /* Keep an open menu above neighbouring (even hovered) cards it overlaps. */
@@ -41,692 +47,8 @@
     z-index: 20;
 }
 
-.movie-card-component:active {
-    transform: scale(var(--motion-scale-press));
-    transition-duration: var(--motion-duration-press);
-}
-@media (prefers-reduced-motion: reduce) {
-    .movie-card-component:active { transform: none !important; }
-}
-
-/* Poster Container */
-.mc-poster-container {
-    position: relative;
-    width: 100%;
-    height: 200px;
-    overflow: hidden;
-    background: var(--gradient-card);
-    flex-shrink: 0;
-    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-    /* Placeholder dark background while image loads */
-    background-color: var(--ui-color-surface-muted);
-}
-
-.mc-poster {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    display: block;
-    /* Variants change only the hover zoom timing; the fade-in stays shared. */
-    --mc-poster-zoom-transition: transform 420ms var(--ease-out-soft, ease-out);
-    transition: opacity var(--motion-duration-base) var(--motion-ease-out), var(--mc-poster-zoom-transition);
-}
-
-/* Utils.bindImageReveal fades posters in (data-motion-image pending → ready).
-   Variant and page rules that set `transition` for the zoom alone used to drop
-   the opacity part, so posters popped in; this rule outranks them. Reduced
-   motion turns every transition off globally, so posters appear at once. */
-.movie-card-component .mc-poster.motion-image[data-motion-image] {
-    transition: opacity var(--motion-duration-base) var(--motion-ease-out), var(--mc-poster-zoom-transition);
-}
-
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-    .movie-card-component:hover .mc-poster {
-        transform: scale(1.045);
-    }
-}
-
-/* Three-Dot Menu Button */
-/* Three-Dot Menu Button */
-.mc-menu-btn {
-    position: absolute;
-    top: 10px;
-    right: 10px;
-    background: rgba(30, 30, 30, 0.85); /* Dark background for dark theme */
-    border: none;
-    border-radius: var(--radius-md);
-    width: 36px;
-    height: 36px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: var(--cursor-pointer, pointer);
-    transition: background-color var(--motion-duration-slow) var(--motion-ease-out), border-color var(--motion-duration-slow) var(--motion-ease-out), color var(--motion-duration-slow) var(--motion-ease-out), opacity var(--motion-duration-slow) var(--motion-ease-out), transform var(--motion-duration-slow) var(--motion-ease-out), box-shadow var(--motion-duration-slow) var(--motion-ease-out), filter var(--motion-duration-slow) var(--motion-ease-out);
-    z-index: 20;
-    box-shadow: var(--elevation-2);
-    backdrop-filter: blur(4px);
-}
-
-.light-theme .mc-menu-btn {
-    background: rgba(255, 255, 255, 0.9); /* White background for light theme */
-}
-
-.mc-menu-btn:hover {
-    transform: scale(1.1);
-    background: rgba(45, 45, 45, 0.95);
-    box-shadow: var(--elevation-2);
-}
-
-.light-theme .mc-menu-btn:hover {
-    background: white;
-}
-
-.mc-menu-btn:focus-visible {
-    outline: 2px solid var(--theme-text-primary, #f4f4f5);
-    outline-offset: 2px;
-}
-
-.light-theme .mc-menu-btn:focus-visible {
-    outline-color: var(--theme-text-primary, #09090b);
-}
-
-.mc-menu-icon {
-    font-size: var(--font-size-xl);
-    font-weight: 700;
-    color: white; /* White icon for dark theme */
-    line-height: 1;
-}
-
-.light-theme .mc-menu-icon {
-    color: #333; /* Dark icon for light theme */
-}
-
-/* Menu Dropdown */
-.mc-menu-dropdown {
-    position: absolute;
-    top: 50px;
-    right: 10px;
-    background: var(--theme-bg-secondary);
-    border: 1px solid var(--theme-border);
-    border-radius: var(--radius-md);
-    box-shadow: var(--elevation-2);
-    min-width: 200px;
-    z-index: 30;
-    opacity: 0;
-    visibility: hidden;
-    transform: translateY(var(--motion-distance-enter));
-    pointer-events: none;
-    transition: opacity var(--motion-duration-fast) var(--motion-ease-in),
-        transform var(--motion-duration-fast) var(--motion-ease-in), visibility 0s linear var(--motion-duration-fast);
-    backdrop-filter: blur(15px);
-}
-
-/* Flipped by MovieCard.fitMenuToClipArea when the right-anchored menu would be
-   clipped on the left by a scroll container (recommendations carousel). */
-.mc-menu-dropdown--align-start {
-    left: 10px;
-    right: auto;
-}
-
-.mc-menu-dropdown.active {
-    opacity: 1;
-    visibility: visible;
-    transform: translateY(0);
-    pointer-events: auto;
-    transition-duration: var(--motion-duration-menu);
-    transition-timing-function: var(--motion-ease-out);
-    transition-delay: 0s;
-}
-
-.mc-menu-item {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 12px 16px;
-    border: none;
-    background: transparent;
-    color: var(--theme-text-primary);
-    font-size: var(--font-size-md);
-    cursor: var(--cursor-pointer, pointer);
-    transition: background-color var(--motion-duration-menu) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out);
-    text-align: left;
-}
-
-.mc-menu-item:hover {
-    background: var(--theme-hover-bg);
-}
-
-.mc-menu-item:active {
-    transform: scale(var(--motion-scale-press));
-    transition-duration: var(--motion-duration-press);
-}
-
-.mc-menu-item:disabled {
-    cursor: wait;
-    opacity: 0.7;
-}
-
-.mc-review-indicator {
-    display: inline-flex;
-    align-items: center;
-    flex: 0 0 auto;
-    margin-left: 8px;
-    padding: 2px 6px;
-    border: 1px solid rgba(234, 179, 8, 0.35);
-    border-radius: var(--radius-sm);
-    background: rgba(234, 179, 8, 0.12);
-    color: var(--theme-accent, #facc15);
-    font-size: var(--font-size-2xs);
-    font-weight: 700;
-    line-height: 1.2;
-    white-space: nowrap;
-}
-
-.mc-menu-item:first-child {
-    border-radius: var(--radius-md) var(--radius-md) 0 0;
-}
-
-.mc-menu-item:last-child {
-    border-radius: 0 0 var(--radius-md) var(--radius-md);
-}
-
-.mc-menu-item-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 20px;
-    font-size: var(--font-size-base);
-    flex-shrink: 0;
-}
-
-.mc-menu-item-text {
-    flex: 1;
-}
-
-/* Watchlist Button */
-
-/* Content Section */
-.mc-content {
-    padding: 16px;
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    border-radius: calc(var(--radius-xl) - 1px);
-}
-
-/* Title Row */
-.mc-title-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 12px;
-}
-
-.mc-title {
-    font-size: var(--font-size-lg);
-    font-weight: 600;
-    color: var(--theme-text-primary);
-    margin: 0;
-    line-height: 1.3;
-    flex: 1;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    min-width: 0; /* Important for flex container */
-    max-width: 100%; /* Ensure it respects container width */
-}
-
-.mc-year {
-    font-size: var(--font-size-base);
-    font-weight: 500;
-    color: var(--theme-text-secondary);
-    flex-shrink: 0;
-    padding-top: 2px;
-}
-
-/* Genres */
-.mc-genres {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-}
-
-.mc-genre-tag {
-    background: var(--theme-bg-tertiary);
-    color: var(--theme-text-primary);
-    padding: 4px 8px;
-    border-radius: var(--radius-md);
-    font-size: var(--font-size-2xs);
-    font-weight: 500;
-}
-
-/* Description */
-.mc-description {
-    color: var(--theme-text-secondary);
-    font-size: var(--font-size-sm);
-    line-height: 1.8;
-    margin: 0;
-    display: -webkit-box;
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-}
-
-/* Ratings Row */
-.mc-ratings-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    padding: 12px 0;
-    border-top: 1px solid var(--theme-border);
-    margin-top: auto;
-}
-
-.mc-rating-item {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
-    flex: 1;
-}
-
-.mc-rating-label {
-    font-size: var(--font-size-2xs);
-    color: var(--theme-text-muted);
-    font-weight: 500;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-}
-
-.mc-rating-value {
-    font-weight: 600;
-    color: var(--theme-text-primary);
-    font-size: var(--font-size-md);
-}
-
-.mc-rating-kp {
-    background: #FF5500;
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-    font-weight: 700;
-}
-
-.mc-rating-imdb {
-    color: #F5C518;
-    font-weight: 700;
-}
-
-/* IMDb yellow is 1.5:1 on the light card. The deep gold the film page uses for
-   IMDb stays recognisable and reads at 6:1 or more. */
-.light-theme .mc-rating-imdb {
-    color: #7e5400;
-}
-
-/* Kinopoisk orange is 2.9:1 on the light card; the film page's deep orange reads
-   at 6.1:1. Only the colour changes, so the text clip above still paints it. */
-.light-theme .mc-rating-kp {
-    background-color: #a03b02;
-}
-
-.mc-rating-avg {
-    color: var(--ui-color-content);
-}
-
-.mc-rating-none {
-    color: var(--theme-text-muted, #64748b) !important;
-    font-weight: 500 !important;
-    background: none !important;
-    -webkit-text-fill-color: initial !important;
-}
-
-.mc-ratings-row.mc-ratings-unreleased {
-    justify-content: center;
-}
-
-.mc-unreleased-badge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    padding: 6px 12px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: var(--radius-md);
-    color: var(--theme-text-secondary, #94a3b8);
-    font-size: var(--font-size-xs);
-    font-weight: 500;
-    letter-spacing: 0.2px;
-    width: 100%;
-    box-sizing: border-box;
-    text-align: center;
-    transition: background var(--motion-duration-base) var(--motion-ease-out), border-color var(--motion-duration-base) var(--motion-ease-out);
-}
-
-.mc-unreleased-badge .mc-unreleased-icon {
-    color: #f59e0b;
-    flex-shrink: 0;
-}
-
-.light-theme .mc-unreleased-badge {
-    background: rgba(0, 0, 0, 0.04);
-    border: 1px solid rgba(0, 0, 0, 0.08);
-    color: var(--theme-text-secondary, #64748b);
-}
-
-/* User Info Section */
-.mc-user-info {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 10px 14px;
-    background: #C0C0C0;
-    border: 1px solid rgba(255, 255, 255, 0.3);
-    border-radius: var(--radius-md);
-    font-size: var(--font-size-md);
-    color: var(--theme-text-primary);
-    box-shadow: var(--elevation-1);
-}
-
-.light-theme .mc-user-info {
-    background: #333335;
-    border: 1px solid var(--theme-border);
-    box-shadow: none;
-}
-
-.light-theme .mc-user-name {
-    color: #ffffff;
-}
-
-.light-theme .mc-user-rating {
-    color: #ffffff;
-}
-
-.mc-user-avatar {
-    width: 28px;
-    height: 28px;
-    border-radius: var(--radius-circle);
-    object-fit: cover;
-    border: 2px solid rgba(233, 69, 96, 0.4);
-    flex-shrink: 0;
-    background: var(--secondary-bg);
-    box-shadow: var(--elevation-1);
-}
-
-.mc-user-name {
-    font-weight: 600;
-    color: #1a1a1a;
-    text-shadow: none; /* Changed: Text shadow removed for clarity on light bg */
-    flex: 1;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.mc-user-info.clickable-username {
-    cursor: var(--cursor-pointer, pointer);
-    transition: background-color var(--transition-base), border-color var(--transition-base), color var(--transition-base), opacity var(--transition-base), transform var(--transition-base), box-shadow var(--transition-base), filter var(--transition-base);
-}
-
-.mc-user-info.clickable-username:hover {
-    background: rgba(255, 255, 255, 0.5); /* Slight highlight on hover */
-    box-shadow: var(--elevation-2);
-}
-
-.mc-user-info.clickable-username:hover .mc-user-name {
-    color: #49494b; 
-}
-
-.light-theme .mc-user-info.clickable-username:hover {
-    background: #404040;
-}
-
-/* Multiple Raters Styles */
-.mc-user-info {
-    position: relative;
-    /* ensure z-index context so popup floats above everything */
-    z-index: 10;
-}
-
-.mc-raters-count {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: var(--font-size-2xs);
-    font-weight: 600;
-    color: #ffffff;
-    background: var(--theme-bg-secondary); /* subtle gray, not full color block */
-    padding: 3px 8px;
-    border-radius: var(--radius-lg);
-    margin-left: auto;
-    border: none;
-    box-shadow: none;
-    line-height: normal;
-    align-self: center; /* ensures it stays centered vertically in the flex container */
-    transform: translateY(-1px); /* optical adjustment if needed */
-}
-
-.light-theme .mc-raters-count {
-    background: rgba(0, 0, 0, 0.1);
-    color: #333;
-}
-
-.mc-raters-popup {
-    position: absolute;
-    bottom: calc(100% + 5px);
-    left: 0;
-    width: 250px;
-    background: rgba(30, 30, 32, 0.95);
-    backdrop-filter: blur(10px);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: var(--radius-lg);
-    padding: 8px 0;
-    box-shadow: var(--elevation-2);
-    opacity: 0;
-    visibility: hidden;
-    transform: translateY(10px);
-    transition: background-color var(--motion-duration-slow) var(--motion-ease-out), border-color var(--motion-duration-slow) var(--motion-ease-out), color var(--motion-duration-slow) var(--motion-ease-out), opacity var(--motion-duration-slow) var(--motion-ease-out), transform var(--motion-duration-slow) var(--motion-ease-out), box-shadow var(--motion-duration-slow) var(--motion-ease-out), filter var(--motion-duration-slow) var(--motion-ease-out);
-    z-index: 100;
-    display: flex;
-    flex-direction: column;
-    pointer-events: auto;
-    overflow: visible;
-}
-
-/* Inner scrollable container for rater rows */
-.mc-raters-popup-inner {
-    max-height: 250px;
-    overflow-y: auto;
-}
-
-/* Invisible bridge to cover the gap between popup and trigger */
-.mc-raters-popup::before {
-    content: '';
-    position: absolute;
-    bottom: -10px;
-    left: 0;
-    right: 0;
-    height: 10px;
-    background: transparent;
-}
-
-.mc-user-info:hover .mc-raters-popup {
-    opacity: 1;
-    visibility: visible;
-    transform: translateY(0);
-}
-
-.mc-rater-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 8px 16px;
-    transition: background var(--motion-duration-base) var(--motion-ease-out);
-}
-
-.mc-rater-row.clickable-rater {
-    cursor: var(--cursor-pointer, pointer);
-}
-
-.mc-rater-row.clickable-rater:hover {
-    background: rgba(255, 255, 255, 0.05);
-}
-
-.light-theme .mc-rater-row.clickable-rater:hover {
-    background: rgba(0, 0, 0, 0.05);
-}
-
-.mc-rater-row:not(:last-child) {
-    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-}
-
-.mc-rater-avatar {
-    width: 24px;
-    height: 24px;
-    border-radius: var(--radius-circle);
-    object-fit: cover;
-    border: 1px solid rgba(255,255,255,0.1);
-}
-
-.mc-rater-details {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    overflow: hidden;
-}
-
-.mc-rater-name {
-    font-size: var(--font-size-sm);
-    font-weight: 500;
-    color: #fff;
-    line-height: 1.2;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.mc-rater-date {
-    font-size: var(--font-size-2xs);
-    color: #999;
-}
-
-.mc-rater-score {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    font-weight: 600;
-    color: #F5C518;
-    font-size: var(--font-size-base);
-    margin-left: auto;
-    line-height: 1; /* align tightly with SVG */
-}
-
-.mc-rater-score svg {
-    flex-shrink: 0;
-    transform: translateY(-1px); /* slight optical lift to align with numbers */
-}
-
-.light-theme .mc-raters-popup {
-    background: rgba(255, 255, 255, 0.95);
-    border-color: rgba(0, 0, 0, 0.1);
-    box-shadow: var(--elevation-2);
-}
-.light-theme .mc-rater-row:not(:last-child) {
-    border-bottom: 1px solid rgba(0, 0, 0, 0.05);
-}
-.light-theme .mc-rater-name { color: #222; }
-.light-theme .mc-rater-date { color: #666; }
-.light-theme .mc-raters-count { color: var(--ui-color-interactive); border-color: var(--ui-color-border); }
-
-
-.mc-user-rating {
-    font-weight: 600;
-    color: #1a1a1a;
-    display: flex; /* Changed: Added flex layout to align icon and digit vertically */
-    align-items: center; 
-    gap: 4px;
-    white-space: nowrap;
-}
-
-/* Skeleton Loader for User Info */
-.mc-skeleton {
-    animation: mc-shimmer 2s infinite linear;
-    background: linear-gradient(90deg, rgba(255, 255, 255, 0.05) 25%, rgba(255, 255, 255, 0.15) 50%, rgba(255, 255, 255, 0.05) 75%);
-    background-size: 200% 100%;
-}
-
-.light-theme .mc-skeleton {
-    background: linear-gradient(90deg, rgba(0, 0, 0, 0.05) 25%, rgba(0, 0, 0, 0.12) 50%, rgba(0, 0, 0, 0.05) 75%);
-    background-size: 200% 100%;
-}
-
-img.mc-user-avatar.mc-skeleton {
-    border-color: transparent;
-}
-
-span.mc-user-name.mc-skeleton {
-    color: transparent !important;
-    text-shadow: none !important;
-    border-radius: var(--radius-sm);
-    display: inline-block;
-    min-width: 120px;
-    min-height: 1.2em;
-    pointer-events: none;
-}
-
-@keyframes mc-shimmer {
-    0% { background-position: -200% 0; }
-    100% { background-position: 200% 0; }
-}
-
-/* My Rating (without user info) */
-.mc-my-rating {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 10px 14px;
-    background: var(--theme-bg-tertiary);
-    border: 1px solid var(--theme-border);
-    border-radius: var(--radius-md);
-    font-size: var(--font-size-md);
-}
-
-.mc-rating-icon {
-    font-size: var(--font-size-base);
-}
-
-.mc-rating-text {
-    font-weight: 600;
-    color: var(--theme-text-primary);
-}
-
-/* Action Buttons */
-
-/* Animations */
-@media (prefers-reduced-motion: reduce) {
-    .movie-card-component:hover,
-    .movie-card-component:hover .mc-poster,
-    .mc-menu-btn:hover,
-    .mc-menu-item:active,
-    .mc-progress-display:hover {
-        transform: none !important;
-    }
-}
-
 .movie-card-component.fade-in {
     animation: mc-card-enter var(--motion-duration-base) var(--motion-ease-out);
-}
-
-.mc-menu-btn:active {
-    transform: scale(var(--motion-scale-press));
-    transition-duration: var(--motion-duration-press);
-}
-@media (prefers-reduced-motion: reduce) {
-    .mc-menu-btn:active { transform: none !important; }
 }
 
 @keyframes mc-card-enter {
@@ -740,390 +62,790 @@ span.mc-user-name.mc-skeleton {
     }
 }
 
-/* ===========================================
-   ANIME-STYLE BOOKMARK CARDS
-   Modern design with gradient overlays and 
-   semi-transparent rating blocks
-   =========================================== */
-
-/* Enhanced Card Container */
-.movie-card-component.anime-style {
-    background: #262627;
-    border-radius: var(--radius-xl);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    overflow: hidden;
-    min-height: 420px;
-    box-shadow: var(--elevation-3);
-    transition: background-color 0.4s var(--motion-ease-standard), border-color 0.4s var(--motion-ease-standard), color 0.4s var(--motion-ease-standard), opacity 0.4s var(--motion-ease-standard), transform 0.4s var(--motion-ease-standard), box-shadow 0.4s var(--motion-ease-standard), filter 0.4s var(--motion-ease-standard);
-}
-
-.movie-card-component.anime-style:hover {
-    transform: translateY(-8px) scale(1.02);
-    box-shadow: var(--elevation-3);
-    border-color: rgba(255, 255, 255, 0.15);
-}
-
-/* Enhanced Poster Container with Overlay */
-.anime-style .mc-poster-container {
+/* Poster */
+.mc-poster-container {
     position: relative;
+    z-index: 2;
+    flex-shrink: 0;
     width: 100%;
-    height: 260px;
+    height: 200px;
     overflow: hidden;
-    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
+    background-color: var(--ui-color-surface-muted);
 }
 
-.anime-style .mc-poster {
+.mc-poster {
+    display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
-    --mc-poster-zoom-transition: transform 0.4s var(--motion-ease-out);
+    /* Variants and pages change only the timing of a zoom; the fade-in stays shared. */
+    --mc-poster-zoom-transition: transform var(--motion-duration-base) var(--motion-ease-out);
+    transition: opacity var(--motion-duration-base) var(--motion-ease-out), var(--mc-poster-zoom-transition);
 }
 
-.anime-style:hover .mc-poster {
-    transform: scale(1.05);
+/* Utils.bindImageReveal fades posters in (data-motion-image pending → ready).
+   Variant and page rules that set `transition` for the zoom alone used to drop
+   the opacity part, so posters popped in; this rule outranks them. Reduced
+   motion turns every transition off globally, so posters appear at once. */
+.movie-card-component .mc-poster.motion-image[data-motion-image] {
+    transition: opacity var(--motion-duration-base) var(--motion-ease-out), var(--mc-poster-zoom-transition);
 }
 
-/* Gradient Overlay on Poster */
 .mc-poster-overlay {
     position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    height: 60%;
-    background: linear-gradient(
-        to top,
-        rgba(22, 24, 37, 1) 0%,
-        rgba(22, 24, 37, 0.8) 30%,
-        rgba(22, 24, 37, 0) 100%
-    );
-    pointer-events: none;
+    inset: auto 0 0;
     z-index: 2;
+    height: 45%;
+    background: linear-gradient(to top, rgba(18, 18, 20, 0.6) 0%, rgba(18, 18, 20, 0) 100%);
+    pointer-events: none;
 }
 
-/* Three-dot Menu for Anime Style */
-.anime-style .mc-menu-btn {
+/* Menu button: always visible, the same dark square over any picture in both themes. */
+.mc-menu-btn {
     position: absolute;
-    top: 12px;
-    right: 12px;
-    background: rgba(30, 33, 48, 0.85);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: var(--radius-md);
-    width: 36px;
-    height: 36px;
-    z-index: 10;
-    backdrop-filter: blur(8px);
-}
-
-.anime-style .mc-menu-btn:hover {
-    background: rgba(50, 55, 75, 0.95);
-    border-color: rgba(255, 255, 255, 0.2);
-}
-
-/* Enhanced Content Section */
-.anime-style .mc-content {
-    padding: 16px 18px 18px;
-    background: transparent;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-}
-
-/* Title with Year Badge */
-.anime-style .mc-title-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 10px;
-}
-
-.anime-style .mc-title {
-    font-size: var(--font-size-lg);
-    font-weight: 600;
-    color: #ffffff;
-    line-height: 1.35;
-    text-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
-}
-
-.anime-style .mc-year {
-    background: rgba(255, 255, 255, 0.12);
-    color: #ffffff;
-    padding: 4px 10px;
-    border-radius: var(--radius-md);
-    font-size: var(--font-size-md);
-    font-weight: 500;
-    white-space: nowrap;
-    backdrop-filter: blur(4px);
-}
-
-/* Action Button - "Открыть" */
-/* Progress Display - Replaces Action Button */
-.mc-progress-display {
+    top: 8px;
+    right: 8px;
+    z-index: 20;
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 8px;
-    width: 100%;
-    padding: 12px 16px;
-    background: rgba(255, 255, 255, 0.05); /* Slightly lighter than card bg */
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: var(--radius-lg);
-    color: #e2e8f0;
-    font-size: var(--font-size-sm);
-    font-weight: 500;
+    box-sizing: border-box;
+    width: var(--ui-control-height-sm);
+    height: var(--ui-control-height-sm);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: var(--ui-media-bg);
+    color: var(--ui-media-content);
     cursor: var(--cursor-pointer, pointer);
-    transition: background-color var(--motion-duration-slow) var(--motion-ease-out), border-color var(--motion-duration-slow) var(--motion-ease-out), color var(--motion-duration-slow) var(--motion-ease-out), opacity var(--motion-duration-slow) var(--motion-ease-out), transform var(--motion-duration-slow) var(--motion-ease-out), box-shadow var(--motion-duration-slow) var(--motion-ease-out), filter var(--motion-duration-slow) var(--motion-ease-out);
+    transition: transform var(--motion-duration-press) var(--motion-ease-out),
+        background-color var(--motion-duration-fast) var(--motion-ease-out),
+        opacity var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.mc-progress-display:hover {
-    background: rgba(255, 255, 255, 0.1);
-    border-color: rgba(255, 255, 255, 0.2);
-    transform: translateY(-2px);
+.mc-menu-btn:hover,
+.mc-menu-btn[aria-expanded="true"] {
+    background: var(--ui-media-bg-hover);
 }
 
-.mc-progress-text {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 100%;
+.mc-menu-btn[aria-busy="true"] {
+    cursor: progress;
 }
 
-.mc-progress-text.placeholder {
-    color: #94a3b8;
-    font-style: italic;
+.mc-menu-btn:active {
+    transform: scale(var(--motion-scale-press));
 }
 
-/* Rating Blocks Container */
-.mc-rating-blocks {
-    display: flex;
-    gap: 10px;
-    margin-top: auto;
+.mc-menu-btn:focus-visible {
+    outline: 2px solid var(--ui-media-inverse);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 5px var(--ui-media-bg);
 }
 
-/* Individual Rating Block */
-.mc-rating-block {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    padding: 14px 12px;
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: var(--radius-lg);
-    transition: background-color var(--motion-duration-slow) var(--motion-ease-out), border-color var(--motion-duration-slow) var(--motion-ease-out), color var(--motion-duration-slow) var(--motion-ease-out), opacity var(--motion-duration-slow) var(--motion-ease-out), transform var(--motion-duration-slow) var(--motion-ease-out), box-shadow var(--motion-duration-slow) var(--motion-ease-out), filter var(--motion-duration-slow) var(--motion-ease-out);
-    backdrop-filter: blur(4px);
-}
-
-.mc-rating-block:hover {
-    background: rgba(255, 255, 255, 0.1);
-    border-color: rgba(255, 255, 255, 0.15);
-}
-
-.mc-rating-block-label {
-    font-size: var(--font-size-2xs);
-    font-weight: 500;
-    color: rgba(255, 255, 255, 0.6);
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    margin-bottom: 6px;
-}
-
-.mc-rating-block-value {
-    font-size: var(--font-size-2xl);
+.mc-menu-icon {
+    display: inline-flex;
+    font-size: var(--font-size-xl);
     font-weight: 700;
     line-height: 1;
 }
 
-/* Kinopoisk Rating Gradient */
-.mc-rating-block-value.kp {
-    background: #FF5500;
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
+/* Menu */
+.mc-menu-dropdown {
+    position: absolute;
+    top: 46px;
+    right: 8px;
+    z-index: 30;
+    box-sizing: border-box;
+    /* As wide as its longest line: «Убрать из «Просмотренного»» stays on one. */
+    width: max-content;
+    min-width: 220px;
+    max-width: min(320px, calc(100vw - 32px));
+    padding: 6px;
+    background: var(--ui-color-surface);
+    border: 1px solid var(--ui-color-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--elevation-2);
+    cursor: var(--cursor-default, default);
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(var(--motion-distance-enter));
+    pointer-events: none;
+    transition: opacity var(--motion-duration-fast) var(--motion-ease-in),
+        transform var(--motion-duration-fast) var(--motion-ease-in), visibility 0s linear var(--motion-duration-fast);
 }
 
-/* IMDb Rating Color */
-.mc-rating-block-value.imdb {
-    color: #F5C518;
+/* Flipped by MovieCard.fitMenuToClipArea when the right-anchored menu would be
+   clipped on the left by a scroll container (recommendations carousel). */
+.mc-menu-dropdown--align-start {
+    left: 8px;
+    right: auto;
 }
 
-/* Hide genres and description in anime style for cleaner look */
-.anime-style .mc-genres,
-.anime-style .mc-description {
-    display: none;
+.mc-menu-dropdown.active {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+    pointer-events: auto;
+    /* Visible at once: the first item takes the focus as the menu opens. */
+    transition-duration: var(--motion-duration-menu), var(--motion-duration-menu), 0s;
+    transition-timing-function: var(--motion-ease-out);
+    transition-delay: 0s;
 }
 
-/* Hide old ratings row in anime style */
-.anime-style .mc-ratings-row {
-    display: none;
+.mc-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: var(--ui-control-height-icon);
+    padding: 7px 10px;
+    border: none;
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--ui-color-content);
+    font-family: inherit;
+    font-size: var(--font-size-md);
+    line-height: 1.4;
+    text-align: left;
+    cursor: var(--cursor-pointer, pointer);
+    transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-/* Light Theme Adjustments for Anime Style */
-.light-theme .movie-card-component.anime-style {
-    background: linear-gradient(145deg, #e8e8e8 0%, #d5d5d5 100%);
-    border: 1px solid rgba(0, 0, 0, 0.08);
+.mc-menu-item:hover {
+    background: var(--theme-hover-bg);
 }
 
-.light-theme .anime-style .mc-poster-overlay {
-    background: linear-gradient(
-        to top,
-        rgba(213, 213, 213, 1) 0%,
-        rgba(213, 213, 213, 0.8) 30%,
-        rgba(213, 213, 213, 0) 100%
-    );
+/* A status, the heart or a collection that is on. MovieCard.js keeps the attributes. */
+.mc-menu-item:is([data-is-favorite="true"], [data-is-watching="true"], [data-is-watched="true"], [data-is-in-watchlist="true"]) {
+    background: var(--ui-color-surface-strong);
 }
 
-.light-theme .anime-style .mc-title {
-    color: #1a1a1a;
-    text-shadow: none;
+.mc-menu-item:is([data-is-favorite="true"], [data-is-watching="true"], [data-is-watched="true"], [data-is-in-watchlist="true"], [data-in-collection="true"]) {
+    font-weight: 500;
 }
 
-.light-theme .anime-style .mc-year {
-    background: rgba(0, 0, 0, 0.08);
-    color: #333;
+.mc-menu-item:is([data-is-favorite="true"], [data-is-watching="true"], [data-is-watched="true"], [data-is-in-watchlist="true"]) .mc-menu-item-icon {
+    color: inherit;
 }
 
-.light-theme .mc-rating-block {
-    background: rgba(0, 0, 0, 0.04);
-    border-color: rgba(0, 0, 0, 0.08);
+.mc-menu-item:active {
+    background: var(--theme-active-bg);
 }
 
-.light-theme .mc-rating-block:hover {
-    background: rgba(0, 0, 0, 0.08);
+.mc-menu-item:focus-visible {
+    outline-offset: -2px;
 }
 
-.light-theme .mc-rating-block-label {
-    color: rgba(0, 0, 0, 0.6);
+.mc-menu-item:disabled {
+    cursor: wait;
+    opacity: 0.7;
 }
 
-.light-theme .anime-style .mc-menu-btn {
-    background: rgba(255, 255, 255, 0.9);
-    border-color: rgba(0, 0, 0, 0.1);
+.mc-menu-item-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 20px;
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-base);
 }
 
-.light-theme .anime-style .mc-menu-btn:hover {
-    background: #ffffff;
+.mc-menu-item-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mc-menu-divider {
+    height: 1px;
+    margin: 6px 0;
+    background: var(--ui-color-border);
+}
+
+.mc-collection-check {
+    display: inline-flex;
+    margin-left: auto;
+    color: var(--ui-color-content);
+}
+
+/* Content */
+.mc-content {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    padding: 12px 14px;
+}
+
+.mc-title-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.mc-title {
+    flex: 1;
+    min-width: 0;
+    max-width: 100%;
+    margin: 0;
+    overflow: hidden;
+    color: var(--ui-color-content);
+    font-size: var(--font-size-md);
+    font-weight: 600;
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mc-title-link::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: var(--radius-lg);
+}
+
+.mc-title-link:focus-visible {
+    outline: none;
+    box-shadow: none;
+}
+
+/* The ring is drawn around the card, above the poster. */
+.mc-title-link:focus-visible::after {
+    z-index: 3;
+    outline: 2px solid var(--ui-color-interactive);
+    outline-offset: 2px;
+    pointer-events: none;
+}
+
+/* Buttons and links of the content lie above the stretched title link (no specificity, so
+   a page's own `position` still wins). */
+:where(.mc-content :is(button, a[href], [data-action]):not(.mc-title-link)) {
+    position: relative;
+    z-index: 2;
+}
+
+.mc-year {
+    flex-shrink: 0;
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-sm);
+    font-variant-numeric: tabular-nums;
+}
+
+.mc-review-indicator {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+    padding: 2px 8px;
+    border-radius: var(--radius-sm);
+    background: var(--ui-color-surface-strong);
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-xs);
+    font-weight: 500;
+    line-height: 1.4;
+    white-space: nowrap;
+}
+
+.mc-genres {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.mc-genre-tag {
+    padding: 2px 8px;
+    border-radius: var(--radius-sm);
+    background: var(--ui-color-surface-strong);
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-xs);
+    font-weight: 500;
+    line-height: 1.5;
+}
+
+.mc-description {
+    display: -webkit-box;
+    margin: 0;
+    overflow: hidden;
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-sm);
+    line-height: 1.5;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    -webkit-box-orient: vertical;
+}
+
+/* Continue watching: the moment the viewer stopped at. */
+.mc-progress-info {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--ui-color-content);
+    font-size: var(--font-size-sm);
+    font-weight: 500;
+    cursor: var(--cursor-pointer, pointer);
+}
+
+.mc-progress-info:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+/* Ratings */
+.mc-ratings-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-top: auto;
+    padding: 10px 0 0;
+    border-top: 1px solid var(--ui-color-border);
+}
+
+.mc-rating-item {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+}
+
+.mc-rating-label {
+    color: var(--ui-color-content-subtle);
+    font-size: var(--font-size-xs);
+    font-weight: 500;
+}
+
+.mc-rating-value {
+    color: var(--ui-color-content);
+    font-size: var(--font-size-md);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.mc-rating-kp {
+    color: var(--ui-source-kp-text);
+}
+
+.mc-rating-imdb {
+    color: var(--ui-source-imdb-text);
+}
+
+.mc-rating-value.mc-rating-none {
+    color: var(--ui-color-content-subtle);
+    font-weight: 500;
+}
+
+.mc-ratings-row.mc-ratings-unreleased {
+    justify-content: center;
+}
+
+.mc-unreleased-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-xs);
+    font-weight: 500;
+}
+
+.mc-unreleased-badge .mc-unreleased-icon {
+    flex-shrink: 0;
+}
+
+/* Who rated the film */
+.mc-user-info,
+.mc-my-rating {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: var(--radius-md);
+    background: var(--ui-color-surface-muted);
+    color: var(--ui-color-content);
+    font-size: var(--font-size-sm);
+}
+
+.mc-user-info {
+    position: relative;
+    z-index: 10; /* the list of raters floats above the rest of the card */
+}
+
+.mc-user-info.clickable-username {
+    cursor: var(--cursor-pointer, pointer);
+    transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.mc-user-info.clickable-username:hover {
+    background: var(--ui-color-surface-strong);
+}
+
+.mc-user-avatar {
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--radius-circle);
+    background: var(--ui-color-surface-strong);
+    object-fit: cover;
+}
+
+.mc-user-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ui-color-content);
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mc-user-rating {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--ui-color-content);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.mc-rating-icon {
+    display: inline-flex;
+    color: var(--ui-color-content-muted);
+}
+
+.mc-rating-text {
+    color: var(--ui-color-content);
+    font-weight: 600;
+}
+
+.mc-raters-count {
+    display: inline-flex;
+    align-items: center;
+    align-self: center;
+    justify-content: center;
+    margin-left: auto;
+    padding: 2px 8px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: var(--ui-color-surface-strong);
+    color: var(--ui-color-content-muted);
+    font-family: inherit;
+    font-size: var(--font-size-xs);
+    font-weight: 500;
+    line-height: 1.4;
+    cursor: var(--cursor-pointer, pointer);
+}
+
+.mc-raters-count:is(:hover, [aria-expanded="true"]) {
+    color: var(--ui-color-content);
+}
+
+.mc-raters-popup {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 0;
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    width: 250px;
+    padding: 6px;
+    overflow: visible;
+    border: 1px solid var(--ui-color-border);
+    border-radius: var(--radius-lg);
+    background: var(--ui-color-surface);
+    box-shadow: var(--elevation-2);
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(var(--motion-distance-enter));
+    pointer-events: auto;
+    transition: opacity var(--motion-duration-menu) var(--motion-ease-out),
+        visibility var(--motion-duration-menu) var(--motion-ease-out),
+        transform var(--motion-duration-menu) var(--motion-ease-out);
+}
+
+/* Inner scrollable container for rater rows */
+.mc-raters-popup-inner {
+    max-height: 250px;
+    overflow-y: auto;
+}
+
+.mc-raters-count[aria-expanded="true"] + .mc-raters-popup {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+}
+
+.mc-rater-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 7px 10px;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: none;
+    color: inherit;
+    font-family: inherit;
+    text-align: left;
+    transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.mc-rater-row.clickable-rater {
+    cursor: var(--cursor-pointer, pointer);
+}
+
+.mc-rater-row.clickable-rater:hover {
+    background: var(--theme-hover-bg);
+}
+
+.mc-rater-avatar {
+    width: 24px;
+    height: 24px;
+    border-radius: var(--radius-circle);
+    object-fit: cover;
+}
+
+.mc-rater-details {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.mc-rater-name {
+    overflow: hidden;
+    color: var(--ui-color-content);
+    font-size: var(--font-size-sm);
+    font-weight: 500;
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mc-rater-date {
+    color: var(--ui-color-content-subtle);
+    font-size: var(--font-size-xs);
+}
+
+.mc-rater-score {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+    color: var(--ui-color-content);
+    font-size: var(--font-size-md);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+
+.mc-rater-score svg {
+    flex-shrink: 0;
+}
+
+/* Skeleton */
+.mc-skeleton {
+    animation: mc-shimmer 2s infinite linear;
+    background: linear-gradient(90deg, var(--ui-color-surface-muted) 25%, var(--ui-color-surface-strong) 50%, var(--ui-color-surface-muted) 75%);
+    background-size: 200% 100%;
+}
+
+.mc-year.mc-skeleton,
+.mc-genres.mc-skeleton {
+    min-width: 40px;
+    height: 20px;
+    border-radius: var(--radius-sm);
+}
+
+.mc-title.mc-skeleton {
+    min-height: 1.3em;
+    border-radius: var(--radius-sm);
+}
+
+span.mc-user-name.mc-skeleton {
+    display: inline-block;
+    min-width: 120px;
+    min-height: 1.2em;
+    border-radius: var(--radius-sm);
+    color: transparent;
+    pointer-events: none;
+}
+
+@keyframes mc-shimmer {
+    0% { background-position: -200% 0; }
+    100% { background-position: 200% 0; }
 }
 
 /* ==========================================================================
-   Search Variant Card Styling (.mc-variant-search)
-   Obsidian-Zinc, 2:3 aspect-ratio poster, compact floating badges
+   .mc-variant-search: a 2:3 poster and its caption, no card around them
    ========================================================================== */
 
 .movie-card-component.mc-variant-search {
-    background: rgba(24, 24, 27, 0.65);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-    border-radius: var(--radius-lg);
-    border: 1px solid var(--theme-border, rgba(255, 255, 255, 0.08));
     min-height: unset;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    overflow: visible;
-    box-shadow: var(--elevation-2);
-    transition: transform var(--motion-duration-slow) cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow var(--motion-duration-slow) var(--motion-ease-out), border-color var(--motion-duration-slow) var(--motion-ease-out);
+    border: 0;
+    border-radius: 0;
+    background: none;
 }
 
 .movie-card-component.mc-variant-search:hover {
-    transform: translateY(-6px);
-    box-shadow: var(--elevation-3);
-    border-color: rgba(255, 255, 255, 0.2);
-    z-index: 10;
+    transform: none;
 }
 
 .mc-variant-search .mc-poster-container {
     position: relative;
-    width: 100%;
-    aspect-ratio: 2 / 3;
+    box-sizing: border-box;
     height: auto;
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-    overflow: hidden;
-    background-color: var(--ui-color-surface-muted, var(--theme-bg-secondary));
-    flex-shrink: 0;
+    aspect-ratio: 2 / 3;
+    border: 1px solid var(--ui-color-border);
+    border-radius: var(--radius-lg);
+    background-color: var(--ui-color-surface-muted);
+    transition: transform var(--motion-duration-fast) var(--motion-ease-out),
+        border-color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.mc-variant-search:hover .mc-poster-container {
+    transform: translateY(var(--mc-lift));
+    border-color: var(--ui-color-border-hover);
 }
 
 .mc-variant-search .mc-poster {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
     object-position: center;
-    display: block;
-    --mc-poster-zoom-transition: transform var(--motion-duration-slow) cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.mc-variant-search:hover .mc-poster {
-    transform: scale(1.04);
+.mc-variant-search .mc-content {
+    gap: 4px;
+    padding: 10px 2px 0;
 }
 
-.mc-variant-search .mc-poster-overlay {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    height: 45%;
-    background: linear-gradient(to top, rgba(18, 18, 20, 0.75) 0%, rgba(18, 18, 20, 0) 100%);
-    pointer-events: none;
-    z-index: 2;
+.mc-variant-search .mc-title-link::after {
+    border-radius: var(--radius-lg);
 }
 
-/* Floating Rating Badges */
+.mc-variant-search .mc-meta-subtitle {
+    min-height: 1.3em;
+    overflow: hidden;
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-sm);
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Ratings in the corner: one dark label for every state, the same over any picture in both
+   themes; only the small sign of the source carries its colour. */
 .mc-variant-search .mc-badges-overlay {
     position: absolute;
     top: 8px;
     left: 8px;
+    z-index: 5;
     display: flex;
     flex-direction: column;
+    align-items: flex-start;
     gap: 4px;
-    z-index: 5;
     pointer-events: none;
+}
+
+/* One score in the upper corner; the viewer's own stands on the right, under the ⋮. */
+.mc-variant-search[data-rating-badges="single"] .mc-badges-overlay {
+    inset: 8px;
+}
+
+.mc-variant-search[data-rating-badges="single"] .mc-badge-user {
+    position: absolute;
+    top: 36px;
+    right: 0;
 }
 
 .mc-variant-search .mc-badge {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
-    padding: 3px 6px;
+    gap: 4px;
+    box-sizing: border-box;
+    height: 22px;
+    padding: 0 6px;
     border-radius: var(--radius-sm);
+    background: rgba(9, 9, 11, 0.72);
+    color: var(--ui-media-content);
+    font-size: var(--font-size-xs);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.mc-badge svg {
+    flex-shrink: 0;
+}
+
+.mc-badge-source,
+.mc-rating-skeleton-label {
     font-size: var(--font-size-2xs);
     font-weight: 700;
-    line-height: 1;
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    box-shadow: var(--elevation-1);
+    letter-spacing: 0.02em;
 }
 
-.mc-variant-search .mc-badge-star {
-    font-size: var(--font-size-2xs);
+:is(.mc-badge-kp, .mc-badge-imdb) .mc-badge-source {
+    margin-left: -2px;
+    padding: 2px 4px;
+    border-radius: var(--radius-sm);
+    color: var(--ui-source-on-badge);
 }
 
-/* White on the orange is about 3.4:1 over a poster; near-black, as on the IMDb
-   badge, reads at 5:1 or more and the brand fill stays. */
-.mc-badge-kp {
-    background: rgba(255, 90, 0, 0.9);
-    color: #111111;
-    border: 1px solid rgba(255, 120, 40, 0.5);
+.mc-badge-kp .mc-badge-source {
+    background: var(--ui-source-kp);
 }
 
-.mc-badge-imdb {
-    background: rgba(245, 197, 24, 0.92);
-    color: #000000;
-    border: 1px solid rgba(255, 220, 80, 0.6);
-    font-weight: 800;
+.mc-badge-imdb .mc-badge-source {
+    background: var(--ui-source-imdb);
 }
 
-.mc-badge-source {
-    font-size: var(--font-size-2xs);
-    font-weight: 800;
-    letter-spacing: 0.15px;
+/* The viewer's own score: the star tells it from the sources. */
+.mc-badge-star {
+    display: inline-flex;
 }
 
-.mc-badge-user {
-    background: var(--ui-color-surface-muted);
-    color: var(--ui-color-content);
-    border: 1px solid var(--ui-color-border);
-    flex-wrap: wrap;
-    justify-content: center;
+/* A title not out yet: one light label instead of two empty ratings, so it reads as a
+   state, not as missing data. */
+.mc-variant-search .mc-badge.mc-badge-upcoming {
+    background: var(--ui-media-inverse);
+    color: var(--ui-media-on-inverse);
+}
+
+.mc-badge-upcoming .mc-badge-source {
+    font-size: var(--font-size-xs);
+    font-weight: 600;
+    letter-spacing: 0;
+}
+
+.mc-badge-upcoming-detail {
+    padding-left: 4px;
+    border-left: 1px solid rgba(9, 9, 11, 0.25);
+}
+
+.mc-badge-loading {
+    animation: mcRatingSkeletonPulse 1.2s ease-in-out infinite;
+}
+
+.mc-rating-skeleton-value {
+    width: 18px;
+    height: 7px;
+    border-radius: var(--radius-xs);
+    background: rgba(255, 255, 255, 0.34);
+}
+
+@keyframes mcRatingSkeletonPulse {
+    0%, 100% { opacity: 0.55; }
+    50% { opacity: 1; }
 }
 
 /* The viewer's own mark on a compact rail («Ваша 8», «В планах»), lower left of
@@ -1135,216 +857,41 @@ span.mc-user-name.mc-skeleton {
     z-index: 5;
     max-width: calc(100% - 16px);
     padding: 3px 8px;
+    overflow: hidden;
     border-radius: var(--radius-sm);
-    background: #f4f4f5;
-    color: #09090b;
-    font-size: var(--font-size-2xs);
+    background: var(--ui-media-inverse);
+    color: var(--ui-media-on-inverse);
+    font-size: var(--font-size-xs);
     font-weight: 600;
     line-height: 1.3;
-    white-space: nowrap;
-    overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
     pointer-events: none;
 }
 
-.mc-badge-loading {
-    min-width: 54px;
-    min-height: 16px;
-    background: rgba(82, 82, 91, 0.72);
-    color: rgba(255, 255, 255, 0.72);
-    border: 1px solid rgba(161, 161, 170, 0.22);
-    animation: mcRatingSkeletonPulse 1.2s ease-in-out infinite;
-}
-
-.mc-badge-unavailable {
-    background: rgba(39, 39, 42, 0.82);
-    color: rgba(255, 255, 255, 0.72);
-    border: 1px solid rgba(161, 161, 170, 0.28);
-}
-
-/* Kinopoisk knows the title but has too few votes for a rating: «КП» and a clock,
-   on the same dark glass as a missing rating, the vote count in the tooltip. */
-.mc-badge-forming {
-    background: rgba(39, 39, 42, 0.82);
-    color: rgba(255, 255, 255, 0.86);
-    border: 1px solid rgba(161, 161, 170, 0.28);
-}
-
-.mc-badge-forming-icon {
-    flex-shrink: 0;
-}
-
-/* A title not out yet: one neutral, inverted badge instead of two empty ratings,
-   so it reads as a state, not as missing data. Same on both themes, like the
-   provider badges: it sits on the poster, not on the page. */
-.mc-variant-search .mc-badge.mc-badge-upcoming {
-    padding-block: 1px;
-    gap: 4px;
-    background: rgba(250, 250, 250, 0.94);
-    color: #09090b;
-    border: 1px solid rgba(255, 255, 255, 0.7);
-    white-space: nowrap;
-}
-
-.mc-badge-upcoming-icon {
-    flex-shrink: 0;
-}
-
-.mc-badge-upcoming-detail {
-    padding-left: 4px;
-    border-left: 1px solid rgba(9, 9, 11, 0.25);
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-}
-
-.mc-rating-skeleton-label {
-    font-size: var(--font-size-2xs);
-    font-weight: 800;
-}
-
-.mc-rating-skeleton-value {
-    width: 18px;
-    height: 7px;
-    border-radius: var(--radius-sm);
-    background: rgba(255, 255, 255, 0.34);
-}
-
-@keyframes mcRatingSkeletonPulse {
-    0%, 100% { opacity: 0.55; }
-    50% { opacity: 1; }
-}
-
-/* Three-dot menu positioning in search variant */
-.mc-variant-search .mc-menu-btn {
-    top: 8px;
-    right: 8px;
-    width: 32px;
-    height: 32px;
-    background: rgba(18, 18, 20, 0.75);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: var(--radius-md);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    z-index: 10;
-}
-
-.mc-variant-search .mc-menu-btn:hover {
-    background: rgba(30, 30, 35, 0.9);
-    border-color: rgba(255, 255, 255, 0.25);
-    transform: scale(1.05);
-}
-
-/* Content block in search variant */
-.mc-variant-search .mc-content {
-    padding: 10px 12px 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    flex: 1;
-    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
-}
-
-.mc-variant-search .mc-title-row {
-    display: flex;
-    width: 100%;
-}
-
-.mc-variant-search .mc-title {
-    font-size: var(--font-size-sm);
-    font-weight: 600;
-    line-height: 1.35;
-    color: var(--theme-text-primary, #ffffff);
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: normal;
-    height: 2.7em; /* Exactly 2 lines (1.35 * 2) to guarantee uniform card height */
-}
-
-.mc-variant-search .mc-meta-subtitle {
-    font-size: var(--font-size-xs);
-    font-weight: 500;
-    color: var(--theme-text-secondary, #a1a1aa);
-    line-height: 1.3;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    min-height: 1.3em;
-}
-
-/* Light Theme overrides for Search Variant */
-.light-theme .movie-card-component.mc-variant-search {
-    background: rgba(255, 255, 255, 0.9);
-    border-color: rgba(9, 9, 11, 0.08);
-    box-shadow: var(--elevation-1);
-}
-
-.light-theme .movie-card-component.mc-variant-search:hover {
-    border-color: rgba(9, 9, 11, 0.2);
-    box-shadow: var(--elevation-1);
-}
-
-.light-theme .mc-variant-search .mc-poster-container {
-    background-color: var(--theme-bg-tertiary);
-}
-
-.light-theme .mc-variant-search .mc-poster-overlay {
-    background: linear-gradient(to top, rgba(255, 255, 255, 0.7) 0%, rgba(255, 255, 255, 0) 100%);
-}
-
-.light-theme .mc-variant-search .mc-title {
-    color: #09090b;
-}
-
-.light-theme .mc-variant-search .mc-meta-subtitle {
-    color: #71717a;
-}
-
-.light-theme .mc-variant-search .mc-menu-btn {
-    background: rgba(255, 255, 255, 0.85);
-    border-color: rgba(0, 0, 0, 0.1);
-}
-
-.light-theme .mc-variant-search .mc-menu-btn:hover {
-    background: #ffffff;
-    border-color: rgba(0, 0, 0, 0.2);
-}
-
-/* Responsive Design */
 @media (max-width: 768px) {
-    .mc-title {
-        font-size: var(--font-size-base);
-    }
-    
     .mc-ratings-row {
         flex-wrap: wrap;
     }
-    
+
     .mc-rating-item {
         min-width: 80px;
     }
 }
 
-/* Resolving Loading State for On-The-Fly Navigation */
-
-@keyframes mcResolvingPulse {
-    0%, 100% {
-        opacity: 0.75;
-        transform: scale(1);
+@media (prefers-reduced-motion: reduce) {
+    .movie-card-component,
+    .mc-variant-search .mc-poster-container {
+        --mc-lift: 0px;
     }
-    50% {
-        opacity: 0.45;
-        transform: scale(0.985);
+
+    .mc-menu-btn:active {
+        transform: none !important;
     }
 }
 
-
 @media (hover: none) {
-    .movie-card-component:hover:not(:active),
-    .movie-card-component:hover .mc-poster,
-    .mc-menu-btn:hover:not(:active),
-    .mc-progress-display:hover { transform: none; }
+    .movie-card-component {
+        --mc-lift: 0px;
+    }
 }

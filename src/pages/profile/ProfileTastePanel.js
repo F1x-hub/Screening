@@ -49,12 +49,12 @@ export class ProfileTastePanel {
         const { ratings, movies } = this.data;
         body.innerHTML = `
             <div class="insight-taste__groups">
-                <div class="insight-taste__genres">
-                    <h3 class="insight-subtitle">${this.escape(this.t('genres_title'))}</h3>
+                <div class="panel insight-taste__genres">
+                    <h3 class="panel-title">${this.escape(this.t('genres_title'))}</h3>
                     ${this.renderGenres(computeGenres(ratings, movies))}
                 </div>
-                <div class="insight-taste__decades">
-                    <h3 class="insight-subtitle">${this.escape(this.t('decades_title'))}</h3>
+                <div class="panel insight-taste__decades">
+                    <h3 class="panel-title">${this.escape(this.t('decades_title'))}</h3>
                     ${this.renderDecades(fillDecades(computeDecades(ratings, movies)))}
                 </div>
                 <div class="insight-films" id="insightTasteFilms"></div>
@@ -88,7 +88,7 @@ export class ProfileTastePanel {
         const max = genres[0].count;
         return `<ul class="insight-genres">${genres.map((genre, index) => `
             <li>
-                <button type="button" class="insight-genres__row${index ? '' : ' is-top'}" data-taste="genre" data-value="${this.escape(genre.name)}" aria-expanded="false" aria-controls="insightTasteFilms">
+                <button type="button" class="insight-genres__row" data-taste="genre" data-value="${this.escape(genre.name)}" aria-expanded="false" aria-controls="insightTasteFilms">
                     <span class="insight-genres__name">${this.escape(genre.name)}</span>
                     <span class="insight-genres__bar" aria-hidden="true"><i style="width: ${(genre.count / max) * 100}%"></i></span>
                     <span class="insight-genres__count">${this.escape(genre.count)}</span>
@@ -199,7 +199,7 @@ export class ProfileTastePanel {
             <h3 class="insight-films__name">${this.escape(name)}</h3>
             <p class="insight-films__note" role="status">${this.escape(note)}</p>
             ${facts ? `<dl class="insight-facts">${facts}</dl>` : ''}
-            ${link ? `<a class="insight-films__link" href="${this.escape(link.href)}">${this.escape(link.text)}</a>` : ''}`;
+            ${link ? `<a class="profile-link insight-films__link" href="${this.escape(link.href)}">${this.escape(link.text)}</a>` : ''}`;
     }
 
     renderFact(label, comparison, total) {
@@ -254,7 +254,7 @@ export class ProfileTastePanel {
                 <div>
                     <div class="insight-strip__head">
                         <span>${this.escape(title)}</span>
-                        <button type="button" class="insight-strip__reset" hidden>${this.escape(this.t(byScore ? 'taste_all_scores' : 'taste_all_years'))}</button>
+                        <button type="button" class="profile-link insight-strip__reset" hidden>${this.escape(this.t(byScore ? 'taste_all_scores' : 'taste_all_years'))}</button>
                     </div>
                     <div class="insight-strip" role="group" aria-label="${this.escape(title)}">${keys.map((key, index) => `
                         <button type="button" class="insight-strip__item" data-only="${key}" aria-pressed="false" aria-label="${this.escape(`${key}: ${this.tn('films_count', counts[index])}`)}"${counts[index] ? '' : ' disabled'}>
@@ -303,8 +303,8 @@ export class ProfileTastePanel {
         const actions = this.panel.querySelector('.insight-films__actions');
         actions.hidden = items.length <= FILMS_SHOWN;
         actions.innerHTML = `
-            ${rest ? `<button type="button" class="btn btn-sm btn-outline insight-films__more" data-films-more>${this.escape(more)}</button>` : ''}
-            ${items.length - rest > FILMS_SHOWN ? `<button type="button" class="btn btn-sm btn-outline insight-films__more" data-films-less>${this.escape(this.t('taste_less'))}</button>` : ''}`;
+            ${rest ? `<button type="button" class="btn btn-sm insight-films__more" data-films-more>${this.escape(more)}</button>` : ''}
+            ${items.length - rest > FILMS_SHOWN ? `<button type="button" class="btn btn-sm insight-films__more" data-films-less>${this.escape(this.t('taste_less'))}</button>` : ''}`;
     }
 
     showMore() {

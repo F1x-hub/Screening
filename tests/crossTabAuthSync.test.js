@@ -164,17 +164,17 @@ const adminJsPath = path.resolve('src/pages/admin/admin.js');
 const adminJs = fs.readFileSync(adminJsPath, 'utf8');
 
 assert.strictEqual(
-    adminJs.includes('status-badge-approved'),
+    adminJs.includes('tag--success">Одобрен'),
     true,
     'admin.js must render approved status badge'
 );
 assert.strictEqual(
-    adminJs.includes('status-badge-pending'),
+    adminJs.includes('tag--warning">Ожидает'),
     true,
     'admin.js must render pending status badge'
 );
 assert.strictEqual(
-    adminJs.includes('status-badge-rejected'),
+    adminJs.includes('tag--danger">Заблокирован'),
     true,
     'admin.js must render rejected status badge'
 );

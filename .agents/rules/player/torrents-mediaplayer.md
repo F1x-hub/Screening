@@ -21,8 +21,8 @@
   detection. File and TV playback need `playback.fileSelection` and `torrents.television`; file IDs
   are stored per download, and an ambiguous episode is never guessed.
 - Transport health is separate from download state: an outage never resets a download, shows the
-  last progress as stale and hides rate, peer and ETA figures; each poller has one token-guarded
-  back-off owner.
+  last progress as stale and hides rate, peer and ETA figures (a Downloads row also keeps only its
+  disabled watch button); each poller has one token-guarded back-off owner.
 - `TorrentSourcePanel.syncTorrentVideoTimeline` publishes `video._mediaTimeline`, and
   `PlayerMediaControls.Timeline.describe` is its only reader
   (`node tests/torrentTimelineBrowser.test.cjs`). Panel layout:
@@ -43,4 +43,5 @@
 - The Downloads page (`src/pages/downloads/`) keeps its DOM-free rules in
   `DownloadsLibraryModel.js`. «Смотреть» never plays there: it opens Movie Details with the
   `torrentDownload` parameters, and a torrent request is stale only for another `kinopoiskId` or
-  a newer request.
+  a newer request. In its rows `.dl-title` and `.dl-live` are `display: contents` on one grid, so
+  the state tag that every poll rewrites stands beside the name; episode lines carry no tag.

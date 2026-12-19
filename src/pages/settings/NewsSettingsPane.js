@@ -225,12 +225,12 @@ export class NewsSettingsPane {
 
     /** A chip that is pressed while its thing is shown (sections). */
     choice(group, key, on, label, iconName) {
-        return `<button type="button" class="filter-choice" data-news-toggle="${group}" data-key="${key}" aria-pressed="${on}">${this.icon(on ? 'CHECK' : iconName)}${this.esc(label)}</button>`;
+        return `<button type="button" class="chip" data-news-toggle="${group}" data-key="${key}" aria-pressed="${on}">${this.icon(on ? 'CHECK' : iconName)}${this.esc(label)}</button>`;
     }
 
     /** A chip of «Не показывать»: pressed while its news is hidden. */
     hideChip(key, hidden, label, iconName) {
-        return `<button type="button" class="filter-choice ns-hide" data-news-hide="${key}" aria-pressed="${hidden}">${this.icon(hidden ? 'EYE_OFF' : iconName)}${this.esc(label)}</button>`;
+        return `<button type="button" class="chip ns-hide${hidden ? ' chip--exclude' : ''}" data-news-hide="${key}" aria-pressed="${hidden}">${this.icon(hidden ? 'EYE_OFF' : iconName)}${this.esc(label)}</button>`;
     }
 
     check(name, checked, label) {
@@ -248,13 +248,13 @@ export class NewsSettingsPane {
     segRow(name, value, title, text, options) {
         return `<div class="setting-group-row ns-seg-row">
             <div class="setting-info"><h4 class="setting-title">${this.esc(title)}</h4>${text ? `<p class="setting-desc">${this.esc(text)}</p>` : ''}</div>
-            <div class="ns-seg" role="group" aria-label="${this.esc(title)}">${options.map(([key, label]) => `<button type="button" data-news-seg="${name}" data-value="${key}" aria-pressed="${value === key}">${this.esc(label)}</button>`).join('')}</div>
+            <div class="segmented segmented--scroll ns-seg" role="group" aria-label="${this.esc(title)}">${options.map(([key, label]) => `<button type="button" data-news-seg="${name}" data-value="${key}" aria-pressed="${value === key}">${this.esc(label)}</button>`).join('')}</div>
         </div>`;
     }
 
     keywords(kind, words) {
         return `<div class="ns-tokens">
-            ${words.map(word => `<span class="ns-token">${this.esc(word)}<button type="button" data-news-word-remove="${kind}" data-word="${this.esc(word)}" aria-label="${this.esc(this.t('keywords_remove', { word }))}">${this.icon('CLOSE', 14)}</button></span>`).join('')}
+            ${words.map(word => `<span class="chip ns-token">${this.esc(word)}<button type="button" class="chip__remove" data-news-word-remove="${kind}" data-word="${this.esc(word)}" aria-label="${this.esc(this.t('keywords_remove', { word }))}">${this.icon('CLOSE', 14)}</button></span>`).join('')}
             <input type="text" data-news-word-input="${kind}" maxlength="60" placeholder="${this.esc(this.t('keywords_placeholder'))}" aria-label="${this.esc(kind === 'show' ? this.t('keywords_add_show') : this.t('keywords_add_hide'))}">
         </div>`;
     }
@@ -343,9 +343,9 @@ export class NewsSettingsPane {
             </div>` : ''}
 
             <div class="settings-section">
-                <h3 class="section-title">${this.icon('FILTER', 20)}${this.esc(this.t('feed_title'))}</h3>
+                <h3 class="section-title">${this.esc(this.t('feed_title'))}</h3>
                 <div class="ns-sub">${this.esc(this.t('categories'))}</div>
-                <div class="filter-choices" role="group" aria-label="${this.esc(this.t('categories'))}">
+                <div class="chips" role="group" aria-label="${this.esc(this.t('categories'))}">
                     ${CATEGORIES.map(category => this.choice('categories', category, s.categories[category], this.news(`cat_${category}`), 'FILM')).join('')}
                 </div>
                 <div class="ns-stack ns-stack--gap">
@@ -356,9 +356,9 @@ export class NewsSettingsPane {
             </div>
 
             <div class="settings-section">
-                <h3 class="section-title">${this.icon('EYE_OFF', 20)}${this.esc(this.t('hide_title'))}</h3>
+                <h3 class="section-title">${this.esc(this.t('hide_title'))}</h3>
                 <p class="section-description">${this.esc(this.t('hide_text'))}</p>
-                <div class="filter-choices" role="group" aria-label="${this.esc(this.t('hide_title'))}">
+                <div class="chips" role="group" aria-label="${this.esc(this.t('hide_title'))}">
                     ${HIDE_TYPES.map(type => this.hideChip(`type:${type}`, s.types[type] === false, this.news(`type_${type}`), TYPE_ICON[type])).join('')}
                     ${this.hideChip('kind:blog', !s.kinds.blog, this.t('hide_blog'), 'PEN')}
                     ${this.hideChip('kind:promo', !s.kinds.promo, this.t('hide_promo'), 'FLAG')}
@@ -369,13 +369,13 @@ export class NewsSettingsPane {
             </div>
 
             <div class="settings-section">
-                <h3 class="section-title">${this.icon('LINK', 20)}${this.esc(this.t('sources_title'))}</h3>
+                <h3 class="section-title">${this.esc(this.t('sources_title'))}</h3>
                 <p class="section-description">${this.esc(this.t('sources_text'))}</p>
                 <div class="ns-folds">${this.sourcesBlock()}</div>
             </div>
 
             <div class="settings-section">
-                <h3 class="section-title">${this.icon('GRID', 20)}${this.esc(this.t('reading_title'))}</h3>
+                <h3 class="section-title">${this.esc(this.t('reading_title'))}</h3>
                 <div class="ns-stack">
                     ${this.segRow('textSize', s.view.textSize, this.t('text_size'), '', [['s', this.t('text_size_s')], ['m', this.t('text_size_m')], ['l', this.t('text_size_l')]])}
                     ${this.segRow('images', s.view.images, this.t('images'), '', [['all', this.t('images_all')], ['top', this.t('images_top')], ['none', this.t('images_none')]])}
@@ -385,7 +385,7 @@ export class NewsSettingsPane {
                 </div>
             </div>
 
-            <div class="ns-folds">${this.fold('more', this.t('more_title'), this.t('more_note'), `
+            <div class="settings-section"><div class="ns-folds">${this.fold('more', this.t('more_title'), this.t('more_note'), `
                 <div class="ns-sub">${this.esc(this.t('mine_title'))}</div>
                 <p class="ns-hint ns-hint--top">${this.esc(this.t('mine_text'))}</p>
                 <div class="ns-checks" role="group" aria-label="${this.esc(this.t('mine_title'))}">
@@ -404,7 +404,7 @@ export class NewsSettingsPane {
                     ${s.translation.mode !== 'original' ? this.toggleRow('summaries', s.translation.summaries, this.t('tr_summaries'), '') : ''}
                     ${this.toggleRow('showNavCount', s.view.showNavCount, this.t('nav_count'), '')}
                     ${this.toggleRow('topCollapsed', s.topCollapsed, this.t('top_collapsed'), '')}
-                </div>`)}</div>`;
+                </div>`)}</div></div>`;
         this.root.querySelectorAll('.ns-fold__body').forEach((node, index) => { node.scrollTop = scrollers[index] || 0; });
         if (focus) this.root.querySelector(focus)?.focus({ preventScroll: true });
         this.bind();

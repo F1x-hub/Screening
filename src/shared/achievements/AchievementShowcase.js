@@ -35,9 +35,9 @@ export function renderShowcase(container, stored, { isOwn, uid, i18n }) {
     const href = `../profile/profile.html?${isOwn ? '' : `userId=${encodeURIComponent(uid)}&`}tab=achievements`;
     container.hidden = false;
     const html = `
-        <div class="profile-achievements__header">
-            <h2 class="section-title">${escape(t('showcase_title'))}</h2>
-            <a class="dashboard-section-link profile-achievements__link" href="${href}">${escape(t('view_all'))}</a>
+        <div class="section-header">
+            <h2>${escape(t('showcase_title'))}</h2>
+            <a class="section-header__link" href="${href}">${escape(t('view_all'))}<svg data-icon="CHEVRON_RIGHT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 5L12.5 10L7.5 15"/></svg></a>
         </div>
         ${items.length ? `<div class="profile-achievements__list">${items.map(({ def, tier }) => {
             const name = t(`items.${textKey(def)}.name`, { year: yearLabel(def) });

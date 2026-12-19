@@ -308,12 +308,12 @@ const featuredCard = {
     }
 };
 cachedService.applyRatings(featuredCard, { kpId: 1042, kpRating: 7.4, imdbRating: 8.1, status: 'resolved' });
-assert.match(featuredOverlay.innerHTML, /КП 7\.4/);
-assert.match(featuredOverlay.innerHTML, /IMDb 8\.1/);
+assert.match(featuredOverlay.innerHTML, /КП<\/span> 7\.4/);
+assert.match(featuredOverlay.innerHTML, /IMDb<\/span> 8\.1/);
 
 cachedService.applyRatings(featuredCard, { kpId: 1042, kpRating: 0, imdbRating: 0, status: 'no-ratings' });
-assert.match(featuredOverlay.innerHTML, /КП 7\.4/);
-assert.match(featuredOverlay.innerHTML, /IMDb 8\.1/);
+assert.match(featuredOverlay.innerHTML, /КП<\/span> 7\.4/);
+assert.match(featuredOverlay.innerHTML, /IMDb<\/span> 8\.1/);
 assert.doesNotMatch(featuredOverlay.innerHTML, /featured-rating-badge--unavailable/);
 // A different card with no known providers still shows explicit unavailable/pending states.
 featuredCard.dataset = {};

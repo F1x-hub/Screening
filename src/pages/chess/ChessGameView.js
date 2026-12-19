@@ -125,10 +125,10 @@ export class ChessGameView {
     }
 
     renderShell() {
-        const tool = (id, icon, label, pressed = null) => `<button class="chess-tool" type="button" data-tool="${id}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"${pressed === null ? '' : ` aria-pressed="${pressed}"`}>${icon}</button>`;
+        const tool = (id, icon, label, pressed = null) => `<button class="icon-btn chess-tool" type="button" data-tool="${id}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"${pressed === null ? '' : ` aria-pressed="${pressed}"`}>${icon}</button>`;
         this.root.innerHTML = `
             <div class="chess-game-top">
-                <button class="chess-back" type="button" data-action="lobby">${ICONS.back}<span>${escapeHtml(tc('game.back'))}</span></button>
+                <button class="page-back" type="button" data-action="lobby">${ICONS.back}<span>${escapeHtml(tc('game.back'))}</span></button>
             </div>
             <div class="chess-game">
                 <div class="chess-stage" id="chessStage">
@@ -151,7 +151,7 @@ export class ChessGameView {
                 <aside class="chess-side" aria-label="${escapeHtml(tc('game.side_label'))}">
                     <div class="chess-player chess-player--top" id="chessPlayerTop"></div>
                     <div class="chess-status" id="chessStatus" role="status" aria-live="polite"></div>
-                    <div class="chess-moves-panel">
+                    <div class="panel chess-moves-panel">
                         <div class="chess-moves-panel__head"><span>${escapeHtml(tc('game.moves'))}</span><span id="chessMoveCount"></span></div>
                         <ol class="chess-moves" id="chessMoves" tabindex="0" aria-label="${escapeHtml(tc('game.moves'))}"></ol>
                     </div>
@@ -524,7 +524,7 @@ export class ChessGameView {
             return;
         }
         const html = `
-            <button class="chess-result__close" type="button" data-action="hide-result" aria-label="${escapeHtml(tc('game.result_hide'))}" title="${escapeHtml(tc('game.result_hide'))}">${ICONS.close}</button>
+            <button class="icon-btn icon-btn--sm chess-result__close" type="button" data-action="hide-result" aria-label="${escapeHtml(tc('game.result_hide'))}" title="${escapeHtml(tc('game.result_hide'))}">${ICONS.close}</button>
             <span class="chess-result__icon" aria-hidden="true">${info.icon || ICONS.trophy}</span>
             <h3 id="chessResultTitle">${escapeHtml(info.title)}</h3>
             <p>${escapeHtml(info.text || '')}</p>

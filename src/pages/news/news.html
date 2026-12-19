@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title data-i18n="news.page_title">Новости — Сеанс</title>
 
+    <link rel="stylesheet" href="../../shared/styles/fonts.css">
     <link rel="stylesheet" href="../../shared/styles/common.css">
     <script defer src="../../shared/components/NumberStepper.js"></script>
     <link rel="stylesheet" href="../../shared/styles/theme.css">
     <link rel="stylesheet" href="../../shared/styles/components.css">
     <link rel="stylesheet" href="../../shared/styles/navigation.css">
-    <link rel="stylesheet" href="../../shared/styles/filter-controls.css">
     <link rel="stylesheet" href="../../shared/styles/report-widget.css">
     <!-- Controls of the settings panel (NewsSettingsPane); every rule there is class-scoped. -->
     <link rel="stylesheet" href="../settings/settings.css">
@@ -27,32 +27,34 @@
 <body>
     <!-- Navigation will be inserted here by Navigation.js -->
 
-    <main class="news" id="newsPage" data-size="m" data-spacing="normal">
-        <header class="news-head">
-            <div class="news-head__text">
-                <h1 class="news-title" data-i18n="news.title">Новости</h1>
-                <p class="news-subtitle" id="newsSubtitle"></p>
+    <main class="page-shell news" id="newsPage" data-size="m" data-spacing="normal">
+        <header class="page-header news-head">
+            <div class="page-header__body">
+                <h1 data-i18n="news.title">Новости</h1>
+                <p class="page-header__sub" id="newsSubtitle"></p>
             </div>
-            <div class="news-tools">
-                <label class="news-search">
+            <div class="page-header__actions">
+                <label class="field-box field-box--sm news-search">
                     <span class="news-search__icon" id="newsSearchIcon" aria-hidden="true"></span>
                     <input type="search" id="newsSearch" autocomplete="off" spellcheck="false" data-i18n="[placeholder]news.search_placeholder" placeholder="Поиск по новостям" aria-label="Поиск по новостям">
                 </label>
-                <button type="button" class="btn btn-secondary btn-sm" id="newsOpenSettings" aria-haspopup="dialog" aria-controls="newsSettingsPanel"></button>
+                <button type="button" class="btn btn-sm" id="newsOpenSettings" aria-haspopup="dialog" aria-controls="newsSettingsPanel"></button>
             </div>
         </header>
 
-        <!-- Quick filters: sections and «Моё», then the kinds of news. They change only this view. -->
-        <div class="news-bar">
-            <div class="news-tabs" id="newsCategories" role="group" data-i18n="[aria-label]news.category" aria-label="Раздел"></div>
-            <div class="news-types" id="newsTypes" role="group" data-i18n="[aria-label]news.types_list" aria-label="Типы новостей"></div>
+        <!-- The reading column on the left; «Главное за сутки» beside it, above the feed on narrow screens. -->
+        <div class="news-layout">
+            <div class="news-bar">
+                <!-- Quick filters: sections and «Моё», then the kinds of news. They change only this view. -->
+                <div class="tabs news-tabs" id="newsCategories" role="group" data-i18n="[aria-label]news.category" aria-label="Раздел"></div>
+                <div class="chips news-types" id="newsTypes" role="group" data-i18n="[aria-label]news.types_list" aria-label="Типы новостей"></div>
+                <!-- One quiet line: what the quick filters show, or what the settings hide -->
+                <p class="news-active" id="newsActive" role="status"></p>
+                <div class="banner banner--warning news-stale" id="newsStale" hidden></div>
+            </div>
+            <aside class="news-side" id="newsTopStories"></aside>
+            <div class="news-main" id="newsFeed" aria-busy="true"></div>
         </div>
-        <!-- One quiet line: what the quick filters show, or what the settings hide -->
-        <p class="news-active" id="newsActive" role="status"></p>
-
-        <div class="news-stale" id="newsStale" hidden></div>
-
-        <div id="newsFeed" aria-busy="true"></div>
     </main>
 
     <!-- The feed's settings, on this page: the same pane as Settings → «Новости», saved at once. -->
@@ -60,7 +62,7 @@
         <div class="news-panel__inner">
             <div class="news-panel__head">
                 <h2 class="news-panel__title" id="newsPanelTitle" data-i18n="news.settings">Настроить ленту</h2>
-                <button type="button" class="btn btn-ghost btn-sm btn-icon-only" id="newsPanelClose" aria-label="Закрыть"></button>
+                <button type="button" class="icon-btn" id="newsPanelClose" aria-label="Закрыть"></button>
             </div>
             <div class="news-panel__body">
                 <div class="news-settings" id="newsPanelPane" aria-busy="true"></div>

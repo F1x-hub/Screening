@@ -22,3 +22,6 @@
   `localStorage['random_page_mode']`. `R` rolls only in Pick. The Marathon render mirrors the server:
   each movie is its own spin among `queued` items, so the list groups states and never numbers an
   order; action buttons live in the panel (`#randomPanelMarathon [data-marathon-action]`).
+- The Pick result is `MovieCard.createCompactDetail`, dressed by `_dressResultCard` (a panel, shared
+  buttons, source badges, sentence-case labels); `random.css` styles its `.cmc-*` parts. The wheel's
+  hidden action row keeps its height, so the wheel does not jump when it stops.

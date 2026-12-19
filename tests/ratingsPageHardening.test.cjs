@@ -169,11 +169,35 @@ function createFakeDb(collections, { failWhen = () => false } = {}) {
     assert.match(ratingsHtml, /<link rel="stylesheet" href="\.\.\/\.\.\/shared\/styles\/rating-dialog\.css">/);
     assert.doesNotMatch(ratingsHtml, /id="ratingModal"|id="ratingSlider"/, 'The old slider dialog is gone');
     assert.match(ratingsJs, /removeEl = document\.createElement\('button'\)/, 'Filter tag removal is a real button');
-    assert.match(ratingsHtml, /fonts\.googleapis\.com[^>]*media="print" data-async-style/, 'Font CSS does not block the first paint');
-    assert.match(ratingsHtml, /<script src="\.\.\/\.\.\/shared\/utils\/asyncStyles\.js"><\/script>/);
+    assert.doesNotMatch(ratingsHtml, /fonts\.googleapis|data-async-style/, 'The page takes its fonts from the extension, not from the network');
     assert.match(ratingsHtml, /rel="preload" as="script" href="\.\.\/\.\.\/\.\.\/libs\/firebase-auth-compat\.js"/);
     assert.match(ratingsHtml, /id="avgRatingTo"[^>]*aria-label=/, 'The upper range handle has a name');
     assert.doesNotMatch(ratingsHtml, /<button(?![^>]*type=)[^>]*>/, 'Every button declares its type');
+
+    // 8. New ratings redraw the row of raters without closing its open list.
+    const { JSDOM } = require('jsdom');
+    const row = names => `<button class="mc-raters-count" aria-expanded="false">+${names.length - 1}</button><div class="mc-raters-popup">${names
+        .map(name => `<button class="mc-rater-row" data-user-id="${name}">${name}</button>`).join('')}</div>`;
+    const { window } = new JSDOM(`<div id="current">${row(['a', 'b'])}</div>`);
+    const method = ratingsJs.match(/    updateUserInfo\(current, fresh\) \{[\s\S]*?\n    \}/)[0];
+    const { updateUserInfo } = new Function('document', `return { ${method} };`)(window.document);
+    const current = window.document.getElementById('current');
+    const fresh = names => Object.assign(window.document.createElement('div'), { innerHTML: row(names) });
+    const button = () => current.querySelector('.mc-raters-count');
+    current.addEventListener('focusout', event => event.relatedTarget || button()?.setAttribute('aria-expanded', 'false'));
+
+    button().setAttribute('aria-expanded', 'true');
+    const focusedRow = current.querySelector('[data-user-id="b"]');
+    focusedRow.focus();
+    updateUserInfo(current, fresh(['a', 'b']));
+    assert.equal(window.document.activeElement, focusedRow, 'An update without changes leaves the open list alone');
+    updateUserInfo(current, fresh(['c', 'a', 'b']));
+    assert.equal(button().textContent, '+2');
+    assert.equal(button().getAttribute('aria-expanded'), 'true', 'The list stays open');
+    assert.equal(window.document.activeElement.dataset.userId, 'b', 'The focus stays on the same rater');
+    button().setAttribute('aria-expanded', 'false');
+    updateUserInfo(current, fresh(['a', 'b']));
+    assert.equal(button().getAttribute('aria-expanded'), 'false', 'A closed list stays closed');
 
     console.log('Ratings page hardening tests passed');
 })().catch(error => {

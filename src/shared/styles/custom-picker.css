@@ -1,6 +1,7 @@
 /**
  * Custom Date & Time Picker Styling
- * Obsidian-Zinc cinematic dark mode design with light-theme support
+ * A field and a menu like the shared ones (.form-input, .popover-surface): solid, neutral, the
+ * chosen value inverse. Both themes come from the tokens.
  */
 
 .custom-picker-wrapper {
@@ -19,12 +20,12 @@
     align-items: center;
     justify-content: space-between;
     width: 100%;
-    min-height: 38px;
+    min-height: var(--ui-control-height);
     padding: 6px 12px;
-    background: var(--theme-input-bg, #121214);
-    border: 1px solid var(--theme-input-border, rgba(255, 255, 255, 0.08));
-    border-radius: var(--radius-sm);
-    color: var(--theme-input-text, #f4f4f5);
+    background: var(--ui-color-surface);
+    border: 1px solid var(--ui-color-border-field);
+    border-radius: var(--ui-control-radius);
+    color: var(--ui-color-content);
     font-family: inherit;
     font-size: var(--font-size-sm);
     cursor: var(--cursor-pointer, pointer);
@@ -33,16 +34,15 @@
 }
 
 .custom-picker-trigger:hover {
-    border-color: rgba(42, 171, 238, 0.4);
-    background: rgba(255, 255, 255, 0.03);
+    border-color: var(--ui-color-content-subtle);
 }
 
 .custom-picker-trigger:focus-within,
 .custom-picker-trigger:focus-visible,
 .custom-picker-trigger.active {
-    outline: none;
-    border-color: #2aabee;
-    box-shadow: 0 0 0 3px rgba(42, 171, 238, 0.2);
+    outline: 2px solid var(--ui-color-interactive);
+    outline-offset: 1px;
+    border-color: var(--ui-color-interactive);
 }
 
 .custom-picker-trigger-content {
@@ -57,7 +57,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    color: #2aabee;
+    color: var(--ui-color-content);
     flex-shrink: 0;
 }
 
@@ -73,31 +73,30 @@
     background: transparent;
     border: none;
     outline: none;
-    color: var(--theme-input-text, #f4f4f5);
+    color: var(--ui-color-content);
     font-family: var(--font-data, monospace);
     font-size: var(--font-size-md);
     font-weight: 600;
     width: 60px;
     padding: 2px 0;
-    letter-spacing: 0.5px;
 }
 
 .custom-time-direct-input::placeholder {
-    color: var(--theme-text-muted, #71717a);
+    color: var(--ui-color-content-subtle);
     opacity: 0.6;
 }
 
 .custom-picker-chevron {
     display: flex;
     align-items: center;
-    color: var(--theme-text-muted, #71717a);
+    color: var(--ui-color-content-subtle);
     transition: transform var(--motion-duration-base) var(--motion-ease-out);
     flex-shrink: 0;
 }
 
 .custom-picker-trigger.active .custom-picker-chevron {
     transform: rotate(180deg);
-    color: #2aabee;
+    color: var(--ui-color-content);
 }
 
 /* Floating Dropdown Popover */
@@ -106,22 +105,14 @@
     top: calc(100% + 6px);
     left: 0;
     z-index: var(--z-popover);
-    background: rgba(20, 20, 24, 0.98);
-    backdrop-filter: blur(24px);
-    -webkit-backdrop-filter: blur(24px);
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: var(--ui-color-surface);
+    border: 1px solid var(--ui-color-border);
     border-radius: var(--radius-lg);
-    box-shadow: 0 25px 50px -10px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    box-shadow: var(--elevation-2);
     padding: 14px;
     box-sizing: border-box;
     animation: pickerPopIn 0.16s cubic-bezier(0.16, 1, 0.3, 1) forwards;
     transform-origin: top left;
-}
-
-.light-theme .custom-picker-dropdown {
-    background: rgba(255, 255, 255, 0.98);
-    border-color: rgba(9, 9, 11, 0.14);
-    box-shadow: 0 25px 50px -10px rgba(0, 0, 0, 0.2), 0 0 0 1px rgba(9, 9, 11, 0.06);
 }
 
 @keyframes pickerPopIn {
@@ -156,8 +147,7 @@
 .custom-calendar-title {
     font-size: var(--font-size-sm);
     font-weight: 600;
-    color: var(--theme-text-primary, #f4f4f5);
-    letter-spacing: 0.2px;
+    color: var(--ui-color-content);
     text-transform: capitalize;
 }
 
@@ -175,25 +165,16 @@
     height: 28px;
     border-radius: var(--radius-md);
     background: transparent;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    color: var(--theme-text-secondary, #a1a1aa);
+    border: 1px solid var(--ui-color-border);
+    color: var(--ui-color-content-muted);
     cursor: var(--cursor-pointer, pointer);
-    transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out), box-shadow var(--motion-duration-fast) var(--motion-ease-out), filter var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.light-theme .custom-calendar-nav-btn {
-    border-color: rgba(9, 9, 11, 0.08);
+    transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .custom-calendar-nav-btn:hover {
-    background: rgba(255, 255, 255, 0.08);
-    color: var(--theme-text-primary, #f4f4f5);
-    border-color: rgba(255, 255, 255, 0.15);
-}
-
-.light-theme .custom-calendar-nav-btn:hover {
-    background: rgba(9, 9, 11, 0.06);
-    color: #09090b;
+    background: var(--ui-color-surface-muted);
+    color: var(--ui-color-content);
+    border-color: var(--ui-color-border-hover);
 }
 
 /* Weekdays */
@@ -206,10 +187,9 @@
 }
 
 .custom-calendar-weekday {
-    font-size: var(--font-size-2xs);
+    font-size: var(--font-size-xs);
     font-weight: 600;
-    color: var(--theme-text-muted, #71717a);
-    text-transform: uppercase;
+    color: var(--ui-color-content-subtle);
     padding: 4px 0;
 }
 
@@ -231,20 +211,20 @@
     border-radius: var(--radius-md);
     border: none;
     background: transparent;
-    color: var(--theme-text-primary, #f4f4f5);
+    color: var(--ui-color-content);
     cursor: var(--cursor-pointer, pointer);
-    transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out), box-shadow var(--motion-duration-fast) var(--motion-ease-out), filter var(--motion-duration-fast) var(--motion-ease-out);
+    transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
     position: relative;
     padding: 0;
 }
 
 .custom-calendar-day:hover:not(.disabled):not(.selected) {
-    background: rgba(42, 171, 238, 0.12);
-    color: #2aabee;
+    background: var(--ui-color-surface-muted);
+    color: var(--ui-color-content);
 }
 
 .custom-calendar-day.other-month {
-    color: var(--theme-text-muted, #52525b);
+    color: var(--ui-color-content-subtle);
     opacity: 0.45;
 }
 
@@ -255,18 +235,17 @@
     width: 4px;
     height: 4px;
     border-radius: 25%;
-    background: #2aabee;
+    background: var(--ui-color-content);
 }
 
 .custom-calendar-day.selected {
-    background: #2aabee !important;
-    color: #ffffff !important;
+    background: var(--ui-color-inverse) !important;
+    color: var(--ui-color-on-inverse) !important;
     font-weight: 700;
-    box-shadow: 0 2px 10px rgba(42, 171, 238, 0.45);
 }
 
 .custom-calendar-day.selected::after {
-    background: #ffffff;
+    background: var(--ui-color-on-inverse);
 }
 
 .custom-calendar-day.disabled {
@@ -282,49 +261,40 @@
     grid-template-columns: 1fr 1fr;
     gap: 6px;
     padding-top: 10px;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.light-theme .custom-calendar-presets,
-.light-theme .custom-time-footer {
-    border-top-color: rgba(9, 9, 11, 0.08);
+    border-top: 1px solid var(--ui-color-border);
 }
 
 .custom-preset-btn {
     padding: 6px 8px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: transparent;
+    border: 1px solid var(--ui-color-border);
     border-radius: var(--radius-md);
-    color: var(--theme-text-secondary, #a1a1aa);
-    font-size: var(--font-size-2xs);
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-xs);
     font-weight: 500;
     cursor: var(--cursor-pointer, pointer);
-    transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out), box-shadow var(--motion-duration-fast) var(--motion-ease-out), filter var(--motion-duration-fast) var(--motion-ease-out);
+    transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
     text-align: center;
     white-space: nowrap;
 }
 
-.light-theme .custom-preset-btn {
-    background: rgba(9, 9, 11, 0.03);
-    border-color: rgba(9, 9, 11, 0.06);
-}
-
 .custom-preset-btn:hover {
-    background: rgba(42, 171, 238, 0.12);
-    border-color: rgba(42, 171, 238, 0.25);
-    color: #2aabee;
+    background: var(--ui-color-surface-muted);
+    border-color: var(--ui-color-border-hover);
+    color: var(--ui-color-content);
 }
 
 .custom-time-done-btn {
-    background: #2aabee;
-    border-color: #2aabee;
-    color: #ffffff;
+    background: var(--ui-color-inverse);
+    border-color: var(--ui-color-inverse);
+    color: var(--ui-color-on-inverse);
     font-weight: 600;
 }
 
 .custom-time-done-btn:hover {
-    filter: brightness(1.1);
-    color: #ffffff;
+    background: var(--ui-color-inverse-hover);
+    border-color: var(--ui-color-inverse-hover);
+    color: var(--ui-color-on-inverse);
 }
 
 /* ─────────────────────────────────────────────────────────────
@@ -342,11 +312,7 @@
 .custom-time-presets-section {
     margin-bottom: 10px;
     padding-bottom: 8px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-}
-
-.light-theme .custom-time-presets-section {
-    border-bottom-color: rgba(9, 9, 11, 0.06);
+    border-bottom: 1px solid var(--ui-color-border);
 }
 
 .custom-time-presets-top {
@@ -357,11 +323,9 @@
 }
 
 .custom-time-presets-title {
-    font-size: var(--font-size-2xs);
+    font-size: var(--font-size-xs);
     font-weight: 700;
-    color: var(--theme-text-muted, #71717a);
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
+    color: var(--ui-color-content-subtle);
 }
 
 .custom-time-add-trigger-btn {
@@ -369,20 +333,19 @@
     align-items: center;
     gap: 3px;
     background: transparent;
-    border: 1px solid rgba(42, 171, 238, 0.3);
+    border: 1px solid var(--ui-color-border-hover);
     border-radius: var(--radius-sm);
     padding: 2px 6px;
-    color: #2aabee;
-    font-size: var(--font-size-2xs);
+    color: var(--ui-color-content);
+    font-size: var(--font-size-xs);
     font-weight: 600;
     cursor: var(--cursor-pointer, pointer);
-    transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out), box-shadow var(--motion-duration-fast) var(--motion-ease-out), filter var(--motion-duration-fast) var(--motion-ease-out);
+    transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .custom-time-add-trigger-btn:hover {
-    background: rgba(42, 171, 238, 0.15);
-    border-color: #2aabee;
-    box-shadow: 0 0 6px rgba(42, 171, 238, 0.3);
+    background: var(--ui-color-surface-muted);
+    border-color: var(--ui-color-content);
 }
 
 /* Inline Add Preset Form */
@@ -391,15 +354,11 @@
     align-items: center;
     gap: 4px;
     padding: 4px 6px;
-    background: rgba(0, 0, 0, 0.3);
+    background: var(--ui-color-surface-muted);
     border-radius: var(--radius-md);
-    border: 1px solid rgba(42, 171, 238, 0.4);
+    border: 1px solid var(--ui-color-border-hover);
     margin-bottom: 6px;
     animation: pickerPopIn 0.12s ease-out;
-}
-
-.light-theme .custom-time-add-form {
-    background: rgba(9, 9, 11, 0.05);
 }
 
 .custom-time-add-input {
@@ -408,7 +367,7 @@
     background: transparent;
     border: none;
     outline: none;
-    color: var(--theme-text-primary, #f4f4f5);
+    color: var(--ui-color-content);
     font-family: var(--font-data, monospace);
     font-size: var(--font-size-xs);
     font-weight: 600;
@@ -421,17 +380,17 @@
     width: 20px;
     height: 20px;
     border-radius: var(--radius-sm);
-    background: #2aabee;
-    color: #ffffff;
+    background: var(--ui-color-inverse);
+    color: var(--ui-color-on-inverse);
     border: none;
-    font-size: var(--font-size-2xs);
+    font-size: var(--font-size-xs);
     font-weight: 700;
     cursor: var(--cursor-pointer, pointer);
-    transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out), box-shadow var(--motion-duration-fast) var(--motion-ease-out), filter var(--motion-duration-fast) var(--motion-ease-out);
+    transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .custom-time-add-save:hover {
-    filter: brightness(1.15);
+    background: var(--ui-color-inverse-hover);
 }
 
 .custom-time-add-cancel {
@@ -441,17 +400,17 @@
     width: 20px;
     height: 20px;
     border-radius: var(--radius-sm);
-    background: rgba(255, 255, 255, 0.06);
-    color: var(--theme-text-secondary, #a1a1aa);
+    background: transparent;
+    color: var(--ui-color-content-muted);
     border: none;
-    font-size: var(--font-size-2xs);
+    font-size: var(--font-size-xs);
     cursor: var(--cursor-pointer, pointer);
-    transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out), box-shadow var(--motion-duration-fast) var(--motion-ease-out), filter var(--motion-duration-fast) var(--motion-ease-out);
+    transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .custom-time-add-cancel:hover {
-    background: rgba(244, 63, 94, 0.2);
-    color: #f43f5e;
+    background: var(--ui-color-surface-muted);
+    color: var(--ui-color-danger-text);
 }
 
 .custom-time-presets-bar {
@@ -467,32 +426,27 @@
     align-items: center;
     gap: 4px;
     padding: 3px 6px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: transparent;
+    border: 1px solid var(--ui-color-border);
     border-radius: var(--radius-sm);
-    color: var(--theme-text-secondary, #a1a1aa);
-    font-size: var(--font-size-2xs);
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-xs);
     font-family: var(--font-data, monospace);
     font-weight: 500;
     cursor: var(--cursor-pointer, pointer);
-    transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out), box-shadow var(--motion-duration-fast) var(--motion-ease-out), filter var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.light-theme .custom-time-preset-pill {
-    background: rgba(9, 9, 11, 0.03);
-    border-color: rgba(9, 9, 11, 0.06);
+    transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .custom-time-preset-pill:hover {
-    background: rgba(42, 171, 238, 0.12);
-    border-color: rgba(42, 171, 238, 0.3);
-    color: #2aabee;
+    background: var(--ui-color-surface-muted);
+    border-color: var(--ui-color-border-hover);
+    color: var(--ui-color-content);
 }
 
 .custom-time-preset-pill.active {
-    background: #2aabee;
-    border-color: #2aabee;
-    color: #ffffff;
+    background: var(--ui-color-inverse);
+    border-color: var(--ui-color-inverse);
+    color: var(--ui-color-on-inverse);
     font-weight: 700;
 }
 
@@ -518,7 +472,7 @@
 
 .custom-time-preset-remove:hover {
     opacity: 1;
-    color: #f43f5e;
+    color: var(--ui-color-danger-text);
 }
 
 /* Digital Stepper HUD Header */
@@ -529,14 +483,9 @@
     gap: 8px;
     padding: 6px 10px;
     margin-bottom: 8px;
-    background: rgba(0, 0, 0, 0.35);
+    background: var(--ui-color-surface-muted);
     border-radius: var(--radius-md);
-    border: 1px solid rgba(255, 255, 255, 0.06);
-}
-
-.light-theme .custom-time-stepper-header {
-    background: rgba(9, 9, 11, 0.04);
-    border-color: rgba(9, 9, 11, 0.08);
+    border: 1px solid var(--ui-color-border);
 }
 
 .custom-time-stepper-cell {
@@ -549,17 +498,16 @@
     font-family: var(--font-data, monospace);
     font-size: var(--font-size-base);
     font-weight: 700;
-    color: var(--theme-text-primary, #f4f4f5);
+    color: var(--ui-color-content);
     min-width: 24px;
     text-align: center;
-    letter-spacing: 0.5px;
 }
 
 .custom-time-stepper-colon {
     font-family: var(--font-data, monospace);
     font-size: var(--font-size-md);
     font-weight: 700;
-    color: #2aabee;
+    color: var(--ui-color-content);
     user-select: none;
 }
 
@@ -570,22 +518,17 @@
     width: 22px;
     height: 22px;
     border-radius: var(--radius-sm);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    background: rgba(255, 255, 255, 0.04);
-    color: var(--theme-text-secondary, #a1a1aa);
+    border: 1px solid var(--ui-color-border);
+    background: transparent;
+    color: var(--ui-color-content-muted);
     cursor: var(--cursor-pointer, pointer);
-    transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out), box-shadow var(--motion-duration-fast) var(--motion-ease-out), filter var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.light-theme .custom-time-step-btn {
-    border-color: rgba(9, 9, 11, 0.08);
-    background: rgba(9, 9, 11, 0.03);
+    transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .custom-time-step-btn:hover {
-    background: rgba(42, 171, 238, 0.15);
-    border-color: rgba(42, 171, 238, 0.4);
-    color: #2aabee;
+    background: var(--ui-color-surface-muted);
+    border-color: var(--ui-color-border-hover);
+    color: var(--ui-color-content);
 }
 
 /* 2-Column Time Scroller */
@@ -593,16 +536,11 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 8px;
-    background: rgba(0, 0, 0, 0.25);
+    background: var(--ui-color-surface-muted);
     border-radius: var(--radius-md);
     padding: 6px;
-    border: 1px solid rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--ui-color-border);
     margin-bottom: 8px;
-}
-
-.light-theme .custom-time-columns-container {
-    background: rgba(9, 9, 11, 0.03);
-    border-color: rgba(9, 9, 11, 0.06);
 }
 
 .custom-time-column-wrapper {
@@ -612,12 +550,10 @@
 }
 
 .custom-time-column-header {
-    font-size: var(--font-size-2xs);
+    font-size: var(--font-size-xs);
     font-weight: 700;
-    color: var(--theme-text-muted, #71717a);
-    text-transform: uppercase;
+    color: var(--ui-color-content-subtle);
     text-align: center;
-    letter-spacing: 0.5px;
     padding-bottom: 2px;
 }
 
@@ -639,28 +575,22 @@
     border-radius: var(--radius-sm);
     border: none;
     background: transparent;
-    color: var(--theme-text-secondary, #a1a1aa);
+    color: var(--ui-color-content-muted);
     font-family: var(--font-data, monospace);
     font-size: var(--font-size-xs);
     font-weight: 500;
     cursor: var(--cursor-pointer, pointer);
-    transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out), box-shadow var(--motion-duration-fast) var(--motion-ease-out), filter var(--motion-duration-fast) var(--motion-ease-out);
+    transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
     flex-shrink: 0;
 }
 
 .custom-time-item:hover:not(.selected) {
-    background: rgba(255, 255, 255, 0.08);
-    color: var(--theme-text-primary, #f4f4f5);
-}
-
-.light-theme .custom-time-item:hover:not(.selected) {
-    background: rgba(9, 9, 11, 0.05);
-    color: #09090b;
+    background: var(--ui-color-surface-muted);
+    color: var(--ui-color-content);
 }
 
 .custom-time-item.selected {
-    background: #2aabee !important;
-    color: #ffffff !important;
+    background: var(--ui-color-inverse) !important;
+    color: var(--ui-color-on-inverse) !important;
     font-weight: 700;
-    box-shadow: 0 2px 8px rgba(42, 171, 238, 0.4);
 }

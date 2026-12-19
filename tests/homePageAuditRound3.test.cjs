@@ -182,11 +182,11 @@ async function run() {
     assert.match(movieCard, /const englishTitle = isEnglish && !movie\.isTmdbOnly/);
     assert.match(movieCard, /\\u3040-\\u30ff\\u3400-\\u9fff\\uac00-\\ud7af/);
 
-    // Report widget is a slim handle; Home no longer adds an empty band.
+    // Report widget is a slim handle; Home stands in the shared page column.
     const widgetCss = read('src/shared/styles/report-widget.css');
     assert.match(widgetCss, /\.report-widget-btn \{[^}]*width: 24px;/);
     assert.match(widgetCss, /\.report-widget-btn:focus-visible \{[^}]*width: 40px;/);
-    assert.match(read('src/pages/home/home.css'), /margin: 18px auto 40px;/);
+    assert.match(read('src/pages/home/home.html'), /<main class="page-shell">/);
     // Locale changes rerender the accepted account, without converting
     // unresolved authentication into a guest during bootstrap.
     const localeDocument = { documentElement: {}, addEventListener() {} };

@@ -1824,7 +1824,14 @@ class Navigation {
         const sections = [...menu.querySelectorAll('[data-nav-section]')];
         const afisha = [...menu.querySelectorAll('[data-nav-afisha]')];
         sections.forEach(section => { section.hidden = false; });
-        const phone = window.matchMedia?.('(max-width: 768px)').matches;
+        // The limits of navigation.css: a burger menu, then the sections as icons.
+        const phone = window.matchMedia?.('(max-width: 640px)').matches;
+        const iconsOnly = !phone && window.matchMedia?.('(max-width: 1024px)').matches;
+        for (const link of [...sections.map(section => section.querySelector('.nav-link')), moreBtn, document.getElementById('navMineBtn')]) {
+            const name = link?.querySelector('[data-i18n]')?.textContent.trim();
+            if (iconsOnly && name) link.title = name;
+            else link?.removeAttribute('title');
+        }
         moreItem.hidden = phone || !afisha.length;
         moreBtn.classList.remove('active');
         const container = menu.parentElement;
@@ -2320,6 +2327,10 @@ if (typeof window !== 'undefined' && !window.location.pathname.includes('popup.h
             currentPage = 'ratings';
         } else if (window.location.pathname.includes('calendar.html') || window.location.pathname.includes('src/pages/calendar/')) {
             currentPage = 'calendar';
+        } else if (window.location.pathname.includes('src/pages/random/')) {
+            currentPage = 'random';
+        } else if (window.location.pathname.includes('src/pages/bookmarks/')) {
+            currentPage = 'bookmarks';
         } else if (window.location.pathname.includes('src/pages/downloads/')) {
             currentPage = 'downloads';
         } else if (window.location.pathname.includes('src/pages/box-office/')) {

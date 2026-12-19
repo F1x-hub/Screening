@@ -22,9 +22,10 @@
 
     /* Background Colors */
     --theme-bg-primary: #09090b;
-    --theme-bg-secondary: #121214;
-    --theme-bg-tertiary: #18181b;
-    --theme-bg-card: rgba(24, 24, 27, 0.65);
+    --theme-bg-secondary: #141417;
+    --theme-bg-tertiary: #1c1c20;
+    --theme-bg-strong: #232328;
+    --theme-bg-card: #141417;
     
     /* Text Colors */
     --theme-text-primary: #f4f4f5;
@@ -33,16 +34,17 @@
     --theme-stat-color: #fafafa;
     
     /* Border Colors */
-    --theme-border: rgba(255, 255, 255, 0.08);
-    --theme-border-hover: rgba(255, 255, 255, 0.16);
+    --theme-border: #27272c;
+    --theme-border-hover: #3a3a41;
+    --theme-border-field: #4a4a52;
 
     /* Interactive Colors — Yin-Yang neutral pole */
     --theme-accent: #f4f4f5;
     --theme-accent-hover: #d4d4d8;
     
     /* Input Colors */
-    --theme-input-bg: #121214;
-    --theme-input-border: rgba(255, 255, 255, 0.08);
+    --theme-input-bg: #141417;
+    --theme-input-border: var(--theme-border-field);
     --theme-input-text: #f4f4f5;
     
     /* Hover & Active States */
@@ -70,8 +72,9 @@
     /* Background Colors */
     --theme-bg-primary: #f4f4f5;
     --theme-bg-secondary: #ffffff;
-    --theme-bg-tertiary: #e4e4e7;
-    --theme-bg-card: rgba(255, 255, 255, 0.85);
+    --theme-bg-tertiary: #f0f0f2;
+    --theme-bg-strong: #e6e6ea;
+    --theme-bg-card: #ffffff;
     
     /* Text Colors */
     --theme-text-primary: #09090b;
@@ -80,8 +83,9 @@
     --theme-stat-color: #18181b;
     
     /* Border Colors */
-    --theme-border: rgba(9, 9, 11, 0.08);
-    --theme-border-hover: rgba(9, 9, 11, 0.16);
+    --theme-border: #dcdce0;
+    --theme-border-hover: #c4c4ca;
+    --theme-border-field: #8f8f98;
 
     /* Interactive Colors — Yin-Yang neutral pole */
     --theme-accent: #18181b;
@@ -89,7 +93,7 @@
     
     /* Input Colors */
     --theme-input-bg: #ffffff;
-    --theme-input-border: rgba(9, 9, 11, 0.12);
+    --theme-input-border: var(--theme-border-field);
     --theme-input-text: #09090b;
     
     /* Hover & Active States */
@@ -99,7 +103,7 @@
     /* Update existing common variables for light theme */
     --primary-bg: #f4f4f5;
     --secondary-bg: #ffffff;
-    --accent-bg: #e4e4e7;
+    --accent-bg: #f0f0f2;
     
     /* Accent colors for light theme */
     --accent-color: #18181b;
@@ -110,9 +114,6 @@
     --text-secondary: #52525b;
     --text-muted: #66666e;
     --text-accent: #09090b;
-    
-    /* Card backgrounds */
-    --gradient-card: linear-gradient(135deg, rgba(9, 9, 11, 0.02) 0%, rgba(9, 9, 11, 0.005) 100%);
     
     /* Shadows for light theme */
     --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.05);
@@ -157,24 +158,6 @@ iframe:not(.live-frame, [src^="chrome-extension:"]) {
     color: var(--theme-text-primary);
 }
 
-/* Light theme navigation */
-.light-theme .nav-header {
-    background: rgba(255, 255, 255, 0.3);
-    border-bottom: 1px solid var(--theme-border);
-    backdrop-filter: blur(20px);
-}
-
-/* Sections, the account trigger and menu rows: navigation.css owns their colours in both
-   themes (secondary at rest, primary on hover and for the open page). */
-.light-theme .nav-user-dropdown {
-    border: 1px solid var(--theme-border);
-    box-shadow: var(--elevation-2);
-}
-
-.light-theme .nav-dropdown-divider {
-    background: var(--theme-border);
-}
-
 /* Light theme forms and inputs */
 .light-theme input,
 .light-theme textarea,
@@ -210,9 +193,4 @@ iframe:not(.live-frame, [src^="chrome-extension:"]) {
 
 .light-theme p {
     color: var(--theme-text-secondary);
-}
-
-/* Light theme modal overlays */
-.light-theme .modal-overlay {
-    background: rgba(0, 0, 0, 0.5);
 }

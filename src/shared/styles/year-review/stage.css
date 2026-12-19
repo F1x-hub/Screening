@@ -269,10 +269,10 @@
 
 /* ---------- Type scale ---------- */
 .yr-kicker { color: var(--muted); font-size: var(--yr-kicker); font-weight: 600; line-height: 1.25; }
-.yr-hero { margin-left: -0.04em; font-size: var(--yr-hero); font-weight: 800; line-height: 0.8; letter-spacing: -0.065em; font-variant-numeric: tabular-nums; }
-.yr-display { font-size: var(--yr-display); font-weight: 800; line-height: 0.95; letter-spacing: -0.045em; }
-.yr-title { margin: 0; font-size: var(--yr-title); font-weight: 800; line-height: 1.05; letter-spacing: -0.025em; text-wrap: balance; }
-.yr-figure { font-size: var(--yr-figure); font-weight: 800; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.yr-hero { margin-left: -0.04em; font-family: var(--font-heading); font-size: var(--yr-hero); font-weight: 800; line-height: 0.8; letter-spacing: -0.065em; font-variant-numeric: tabular-nums; }
+.yr-display { font-family: var(--font-heading); font-size: var(--yr-display); font-weight: 800; line-height: 0.95; letter-spacing: -0.045em; }
+.yr-title { margin: 0; font-family: var(--font-heading); font-size: var(--yr-title); font-weight: 800; line-height: 1.05; letter-spacing: -0.025em; text-wrap: balance; }
+.yr-figure { font-family: var(--font-heading); font-size: var(--yr-figure); font-weight: 800; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .yr-lead { margin: 0; color: var(--muted); font-size: var(--yr-lead); line-height: 1.45; text-wrap: pretty; }
 .yr-lead b { color: var(--fg); font-weight: 700; }
 .yr-note { margin: 0; color: var(--muted); font-size: var(--yr-note); line-height: 1.4; }
@@ -397,7 +397,7 @@
 .yr-leader::after { inset: 50% 0 auto 0; height: 2px; margin-top: -1px; }
 .yr-leader__frame { position: relative; z-index: 1; display: grid; place-items: center; width: min(56dvh, 62vw); aspect-ratio: 1; border: clamp(3px, 0.5dvh, 6px) solid var(--fg); border-radius: var(--radius-xl); }
 .yr-leader__sweep { position: absolute; inset: 6%; border-radius: var(--radius-lg); background: conic-gradient(var(--line) var(--yr-sweep), transparent 0); }
-.yr-leader b { position: relative; grid-area: 1 / 1; font-size: min(38dvh, 42vw); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; opacity: 0; }
+.yr-leader b { position: relative; grid-area: 1 / 1; font-family: var(--font-heading); font-size: min(38dvh, 42vw); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; opacity: 0; }
 .yr-slide.is-active .yr-leader__sweep { animation: yr-leader-sweep 800ms linear 3; }
 .yr-slide.is-active .yr-leader--wait .yr-leader__sweep { animation-delay: var(--yr-wait-in); animation-iteration-count: infinite; }
 .yr-slide.is-active .yr-leader b { animation: yr-leader-digit 800ms linear forwards; }

@@ -120,14 +120,14 @@ export class YearReviewView {
         const year = this.review.year;
         banner.setAttribute('aria-label', this.t('dialog_label', { year }));
         banner.innerHTML = `
-            <button class="year-banner__close" type="button" data-year-hide aria-label="${this.escape(this.t('banner_hide'))}" title="${this.escape(this.t('banner_hide'))}">${globalThis.Icons?.CLOSE || ''}</button>
+            <button class="icon-btn year-banner__close" type="button" data-year-hide aria-label="${this.escape(this.t('banner_hide'))}" title="${this.escape(this.t('banner_hide'))}">${globalThis.Icons?.CLOSE || ''}</button>
             <div class="year-banner__copy">
                 <div class="year-banner__year">${year}</div>
                 <h2>${this.escape(this.t('banner_title'))}</h2>
-                <p>${this.escape(this.summary())}</p>
+                <p class="year-banner__text">${this.escape(this.summary())}</p>
                 <div class="year-banner__actions">
-                    <button class="year-banner__btn year-banner__btn--primary" type="button" data-year-open>${globalThis.Icons?.PLAY || ''}${this.escape(this.t('banner_watch'))}</button>
-                    <button class="year-banner__btn" type="button" data-year-card>${this.escape(this.t('banner_card'))}</button>
+                    <button class="btn btn-primary" type="button" data-year-open>${globalThis.Icons?.PLAY || ''}${this.escape(this.t('banner_watch'))}</button>
+                    <button class="btn" type="button" data-year-card>${this.escape(this.t('banner_card'))}</button>
                 </div>
             </div>
             <div class="year-banner__fan" aria-hidden="true">${this.review.top.slice(0, 3).map(movieId => this.poster(movieId)).join('')}</div>`;
@@ -157,11 +157,12 @@ export class YearReviewView {
         const { link } = this.elements;
         if (!link) return;
         link.innerHTML = `
-            <div class="year-link__copy">
-                <b>${this.escape(this.t('link_title', { year: this.review.year }))}</b>
-                <span>${this.escape(this.summary())}</span>
+            <span class="icon-well">${globalThis.Icons?.MOVIE_CLAPPER || ''}</span>
+            <div class="banner__body">
+                <p class="banner__title">${this.escape(this.t('link_title', { year: this.review.year }))}</p>
+                <p class="banner__text">${this.escape(this.summary())}</p>
             </div>
-            <button class="btn btn-sm btn-outline" type="button" data-year-open>${this.escape(this.t('banner_watch'))}</button>`;
+            <button class="btn btn-sm" type="button" data-year-open>${this.escape(this.t('banner_watch'))}</button>`;
         link.hidden = false;
         if (!link.dataset.bound) {
             link.dataset.bound = 'true';

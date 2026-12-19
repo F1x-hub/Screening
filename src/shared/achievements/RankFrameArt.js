@@ -533,7 +533,7 @@ function ticket(rank, uid, label) {
     if (text) {
         // The name is set as large as its length lets it be, and held to the ticket's width when it would not fit.
         const room = 2 * w - 25, size = Math.min(6.6, room / (0.64 * [...text].length));
-        s += `<text x="7.2" y="${n(size * 0.364)}" text-anchor="middle" font-family="Outfit, system-ui, sans-serif" font-size="${n(size)}" font-weight="800"${size < 6.6 ? ` textLength="${room}" lengthAdjust="spacingAndGlyphs"` : ''} fill="${INK}">${text}</text>`;
+        s += `<text x="7.2" y="${n(size * 0.364)}" text-anchor="middle" font-family="Onest, system-ui, sans-serif" font-size="${n(size)}" font-weight="800"${size < 6.6 ? ` textLength="${room}" lengthAdjust="spacingAndGlyphs"` : ''} fill="${INK}">${text}</text>`;
     } else {
         // Without the words (small previews) two bars stand for the line of text.
         s += `<path d="M-8.4 .1H3.6M9 .1H22.6" stroke="${INK}" stroke-width="3.2" stroke-linecap="round" opacity=".8"/>`;

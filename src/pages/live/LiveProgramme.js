@@ -153,6 +153,7 @@
             this.root.classList.toggle('has-next-poster', Boolean(cover));
             if (this.header) {
                 this.text(this.header.querySelector('span'), t('programme_full'));
+                if (!this.header.querySelector('svg')) this.header.insertAdjacentHTML('afterbegin', window.Icons?.LIST || '');
                 this.header.hidden = false;
             }
             this.text(e.Title, t(this.range === 'past' ? 'programme_past_title' : this.range === 'week' ? 'programme_week_title' : 'programme_today'));
@@ -247,7 +248,7 @@
                 const bar = document.createElement('div'); bar.className = 'live-programme__progress'; bar.setAttribute('aria-hidden', 'true');
                 const fill = document.createElement('span'); fill.style.width = `${progress}%`; bar.append(fill); copy.append(bar);
             }
-            const badge = document.createElement('span'); badge.className = 'live-programme__status';
+            const badge = document.createElement('span'); badge.className = 'tag live-programme__status';
             badge.textContent = this.t(`programme_${status}`);
             li.append(times, artwork, copy, badge);
             return li;

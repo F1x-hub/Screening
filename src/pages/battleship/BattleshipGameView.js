@@ -269,7 +269,7 @@ export class BattleshipGameView {
     }
 
     backButtonHtml() {
-        return `<button class="bs-back" type="button" data-action="lobby">
+        return `<button class="page-back bs-back" type="button" data-action="lobby">
             <svg data-icon="CHEVRON_LEFT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12.5 5L7.5 10L12.5 15"/></svg>
             <span>${escapeHtml(tb('game.back'))}</span>
         </button>`;
@@ -278,10 +278,10 @@ export class BattleshipGameView {
     messageHtml(title, text, withBack = true, actions = '') {
         return `
             <div class="bs-view--center">
-                <div class="bs-panel bs-panel--message">
+                <div class="panel bs-panel bs-panel--message">
                     <h2>${escapeHtml(title)}</h2>
                     ${text ? `<p>${escapeHtml(text)}</p>` : ''}
-                    <div class="bs-actions">${actions}${withBack ? `<button class="btn btn-secondary" type="button" data-action="lobby">${escapeHtml(tb('game.back'))}</button>` : ''}</div>
+                    <div class="bs-actions">${actions}${withBack ? `<button class="btn" type="button" data-action="lobby">${escapeHtml(tb('game.back'))}</button>` : ''}</div>
                 </div>
             </div>`;
     }
@@ -291,13 +291,13 @@ export class BattleshipGameView {
         const error = this.joinError ? `<p class="bs-field-error" role="alert">${escapeHtml(this.joinError)}</p>` : '';
         return `
             <div class="bs-view--center">
-                <div class="bs-panel bs-panel--message">
+                <div class="panel bs-panel bs-panel--message">
                     <h2>${escapeHtml(tb('game.join_title', { code: this.gameId }))}</h2>
                     <p>${escapeHtml(tb('game.join_text'))}</p>
                     ${error}
                     <div class="bs-actions">
                         <button class="btn btn-primary ${busy ? 'btn--pending' : ''}" type="button" data-action="join" ${busy ? 'disabled aria-busy="true"' : ''}>${escapeHtml(tb('game.join_button'))}</button>
-                        <button class="btn btn-secondary" type="button" data-action="lobby">${escapeHtml(tb('game.back'))}</button>
+                        <button class="btn" type="button" data-action="lobby">${escapeHtml(tb('game.back'))}</button>
                     </div>
                 </div>
             </div>`;
@@ -318,13 +318,13 @@ export class BattleshipGameView {
                 <span class="bs-code__value">${escapeHtml(game.id)}</span>
             </div>
             <div class="bs-actions">
-                <button class="btn btn-secondary" type="button" data-action="copy-code">${escapeHtml(tb('game.copy_code'))}</button>
-                <button class="btn btn-secondary" type="button" data-action="copy-link">${escapeHtml(tb('game.copy_link'))}</button>
+                <button class="btn" type="button" data-action="copy-code">${escapeHtml(tb('game.copy_code'))}</button>
+                <button class="btn" type="button" data-action="copy-link">${escapeHtml(tb('game.copy_link'))}</button>
             </div>`;
         return `
             <div class="bs-waiting">
                 ${this.backButtonHtml()}
-                <div class="bs-panel bs-panel--waiting">
+                <div class="panel bs-panel bs-panel--waiting">
                     <div class="bs-radar" aria-hidden="true"><span></span></div>
                     <h2>${escapeHtml(title)}</h2>
                     <p>${escapeHtml(text)}</p>
@@ -346,13 +346,13 @@ export class BattleshipGameView {
         return `
             <div class="bs-waiting">
                 ${this.backButtonHtml()}
-                <div class="bs-panel bs-panel--waiting">
+                <div class="panel bs-panel bs-panel--waiting">
                     <div class="bs-invite-from">${avatarHtml(hostName, game.photos?.[game.hostUid])}</div>
                     <h2>${escapeHtml(title)}</h2>
                     <p>${escapeHtml(tb('game.invite_text'))}</p>
                     <div class="bs-actions">
                         <button class="btn btn-primary ${accepting ? 'btn--pending' : ''}" type="button" data-action="accept" ${accepting || declining ? 'disabled' : ''}>${escapeHtml(tb('lobby.accept'))}</button>
-                        <button class="btn btn-secondary ${declining ? 'btn--pending' : ''}" type="button" data-action="decline" ${accepting || declining ? 'disabled' : ''}>${escapeHtml(tb('lobby.decline'))}</button>
+                        <button class="btn ${declining ? 'btn--pending' : ''}" type="button" data-action="decline" ${accepting || declining ? 'disabled' : ''}>${escapeHtml(tb('lobby.decline'))}</button>
                     </div>
                 </div>
             </div>`;
@@ -371,7 +371,7 @@ export class BattleshipGameView {
         const threeD = Boolean(this.options.Board3D);
         const viewLabel = escapeHtml(tb('game.view_top'));
         const viewButton = threeD
-            ? `<button class="bs-icon-btn bs-view-btn" type="button" data-action="board-view" aria-pressed="${this.boardView === 'top'}" title="${viewLabel}" aria-label="${viewLabel}">${TOP_VIEW_ICON}</button>`
+            ? `<button class="icon-btn icon-btn--outline bs-view-btn" type="button" data-action="board-view" aria-pressed="${this.boardView === 'top'}" title="${viewLabel}" aria-label="${viewLabel}">${TOP_VIEW_ICON}</button>`
             : '';
         this.root.innerHTML = `
             <div class="bs-game">
@@ -385,16 +385,16 @@ export class BattleshipGameView {
                         ${viewButton}
                     </div>
                 </div>
-                <div class="bs-banner" id="bsBanner">
-                    <span class="bs-banner__icon" id="bsBannerIcon" aria-hidden="true"></span>
-                    <div class="bs-banner__copy">
+                <div class="banner bs-banner" id="bsBanner">
+                    <span class="banner__icon" id="bsBannerIcon" aria-hidden="true"></span>
+                    <div class="banner__body">
                         <div role="status" aria-live="polite" aria-atomic="true">
-                            <strong class="bs-banner__title" id="bsBannerTitle"></strong>
-                            <span class="bs-banner__text" id="bsBannerText"></span>
+                            <p class="banner__title" id="bsBannerTitle"></p>
+                            <p class="banner__text" id="bsBannerText"></p>
                         </div>
-                        <span class="bs-banner__timer" id="bsBannerTimer"></span>
+                        <p class="banner__text bs-banner__timer" id="bsBannerTimer"></p>
                     </div>
-                    <div class="bs-banner__actions" id="bsBannerActions"></div>
+                    <div class="banner__actions" id="bsBannerActions"></div>
                 </div>
                 <div class="bs-arena${threeD ? ' is-3d' : ''}" id="bsArena">
                     <section class="bs-side bs-side--own" aria-labelledby="bsOwnTitle">
@@ -420,11 +420,11 @@ export class BattleshipGameView {
                         </header>
                         <ul class="bs-dock" id="bsDock"></ul>
                         <div class="bs-tools__actions">
-                            <button class="btn btn-secondary" type="button" data-action="random">
+                            <button class="btn btn-sm" type="button" data-action="random">
                                 <svg data-icon="SHUFFLE" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5H5.2C9.6 5 10.4 15 14.8 15H17M3 15H5.2C6.6 15 7.6 14 8.4 12.6M11.6 7.4C12.4 6 13.4 5 14.8 5H17M14.4 2.4L17 5L14.4 7.6M14.4 12.4L17 15L14.4 17.6"/></svg>
                                 <span>${escapeHtml(tb('game.random'))}</span>
                             </button>
-                            <button class="btn btn-secondary" type="button" data-action="rotate" aria-keyshortcuts="R">
+                            <button class="btn btn-sm" type="button" data-action="rotate" aria-keyshortcuts="R">
                                 <svg data-icon="RESET" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.2 11.6A7 7 0 1 0 5 5.1L3 7M3 3V7H7"/></svg>
                                 <span>${escapeHtml(tb('game.rotate'))}</span>
                             </button>
@@ -634,7 +634,7 @@ export class BattleshipGameView {
         const actions = this.root.querySelector('#bsBannerActions');
         const html = (state.actions || []).map(({ action, label, kind }) => {
             const busy = this.busy.has(action);
-            return `<button class="btn btn-${kind} ${busy ? 'btn--pending' : ''}" type="button" data-action="${action}" ${busy ? 'disabled aria-busy="true"' : ''}>${escapeHtml(label)}</button>`;
+            return `<button class="btn btn-sm btn-${kind} ${busy ? 'btn--pending' : ''}" type="button" data-action="${action}" ${busy ? 'disabled aria-busy="true"' : ''}>${escapeHtml(label)}</button>`;
         }).join('');
         if (actions.dataset.html !== html) {
             const focused = actions.contains(document.activeElement) ? document.activeElement.dataset.action : null;

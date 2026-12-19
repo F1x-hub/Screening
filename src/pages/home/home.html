@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <title data-i18n="home.page_title">Главная — Сеанс</title>
+    <link rel="stylesheet" href="../../shared/styles/fonts.css">
     <link rel="stylesheet" href="../../shared/styles/common.css">
     <script defer src="../../shared/components/NumberStepper.js"></script>
     <link rel="stylesheet" href="../../shared/styles/theme.css">
@@ -27,31 +28,27 @@
 </head>
 <body>
 
-    <div class="container">
-        <!-- Loading State -->
-        <div id="loader" class="loader-container app-loader app-loader--page" role="status" aria-live="polite">
-            <div class="app-loader__indicator" aria-hidden="true"></div>
-            <p class="app-loader__label" data-i18n="home.loading">Загрузка витрины...</p>
-        </div>
-
+    <!-- The frame of the hero's film, behind the top of the page (Utils.setPageAtmosphere) -->
+    <div class="page-atmosphere home-atmosphere" id="home-atmosphere" aria-hidden="true"></div>
+    <main class="page-shell">
         <!-- Error State -->
-        <div id="error-screen" class="error-container" style="display: none;">
-            <div class="error-icon"><svg data-icon="WARNING" style="color: #ef4444;" aria-hidden="true" width="40" height="40" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3.2L17.4 16H2.6Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3.2L17.4 16H2.6ZM10 7H10A1 1 0 0 1 11 8V10.6A1 1 0 0 1 10 11.6H10A1 1 0 0 1 9 10.6V8A1 1 0 0 1 10 7ZM10 12.45A1.15 1.15 0 1 0 10 14.75A1.15 1.15 0 1 0 10 12.45Z"/></svg></div>
-            <h2 data-i18n="home.error_title">Ошибка загрузки</h2>
-            <p id="error-message" data-i18n="home.error_message">Не удалось загрузить данные</p>
-            <button type="button" id="retry-btn" class="retry-button" data-i18n="home.retry">Повторить</button>
+        <div id="error-screen" class="error-state" style="display: none;">
+            <div class="error-state-icon"><svg data-icon="WARNING" aria-hidden="true" width="24" height="24" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3.2L17.4 16H2.6Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3.2L17.4 16H2.6ZM10 7H10A1 1 0 0 1 11 8V10.6A1 1 0 0 1 10 11.6H10A1 1 0 0 1 9 10.6V8A1 1 0 0 1 10 7ZM10 12.45A1.15 1.15 0 1 0 10 14.75A1.15 1.15 0 1 0 10 12.45Z"/></svg></div>
+            <h2 class="error-state-title" data-i18n="home.error_title">Ошибка загрузки</h2>
+            <p id="error-message" class="error-state-text" data-i18n="home.error_message">Не удалось загрузить данные</p>
+            <button type="button" id="retry-btn" class="btn error-state-btn" data-i18n="home.retry">Повторить</button>
         </div>
 
         <!-- Content Area -->
-        <div id="content" class="content-container" style="display: none;">
-            <h1 class="home-visually-hidden" data-i18n="home.page_heading">Главная</h1>
+        <div id="content" class="home-stack" style="display: none;">
+            <h1 class="sr-only" data-i18n="home.page_heading">Главная</h1>
             
             <!-- Hero: one film of the week's top five, picked in the list beside it -->
             <section id="home-hero" class="home-hero" aria-labelledby="home-top-title">
                 <div class="home-hero__stage" id="home-hero-stage">
                     <!-- Hero cards injected here (HomeRenderer.renderHero) -->
                 </div>
-                <div class="home-top" data-snow-surface>
+                <div class="panel home-top" data-snow-surface>
                     <div class="home-top__header">
                         <h2 id="home-top-title" class="home-top__title" data-i18n="home.hero.top_title">Топ недели</h2>
                         <span class="home-top__note" data-i18n="home.hero.top_note">по просмотрам и трендам</span>
@@ -76,36 +73,32 @@
             <div id="season-marquee" hidden></div>
 
             <!-- Personal Tier (CTA banner when logged out, Watching / Watchlist when logged in) -->
-            <section id="personal-tier" class="personal-tier-section">
+            <section id="personal-tier" class="home-personal">
                 <!-- Injected dynamically -->
             </section>
 
             <!-- Because you rated: shown for signed-in users once recommendations resolve -->
-            <section id="because-section" class="category-section" hidden>
+            <section id="because-section" class="home-section" hidden>
                 <div class="section-header">
-                    <div class="section-header-title">
-                        <h2 id="because-title"></h2>
-                    </div>
+                    <h2 id="because-title"></h2>
                 </div>
                 <div class="grid-container home-row" id="because-grid"></div>
             </section>
 
             <!-- Popular: one shelf, four categories behind tabs -->
-            <section id="popular-section" class="category-section home-popular" aria-labelledby="popular-title">
-                <div class="section-header home-popular__header">
-                    <div class="section-header-title">
-                        <h2 id="popular-title" data-i18n="home.popular.title">Популярное</h2>
-                    </div>
-                    <div class="home-tabs" role="tablist" data-i18n="[aria-label]home.popular.tabs_label" aria-label="Категория">
-                        <button type="button" class="home-tab" role="tab" id="popular-tab-films" aria-controls="films-grid" aria-selected="true" data-popular-tab="films" data-i18n="home.sections.films">Фильмы</button>
-                        <button type="button" class="home-tab" role="tab" id="popular-tab-series" aria-controls="series-grid" aria-selected="false" tabindex="-1" data-popular-tab="series" data-i18n="home.sections.series">Сериалы</button>
-                        <button type="button" class="home-tab" role="tab" id="popular-tab-cartoons" aria-controls="cartoons-grid" aria-selected="false" tabindex="-1" data-popular-tab="cartoons" data-i18n="home.sections.cartoons">Мультфильмы</button>
-                        <button type="button" class="home-tab" role="tab" id="popular-tab-anime" aria-controls="tvShows-grid" aria-selected="false" tabindex="-1" data-popular-tab="anime" data-i18n="home.sections.anime">Аниме</button>
-                    </div>
-                    <a id="popular-see-all" href="../catalog/catalog.html?category=films" class="section-see-all">
+            <section id="popular-section" class="home-section" aria-labelledby="popular-title">
+                <div class="section-header">
+                    <h2 id="popular-title" data-i18n="home.popular.title">Популярное</h2>
+                    <a id="popular-see-all" href="../catalog/catalog.html?category=films" class="section-header__link">
                         <span id="popular-see-all-text" data-i18n="home.see_all.films">Все фильмы</span>
                         <svg data-icon="ARROW_RIGHT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10H16M11 5L16 10L11 15"/></svg>
                     </a>
+                </div>
+                <div class="tabs home-tabs" role="tablist" data-i18n="[aria-label]home.popular.tabs_label" aria-label="Категория">
+                    <button type="button" role="tab" id="popular-tab-films" aria-controls="films-grid" aria-selected="true" data-popular-tab="films" data-i18n="home.sections.films">Фильмы</button>
+                    <button type="button" role="tab" id="popular-tab-series" aria-controls="series-grid" aria-selected="false" tabindex="-1" data-popular-tab="series" data-i18n="home.sections.series">Сериалы</button>
+                    <button type="button" role="tab" id="popular-tab-cartoons" aria-controls="cartoons-grid" aria-selected="false" tabindex="-1" data-popular-tab="cartoons" data-i18n="home.sections.cartoons">Мультфильмы</button>
+                    <button type="button" role="tab" id="popular-tab-anime" aria-controls="tvShows-grid" aria-selected="false" tabindex="-1" data-popular-tab="anime" data-i18n="home.sections.anime">Аниме</button>
                 </div>
                 <div class="grid-container home-row" id="films-grid" role="tabpanel" aria-labelledby="popular-tab-films"></div>
                 <div class="grid-container home-row" id="series-grid" role="tabpanel" aria-labelledby="popular-tab-series" hidden></div>
@@ -116,10 +109,10 @@
             <!-- Two lists side by side: the box office and the community's picks -->
             <div class="home-panels">
                 <!-- Box office: the weekend's top films (HomeBoxOffice.js); hidden until there is a chart. -->
-                <section id="box-office-section" class="home-panel" data-snow-surface aria-labelledby="box-office-title" hidden>
-                    <div class="home-panel__header">
-                        <h2 id="box-office-title" class="home-panel__title" data-i18n="home.sections.box_office">Сейчас в кино</h2>
-                        <a href="../box-office/box-office.html" class="section-see-all">
+                <section id="box-office-section" class="panel home-panel" data-snow-surface aria-labelledby="box-office-title" hidden>
+                    <div class="section-header">
+                        <h2 id="box-office-title" data-i18n="home.sections.box_office">Сейчас в кино</h2>
+                        <a href="../box-office/box-office.html" class="section-header__link">
                             <span data-i18n="home.see_all.box_office">Весь прокат</span>
                             <svg data-icon="ARROW_RIGHT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10H16M11 5L16 10L11 15"/></svg>
                         </a>
@@ -129,13 +122,13 @@
                 </section>
 
                 <!-- Community picks and a line of the user's own numbers; signed-in users only -->
-                <section id="dashboard-section" class="home-panel dashboard-section" data-snow-surface aria-labelledby="community-title" style="display: none;">
+                <section id="dashboard-section" class="panel home-panel dashboard-section" data-snow-surface aria-labelledby="community-title" hidden>
                     <!-- Injected dynamically for logged in users -->
                 </section>
             </div>
 
         </div>
-    </div>
+    </main>
 
     <!-- Scripts -->
     <script defer src="../../../libs/firebase-app-compat.js"></script>
@@ -185,6 +178,7 @@
     <script defer src="../../shared/components/ConfirmDialog.js"></script>
     <script defer src="../../shared/components/Navigation.js"></script>
     <script defer src="../../shared/components/MovieCard.js"></script>
+    <script defer src="../../shared/components/MovieCardActions.js"></script>
     <script defer src="HomeMovieNavigationService.js"></script>
     <script defer src="HomeDataController.js"></script>
     <script defer src="HomeRenderer.js"></script>

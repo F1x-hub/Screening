@@ -153,7 +153,7 @@ async function run() {
         h.page.renderer.renderPersonalSkeleton(h.element('personal-tier'));
         assert.equal(h.element('personal-tier').getAttribute('aria-busy'), 'true');
         assert.equal(h.element('personal-tier').querySelectorAll('.section-header h2').length, 2);
-        const counts = h.element('personal-tier').querySelectorAll('.section-count-badge');
+        const counts = h.element('personal-tier').querySelectorAll('.section-header__count');
         assert.equal(counts.length, 2, 'Both headers reserve their count-badge space');
         for (const count of counts) assert.notEqual(count.textContent.trim(), '0', 'Loading must not claim a zero total');
         assert.ok(h.element('home-watching-grid').querySelector('.home-skeleton-card'));
@@ -166,7 +166,7 @@ async function run() {
         const h = harness();
         const section = h.element('dashboard-section');
         h.page.renderer.renderDashboardSkeleton(section);
-        assert.equal(section.style.display, 'block', 'The placeholder takes its space');
+        assert.equal(section.hidden, false, 'The placeholder takes its space');
         assert.equal(section.getAttribute('aria-busy'), 'true');
         assert.equal(section.querySelectorAll('.home-stats-line__part').length, 3);
         assert.equal(section.querySelectorAll('#home-community-grid .home-list__skeleton').length, 5);
@@ -179,7 +179,7 @@ async function run() {
         h.page.renderer.renderDashboardSkeleton(section);
         h.page.renderer.renderDashboard({ isAuthenticated: false }, section);
         assert.equal(section.hasAttribute('aria-busy'), false);
-        assert.equal(section.style.display, 'none', 'A guest has no dashboard');
+        assert.equal(section.hidden, true, 'A guest has no dashboard');
         h.dispose();
     }
 
@@ -193,8 +193,8 @@ async function run() {
         const dashboard = h.page.updateDashboard({ uid: 'a' });
         await h.page.updatePersonalTier({ uid: 'a' });
         const section = h.element('dashboard-section');
-        assert.ok(h.element('personal-tier').querySelector('.home-empty-personal'));
-        assert.equal(section.style.display, 'block', 'The dashboard still holds its space');
+        assert.ok(h.element('personal-tier').querySelector('.home-cta-card a[href*="catalog"]'));
+        assert.equal(section.hidden, false, 'The dashboard still holds its space');
         assert.equal(section.getAttribute('aria-busy'), 'true');
         reply.resolve({ isAuthenticated: true, userId: 'a', stats: null, communityTop: [] });
         await dashboard;
@@ -214,12 +214,12 @@ async function run() {
         await flush();
         const section = h.element('dashboard-section');
         assert.equal(section.getAttribute('aria-busy'), 'true');
-        assert.equal(section.style.display, 'block');
+        assert.equal(section.hidden, false);
         h.user(null);
         h.dom.window.firebaseManager.isAuthReady = true;
         auth.resolve(null);
         await init;
-        assert.equal(section.style.display, 'none');
+        assert.equal(section.hidden, true);
         assert.equal(section.querySelector('.home-list__skeleton'), null);
         h.dispose();
     }
@@ -259,13 +259,13 @@ async function run() {
         latest.reject(new Error('down'));
         await latestTask;
         assert.equal(section.hasAttribute('aria-busy'), false);
-        assert.equal(section.style.display, 'none', 'A placeholder cannot outlive its request');
+        assert.equal(section.hidden, true, 'A placeholder cannot outlive its request');
 
         h.page.dataController.fetchDashboardData = async () => ({ isAuthenticated: true, userId: 'a', stats: null, communityTop: [] });
         await h.page.updateDashboard('a');
         h.page.dataController.fetchDashboardData = async () => { throw new Error('down'); };
         await h.page.updateDashboard('a');
-        assert.equal(section.style.display, 'block', 'A failed refresh keeps the loaded dashboard');
+        assert.equal(section.hidden, false, 'A failed refresh keeps the loaded dashboard');
         assert.ok(section.querySelector('.home-stats-line'));
         h.dispose();
     }
@@ -423,9 +423,9 @@ async function run() {
     // Guest, empty and error states refresh their localized copy while equal locale renders stay unchanged.
     for (const { data, selector, key } of [
         { data: { isAuthenticated: false }, selector: '.home-cta-text h2', key: 'home.cta.title' },
-        { data: personal('a', [], []), selector: '.home-empty-personal p', key: 'home.empty_personal' },
-        { data: personal('a', [], []), selector: '.home-empty-personal h2', key: 'home.empty_personal_title' },
-        { data: { isAuthenticated: true, userId: 'a', loadFailed: true }, selector: '.home-section-message p', key: 'home.personal_error' }
+        { data: personal('a', [], []), selector: '.home-cta-text p', key: 'home.empty_personal' },
+        { data: personal('a', [], []), selector: '.home-cta-text h2', key: 'home.empty_personal_title' },
+        { data: { isAuthenticated: true, userId: 'a', loadFailed: true }, selector: '.banner--danger p', key: 'home.personal_error' }
     ]) {
         const h = harness();
         h.page.renderer.renderPersonalTier(data, h.element('personal-tier'));
@@ -447,16 +447,16 @@ async function run() {
         h.user({ uid: 'a' });
         h.dom.window.firebaseManager.isAuthReady = false;
         await h.page.preparePersonalTier();
-        const sections = Array.from(h.element('personal-tier').querySelectorAll('.category-section'));
+        const sections = Array.from(h.element('personal-tier').querySelectorAll('.home-section'));
         const skeletons = Array.from(h.element('personal-tier').querySelectorAll('.home-skeleton-card'));
-        const counts = Array.from(h.element('personal-tier').querySelectorAll('.section-count-badge'));
+        const counts = Array.from(h.element('personal-tier').querySelectorAll('.section-header__count'));
         assert.equal(sections.length, 2);
         h.locale('en');
         h.page.handleLocaleChange('en');
         await flush();
-        assert.deepEqual(Array.from(h.element('personal-tier').querySelectorAll('.category-section')), sections);
+        assert.deepEqual(Array.from(h.element('personal-tier').querySelectorAll('.home-section')), sections);
         assert.deepEqual(Array.from(h.element('personal-tier').querySelectorAll('.home-skeleton-card')), skeletons);
-        assert.deepEqual(Array.from(h.element('personal-tier').querySelectorAll('.section-count-badge')), counts);
+        assert.deepEqual(Array.from(h.element('personal-tier').querySelectorAll('.section-header__count')), counts);
         assert.ok(sections[0].querySelector('h2').textContent.includes('en:home.continue_watching'));
         assert.ok(sections[1].querySelector('h2').textContent.includes('en:home.watchlist'));
         assert.equal(h.element('personal-tier').getAttribute('aria-busy'), 'true');
@@ -475,7 +475,7 @@ async function run() {
         });
         assert.equal(records.length, 0, 'Unchanged payload must not rewrite even attributes or text');
         assert.deepEqual(h.cards(), initial);
-        const count = h.element('home-watching-grid').closest('.category-section').querySelector('.section-count-badge');
+        const count = h.element('home-watching-grid').closest('.home-section').querySelector('.section-header__count');
         const countRecords = h.mutations(h.element('personal-tier'), () => {
             h.page.renderer.renderPersonalTier({ ...data, watchingTotal: 21 }, h.element('personal-tier'));
         });

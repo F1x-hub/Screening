@@ -7,7 +7,7 @@ const playbackSelection = require('../src/shared/services/player/PlaybackSelecti
 const { isSeriesMedia, resolveWatchTarget } = playbackSelection;
 
 function createHarness(language = 'ru') {
-    const dom = new JSDOM('<div class="movie-actions-container"></div><div class="movie-detail-info-container"><div class="movie-detail-short-description"></div></div><div class="player-resume-hint" hidden><span class="player-resume-hint__text"></span></div>');
+    const dom = new JSDOM('<div class="movie-actions-container"></div><div class="movie-detail-info-container"><div class="movie-detail-title-body"></div></div><div class="player-resume-hint" hidden><span class="player-resume-hint__text"></span></div>');
     const addEventListener = dom.window.document.addEventListener.bind(dom.window.document);
     dom.window.document.addEventListener = (type, ...args) => {
         if (type !== 'DOMContentLoaded') addEventListener(type, ...args);
@@ -25,6 +25,7 @@ function createHarness(language = 'ru') {
     context.i18n = { get(key) {
         return key.split('.').reduce((value, part) => value?.[part], context.testLocales[language]) || key;
     } };
+    vm.runInContext(fs.readFileSync('src/pages/movie-details/MetaRenderer.js', 'utf8'), context);
     for (const file of readMovieDetailsFiles()) vm.runInContext(file.source.replace(/^import .*;\r?$/gm, ''), context);
     const manager = Object.create(context.window.MovieDetailsManager.prototype);
     manager.pageGeneration = 1;
@@ -52,10 +53,12 @@ async function run() {
     const button = doc.querySelector('.watch-movie-btn');
     const restart = doc.querySelector('.watch-restart-btn');
     assert.equal(doc.querySelector('.hero-continue-button'), null);
-    assert.equal(button.querySelector('.watch-movie-label').textContent, 'Продолжить · S1E1');
-    assert.equal(button.getAttribute('aria-label'), 'Продолжить просмотр S1E1');
+    const note = doc.querySelector('.hero-watch-note');
+    assert.equal(button.querySelector('.watch-movie-label').textContent, 'Продолжить');
+    assert.equal(note.textContent, 'E1 «<Title>» · осталось 2 мин', 'the line under the button; one season needs no season number');
+    assert.equal(button.getAttribute('aria-label'), 'Продолжить просмотр E1');
     assert.equal(restart.hidden, true, 'ten seconds in, there is nothing to start over');
-    assert(doc.querySelector('.hero-next-episode-content').textContent.includes('S1E4'));
+    assert(doc.querySelector('.hero-next-episode-content').textContent.includes('E4'));
     button.focus();
     m.currentProgressRecord.timestamp = 75;
     m.patchHeroEpisodeCard();
@@ -64,19 +67,14 @@ async function run() {
     assert.equal(restart.hidden, false);
     assert.equal(restart.querySelector('.watch-restart-label').textContent, 'Серию с начала');
     m.currentProgressRecord.timestamp = 45;
-    const selections = [];
-    m.playSelection = value => selections.push(value);
-    m.handleContinueWatching();
-    doc.body.insertAdjacentHTML('beforeend', m.renderSeasonsContinueBanner(m.selectedMovie, m.currentProgressRecord, m.currentWatchTarget, m.selectedMovie.seasons));
-    m.handleContinueWatching();
-    assert.deepEqual(selections[0], selections[1], 'both surfaces share canonical selection');
-    assert.equal(selections[0].initialTimestamp, 45);
-    assert.equal(selections[0].episodeTitle, '<Title>');
-    assert.equal(selections[0].source, 'RESUME');
+    const continueAction = () => m.getContinueWatchingAction();
+    assert.equal(continueAction().timestamp, 45);
+    assert.equal(continueAction().episodeTitle, '<Title>');
+    assert.equal(continueAction().kind, 'resume');
     m.currentProgressRecord.episode = 2;
     m.patchHeroEpisodeCard();
     assert.equal(doc.activeElement, button, 'focus survives target changes');
-    assert.equal(button.querySelector('.watch-movie-label').textContent, 'Продолжить · S1E2');
+    assert.match(note.textContent, /^E2 «Two»/);
     delete m.selectedMovie.nextEpisode;
     m.patchHeroEpisodeCard();
     assert.equal(doc.getElementById('heroNextEpisode'), null, 'no upcoming episode, no card');
@@ -84,11 +82,12 @@ async function run() {
     assert.equal(m.renderHeroNextEpisode(m.selectedMovie), '');
     m.currentProgressRecord.completed = true;
     m.currentWatchTarget = { reason: 'NEXT_AFTER_COMPLETED', seasonNumber: 2, episodeNumber: 1, episodeTitle: 'Next' };
-    assert.equal(m.getHeroWatchState().label, 'Продолжить · S2E1', 'after a finished episode the button names the next one');
+    m.selectedMovie.seasons.push({ number: 2, episodes: [] });
+    assert.equal(m.getHeroWatchState().label, 'Продолжить');
+    assert.equal(m.getHeroWatchState().note, 'S2E1 «Next»', 'after a finished episode the line names the next one');
     assert.equal(m.getHeroWatchState().restart, false);
-    m.handleContinueWatching();
-    assert.equal(selections.at(-1).seasonNumber, 2);
-    assert.equal(selections.at(-1).initialTimestamp, 0);
+    assert.equal(continueAction().seasonNumber, 2);
+    assert.equal(continueAction().timestamp, 0);
     m.currentWatchTarget.reason = 'FINAL_EPISODE_COMPLETED';
     assert.equal(m.renderHeroNextEpisode(m.selectedMovie), '');
     assert.equal(m.getHeroWatchState().label, 'Смотреть');
@@ -105,8 +104,8 @@ async function run() {
     assert.equal(m.getContinueWatchingAction().seasonNumber, 0, 'specials retain season zero');
 
     const en = createHarness('en').manager;
-    assert.equal(en.getHeroWatchState().label, 'Continue · S1E1');
-    assert(en.renderSeasonsContinueBanner(en.selectedMovie, en.currentProgressRecord, en.currentWatchTarget).includes('Continue watching'));
+    assert.equal(en.getHeroWatchState().label, 'Continue');
+    assert.match(en.getHeroWatchState().note, /^E1 «<Title>»/);
     assert(en.renderHeroNextEpisode(en.selectedMovie).includes('Next episode'));
 
     const hydrate = createHarness().manager;
@@ -140,13 +139,14 @@ async function run() {
     flushTimer();
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(reads, 1, 'writes coalesce');
-    assert.equal(button.querySelector('.watch-movie-label').textContent, 'Продолжить · S1E2');
+    assert.match(note.textContent, /^S1E2 «Two»/);
     assert.equal(restart.hidden, false, '77 s in offers «Серию с начала»');
     m.progressService.getProgress = async () => null;
     listener({ watching_progress_42: {} }, 'local');
     flushTimer();
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(button.querySelector('.watch-movie-label').textContent, 'Смотреть', 'deleting progress removes resume');
+    assert.equal(note.hidden, true);
     assert.equal(restart.hidden, true);
     listener({ watching_progress_42: {} }, 'local');
     m.resetMovieStateForNavigation('99');
@@ -172,7 +172,8 @@ async function runFilmAndRestart() {
     film.patchHeroWatchButtons();
     const main = doc.querySelector('.watch-movie-btn');
     const restart = doc.querySelector('.watch-restart-btn');
-    assert.equal(main.querySelector('.watch-movie-label').textContent, 'Продолжить с 1:12:30');
+    assert.equal(main.querySelector('.watch-movie-label').textContent, 'Продолжить');
+    assert.equal(doc.querySelector('.hero-watch-note').textContent, 'Остановились на 1:12:30');
     assert.equal(main.getAttribute('aria-label'), 'Продолжить «Film» с 1:12:30');
     assert.equal(restart.hidden, false);
     assert.equal(restart.querySelector('.watch-restart-label').textContent, 'С начала');

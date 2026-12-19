@@ -27,9 +27,9 @@
 .yr-credits__rows { margin: 0; }
 .yr-credits__row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: baseline; column-gap: clamp(20px, 3.2vw, 64px); min-height: var(--row); padding: 0 var(--yr-pad-x); }
 .yr-credits__row dt { color: var(--muted); font-size: var(--yr-lead); font-weight: 600; line-height: 1.2; letter-spacing: 0.08em; text-align: right; text-transform: uppercase; }
-.yr-credits__row dd { margin: 0; font-size: var(--yr-title); font-weight: 800; line-height: 1.08; letter-spacing: -0.025em; text-wrap: balance; }
+.yr-credits__row dd { margin: 0; font-family: var(--font-heading); font-size: var(--yr-title); font-weight: 800; line-height: 1.08; letter-spacing: -0.025em; text-wrap: balance; }
 
-.yr-credits__end { display: grid; place-items: center; height: var(--end); margin-top: var(--end-gap); font-size: min(22dvh, 24vw); font-weight: 800; line-height: 1; letter-spacing: -0.05em; white-space: nowrap; }
+.yr-credits__end { display: grid; place-items: center; height: var(--end); margin-top: var(--end-gap); font-family: var(--font-heading); font-size: min(22dvh, 24vw); font-weight: 800; line-height: 1; letter-spacing: -0.05em; white-space: nowrap; }
 
 /* ---------- Reduced motion: one sheet that fits the stage ---------- */
 .yr-credits--still::before,

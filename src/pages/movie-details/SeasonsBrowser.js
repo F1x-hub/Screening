@@ -1,6 +1,7 @@
 /**
- * Seasons on Movie Details: the seasons tab and episode browser, season progress and
- * watched history, the continue banner, and per-episode ratings.
+ * Seasons on Movie Details: the «Серии» tab (season picker and the list of episodes with
+ * their score, rating, watched mark and «Смотреть» in the row), season progress and
+ * watched history, and per-episode ratings.
  *
  * Strangler step: methods moved verbatim from movie-details.js and installed onto
  * MovieDetailsManager.prototype by installMovieDetailsSeasonsBrowser(); they reach page state
@@ -9,7 +10,57 @@
 (function (global) {
 'use strict';
 
+// Up to this many seasons are segments; more go into a menu with previous/next buttons.
+const SEASON_SEGMENTS_MAX = 6;
+// A longer season is browsed in ranges, with a field that goes to an episode by number.
+const EPISODE_RANGE_MIN = 30;
+const EPISODE_RANGE_SIZE = 50;
+const EPISODE_RANGE_LARGE_MIN = 1000;
+const EPISODE_RANGE_LARGE_SIZE = 100;
+// More episodes than this show only those around the current one until asked for the rest.
+const EPISODE_WINDOW_MIN = 12;
+const EPISODE_WINDOW_BEFORE = 2;
+const EPISODE_WINDOW_AFTER = 8;
+
+const EPISODE_ICONS = {
+    star: '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>',
+    play: '<svg data-icon="PLAY" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3.9C5 2.9 5.9 2.3 6.7 2.9L16.2 8.9C17 9.5 17 10.5 16.2 11.1L6.7 17.1C5.9 17.7 5 17.1 5 16.1Z"/></svg>',
+    watched: '<svg data-icon="WATCHED" aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 3H14A3 3 0 0 1 17 6V14A3 3 0 0 1 14 17H6A3 3 0 0 1 3 14V6A3 3 0 0 1 6 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6.6 10.2L9 12.6L13.4 7.6"/></svg>',
+    watchedFilled: '<svg data-icon="WATCHED_FILLED" aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M6 2H14A4 4 0 0 1 18 6V14A4 4 0 0 1 14 18H6A4 4 0 0 1 2 14V6A4 4 0 0 1 6 2ZM5.2 10.2L6.6 8.8L9 11.2L12.6 6.9L14.1 8.3L9 14.1Z"/></svg>',
+    close: '<svg data-icon="CLOSE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg>',
+    check: '<svg data-icon="CHECK" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10.6L8 14.6L16 5.4"/></svg>',
+    search: '<svg data-icon="SEARCH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3A6 6 0 1 0 9 15A6 6 0 1 0 9 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 3L9 15C12.32 15 15 12.31 15 9C15 5.69 12.32 3 9 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13.6 13.6L17.6 17.6"/></svg>',
+    film: '<svg data-icon="FILM" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3H15A3 3 0 0 1 18 6V14A3 3 0 0 1 15 17H5A3 3 0 0 1 2 14V6A3 3 0 0 1 5 3ZM7.5 5H12.5A0.5 0.5 0 0 1 13 5.5V8.5A0.5 0.5 0 0 1 12.5 9H7.5A0.5 0.5 0 0 1 7 8.5V5.5A0.5 0.5 0 0 1 7.5 5ZM7.5 11H12.5A0.5 0.5 0 0 1 13 11.5V14.5A0.5 0.5 0 0 1 12.5 15H7.5A0.5 0.5 0 0 1 7 14.5V11.5A0.5 0.5 0 0 1 7.5 11ZM4 5H5A0.5 0.5 0 0 1 5.5 5.5V6.5A0.5 0.5 0 0 1 5 7H4A0.5 0.5 0 0 1 3.5 6.5V5.5A0.5 0.5 0 0 1 4 5ZM4 9H5A0.5 0.5 0 0 1 5.5 9.5V10.5A0.5 0.5 0 0 1 5 11H4A0.5 0.5 0 0 1 3.5 10.5V9.5A0.5 0.5 0 0 1 4 9ZM4 13H5A0.5 0.5 0 0 1 5.5 13.5V14.5A0.5 0.5 0 0 1 5 15H4A0.5 0.5 0 0 1 3.5 14.5V13.5A0.5 0.5 0 0 1 4 13ZM15 5H16A0.5 0.5 0 0 1 16.5 5.5V6.5A0.5 0.5 0 0 1 16 7H15A0.5 0.5 0 0 1 14.5 6.5V5.5A0.5 0.5 0 0 1 15 5ZM15 9H16A0.5 0.5 0 0 1 16.5 9.5V10.5A0.5 0.5 0 0 1 16 11H15A0.5 0.5 0 0 1 14.5 10.5V9.5A0.5 0.5 0 0 1 15 9ZM15 13H16A0.5 0.5 0 0 1 16.5 13.5V14.5A0.5 0.5 0 0 1 16 15H15A0.5 0.5 0 0 1 14.5 14.5V13.5A0.5 0.5 0 0 1 15 13Z"/></svg>',
+    down: '<svg data-icon="CHEVRON_DOWN" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 7.5L10 12.5L15 7.5"/></svg>',
+    left: '<svg data-icon="CHEVRON_LEFT" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12.5 5L7.5 10L12.5 15"/></svg>',
+    right: '<svg data-icon="CHEVRON_RIGHT" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 5L12.5 10L7.5 15"/></svg>'
+};
+
 class MovieDetailsSeasonsBrowserMethods {
+    /** Text under movie_details.episodes.*, with {name} parameters. */
+    episodeText(key, params = {}) {
+        return this.formatMovieDetailsText(`movie_details.episodes.${key}`, params);
+    }
+
+    /** «24 декабря», and the year when it is not this one (or always, with `year`). */
+    formatEpisodeDate(value, { year = false } = {}) {
+        const raw = String(value || '').trim();
+        const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+        const date = parts ? new Date(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])) : new Date(raw);
+        if (!raw || Number.isNaN(date.getTime())) return '';
+        const withYear = year || date.getFullYear() !== new Date().getFullYear();
+        return new Intl.DateTimeFormat(i18n?.currentLocale === 'en' ? 'en-US' : 'ru-RU', { day: 'numeric', month: 'long', ...(withYear ? { year: 'numeric' } : {}) })
+            .format(date).replace(/\s*г\.$/, '');
+    }
+
+    /** «S2E5», or «E232» while only one season is out; an announced season keeps its number. */
+    getEpisodeCode(seasonNumber, episodeNumber) {
+        const released = this.getReleasedMovie?.()?.seasons;
+        const seasons = (released?.length ? released : this.seasonsBrowserSeasons) || [];
+        const only = seasons.length === 1 && Number(seasons[0].number) === Number(seasonNumber);
+        return only ? `E${episodeNumber}` : `S${seasonNumber}E${episodeNumber}`;
+    }
+
     hasEpisodeRatingAccess() {
         const movie = this.selectedMovie;
         return Boolean(this.currentUser
@@ -36,37 +87,8 @@ class MovieDetailsSeasonsBrowserMethods {
     }
 
     updateSeriesEpisodeRatingUI() {
-        this.ensureEpisodeRatingControls();
-        document.querySelectorAll('.episode-rating-control').forEach(control => {
-            const score = Number(this.getEpisodeRatingFor(Number(control.dataset.seasonNumber), Number(control.dataset.episodeNumber))?.r) || 0;
-            const choices = [...control.querySelectorAll('[data-action="episode-rating-choice"]')];
-            choices.forEach(button => {
-                const value = Number(button.dataset.rating);
-                button.setAttribute('aria-checked', String(value === score));
-                button.tabIndex = value === (score || 1) ? 0 : -1;
-                button.classList.toggle('is-filled', value <= score);
-                button.textContent = value <= score ? '★' : '☆';
-                button.disabled = this.isEpisodeRatingMutationPending || control.dataset.released !== 'true';
-            });
-            const value = control.querySelector('.episode-rating-value');
-            if (value) value.textContent = score ? `${score}/10` : '—';
-            const remove = control.querySelector('[data-action="episode-rating-remove"]');
-            if (remove) {
-                remove.hidden = score === 0;
-                remove.disabled = this.isEpisodeRatingMutationPending;
-            }
-        });
-        document.querySelectorAll('.episode-column').forEach(column => {
-            const mark = column.querySelector('[data-marker="rated"]');
-            if (mark) mark.hidden = !this.getEpisodeRatingFor(Number(column.dataset.seasonNumber), Number(column.dataset.episodeNumber));
-        });
-        const card = document.querySelector('.episode-detail');
-        const badge = card?.querySelector('.episode-user-rating-badge');
-        if (badge) {
-            const score = Number(this.getEpisodeRatingFor(Number(card.dataset.seasonNumber), Number(card.dataset.episodeNumber))?.r) || 0;
-            badge.textContent = this.formatMovieDetailsText('movie_details.series_episode_user_badge', { rating: score });
-            badge.hidden = !score;
-        }
+        this.updateEpisodeAccessNote();
+        this.refreshEpisodeRows();
     }
 
     getEpisodeRatingControlAccess() {
@@ -76,13 +98,15 @@ class MovieDetailsSeasonsBrowserMethods {
         return 'ready';
     }
 
-    ensureEpisodeRatingControls() {
-        const slot = document.querySelector('.episode-rating-slot');
-        const ep = this.seasonsBrowserEpisodes?.find(item => Number(item.episodeNumber) === this.seasonsBrowserEpisode);
-        if (!slot || !ep) return;
-        const existing = slot.querySelector('.episode-rating-control');
-        if (existing?.dataset.access === this.getEpisodeRatingControlAccess()) return;
-        slot.innerHTML = this.renderEpisodeRatingControl(ep, this.seasonsBrowserAirDate);
+    /** Why the episodes of this series cannot be rated, above the list; nothing when they can. */
+    updateEpisodeAccessNote() {
+        const note = document.getElementById('episodeAccessNote');
+        if (!note) return;
+        const access = this.getEpisodeRatingControlAccess();
+        // «guest» lasts only until the sign-in is restored: the page needs an account.
+        const key = { unlinked: 'series_episode_tmdb_only_hint', unavailable: 'series_episode_rules_error' }[access];
+        note.hidden = !key;
+        note.textContent = key ? i18n.get(`movie_details.${key}`) : '';
     }
 
     isEpisodeRatingsPermissionDenied(error) {
@@ -112,30 +136,28 @@ class MovieDetailsSeasonsBrowserMethods {
         return true;
     }
 
-    renderEpisodeRatingControl(episode, seasonAirDate = null) {
+    /** The scale opened inside a row: one press saves the rating. */
+    renderEpisodeRatingControl(episode) {
         const season = Number(episode.seasonNumber), number = Number(episode.episodeNumber);
-        const access = this.getEpisodeRatingControlAccess();
-        const opening = `<div class="episode-rating-control" data-access="${access}" data-season-number="${season}" data-episode-number="${number}" data-tmdb-episode-id="${Number(episode.tmdbEpisodeId) || 0}"`;
-        if (access !== 'ready') {
-            const message = i18n.get(`movie_details.${access === 'guest' ? 'series_episode_sign_in' : access === 'unlinked' ? 'series_episode_tmdb_only_hint' : 'series_episode_rules_error'}`);
-            return `${opening}><span class="episode-rating-message">${this.escapeHtml(message)}</span></div>`;
-        }
-        const released = this.isEpisodeReleasedForRating(episode, seasonAirDate);
         const score = Number(this.getEpisodeRatingFor(season, number)?.r) || 0;
-        return `${opening} data-released="${released}"><span class="episode-rating-label">${this.escapeHtml(i18n.get('movie_details.series_episode_your_rating'))}</span>
-            <div class="episode-rating-scale" role="radiogroup" aria-label="${this.escapeHtml(this.formatMovieDetailsText('movie_details.series_episode_aria', { episode: `S${season}E${number}` }))}">${Array.from({ length: 10 }, (_, index) => {
+        const disabled = this.isEpisodeRatingMutationPending ? ' disabled' : '';
+        const code = this.getEpisodeCode(season, number);
+        return `<div class="episode-rating-control" data-season-number="${season}" data-episode-number="${number}" data-tmdb-episode-id="${Number(episode.tmdbEpisodeId) || 0}">
+            <span class="episode-rating-label">${this.escapeHtml(this.episodeText('your_rating', { number }))}</span>
+            <div class="episode-rating-scale" role="radiogroup" aria-label="${this.escapeHtml(this.formatMovieDetailsText('movie_details.series_episode_aria', { episode: code }))}">${Array.from({ length: 10 }, (_, index) => {
                 const value = index + 1;
-                return `<button type="button" class="episode-rating-choice${value <= score ? ' is-filled' : ''}" data-action="episode-rating-choice" data-rating="${value}" role="radio" aria-label="${this.escapeHtml(this.formatMovieDetailsText('movie_details.series_episode_rate_value_aria', { rating: value }))}" aria-checked="${value === score}" tabindex="${value === (score || 1) ? 0 : -1}"${released ? '' : ' disabled'}>${value <= score ? '★' : '☆'}</button>`;
-            }).join('')}</div><span class="episode-rating-value" aria-live="polite">${score ? `${score}/10` : '—'}</span>
-            <span class="episode-rating-remove-slot"><button type="button" class="episode-rating-remove" data-action="episode-rating-remove" aria-label="${this.escapeHtml(i18n.get('movie_details.series_episode_remove_rating'))}"${score ? '' : ' hidden'}>×</button></span>
-            ${released ? '' : `<span class="episode-rating-message">${this.escapeHtml(i18n.get('movie_details.series_episode_unreleased'))}</span>`}</div>`;
+                return `<button type="button" class="episode-rating-choice" data-action="episode-rating-choice" data-rating="${value}" role="radio" aria-label="${this.escapeHtml(this.formatMovieDetailsText('movie_details.series_episode_rate_value_aria', { rating: value }))}" aria-checked="${value === score}" tabindex="${value === (score || 1) ? 0 : -1}"${disabled}>${value}</button>`;
+            }).join('')}</div>
+            <span class="episode-rating-hint">${this.escapeHtml(this.episodeText('saved_at_once'))}</span>
+            ${score
+                ? `<button type="button" class="btn btn-ghost btn-sm episode-rating-remove" data-action="episode-rating-remove"${disabled}>${this.escapeHtml(i18n.get('movie_details.series_episode_remove_rating'))}</button>`
+                : `<button type="button" class="icon-btn icon-btn--sm episode-rating-close" data-action="close-episode-rating" aria-label="${this.escapeHtml(this.episodeText('close'))}">${EPISODE_ICONS.close}</button>`}
+        </div>`;
     }
 
-    previewEpisodeStars(control, value) {
+    previewEpisodeRating(control, value) {
         control?.querySelectorAll('[data-action="episode-rating-choice"]').forEach(button => {
-            const filled = Number(button.dataset.rating) <= value;
-            button.classList.toggle('is-filled', filled);
-            button.textContent = filled ? '★' : '☆';
+            button.classList.toggle('is-preview', Number(button.dataset.rating) <= value);
         });
     }
 
@@ -143,23 +165,41 @@ class MovieDetailsSeasonsBrowserMethods {
         const choice = event.target?.closest?.('[data-action="episode-rating-choice"]');
         const control = event.target?.closest?.('.episode-rating-control');
         if (!control) return;
-        if (event.type === 'mouseover' && choice && !choice.disabled) this.previewEpisodeStars(control, Number(choice.dataset.rating));
-        if (event.type === 'mouseout' && !control.contains(event.relatedTarget)) {
-            this.previewEpisodeStars(control, Number(this.getEpisodeRatingFor(Number(control.dataset.seasonNumber), Number(control.dataset.episodeNumber))?.r) || 0);
-        }
+        if (event.type === 'mouseover' && choice && !choice.disabled) this.previewEpisodeRating(control, Number(choice.dataset.rating));
+        const scale = control.querySelector('.episode-rating-scale');
+        if (event.type === 'mouseout' && !scale?.contains(event.relatedTarget)) this.previewEpisodeRating(control, 0);
     }
 
+    /** Arrows move along the scale; Enter or Space rates, so a pass over it saves nothing. */
     handleEpisodeRatingKeydown(event) {
         const control = event.target?.closest?.('.episode-rating-control');
         if (!control) return;
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            this.toggleEpisodeRating(null);
+            return;
+        }
         const choices = [...control.querySelectorAll('[data-action="episode-rating-choice"]')];
         const index = choices.indexOf(event.target);
         if (index < 0 || event.target.disabled) return;
         const target = { ArrowLeft: Math.max(0, index - 1), ArrowDown: Math.max(0, index - 1), ArrowRight: Math.min(9, index + 1), ArrowUp: Math.min(9, index + 1), Home: 0, End: 9 }[event.key];
         if (target === undefined) return;
         event.preventDefault();
+        choices.forEach((button, position) => { button.tabIndex = position === target ? 0 : -1; });
         choices[target]?.focus();
-        void this.changeEpisodeRating(choices[target], target + 1);
+    }
+
+    /** Opens the scale of one episode (and closes any other), or closes it. */
+    toggleEpisodeRating(episodeNumber) {
+        const view = this.seasonsBrowserView;
+        if (!view) return;
+        const previous = view.rating;
+        view.rating = episodeNumber === null || previous === Number(episodeNumber) ? null : Number(episodeNumber);
+        view.bulk = null;
+        this.refreshEpisodeRows();
+        const row = this.getEpisodeRow(view.rating ?? previous);
+        if (view.rating === null) row?.querySelector('[data-action="toggle-episode-rating"]')?.focus();
+        else row?.querySelector('.episode-rating-choice[tabindex="0"]')?.focus();
     }
 
     applyOptimisticEpisodeRating(seasonNumber, episodeNumber, rating) {
@@ -268,11 +308,13 @@ class MovieDetailsSeasonsBrowserMethods {
         if (!control) return;
         const seasonNumber = Number(control.dataset.seasonNumber);
         const episodeNumber = Number(control.dataset.episodeNumber);
-        await this.rateEpisodeByNumbers(seasonNumber, episodeNumber, rating, {
-            tmdbEpisodeId: Number(control.dataset.tmdbEpisodeId) || null,
-            released: control.dataset.released === 'true',
-            onFocusRestore: () => control.querySelector(`[data-rating="${rating || 1}"]`)?.focus()
+        const result = await this.rateEpisodeByNumbers(seasonNumber, episodeNumber, rating, {
+            tmdbEpisodeId: Number(control.dataset.tmdbEpisodeId) || null
         });
+        const view = this.seasonsBrowserView;
+        if (view?.season !== seasonNumber || view.rating !== episodeNumber) return;
+        if (result.ok) this.toggleEpisodeRating(null);
+        else this.getEpisodeRow(episodeNumber)?.querySelector(`[data-rating="${rating || 1}"]`)?.focus();
     }
 
     async markRatedEpisodeWatched(movieId, seasonNumber, episodeNumber, pageContext) {
@@ -299,13 +341,27 @@ class MovieDetailsSeasonsBrowserMethods {
         }
     }
 
+    /** Without a list of seasons there is no «Серии»: the page falls back to «О сериале». */
+    setSeasonsTabVisible(visible) {
+        const tab = document.querySelector('.tab-btn[data-tab="seasons"]');
+        if (!tab) return;
+        tab.style.display = visible ? '' : 'none';
+        if (!visible && tab.classList.contains('active')) document.querySelector('.tab-btn[data-tab="about"]')?.click();
+    }
+
+    /** The snapshot remembers it: the next redraw of the same title starts with the tab again. */
+    hideEmptySeasonsTab(movieId) {
+        const snapshot = this.getRenderEnrichmentSnapshot(movieId);
+        if (snapshot) snapshot.seasonsEmpty = true;
+        this.setSeasonsTabVisible(false);
+    }
+
     async resolveAndRenderSeasons(movie) {
         if (!movie) return;
         this.bindProgressUpdates(movie);
         const pageContext = this.capturePageContext(movie);
         void this.loadPublicEpisodeStats(movie, pageContext);
 
-        const tabBtn = document.querySelector('.tab-btn[data-tab="seasons"]');
         const tabPane = document.getElementById('tab-seasons');
         // Structured seasons win over a scraper fallback still running from a
         // first render of the partial movie (see loadSeasonsFallback).
@@ -317,7 +373,7 @@ class MovieDetailsSeasonsBrowserMethods {
         // Tier 1: TMDB structured seasons
         if (Array.isArray(movie.seasons) && movie.seasons.length > 0) {
             console.log('[MovieDetails] Seasons source: TMDB_STRUCTURED');
-            if (tabBtn) tabBtn.style.display = 'inline-block';
+            this.setSeasonsTabVisible(true);
             if (tabPane) {
                 tabPane.innerHTML = this.renderSeasonsTab(movie.seasons, movie.nextEpisode, movie.lastEpisode, movie.tmdbId, this.currentProgressRecord, this.currentWatchTarget, this.currentEpisodeHistory);
                 void this.loadSelectedSeason();
@@ -339,7 +395,7 @@ class MovieDetailsSeasonsBrowserMethods {
                 isSpecial: s.number === 0,
                 source: 'kp'
             }));
-            if (tabBtn) tabBtn.style.display = 'inline-block';
+            this.setSeasonsTabVisible(true);
             if (tabPane) {
                 tabPane.innerHTML = this.renderSeasonsTab(seasons, movie.nextEpisode, movie.lastEpisode, movie.tmdbId, this.currentProgressRecord, this.currentWatchTarget, this.currentEpisodeHistory);
                 void this.loadSelectedSeason();
@@ -378,7 +434,7 @@ class MovieDetailsSeasonsBrowserMethods {
 
             const tabPane = document.getElementById('tab-seasons');
             if (tabPane && seasons) {
-                if (this.seasonsBrowserTouched && tabPane.querySelector('.season-browser-tabs')) {
+                if (this.seasonsBrowserTouched && tabPane.querySelector('#season-browser-panel')) {
                     this.updateSeasonsBrowserState();
                     return;
                 }
@@ -405,7 +461,6 @@ class MovieDetailsSeasonsBrowserMethods {
             // The complete movie already rendered structured seasons: a late
             // scraper answer (often empty on a cold start) must not hide the tab.
             if (this.getRenderEnrichmentSnapshot(movieId)?.seasonsStructured) return;
-            const tabBtn = document.querySelector('.tab-btn[data-tab="seasons"]');
             const tabPane = document.getElementById('tab-seasons');
 
             if (seasons && seasons.length > 0) {
@@ -436,7 +491,7 @@ class MovieDetailsSeasonsBrowserMethods {
                 this.currentWatchTarget = this.resolveWatchTarget(this.selectedMovie || { kinopoiskId: movieId, isSeries: true }, progress);
                 this.patchHeroEpisodeCard();
 
-                if (tabBtn) tabBtn.style.display = 'inline-block';
+                this.setSeasonsTabVisible(true);
                 if (tabPane) {
                     tabPane.innerHTML = this.renderSeasonsTab(seasons, this.selectedMovie?.nextEpisode, this.selectedMovie?.lastEpisode, this.selectedMovie?.tmdbId, progress, this.currentWatchTarget, history);
                     void this.loadSelectedSeason();
@@ -447,37 +502,25 @@ class MovieDetailsSeasonsBrowserMethods {
                 const snapshot = this.getRenderEnrichmentSnapshot(movieId);
                 if (snapshot) snapshot.seasons = seasons;
             } else {
-                if (tabBtn) tabBtn.style.display = 'none';
+                this.hideEmptySeasonsTab(movieId);
             }
         } catch (e) {
             if (!this.isPageContextCurrent(pageContext)) return;
             if (this.getRenderEnrichmentSnapshot(movieId)?.seasonsStructured) return;
             console.warn('[MovieDetails] Scraper seasons fallback failed (continuing gracefully):', e);
-            const tabBtn = document.querySelector('.tab-btn[data-tab="seasons"]');
-            if (tabBtn) tabBtn.style.display = 'none';
+            this.hideEmptySeasonsTab(movieId);
         }
     }
 
-    getPluralEpisodes(count) {
-        return Utils.selectRussianPlural(count, ['серия', 'серии', 'серий']);
-    }
-
-    getPluralSeasons(count) {
-        return Utils.selectRussianPlural(count, ['сезон', 'сезона', 'сезонов']);
-    }
-
     getPluralRatings(count) {
+        if (i18n?.currentLocale === 'en') return count === 1 ? 'rating' : 'ratings';
         // Compact counts (e.g. "1 тыс.") always take the plural genitive.
         return count >= 1000 ? 'оценок' : Utils.selectRussianPlural(count, ['оценка', 'оценки', 'оценок']);
     }
 
     /**
-     * Renders the Continue Watching banner at the top of Seasons tab.
-     * @param {Object} movie
-     * @param {Object|null} progress
-     * @param {Object|null} watchTarget
-     * @param {Array} seasons
-     * @returns {string}
+     * The episode the stored progress leads to: the one in progress, the one after a
+     * finished episode, or the finished one again while the next has not come out.
      */
     getContinueWatchingAction(movie = this.selectedMovie, progress = this.currentProgressRecord, watchTarget = this.currentWatchTarget, seasons = movie?.seasons || this.seasonsBrowserSeasons || []) {
         if (!movie || !progress || !watchTarget) return null;
@@ -520,11 +563,6 @@ class MovieDetailsSeasonsBrowserMethods {
         this.patchHeroWatchButtons(movie);
     }
 
-    handleContinueWatching() {
-        const action = this.getContinueWatchingAction();
-        if (action) this.handleEpisodePlay(action.seasonNumber, action.episodeNumber, action.episodeTitle, action.timestamp);
-    }
-
     stopProgressUpdates() {
         if (this.progressStorageListener) globalThis.chrome?.storage?.onChanged?.removeListener(this.progressStorageListener);
         if (this.progressUpdateTimer != null) clearTimeout(this.progressUpdateTimer);
@@ -550,118 +588,6 @@ class MovieDetailsSeasonsBrowserMethods {
             }, 250);
         };
         changesEvent.addListener(this.progressStorageListener);
-    }
-
-    renderSeasonsContinueBanner(movie, progress, watchTarget, seasons = []) {
-        const action = this.getContinueWatchingAction(movie, progress, watchTarget, seasons);
-        if (!action) return '';
-        if (!progress || !watchTarget) return '';
-
-        const isSeries = Boolean(movie?.isSeries || (movie?.type && ['tv-series', 'mini-series', 'animated-series', 'tv'].includes(movie.type)));
-        if (!isSeries) return '';
-
-        // Case 1: Incomplete progress (RESUME_IN_PROGRESS)
-        if (action.kind === 'resume') {
-            const seasonNum = action.seasonNumber;
-            const episodeNum = action.episodeNumber;
-            
-            const episodeTitle = action.episodeTitle;
-
-            const timestamp = action.timestamp;
-            const duration = progress.duration || null;
-            const timeFormatter = (typeof formatPlaybackTime === 'function')
-                ? formatPlaybackTime
-                : (typeof window !== 'undefined' && window.formatPlaybackTime ? window.formatPlaybackTime : null);
-            const formattedTime = timeFormatter ? timeFormatter(timestamp) : '00:00';
-            
-            let progressRowHtml = '';
-            if (duration && duration > 0 && timestamp > 0) {
-                const formattedDuration = timeFormatter ? timeFormatter(duration) : '00:00';
-                const percent = Math.min(100, Math.max(0, (timestamp / duration) * 100)).toFixed(1);
-                progressRowHtml = `
-                    <div class="seasons-continue-banner__progress-row">
-                        <div class="seasons-continue-banner__progress-track">
-                            <div class="seasons-continue-banner__progress-bar" style="width: ${percent}%;" role="progressbar" aria-valuenow="${timestamp}" aria-valuemin="0" aria-valuemax="${duration}" aria-label="Прогресс серии"></div>
-                        </div>
-                        <span class="seasons-continue-banner__time">${formattedTime} / ${formattedDuration}</span>
-                    </div>
-                `;
-            } else if (timestamp > 0) {
-                progressRowHtml = `
-                    <div class="seasons-continue-banner__time-only">
-                        <span class="seasons-continue-banner__time">${formattedTime}</span>
-                    </div>
-                `;
-            }
-
-            return `
-                <div class="seasons-continue-banner seasons-continue-banner--resume" id="seasonsContinueBanner">
-                    <div class="seasons-continue-banner__content">
-                        <div class="seasons-continue-banner__header">
-                            <span class="seasons-continue-banner__badge">
-                                <svg data-icon="PLAY" aria-hidden="true" width="14" height="14" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3.9C5 2.9 5.9 2.3 6.7 2.9L16.2 8.9C17 9.5 17 10.5 16.2 11.1L6.7 17.1C5.9 17.7 5 17.1 5 16.1Z"/></svg>
-                                <span>${this.escapeHtml(i18n.get('movie_details.continue_watching'))}</span>
-                            </span>
-                            <div class="seasons-continue-banner__target">
-                                <span class="seasons-continue-banner__code">S${seasonNum}E${episodeNum}</span>
-                                ${episodeTitle ? `<span class="seasons-continue-banner__title">${this.escapeHtml(episodeTitle)}</span>` : ''}
-                            </div>
-                        </div>
-                        ${progressRowHtml}
-                    </div>
-                    <div class="seasons-continue-banner__actions">
-                        <button type="button" 
-                                class="btn btn-primary btn-sm seasons-continue-banner__btn" 
-                                data-action="continue-watch-progress" 
-                                data-season-number="${seasonNum}" 
-                                data-episode-number="${episodeNum}" 
-                                data-timestamp="${timestamp}"
-                                aria-label="${this.escapeHtml(i18n.get('movie_details.continue_episode_aria').replace('{episode}', `S${seasonNum}E${episodeNum}`))}">
-                            <span class="play-icon" aria-hidden="true">▶</span> ${this.escapeHtml(i18n.get('movie_details.continue_action'))}
-                        </button>
-                    </div>
-                </div>
-            `;
-        }
-
-        // Case 2: Completed progress targeting next episode (NEXT_AFTER_COMPLETED)
-        if (action.kind === 'next') {
-            const seasonNum = action.seasonNumber;
-            const episodeNum = action.episodeNumber;
-            const episodeTitle = action.episodeTitle;
-
-            return `
-                <div class="seasons-continue-banner seasons-continue-banner--next" id="seasonsContinueBanner">
-                    <div class="seasons-continue-banner__content">
-                        <div class="seasons-continue-banner__header">
-                            <span class="seasons-continue-banner__badge seasons-continue-banner__badge--next">
-                                <svg data-icon="CLOCK" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3A7 7 0 1 0 10 17A7 7 0 1 0 10 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6V10L12.6 12"/></svg>
-                                <span>${this.escapeHtml(i18n.get('movie_details.continue_watching'))}</span>
-                            </span>
-                            <div class="seasons-continue-banner__target">
-                                <span class="seasons-continue-banner__subtitle">${this.escapeHtml(i18n.get('movie_details.next_episode'))}:</span>
-                                <span class="seasons-continue-banner__code">S${seasonNum}E${episodeNum}</span>
-                                ${episodeTitle ? `<span class="seasons-continue-banner__title">${this.escapeHtml(episodeTitle)}</span>` : ''}
-                            </div>
-                        </div>
-                    </div>
-                    <div class="seasons-continue-banner__actions">
-                        <button type="button" 
-                                class="btn btn-primary btn-sm seasons-continue-banner__btn" 
-                                data-action="continue-watch-progress" 
-                                data-season-number="${seasonNum}" 
-                                data-episode-number="${episodeNum}" 
-                                data-timestamp="0"
-                                aria-label="${this.escapeHtml(i18n.get('movie_details.watch_episode_aria').replace('{episode}', `S${seasonNum}E${episodeNum}`))}">
-                            <span class="play-icon" aria-hidden="true">▶</span> ${this.escapeHtml(i18n.get('movie_details.watch_action'))}
-                        </button>
-                    </div>
-                </div>
-            `;
-        }
-
-        // Case 3: NEW_SERIES or FINAL_EPISODE_COMPLETED or no progress -> Omit banner
-        return '';
     }
 
     /**
@@ -758,9 +684,8 @@ class MovieDetailsSeasonsBrowserMethods {
      * Handles manual toggle of an episode's watched status (Phase 4C).
      * @param {number} seasonNumber 
      * @param {number} episodeNumber 
-     * @param {HTMLElement} btn 
      */
-    async handleToggleEpisodeWatched(seasonNumber, episodeNumber, btn) {
+    async handleToggleEpisodeWatched(seasonNumber, episodeNumber) {
         if (!this.selectedMovie || !this.episodeHistoryService) return;
         const movieId = this.selectedMovie.kinopoiskId;
         if (!movieId || isNaN(seasonNumber) || isNaN(episodeNumber)) return;
@@ -769,9 +694,12 @@ class MovieDetailsSeasonsBrowserMethods {
             ? buildEpisodeHistoryKey(seasonNumber, episodeNumber)
             : `${seasonNumber}:${episodeNumber}`;
         if (!epKey) return;
-        if (btn?.disabled) return;
+        // A second press waits for the first; `disabled` would take the keyboard focus away.
+        this.episodeWatchedPending ||= new Set();
+        const pending = `${movieId}:${epKey}`;
+        if (this.episodeWatchedPending.has(pending)) return;
+        this.episodeWatchedPending.add(pending);
         const pageContext = this.capturePageContext(this.selectedMovie);
-        if (btn) btn.disabled = true;
 
         const isCurrentlyWatched = Boolean(this.currentEpisodeHistory && this.currentEpisodeHistory[epKey]);
 
@@ -781,12 +709,58 @@ class MovieDetailsSeasonsBrowserMethods {
                 : await this.episodeHistoryService.markCompleted(movieId, seasonNumber, episodeNumber, { source: 'MANUAL' });
             if (!this.isPageContextCurrent(pageContext)) return;
             this.currentEpisodeHistory = history;
+            this.offerEarlierEpisodes(seasonNumber, isCurrentlyWatched ? null : episodeNumber);
             await this.refreshSeasonsProgress();
         } catch (err) {
             console.warn('[MovieDetails] Failed to toggle watched state:', err);
         } finally {
-            if (btn && this.isPageContextCurrent(pageContext)) btn.disabled = false;
+            this.episodeWatchedPending.delete(pending);
         }
+    }
+
+    /** «Отметить и предыдущие?» in the row just marked, when earlier episodes of the season are not. */
+    offerEarlierEpisodes(seasonNumber, episodeNumber) {
+        const view = this.seasonsBrowserView;
+        if (!view) return;
+        view.bulk = null;
+        if (episodeNumber === null || view.season !== Number(seasonNumber)) return;
+        const numbers = (this.seasonsBrowserEpisodes || [])
+            .filter(ep => Number(ep.episodeNumber) < Number(episodeNumber) && this.isEpisodeReleasedForRating(ep, this.seasonsBrowserAirDate)
+                && !this.currentEpisodeHistory?.[`${seasonNumber}:${ep.episodeNumber}`])
+            .map(ep => Number(ep.episodeNumber));
+        if (!numbers.length) return;
+        view.rating = null;
+        view.bulk = { episode: Number(episodeNumber), numbers };
+    }
+
+    /** The answer to that offer: marks them all in one write, or only closes it. */
+    async handleEarlierEpisodes(accepted, button) {
+        const view = this.seasonsBrowserView;
+        const bulk = view?.bulk;
+        if (!bulk) return;
+        const movieId = this.selectedMovie?.kinopoiskId;
+        const pageContext = this.capturePageContext(this.selectedMovie);
+        if (accepted && movieId && this.episodeHistoryService) {
+            if (button) button.disabled = true;
+            try {
+                const history = await this.episodeHistoryService.markManyCompleted(movieId,
+                    bulk.numbers.map(episodeNumber => ({ seasonNumber: view.season, episodeNumber })), { source: 'MANUAL' });
+                if (!this.isPageContextCurrent(pageContext)) return;
+                this.currentEpisodeHistory = history;
+            } catch (error) {
+                console.warn('[MovieDetails] Failed to mark the earlier episodes:', error);
+                if (button) button.disabled = false;
+                if (this.isPageContextCurrent(pageContext)) Utils.showToast(this.episodeText('mark_error'), 'error');
+                return;
+            }
+        }
+        view.bulk = null;
+        if (accepted) {
+            await this.refreshSeasonsProgress();
+            // The folded episodes above the window may be watched now: their line says so.
+            this.repaintEpisodeList();
+        } else this.refreshEpisodeRows();
+        this.getEpisodeRow(bulk.episode)?.querySelector('[data-action="toggle-episode-watched"]')?.focus({ preventScroll: true });
     }
 
     getDefaultSeasonEpisode(seasons, progress = this.currentProgressRecord, watchTarget = this.currentWatchTarget, history = this.currentEpisodeHistory) {
@@ -817,7 +791,8 @@ class MovieDetailsSeasonsBrowserMethods {
             this.seasonsBrowserLoadVersions = new Map();
             this.seasonsBrowserRequest = 0;
             this.seasonsBrowserTouched = false;
-            this.seasonsBrowserEpisode = null;
+            this.seasonsBrowserEpisodes = [];
+            this.seasonsBrowserView = null;
             this.seasonsBrowserPlayingSelection = undefined;
         }
         this.seasonsBrowserSeasons = seasons.map(season => ({ ...season, number: Number(season.number), episodeCount: Number(season.episodeCount ?? season.episodesCount) || 0 }))
@@ -826,26 +801,96 @@ class MovieDetailsSeasonsBrowserMethods {
         const target = this.getDefaultSeasonEpisode(this.seasonsBrowserSeasons, progress, watchTarget, history);
         if (!this.seasonsBrowserTouched || !this.seasonsBrowserSeasons.some(season => season.number === this.seasonsBrowserSeason)) {
             this.seasonsBrowserSeason = target.seasonNumber;
-            this.seasonsBrowserEpisode = target.episodeNumber;
+            this.seasonsBrowserView = null;
         }
         this.seasonsBrowserSeasons.forEach(season => {
             if (Array.isArray(season.episodes) && season.episodes.length) this.seasonsBrowserCache.set(season.number, { ...season, episodes: this.normalizeBrowserEpisodes(season.episodes, season.number) });
         });
         const active = this.seasonsBrowserSeasons.find(season => season.number === this.seasonsBrowserSeason);
         const data = this.seasonsBrowserCache.get(this.seasonsBrowserSeason);
-        const normalCount = this.seasonsBrowserSeasons.filter(season => season.number > 0).length;
         return `<section class="seasons-container">
-            <div class="seasons-tab-header"><h3 class="seasons-tab-title">Сезоны</h3><span class="seasons-tab-count">${normalCount} ${this.getPluralSeasons(normalCount)}</span></div>
-            <div class="season-browser-continue">${this.renderSeasonsContinueBanner(this.selectedMovie, progress, watchTarget, seasons)}</div>
-            <div class="season-browser-nav"><span class="season-browser-label">Сезон</span><div class="season-browser-tabs" role="tablist" aria-label="Выбор сезона">
-                ${this.seasonsBrowserSeasons.map(season => {
-                    const selected = season.number === this.seasonsBrowserSeason;
-                    const completion = this.getSeasonCompletionStats(season, history);
-                    return `<button type="button" id="season-browser-tab-${season.number}" class="season-tab${selected ? ' is-selected' : ''}" data-action="select-season-pill" data-season-number="${season.number}" role="tab" aria-controls="season-browser-panel" aria-selected="${selected}" tabindex="${selected ? 0 : -1}">${season.number === 0 ? 'Спецвыпуски' : `S${season.number}`}<span class="season-tab-progress">${completion.completedCount ? ` · ${completion.completedCount}/${completion.totalReleasedCount}` : ''}</span></button>`;
-                }).join('')}
-            </div></div>
-            <div id="season-browser-panel" class="season-browser-panel" role="tabpanel" aria-labelledby="season-browser-tab-${this.seasonsBrowserSeason}">${data ? this.renderEpisodesList(data.episodes, nextEpisode, progress, watchTarget, history, this.playbackController?.currentSelection, active?.airDate || data.airDate) : this.renderSeasonBrowserPlaceholder(active)}</div>
+            <div class="season-bar">${this.renderSeasonPicker(history)}<p class="season-browser-summary" id="season-browser-summary"></p></div>
+            <p class="banner episode-access-note" id="episodeAccessNote" hidden></p>
+            <div class="episode-ranges" id="season-browser-ranges" hidden></div>
+            <div id="season-browser-panel" class="season-browser-panel" role="${this.hasSeasonTabs() ? 'tabpanel' : 'region'}" ${this.getSeasonPanelLabel()}>${data ? this.renderEpisodesList(data.episodes, active?.airDate || data.airDate, { progress, watchTarget, history }) : this.renderSeasonBrowserPlaceholder(active)}</div>
         </section>`;
+    }
+
+    hasSeasonTabs() {
+        const count = this.seasonsBrowserSeasons?.length || 0;
+        return count > 1 && count <= SEASON_SEGMENTS_MAX;
+    }
+
+    getSeasonPanelLabel() {
+        return this.hasSeasonTabs()
+            ? `aria-labelledby="season-browser-tab-${this.seasonsBrowserSeason}"`
+            : `aria-label="${this.escapeHtml(this.getSeasonLabel(this.seasonsBrowserSeason))}"`;
+    }
+
+    getSeasonLabel(number) {
+        return Number(number) === 0 ? this.episodeText('specials') : this.episodeText('season', { number });
+    }
+
+    /** How much of a season is watched: «4/6» of the episodes that are out. */
+    getSeasonProgressLabel(season, history = this.currentEpisodeHistory) {
+        const data = this.seasonsBrowserCache?.get(season.number);
+        const stats = this.getSeasonCompletionStats({ ...season, ...(data?.episodes ? { episodes: data.episodes } : {}) }, history);
+        return { ...stats, label: stats.totalReleasedCount ? `${Math.min(stats.completedCount, stats.totalReleasedCount)}/${stats.totalReleasedCount}` : '' };
+    }
+
+    /** Segments up to six seasons, a menu with previous/next for more, nothing for one. */
+    renderSeasonPicker(history = this.currentEpisodeHistory) {
+        const seasons = this.seasonsBrowserSeasons || [];
+        if (seasons.length < 2) return '';
+        if (this.hasSeasonTabs()) {
+            return `<div class="segmented segmented--scroll season-browser-tabs" role="tablist" aria-label="${this.escapeHtml(this.episodeText('choose_season'))}">
+                ${seasons.map(season => {
+                    const selected = season.number === this.seasonsBrowserSeason;
+                    return `<button type="button" id="season-browser-tab-${season.number}" class="season-tab" data-action="select-season-pill" data-season-number="${season.number}" role="tab" aria-controls="season-browser-panel" aria-selected="${selected}" tabindex="${selected ? 0 : -1}">${this.escapeHtml(this.getSeasonLabel(season.number))}<span class="season-tab-progress">${this.getSeasonProgressLabel(season, history).label}</span></button>`;
+                }).join('')}
+            </div>`;
+        }
+        const index = seasons.findIndex(season => season.number === this.seasonsBrowserSeason);
+        const step = (direction, target, label, icon) => `<button type="button" class="icon-btn icon-btn--outline" data-action="step-season" data-direction="${direction}" aria-label="${this.escapeHtml(this.episodeText(label))}"${target ? '' : ' disabled'}>${icon}</button>`;
+        const regular = seasons.filter(season => season.number > 0).length;
+        return `<div class="season-picker">
+            ${step('prev', seasons[index - 1], 'previous_season', EPISODE_ICONS.left)}
+            <button type="button" class="btn season-picker__button" popovertarget="seasonMenu">${this.escapeHtml(this.getSeasonLabel(this.seasonsBrowserSeason))}<span class="season-tab-progress">${this.escapeHtml(this.episodeText('of_seasons', { count: regular }))} · ${this.getSeasonProgressLabel(seasons[index] || seasons[0], history).label}</span>${EPISODE_ICONS.down}</button>
+            ${step('next', seasons[index + 1], 'next_season', EPISODE_ICONS.right)}
+            <div class="popover-surface season-menu" id="seasonMenu" popover aria-label="${this.escapeHtml(this.episodeText('choose_season'))}">
+                ${seasons.map(season => {
+                    const stats = this.getSeasonProgressLabel(season, history);
+                    const mark = stats.isFullyCompleted ? EPISODE_ICONS.check : stats.completedCount ? stats.label : '';
+                    return `<button type="button" class="menu-item season-menu__item" data-action="select-season-pill" data-season-number="${season.number}"${season.number === this.seasonsBrowserSeason ? ' aria-current="true"' : ''}>${this.escapeHtml(this.getSeasonLabel(season.number))}<span class="season-tab-progress">${mark}</span></button>`;
+                }).join('')}
+            </div>
+        </div>`;
+    }
+
+    /** New progress in the picker: the numbers of the segments, or the menu redrawn while closed. */
+    updateSeasonPicker() {
+        document.querySelectorAll('.season-tab').forEach(tab => {
+            const season = this.seasonsBrowserSeasons?.find(item => item.number === Number(tab.dataset.seasonNumber));
+            const label = tab.querySelector('.season-tab-progress');
+            if (season && label) label.textContent = this.getSeasonProgressLabel(season).label;
+        });
+        const picker = document.querySelector('.season-picker');
+        const menu = document.getElementById('seasonMenu');
+        if (!picker || menu?.matches?.(':popover-open')) return;
+        const holder = document.createElement('div');
+        holder.innerHTML = this.renderSeasonPicker();
+        const next = holder.firstElementChild;
+        if (!next || next.innerHTML === picker.innerHTML) return;
+        const focused = picker.contains(document.activeElement) ? document.activeElement.dataset?.direction || 'menu' : null;
+        picker.replaceWith(next);
+        if (focused) (next.querySelector(`[data-direction="${focused}"]:not(:disabled)`) || next.querySelector('.season-picker__button'))?.focus();
+    }
+
+    stepSeason(direction) {
+        const seasons = this.seasonsBrowserSeasons || [];
+        const index = seasons.findIndex(season => season.number === this.seasonsBrowserSeason);
+        const next = index < 0 ? null : seasons[index + (direction === 'prev' ? -1 : 1)];
+        if (next) void this.handleSeasonPillSelect(next.number);
     }
 
     /**
@@ -866,9 +911,16 @@ class MovieDetailsSeasonsBrowserMethods {
     }
 
     renderSeasonBrowserPlaceholder(season) {
-        if (!this.seasonsBrowserTmdbId) return '<p class="season-empty-notice">Подробный список серий доступен для сериалов с привязкой к TMDB</p>';
-        if (!season || season.episodeCount === 0) return '<p class="season-empty-notice">Серии пока не опубликованы</p>';
-        return '<div class="season-episodes-loader app-loader app-loader--inline" role="status" aria-live="polite"><div class="app-loader__indicator" aria-hidden="true"></div><span class="app-loader__label">Загрузка серий...</span></div>';
+        const note = key => `<p class="banner season-empty-notice">${this.escapeHtml(this.episodeText(key))}</p>`;
+        if (!this.seasonsBrowserTmdbId) return note('no_tmdb');
+        if (!season || season.episodeCount === 0) return note('none_yet');
+        return this.renderEpisodeListSkeleton(Math.min(season.episodeCount, 6));
+    }
+
+    /** Rows of the height the episodes will take, while they load. */
+    renderEpisodeListSkeleton(count = 4) {
+        return `<div class="episode-list episode-list--loading" role="status" aria-label="${this.escapeHtml(this.episodeText('loading'))}">${Array.from({ length: Math.max(1, count) }, () => `
+            <div class="episode-row" aria-hidden="true"><span class="episode-row__number"></span><div class="episode-row__still"><div class="md-skeleton episode-row__frame"></div></div><div class="episode-row__text"><span class="md-skeleton md-skeleton-bar"></span><span class="md-skeleton md-skeleton-bar md-skeleton-bar--short"></span></div></div>`).join('')}</div>`;
     }
 
     async loadSelectedSeason(seasonNumber = this.seasonsBrowserSeason, options = {}) {
@@ -886,14 +938,10 @@ class MovieDetailsSeasonsBrowserMethods {
             if (!isCurrent()) return;
             this.seasonsBrowserEpisodes = data.episodes;
             this.seasonsBrowserAirDate = season.airDate || data.airDate || null;
-            if (options.episodeNumber !== undefined) this.seasonsBrowserEpisode = options.episodeNumber;
-            panel.innerHTML = this.renderEpisodesList(data.episodes, this.selectedMovie?.nextEpisode, this.currentProgressRecord,
-                this.currentWatchTarget, this.currentEpisodeHistory, this.playbackController?.currentSelection, this.seasonsBrowserAirDate);
+            this.resetEpisodeView(data.episodes, { episodeNumber: options.episodeNumber ?? null });
+            panel.innerHTML = this.renderEpisodesList(data.episodes, this.seasonsBrowserAirDate);
             this.updateSeasonsBrowserState();
-            this.updateEpisodeChartScrollControls();
-            const chart = panel.querySelector('.episode-chart');
-            chart?.addEventListener('scroll', () => this.updateEpisodeChartScrollControls(), { passive: true });
-            this.scrollBrowserSelectionIntoView('.episode-chart', '.episode-column.is-selected');
+            if (options.episodeNumber != null) this.scrollToEpisode(options.episodeNumber);
         };
         if (!options.forceRefresh && this.seasonsBrowserCache.has(season.number)) {
             paint(this.seasonsBrowserCache.get(season.number));
@@ -922,10 +970,10 @@ class MovieDetailsSeasonsBrowserMethods {
             this.refreshWatchTargetFromCatalogue(season.number);
             if (isCurrent()) {
                 if (data.episodes.length) paint(data);
-                else panel.innerHTML = '<p class="season-empty-notice">Информация о сериях отсутствует</p>';
+                else panel.innerHTML = `<p class="banner season-empty-notice">${this.escapeHtml(this.episodeText('no_info'))}</p>`;
             }
         } catch {
-            if (isCurrent()) panel.innerHTML = `<div class="season-error-box" role="alert"><p>Не удалось загрузить серии этого сезона</p><button type="button" class="btn btn-secondary" data-action="retry-season" data-season-number="${season.number}">Повторить</button></div>`;
+            if (isCurrent()) panel.innerHTML = `<div class="error-state empty-state--sm season-error-box" role="alert"><p class="empty-state-text">${this.escapeHtml(this.episodeText('load_error'))}</p><button type="button" class="btn empty-state-btn" data-action="retry-season" data-season-number="${season.number}">${this.escapeHtml(this.episodeText('retry'))}</button></div>`;
         } finally {
             if (identity === this.seasonsBrowserIdentity && this.seasonsBrowserLoads.get(season.number) === load) this.seasonsBrowserLoads.delete(season.number);
             if (isCurrent()) panel.removeAttribute('aria-busy');
@@ -936,17 +984,26 @@ class MovieDetailsSeasonsBrowserMethods {
         if (!this.seasonsBrowserSeasons?.some(season => season.number === Number(seasonNumber))) return;
         this.seasonsBrowserTouched = true;
         this.seasonsBrowserSeason = Number(seasonNumber);
-        this.seasonsBrowserEpisode = options.episodeNumber ?? null;
         this.seasonsBrowserEpisodes = [];
+        this.seasonsBrowserView = null;
+        document.getElementById('seasonMenu')?.hidePopover?.();
         document.querySelectorAll('.season-tab').forEach(tab => {
             const selected = Number(tab.dataset.seasonNumber) === this.seasonsBrowserSeason;
-            tab.classList.toggle('is-selected', selected);
             tab.setAttribute('aria-selected', String(selected));
             tab.tabIndex = selected ? 0 : -1;
+            if (selected) tab.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
         });
+        this.updateSeasonPicker();
+        this.updateSeasonSummary();
+        const ranges = document.getElementById('season-browser-ranges');
+        // Emptied too: the next season's field has its own last number.
+        if (ranges) {
+            ranges.hidden = true;
+            ranges.replaceChildren();
+        }
         const panel = document.getElementById('season-browser-panel');
-        panel?.setAttribute('aria-labelledby', `season-browser-tab-${this.seasonsBrowserSeason}`);
-        this.scrollBrowserSelectionIntoView('.season-browser-tabs', '.season-tab.is-selected');
+        if (this.hasSeasonTabs()) panel?.setAttribute('aria-labelledby', `season-browser-tab-${this.seasonsBrowserSeason}`);
+        else panel?.setAttribute('aria-label', this.getSeasonLabel(this.seasonsBrowserSeason));
         await this.loadSelectedSeason(this.seasonsBrowserSeason, options);
     }
 
@@ -1007,90 +1064,250 @@ class MovieDetailsSeasonsBrowserMethods {
             maxRating: rated.length ? Math.max(...rated.map(entry => entry.avg)) : null };
     }
 
+    /** «★ 8.5 в среднем · 12 тыс. оценок · премьера 12 ноября», beside the season picker. */
     getEpisodeSeasonSummary(episodes, stats, seasonNumber) {
+        const season = this.seasonsBrowserSeasons?.find(item => item.number === seasonNumber);
         const out = episodes.filter(ep => this.isEpisodeReleasedForRating(ep, this.seasonsBrowserAirDate)).length;
-        const ratings = stats.average === null ? `${out} ${this.getPluralEpisodes(out)} · оценок пока нет`
-            : `★ ${stats.average.toFixed(1)} среднее · ${this.formatVotes(stats.votes)} ${this.getPluralRatings(stats.votes)}`;
-        return `Серии ${seasonNumber === 0 ? '· Спецвыпуски' : `S${seasonNumber}`} · ${ratings}`;
+        const premiere = this.formatEpisodeDate(season?.airDate || episodes[0]?.airDate);
+        const parts = stats.average === null
+            ? [this.escapeHtml(this.countLabel(out, 'episode'))]
+            : [`<b>★ ${stats.average.toFixed(1)}</b> ${this.escapeHtml(this.episodeText('on_average'))}`,
+                this.escapeHtml(`${this.formatVotes(stats.votes)} ${this.getPluralRatings(stats.votes)}`)];
+        if (premiere) parts.push(this.escapeHtml(this.episodeText('premiere', { date: premiere })));
+        return parts.join(' · ');
     }
 
-    getCommunityEpisodeLabel(ep) {
-        const score = this.getPublicEpisodeScore(ep);
-        return score ? `★ ${score.avg.toFixed(1)} · ${this.formatVotes(score.count)} ${this.getPluralRatings(score.count)}` : 'Оценок пока нет';
+    updateSeasonSummary() {
+        const summary = document.getElementById('season-browser-summary');
+        if (!summary) return;
+        const episodes = this.seasonsBrowserEpisodes || [];
+        summary.innerHTML = episodes.length
+            ? this.getEpisodeSeasonSummary(episodes, this.getSeasonEpisodeChartStats(episodes, this.seasonsBrowserAirDate), this.seasonsBrowserSeason)
+            : '';
     }
 
     refreshEpisodeCommunityUI() {
-        const episodes = this.seasonsBrowserEpisodes || [];
-        if (!episodes.length) return;
-        const stats = this.getSeasonEpisodeChartStats(episodes, this.seasonsBrowserAirDate);
-        const summary = document.querySelector('.season-browser-summary strong');
-        if (summary) summary.textContent = this.getEpisodeSeasonSummary(episodes, stats, this.seasonsBrowserSeason);
-        document.querySelectorAll('.episode-column').forEach(column => {
-            const ep = episodes.find(item => Number(item.episodeNumber) === Number(column.dataset.episodeNumber));
-            if (!ep) return;
-            const score = this.isEpisodeReleasedForRating(ep, this.seasonsBrowserAirDate) ? this.getPublicEpisodeScore(ep) : null;
-            column.classList.toggle('is-unrated', !score);
-            column.setAttribute('aria-label', `Серия ${ep.episodeNumber}, ${score ? `средняя оценка ${score.avg.toFixed(1)}` : 'нет оценок'}`);
-            const bar = column.querySelector('.episode-column-bar');
-            bar?.style.setProperty('--episode-bar-position', ((this.getEpisodeChartHeight(ep, stats, this.seasonsBrowserAirDate) - 22) / 38).toFixed(6));
-            const value = column.querySelector('.episode-column-score');
-            if (value) value.textContent = score ? score.avg.toFixed(1) : '—';
-        });
-        const track = document.querySelector('.episode-chart-track');
-        let line = track?.querySelector('.episode-chart-average');
-        if (stats.average === null) line?.remove();
-        else if (track) {
-            if (!line) {
-                line = document.createElement('span');
-                line.className = 'episode-chart-average';
-                line.setAttribute('aria-hidden', 'true');
-                track.prepend(line);
+        if (!this.seasonsBrowserEpisodes?.length) return;
+        this.updateSeasonSummary();
+        this.refreshEpisodeRows();
+    }
+
+    /** Where a score stands between the season's worst and best episode, 8–100. */
+    getEpisodeScoreShare(rating, stats) {
+        if (stats.minRating === null || stats.maxRating === null) return 0;
+        if (stats.minRating === stats.maxRating) return 100;
+        const lowest = stats.minRating - 0.3;
+        return Math.round(Math.max(8, Math.min(100, (rating - lowest) / (stats.maxRating - lowest) * 100)));
+    }
+
+    getEpisodeRangeSize(count) {
+        if (count <= EPISODE_RANGE_MIN) return 0;
+        return count > EPISODE_RANGE_LARGE_MIN ? EPISODE_RANGE_LARGE_SIZE : EPISODE_RANGE_SIZE;
+    }
+
+    /** The season's current episode (playing, in progress or next to watch), or the first one not watched; -1 when all are. */
+    getEpisodeAnchorIndex(episodes) {
+        const season = Number(episodes[0]?.seasonNumber);
+        const current = this.getCurrentEpisodeNumber(season);
+        const index = current === null ? -1 : episodes.findIndex(ep => Number(ep.episodeNumber) === current);
+        if (index >= 0) return index;
+        return episodes.findIndex(ep => this.isEpisodeReleasedForRating(ep, this.seasonsBrowserAirDate)
+            && !this.currentEpisodeHistory?.[`${season}:${ep.episodeNumber}`]);
+    }
+
+    getCurrentEpisodeNumber(seasonNumber) {
+        const playing = this.seasonsBrowserPlayingSelection !== undefined ? this.seasonsBrowserPlayingSelection : this.playbackController?.currentSelection;
+        if (playing && Number(playing.seasonNumber) === seasonNumber
+            && (!playing.kinopoiskId || Number(playing.kinopoiskId) === Number(this.selectedMovie?.kinopoiskId))) return Number(playing.episodeNumber);
+        const action = this.getContinueWatchingAction();
+        return action && action.kind !== 'rewatch' && action.seasonNumber === seasonNumber ? action.episodeNumber : null;
+    }
+
+    /**
+     * Which rows are on screen: the range of a long season, and in it the rows around the
+     * asked or the current episode. Kept while progress changes, so a tick never moves the
+     * row under the pointer; a new season, range or number makes a new view.
+     */
+    resetEpisodeView(episodes, { episodeNumber = null, rangeStart = null } = {}) {
+        const count = episodes.length;
+        const size = this.getEpisodeRangeSize(count);
+        const asked = episodeNumber === null ? -1 : episodes.findIndex(ep => Number(ep.episodeNumber) === Number(episodeNumber));
+        const anchor = asked >= 0 ? asked : this.getEpisodeAnchorIndex(episodes);
+        const start = rangeStart ?? (size ? Math.floor(Math.max(0, anchor) / size) * size : 0);
+        const end = size ? Math.min(start + size, count) : count;
+        const view = { season: Number(episodes[0]?.seasonNumber), size, start, end, from: start, to: end, watched: false, future: false,
+            hit: asked >= 0 ? Number(episodeNumber) : null, rating: null, bulk: null };
+        if (count > EPISODE_WINDOW_MIN) {
+            const slice = episodes.slice(start, end);
+            const released = slice.filter(ep => this.isEpisodeReleasedForRating(ep, this.seasonsBrowserAirDate));
+            let centre = anchor >= start && anchor < end ? anchor : -1;
+            if (centre < 0) {
+                const unseen = slice.findIndex(ep => released.includes(ep) && !this.currentEpisodeHistory?.[`${view.season}:${ep.episodeNumber}`]);
+                if (unseen >= 0) centre = start + unseen;
             }
-            line.style.setProperty('--episode-bar-position', ((this.getEpisodeChartRatingHeight(stats.average, stats) - 22) / 38).toFixed(6));
+            if (centre < 0 && released.length) view.watched = true;
+            else if (centre >= 0) {
+                view.from = Math.max(start, centre - EPISODE_WINDOW_BEFORE);
+                view.to = Math.min(end, centre + EPISODE_WINDOW_AFTER);
+                // One row is not worth a button.
+                if (view.from - start < 2) view.from = start;
+                if (end - view.to < 2) view.to = end;
+            }
         }
-        const ep = episodes.find(item => Number(item.episodeNumber) === this.seasonsBrowserEpisode);
-        const label = document.querySelector('.episode-community-score');
-        if (label && ep) label.textContent = this.getCommunityEpisodeLabel(ep);
+        this.seasonsBrowserView = view;
+        return view;
     }
 
-    getEpisodeChartRatingHeight(rating, stats) {
-        const minHeight = 22, maxHeight = 60;
-        if (stats.minRating === null || stats.maxRating === null) return minHeight;
-        if (stats.minRating === stats.maxRating) return (minHeight + maxHeight) / 2;
-        const lo = stats.minRating - 0.3, hi = stats.maxRating;
-        const ratio = Math.max(0, Math.min(1, (rating - lo) / (hi - lo)));
-        return minHeight + ratio * (maxHeight - minHeight);
-    }
-
-    getEpisodeChartHeight(ep, stats, seasonAirDate = null) {
-        const score = this.getPublicEpisodeScore(ep);
-        if (!this.isEpisodeReleasedForRating(ep, seasonAirDate) || !score) return 22;
-        return this.getEpisodeChartRatingHeight(score.avg, stats);
-    }
-
-    renderEpisodesList(episodes, nextEpisode = null, progress = this.currentProgressRecord, watchTarget = this.currentWatchTarget, history = this.currentEpisodeHistory, currentSelection = this.playbackController?.currentSelection, seasonAirDate = null) {
+    renderEpisodesList(episodes, seasonAirDate = this.seasonsBrowserAirDate, { progress = this.currentProgressRecord, watchTarget = this.currentWatchTarget, history = this.currentEpisodeHistory } = {}) {
         if (!Array.isArray(episodes) || !episodes.length) return '';
-        const seasonNumber = Number(episodes[0].seasonNumber);
         this.seasonsBrowserEpisodes = episodes;
         this.seasonsBrowserAirDate = seasonAirDate;
-        const target = this.getDefaultSeasonEpisode([{ number: seasonNumber, episodes }], progress, watchTarget, history);
-        const wanted = this.seasonsBrowserEpisode ?? target.episodeNumber;
-        const selected = episodes.find(ep => Number(ep.episodeNumber) === Number(wanted))
-            || episodes.find(ep => this.isEpisodeReleasedForRating(ep, seasonAirDate)) || episodes[0];
-        this.seasonsBrowserEpisode = Number(selected.episodeNumber);
+        this.currentProgressRecord = progress;
+        this.currentWatchTarget = watchTarget;
+        this.currentEpisodeHistory = history;
+        const view = this.seasonsBrowserView?.season === Number(episodes[0].seasonNumber) && this.seasonsBrowserView.end <= episodes.length
+            ? this.seasonsBrowserView : this.resetEpisodeView(episodes);
         const stats = this.getSeasonEpisodeChartStats(episodes, seasonAirDate);
-        const season = this.seasonsBrowserSeasons?.find(item => item.number === seasonNumber);
-        const summary = this.getEpisodeSeasonSummary(episodes, stats, seasonNumber);
-        return `<div class="season-browser-summary"><strong>${this.escapeHtml(summary)}</strong>${season?.airDate ? `<span>Премьера: ${this.escapeHtml(this.formatDate(season.airDate))}</span>` : ''}</div>
-            <div class="episode-chart-shell"><button type="button" class="episode-chart-scroll" data-action="scroll-episode-chart" data-direction="prev" aria-label="Прокрутить серии влево" hidden>‹</button>
-            <div class="episode-chart" role="tablist" aria-label="Выбор серии"><div class="episode-chart-track" style="--episode-count:${episodes.length}">${stats.average === null ? '' : `<span class="episode-chart-average" aria-hidden="true" style="--episode-bar-position:${((this.getEpisodeChartRatingHeight(stats.average, stats) - 22) / 38).toFixed(6)}"></span>`}${episodes.map(ep => {
-                const score = this.isEpisodeReleasedForRating(ep, seasonAirDate) ? this.getPublicEpisodeScore(ep) : null;
-                const voted = Boolean(score);
-                const isSelected = Number(ep.episodeNumber) === this.seasonsBrowserEpisode;
-                const state = this.getBrowserEpisodeState(ep, progress, history, currentSelection);
-                return `<button type="button" id="episode-browser-tab-${seasonNumber}-${Number(ep.episodeNumber)}" class="episode-column${isSelected ? ' is-selected' : ''}${voted ? '' : ' is-unrated'}${state.released ? '' : ' is-upcoming'}" data-action="select-browser-episode" data-season-number="${seasonNumber}" data-episode-number="${Number(ep.episodeNumber)}" role="tab" aria-controls="episode-detail-panel" aria-selected="${isSelected}" aria-label="Серия ${Number(ep.episodeNumber)}, средняя оценка ${voted ? score.avg.toFixed(1) : 'нет оценок'}" tabindex="${isSelected ? 0 : -1}"><span class="episode-column-bar" style="--episode-bar-position:${((this.getEpisodeChartHeight(ep, stats, seasonAirDate) - 22) / 38).toFixed(6)}"><span class="episode-column-score">${voted ? score.avg.toFixed(1) : '—'}</span></span><span class="episode-column-label">E${Number(ep.episodeNumber)}<span class="episode-column-markers"><span data-marker="watched" title="Просмотрено"${state.watched ? '' : ' hidden'}>✓</span><span data-marker="resume" title="Продолжить"${state.resume ? '' : ' hidden'}>●</span><span data-marker="rated" title="Вы оценили"${state.rated ? '' : ' hidden'}>★</span><span data-marker="playing" title="Смотрю"${state.playing ? '' : ' hidden'}>▶</span></span></span></button>`;
-            }).join('')}</div></div><button type="button" class="episode-chart-scroll" data-action="scroll-episode-chart" data-direction="next" aria-label="Прокрутить серии вправо" hidden>›</button></div>
-            <div id="episode-detail-panel" role="tabpanel" aria-labelledby="episode-browser-tab-${seasonNumber}-${this.seasonsBrowserEpisode}">${this.renderSelectedEpisode(selected, progress, watchTarget, history, currentSelection, seasonAirDate)}</div>`;
+        this.episodeRowMarkup = new Map();
+        const number = index => Number(episodes[index].episodeNumber);
+        const row = index => {
+            const html = this.renderEpisodeRow(episodes[index], stats);
+            this.episodeRowMarkup.set(number(index), html);
+            return html;
+        };
+        const gap = (text, expand) => `<div class="episode-gap" role="listitem"><span>${this.escapeHtml(text)}</span>${expand ? `<button type="button" class="btn btn-ghost btn-sm" data-action="expand-episodes" data-expand="${expand}">${this.escapeHtml(this.episodeText('show'))}</button>` : ''}</div>`;
+
+        // Episodes still to come close the list; everything before them is out.
+        let firstFuture = view.end;
+        while (firstFuture > view.start && !this.isEpisodeReleasedForRating(episodes[firstFuture - 1], seasonAirDate)) firstFuture -= 1;
+        const rows = [];
+        if (view.watched) rows.push(gap(this.episodeText('range_watched', { from: number(view.start), to: number(firstFuture - 1) }), 'watched'));
+        else if (view.from > view.start) {
+            const seen = episodes.slice(view.start, view.from).every(ep => history?.[`${view.season}:${ep.episodeNumber}`]);
+            rows.push(gap(this.episodeText(seen ? 'range_watched' : 'range', { from: number(view.start), to: number(view.from - 1) }), 'before'));
+        }
+        const last = view.watched ? view.start : Math.min(view.to, firstFuture);
+        for (let index = view.from; index < last; index += 1) rows.push(row(index));
+        const future = view.end - firstFuture;
+        const upcoming = (key, count) => {
+            const label = this.countLabel(count, 'episode');
+            const date = this.formatEpisodeDate(episodes[view.end - 1].airDate);
+            if (!date) return `${label} — ${this.episodeText('soon')}`;
+            const one = new Intl.PluralRules(i18n?.currentLocale || 'ru').select(count) === 'one';
+            return this.episodeText(one ? `${key}_one` : key, { count: label, date });
+        };
+        if (!view.watched && last < firstFuture) {
+            // One line for all that is left: «Ещё 6 серий — до №18 · 4 серии выйдут до 24 декабря».
+            rows.push(gap([this.episodeText('more', { count: this.countLabel(firstFuture - last, 'episode'), to: number(firstFuture - 1) }),
+                future > 0 ? upcoming('also_later', future) : ''].filter(Boolean).join(' · '), 'after'));
+        } else if (future > 0) {
+            rows.push(row(firstFuture));
+            if (future <= 2 || view.future) for (let index = firstFuture + 1; index < view.end; index += 1) rows.push(row(index));
+            else rows.push(gap(upcoming('later', future - 1), 'future'));
+        }
+        return `<div class="episode-list" role="list" aria-label="${this.escapeHtml(this.episodeText('list'))}">${rows.join('')}</div>`;
+    }
+
+    /** The ranges of a long season and the field that goes to an episode by its number. */
+    renderEpisodeRanges() {
+        const host = document.getElementById('season-browser-ranges');
+        if (!host) return;
+        const episodes = this.seasonsBrowserEpisodes || [];
+        const view = this.seasonsBrowserView;
+        if (!view?.size || !episodes.length) {
+            host.hidden = true;
+            host.replaceChildren();
+            return;
+        }
+        const segments = [];
+        for (let start = 0; start < episodes.length; start += view.size) {
+            const slice = episodes.slice(start, start + view.size);
+            const released = slice.filter(ep => this.isEpisodeReleasedForRating(ep, this.seasonsBrowserAirDate));
+            const seen = released.filter(ep => this.currentEpisodeHistory?.[`${view.season}:${ep.episodeNumber}`]).length;
+            const mark = !released.length ? this.episodeText('soon') : seen === released.length ? '✓' : seen ? `${seen}/${released.length}` : '';
+            segments.push(`<button type="button" aria-pressed="${start === view.start}" data-action="select-episode-range" data-range="${start}">${slice[0].episodeNumber}–${slice.at(-1).episodeNumber}${mark ? `<span class="season-tab-progress">${this.escapeHtml(mark)}</span>` : ''}</button>`);
+        }
+        const html = segments.join('');
+        const list = host.querySelector('.segmented');
+        host.hidden = false;
+        if (list) {
+            if (list.innerHTML !== html) {
+                const focused = list.contains(document.activeElement) ? document.activeElement.dataset.range : null;
+                list.innerHTML = html;
+                if (focused !== null) list.querySelector(`[data-range="${focused}"]`)?.focus();
+            }
+            return;
+        }
+        const first = Number(episodes[0].episodeNumber), last = Number(episodes.at(-1).episodeNumber);
+        host.innerHTML = `<div class="segmented episode-ranges__list" role="group" aria-label="${this.escapeHtml(this.episodeText('ranges', { count: view.size }))}">${html}</div>
+            <label class="field-box field-box--sm episode-jump">${EPISODE_ICONS.search}<input type="text" inputmode="numeric" autocomplete="off" id="episodeJump" placeholder="${this.escapeHtml(this.episodeText('jump'))}" aria-label="${this.escapeHtml(this.episodeText('jump_aria', { from: first, to: last }))}"></label>`;
+    }
+
+    /** Draws the list again for the current view; `refreshEpisodeRows` is enough for new progress. */
+    repaintEpisodeList() {
+        const panel = document.getElementById('season-browser-panel');
+        if (!panel || !this.seasonsBrowserEpisodes?.length) return;
+        panel.innerHTML = this.renderEpisodesList(this.seasonsBrowserEpisodes, this.seasonsBrowserAirDate);
+        this.renderEpisodeRanges();
+    }
+
+    selectEpisodeRange(start) {
+        if (!this.seasonsBrowserEpisodes?.length) return;
+        this.seasonsBrowserTouched = true;
+        this.resetEpisodeView(this.seasonsBrowserEpisodes, { rangeStart: Number(start) || 0 });
+        this.repaintEpisodeList();
+    }
+
+    expandEpisodes(part) {
+        const view = this.seasonsBrowserView;
+        if (!view) return;
+        const rows = () => [...document.querySelectorAll('#season-browser-panel .episode-row')];
+        const shown = new Set(rows().map(row => row.dataset.episodeNumber));
+        if (part === 'watched') view.watched = false;
+        if (part === 'before') view.from = view.start;
+        if (part === 'after') view.to = view.end;
+        if (part === 'future') view.future = true;
+        this.seasonsBrowserTouched = true;
+        this.repaintEpisodeList();
+        // The button that was pressed is gone: the focus goes on from the first row it opened.
+        // An episode that is not out yet has no buttons, so its row takes the focus itself.
+        const opened = rows().find(row => !shown.has(row.dataset.episodeNumber));
+        const target = opened?.querySelector('button') || opened;
+        if (target && target === opened) opened.tabIndex = -1;
+        target?.focus({ preventScroll: true });
+    }
+
+    /** Brings an episode of the season on screen; asked for by its number, its row is marked. */
+    selectSeasonEpisode(episodeNumber, { scroll = true, mark = true } = {}) {
+        const episodes = this.seasonsBrowserEpisodes || [];
+        const index = episodes.findIndex(ep => Number(ep.episodeNumber) === Number(episodeNumber));
+        if (index < 0) return;
+        this.seasonsBrowserTouched = true;
+        const view = this.seasonsBrowserView;
+        const visible = view && !view.watched && index >= view.from && index < view.to && this.getEpisodeRow(episodeNumber);
+        if (!visible) this.resetEpisodeView(episodes, { episodeNumber: Number(episodeNumber) });
+        this.seasonsBrowserView.hit = mark ? Number(episodeNumber) : null;
+        if (visible) this.refreshEpisodeRows();
+        else this.repaintEpisodeList();
+        if (scroll) this.scrollToEpisode(episodeNumber);
+    }
+
+    /** The number typed into «№ серии», or the nearest one the season has. */
+    jumpToEpisode(value) {
+        const episodes = this.seasonsBrowserEpisodes || [];
+        const wanted = Math.round(Number(value));
+        if (!episodes.length || !Number.isFinite(wanted) || wanted < 1) return;
+        const nearest = episodes.reduce((best, ep) => Math.abs(ep.episodeNumber - wanted) < Math.abs(best.episodeNumber - wanted) ? ep : best);
+        this.selectSeasonEpisode(nearest.episodeNumber);
+    }
+
+    getEpisodeRow(episodeNumber) {
+        return document.querySelector(`#season-browser-panel .episode-row[data-episode-number="${Number(episodeNumber)}"]`);
+    }
+
+    scrollToEpisode(episodeNumber) {
+        const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        this.getEpisodeRow(episodeNumber)?.scrollIntoView?.({ block: 'center', behavior: still ? 'auto' : 'smooth' });
     }
 
     getBrowserEpisodeState(ep, progress = this.currentProgressRecord, history = this.currentEpisodeHistory, selection = this.seasonsBrowserPlayingSelection !== undefined ? this.seasonsBrowserPlayingSelection : this.playbackController?.currentSelection) {
@@ -1104,173 +1321,133 @@ class MovieDetailsSeasonsBrowserMethods {
             released: this.isEpisodeReleasedForRating(ep, this.seasonsBrowserAirDate) };
     }
 
-    renderBrowserEpisodeBadges(ep, state) {
-        return `<span class="badge-playing-episode"${state.playing ? '' : ' hidden'}>Смотрю</span><span class="badge-watched-episode"${state.watched ? '' : ' hidden'}>✓ Просмотрено</span><span class="badge-resume-episode"${state.resume ? '' : ' hidden'}>Продолжить</span><span class="episode-user-rating-badge"${state.rated ? '' : ' hidden'}>Вы ★ ${state.rated}</span><span class="badge-upcoming"${state.released ? ' hidden' : ''}>${this.escapeHtml(this.getUpcomingEpisodeLabel(ep))}</span>`;
-    }
-
-    /** «Выйдет 04.12.2026» for an announced episode, «Серия ещё не вышла» without a date. */
+    /** «Выйдет 24 декабря» for an announced episode, «Серия ещё не вышла» without a date. */
     getUpcomingEpisodeLabel(ep) {
-        return ep?.airDate ? `Выйдет ${this.formatDate(ep.airDate)}` : 'Серия ещё не вышла';
+        const date = this.formatEpisodeDate(ep?.airDate);
+        return date ? this.episodeText('airs', { date }) : this.episodeText('not_out');
     }
 
-    renderSelectedEpisode(ep, progress = this.currentProgressRecord, watchTarget = this.currentWatchTarget, history = this.currentEpisodeHistory, selection = this.seasonsBrowserPlayingSelection !== undefined ? this.seasonsBrowserPlayingSelection : this.playbackController?.currentSelection, seasonAirDate = this.seasonsBrowserAirDate) {
-        const state = this.getBrowserEpisodeState(ep, progress, history, selection);
+    renderEpisodeRow(ep, stats = this.getSeasonEpisodeChartStats(this.seasonsBrowserEpisodes || [], this.seasonsBrowserAirDate)) {
+        const state = this.getBrowserEpisodeState(ep);
+        const view = this.seasonsBrowserView || {};
         const season = Number(ep.seasonNumber), episode = Number(ep.episodeNumber);
-        const title = this.escapeHtml(ep.name || `Серия ${episode}`);
-        const index = this.seasonsBrowserEpisodes?.findIndex(item => Number(item.episodeNumber) === episode) ?? 0;
-        const seasonIndex = this.seasonsBrowserSeasons?.findIndex(item => item.number === season) ?? 0;
-        const canPrevious = index > 0 || seasonIndex > 0;
-        const canNext = index < (this.seasonsBrowserEpisodes?.length || 1) - 1 || seasonIndex < (this.seasonsBrowserSeasons?.length || 1) - 1;
-        const fallbackStill = this.selectedMovie?.backdropUrl || this.selectedMovie?.backdrop || this.seasonsBrowserCache?.get(season)?.posterUrl
-            || this.seasonsBrowserSeasons?.find(item => item.number === season)?.posterUrl || null;
-        const still = ep.stillUrl || fallbackStill;
+        const code = this.getEpisodeCode(season, episode);
+        const title = ep.name || this.episodeText('untitled', { number: episode });
+        const progress = this.currentProgressRecord;
         const timestamp = state.resume ? Number(progress?.timestamp) || 0 : 0;
         const percent = state.resume && Number(progress?.duration) > 0 ? Math.min(100, Math.max(0, timestamp / Number(progress.duration) * 100)) : 0;
-        return `<article class="episode-detail" data-season-number="${season}" data-episode-number="${episode}">
-            <button type="button" class="episode-detail-nav episode-detail-nav--prev" data-action="navigate-browser-episode" data-direction="prev" aria-label="Предыдущая серия" aria-disabled="${!canPrevious}"${canPrevious ? '' : ' disabled'}>‹</button>
-            <div class="episode-detail-main"><div class="episode-detail-still">${still ? `<img src="${this.escapeHtml(still)}" alt="${title}" loading="lazy" decoding="async" data-episode-still>${ep.stillUrl ? '' : '<span class="episode-still-placeholder-label">Кадр серии недоступен</span>'}` : '<span aria-label="Кадр отсутствует">▶</span>'}</div>
-            <div class="episode-detail-content"><p class="episode-detail-meta">S${season}.E${episode}${ep.airDate ? ` · ${this.escapeHtml(this.formatDate(ep.airDate))}` : ''}${Number(ep.runtime) > 0 ? ` (${Number(ep.runtime)} мин)` : ''}</p>
-            <h4 class="episode-title">${title}</h4><p class="episode-community-score">${this.escapeHtml(this.getCommunityEpisodeLabel(ep))}</p>
-            <div class="episode-badges">${this.renderBrowserEpisodeBadges(ep, state)}</div><p class="episode-overview">${this.escapeHtml(ep.overview || '')}</p>
-            <div class="episode-progress"${percent ? '' : ' hidden'} role="progressbar" aria-label="Прогресс серии" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent.toFixed(1)}"><span style="width:${percent.toFixed(1)}%"></span></div>
-            <div class="episode-detail-actions"><button type="button" class="episode-watched-btn${state.watched ? ' is-watched' : ''}" data-action="toggle-episode-watched" data-season-number="${season}" data-episode-number="${episode}" aria-label="${state.watched ? 'Снять отметку просмотра' : 'Отметить просмотренной'}" aria-pressed="${state.watched}"${state.released ? '' : ' disabled'}>✓</button>
-            <button type="button" class="episode-play-btn${state.resume || state.playing ? ' is-resume' : ''}" data-action="play-episode" data-season-number="${season}" data-episode-number="${episode}" data-timestamp="${timestamp}"${state.released ? '' : ' disabled'}>${state.playing ? '■ Смотрю' : state.resume ? '▶ Продолжить' : '▶ Смотреть'}</button></div></div></div>
-            <button type="button" class="episode-detail-nav episode-detail-nav--next" data-action="navigate-browser-episode" data-direction="next" aria-label="Следующая серия" aria-disabled="${!canNext}"${canNext ? '' : ' disabled'}>›</button>
-            <div class="episode-rating-slot">${this.renderEpisodeRatingControl(ep, seasonAirDate)}</div></article>`;
+        const current = state.released && (state.resume || state.playing || this.getCurrentEpisodeNumber(season) === episode);
+        const target = `data-season-number="${season}" data-episode-number="${episode}"`;
+        const tags = [
+            state.playing ? `<span class="tag">${this.escapeHtml(this.episodeText('playing'))}</span>` : '',
+            state.resume && !state.playing ? `<span class="tag">${this.escapeHtml(timestamp > 0 ? this.episodeText('resume_at', { time: this.formatResumeTime(timestamp) }) : i18n.get('movie_details.continue_action'))}</span>` : '',
+            state.released ? '' : `<span class="tag tag--warning">${this.escapeHtml(this.getUpcomingEpisodeLabel(ep))}</span>`
+        ].join('');
+        const meta = [code, state.released ? this.formatEpisodeDate(ep.airDate) : '',
+            Number(ep.runtime) > 0 ? i18n.get('movie_details.episode_runtime').replace('{minutes}', Number(ep.runtime)) : ''].filter(Boolean).join(' · ');
+        const score = state.released ? this.getPublicEpisodeScore(ep) : null;
+        const canRate = state.released && this.getEpisodeRatingControlAccess() === 'ready';
+        const rating = view.rating === episode && canRate;
+        const playLabel = state.playing || state.resume ? i18n.get('movie_details.continue_action') : i18n.get('movie_details.watch_action');
+        const watchedLabel = this.episodeText(state.watched ? 'unmark' : 'mark');
+        return `<div class="episode-row${current ? ' is-current' : ''}${state.released ? '' : ' is-upcoming'}${view.hit === episode ? ' is-hit' : ''}" role="listitem" ${target}>
+            <span class="episode-row__number">${episode}</span>
+            <div class="episode-row__still"><div class="episode-row__frame${ep.stillUrl ? '' : ' is-missing'}" data-still="${this.escapeHtml(ep.stillUrl || '')}">${ep.stillUrl ? `<img src="${this.escapeHtml(ep.stillUrl)}" alt="" loading="lazy" decoding="async" data-episode-still>` : ''}${EPISODE_ICONS.film}</div>${percent ? `<span class="episode-progress" role="progressbar" aria-label="${this.escapeHtml(this.episodeText('progress'))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent.toFixed(1)}"><span style="width:${percent.toFixed(1)}%"></span></span>` : ''}</div>
+            <div class="episode-row__text"><p class="episode-row__title"><span class="episode-title">${this.escapeHtml(title)}</span>${tags}</p><p class="episode-row__meta">${this.escapeHtml(meta)}</p>${ep.overview ? `<p class="episode-overview">${this.escapeHtml(ep.overview)}</p>` : ''}</div>
+            <div class="episode-row__score">${!state.released ? '' : score
+                ? `<span class="episode-community-score"><b>★ ${score.avg.toFixed(1)}</b><span>${this.escapeHtml(this.formatVotes(score.count))}</span></span><span class="episode-score-meter" aria-hidden="true"><span style="width:${this.getEpisodeScoreShare(score.avg, stats)}%"></span></span>`
+                : `<span class="episode-community-score"><span>${this.escapeHtml(this.episodeText('no_ratings'))}</span></span>`}</div>
+            <div class="episode-row__rate">${!canRate ? '' : `<button type="button" class="btn btn-sm ${state.rated ? 'is-rated' : 'btn-ghost'} episode-rate-btn" data-action="toggle-episode-rating" ${target} aria-expanded="${rating}" aria-label="${this.escapeHtml(state.rated ? this.episodeText('rated_aria', { episode: code, rating: state.rated }) : this.formatMovieDetailsText('movie_details.series_episode_aria', { episode: code }))}">${EPISODE_ICONS.star}<span class="episode-user-rating-badge">${this.escapeHtml(state.rated ? this.episodeText('rated', { rating: state.rated }) : this.episodeText('rate'))}</span></button>`}</div>
+            <div class="episode-row__actions">${!state.released ? '' : `<button type="button" class="icon-btn icon-btn--sm episode-watched-btn" data-action="toggle-episode-watched" ${target} aria-pressed="${state.watched}" aria-label="${this.escapeHtml(watchedLabel)}" title="${this.escapeHtml(watchedLabel)}">${state.watched ? EPISODE_ICONS.watchedFilled : EPISODE_ICONS.watched}</button>
+                <button type="button" class="btn btn-sm${current ? ' btn-primary' : ''} episode-play-btn" data-action="play-episode" ${target} data-timestamp="${timestamp}" aria-label="${this.escapeHtml(`${playLabel} ${code}`)}">${EPISODE_ICONS.play}<span class="episode-play-btn__label">${this.escapeHtml(playLabel)}</span></button>`}</div>
+            ${rating ? this.renderEpisodeRatingControl(ep) : ''}
+            ${view.bulk?.episode === episode ? this.renderEarlierEpisodesOffer(view.bulk) : ''}</div>`;
     }
 
-    selectSeasonEpisode(episodeNumber, options = {}) {
-        const ep = this.seasonsBrowserEpisodes?.find(item => Number(item.episodeNumber) === Number(episodeNumber));
-        if (!ep) return;
-        this.seasonsBrowserTouched = true;
-        this.seasonsBrowserEpisode = Number(episodeNumber);
-        const slot = document.getElementById('episode-detail-panel');
-        if (slot) {
-            slot.setAttribute('aria-labelledby', `episode-browser-tab-${Number(ep.seasonNumber)}-${Number(episodeNumber)}`);
-            slot.innerHTML = this.renderSelectedEpisode(ep);
-        }
-        this.updateSeasonsBrowserState();
-        if (options.scroll !== false) this.scrollBrowserSelectionIntoView('.episode-chart', '.episode-column.is-selected');
+    renderEarlierEpisodesOffer({ numbers }) {
+        const range = numbers.length === 1 ? String(numbers[0]) : `${numbers[0]}–${numbers.at(-1)}`;
+        const text = this.escapeHtml(this.episodeText('bulk_question', { count: this.countLabel(numbers.length, 'episode') }))
+            .replace('{range}', `<b>${range}</b>`);
+        return `<div class="episode-bulk" role="group" aria-label="${this.escapeHtml(this.episodeText('bulk_label'))}"><span>${text}</span>
+            <span class="episode-bulk__actions"><button type="button" class="btn btn-primary btn-sm" data-action="mark-earlier-episodes">${this.escapeHtml(this.episodeText('bulk_all'))}</button><button type="button" class="btn btn-ghost btn-sm" data-action="skip-earlier-episodes">${this.escapeHtml(this.episodeText('bulk_only'))}</button></span></div>`;
     }
 
-    async navigateSeasonEpisode(direction) {
-        const index = this.seasonsBrowserEpisodes?.findIndex(ep => Number(ep.episodeNumber) === this.seasonsBrowserEpisode) ?? -1;
-        if (index < 0) return;
-        const delta = direction === 'prev' ? -1 : 1;
-        const ep = this.seasonsBrowserEpisodes[index + delta];
-        if (ep) this.selectSeasonEpisode(ep.episodeNumber);
-        else {
-            const seasonIndex = this.seasonsBrowserSeasons.findIndex(season => season.number === this.seasonsBrowserSeason);
-            const nextSeason = this.seasonsBrowserSeasons[seasonIndex + delta];
-            if (!nextSeason) return;
-            await this.handleSeasonPillSelect(nextSeason.number);
-            if (this.seasonsBrowserEpisodes?.length && this.seasonsBrowserSeason === nextSeason.number) {
-                const boundaryEpisode = delta < 0 ? this.seasonsBrowserEpisodes.at(-1) : this.seasonsBrowserEpisodes[0];
-                this.selectSeasonEpisode(boundaryEpisode.episodeNumber);
-            }
-        }
-        document.querySelector(`.episode-detail-nav[data-direction="${direction}"]`)?.focus();
-    }
-
-    scrollBrowserSelectionIntoView(containerSelector, itemSelector) {
-        const container = document.querySelector(containerSelector), item = container?.querySelector(itemSelector);
-        if (!container || !item) return;
-        const left = item.offsetLeft - container.offsetLeft;
-        if (left < container.scrollLeft || left + item.offsetWidth > container.scrollLeft + container.clientWidth) {
-            container.scrollTo?.({ left: Math.max(0, left - container.clientWidth / 2 + item.offsetWidth / 2), behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-        }
-    }
-
-    updateEpisodeChartScrollControls() {
-        const chart = document.querySelector('.episode-chart');
-        if (!chart) return;
-        const overflows = chart.scrollWidth > chart.clientWidth + 1;
-        document.querySelectorAll('.episode-chart-scroll').forEach(button => {
-            button.hidden = !overflows || (button.dataset.direction === 'prev' ? chart.scrollLeft <= 1 : chart.scrollLeft + chart.clientWidth >= chart.scrollWidth - 1);
+    /** Puts new progress, marks and ratings into the rows on screen; only the changed ones are replaced, stills and focus stay. */
+    refreshEpisodeRows() {
+        const episodes = this.seasonsBrowserEpisodes || [];
+        if (!episodes.length) return;
+        const stats = this.getSeasonEpisodeChartStats(episodes, this.seasonsBrowserAirDate);
+        this.episodeRowMarkup ||= new Map();
+        document.querySelectorAll('#season-browser-panel .episode-row').forEach(row => {
+            const number = Number(row.dataset.episodeNumber);
+            const ep = episodes.find(item => Number(item.episodeNumber) === number);
+            if (!ep) return;
+            const html = this.renderEpisodeRow(ep, stats);
+            if (this.episodeRowMarkup.get(number) === html) return;
+            this.episodeRowMarkup.set(number, html);
+            const holder = document.createElement('div');
+            holder.innerHTML = html;
+            const next = holder.firstElementChild;
+            const frame = row.querySelector('.episode-row__frame');
+            const nextFrame = next.querySelector('.episode-row__frame');
+            if (frame && nextFrame && frame.dataset.still === nextFrame.dataset.still) nextFrame.replaceWith(frame);
+            const focused = row.contains(document.activeElement) ? document.activeElement : null;
+            row.replaceWith(next);
+            if (!focused) return;
+            const { action, rating } = focused.dataset;
+            next.querySelector(`[data-action="${action}"]${rating ? `[data-rating="${rating}"]` : ''}`)?.focus({ preventScroll: true });
         });
     }
 
+    /** «Просмотрено 14 из 16 вышедших серий» under the watch button; specials are not counted. */
+    updateSeriesProgress() {
+        const box = document.getElementById('seriesProgress');
+        if (!box) return;
+        const total = (this.seasonsBrowserSeasons || []).filter(season => season.number > 0).reduce((sum, season) => {
+            const stats = this.getSeasonProgressLabel(season);
+            return { seen: sum.seen + Math.min(stats.completedCount, stats.totalReleasedCount), out: sum.out + stats.totalReleasedCount };
+        }, { seen: 0, out: 0 });
+        box.hidden = !total.seen;
+        if (!total.seen) return;
+        box.querySelector('.series-progress__text').innerHTML = this.escapeHtml(this.episodeText('total'))
+            .replace('{progress}', `<b>${this.escapeHtml(this.episodeText('total_progress', { seen: total.seen, out: total.out }))}</b>`);
+        box.querySelector('.series-progress__bar > span').style.width = `${Math.round(total.seen / total.out * 100)}%`;
+    }
+
     handleSeasonsBrowserKeydown(event) {
-        const tab = event.target?.closest?.('.season-tab, .episode-column');
+        if (event.target?.id === 'episodeJump') {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                this.jumpToEpisode(event.target.value);
+            }
+            return;
+        }
+        const tab = event.target?.closest?.('.season-tab');
         if (!tab) return;
-        const parent = tab.parentElement;
-        const tabs = [...parent.querySelectorAll('[role="tab"]')];
+        const tabs = [...tab.parentElement.querySelectorAll('[role="tab"]')];
         const index = tabs.indexOf(tab);
         const next = { ArrowLeft: Math.max(0, index - 1), ArrowRight: Math.min(tabs.length - 1, index + 1), Home: 0, End: tabs.length - 1 }[event.key];
         if (next === undefined) return;
         event.preventDefault();
-        const target = tabs[next];
-        target?.focus();
-        if (target?.classList.contains('season-tab')) void this.handleSeasonPillSelect(Number(target.dataset.seasonNumber));
-        else if (target) this.selectSeasonEpisode(Number(target.dataset.episodeNumber));
+        tabs[next]?.focus();
+        if (tabs[next]) void this.handleSeasonPillSelect(Number(tabs[next].dataset.seasonNumber));
     }
 
     updateSeasonsBrowserState() {
-        const season = this.seasonsBrowserSeasons?.find(item => item.number === this.seasonsBrowserSeason);
-        const episodes = this.seasonsBrowserEpisodes || [];
-        document.querySelectorAll('.episode-column').forEach(column => {
-            const ep = episodes.find(item => Number(item.episodeNumber) === Number(column.dataset.episodeNumber));
-            if (!ep) return;
-            const state = this.getBrowserEpisodeState(ep);
-            const selected = Number(ep.episodeNumber) === this.seasonsBrowserEpisode;
-            column.classList.toggle('is-selected', selected);
-            column.setAttribute('aria-selected', String(selected));
-            column.tabIndex = selected ? 0 : -1;
-            for (const marker of ['watched', 'resume', 'rated', 'playing']) {
-                const mark = column.querySelector(`[data-marker="${marker}"]`);
-                if (mark) mark.hidden = !state[marker];
-            }
-        });
-        document.querySelectorAll('.season-tab').forEach(tab => {
-            const metadata = this.seasonsBrowserSeasons?.find(item => item.number === Number(tab.dataset.seasonNumber));
-            const data = this.seasonsBrowserCache?.get(Number(tab.dataset.seasonNumber));
-            const stats = this.getSeasonCompletionStats({ ...metadata, ...(data?.episodes ? { episodes: data.episodes } : {}) });
-            const label = tab.querySelector('.season-tab-progress');
-            if (label) label.textContent = stats.completedCount ? ` · ${stats.completedCount}/${stats.totalReleasedCount}` : '';
-        });
-        const ep = episodes.find(item => Number(item.episodeNumber) === this.seasonsBrowserEpisode);
-        const card = document.querySelector('.episode-detail');
-        if (ep && card) {
-            const state = this.getBrowserEpisodeState(ep);
-            const badges = card.querySelector('.episode-badges');
-            if (badges) badges.innerHTML = this.renderBrowserEpisodeBadges(ep, state);
-            const play = card.querySelector('[data-action="play-episode"]');
-            if (play) {
-                play.textContent = state.playing ? '■ Смотрю' : state.resume ? '▶ Продолжить' : '▶ Смотреть';
-                play.dataset.timestamp = String(state.resume ? Number(this.currentProgressRecord?.timestamp) || 0 : 0);
-                play.classList.toggle('is-resume', state.resume || state.playing);
-            }
-            const watched = card.querySelector('[data-action="toggle-episode-watched"]');
-            if (watched) {
-                watched.classList.toggle('is-watched', state.watched);
-                watched.setAttribute('aria-pressed', String(state.watched));
-                watched.setAttribute('aria-label', state.watched ? 'Снять отметку просмотра' : 'Отметить просмотренной');
-            }
-            const bar = card.querySelector('.episode-progress');
-            if (bar) {
-                const percent = state.resume && Number(this.currentProgressRecord?.duration) > 0
-                    ? Math.min(100, Math.max(0, Number(this.currentProgressRecord.timestamp) / Number(this.currentProgressRecord.duration) * 100)) : 0;
-                bar.hidden = !percent;
-                bar.setAttribute('aria-valuenow', percent.toFixed(1));
-                const fill = bar.querySelector('span');
-                if (fill) fill.style.width = `${percent.toFixed(1)}%`;
-            }
-        }
-        const banner = document.querySelector('.season-browser-continue');
-        if (banner && season) {
-            const markup = this.renderSeasonsContinueBanner(this.selectedMovie, this.currentProgressRecord, this.currentWatchTarget, this.seasonsBrowserSeasons);
-            if (banner.innerHTML !== markup) banner.innerHTML = markup;
-        }
+        this.updateSeasonPicker();
+        this.updateSeasonSummary();
+        this.renderEpisodeRanges();
         this.updateSeriesEpisodeRatingUI();
+        this.updateSeriesProgress();
     }
 
     updateActiveEpisodePlayingState(selection) {
         this.seasonsBrowserPlayingSelection = selection;
         const matchesPage = selection && (!selection.kinopoiskId || Number(selection.kinopoiskId) === Number(this.selectedMovie?.kinopoiskId));
-        if (matchesPage && Number(selection.seasonNumber) === this.seasonsBrowserSeason
-            && Number(selection.episodeNumber) !== this.seasonsBrowserEpisode) {
-            this.selectSeasonEpisode(Number(selection.episodeNumber), { scroll: false });
-        } else this.updateSeasonsBrowserState();
+        if (matchesPage && Number(selection.seasonNumber) === this.seasonsBrowserSeason && !this.getEpisodeRow(selection.episodeNumber)) {
+            this.selectSeasonEpisode(Number(selection.episodeNumber), { scroll: false, mark: false });
+        }
+        this.updateSeasonsBrowserState();
     }
 
     async refreshSeasonsProgress() {
@@ -1297,7 +1474,6 @@ class MovieDetailsSeasonsBrowserMethods {
             }
         }
         this.updateSeasonsBrowserState();
-        this.updateEpisodeChartScrollControls();
         this.patchHeroEpisodeCard(movie);
     }
 }

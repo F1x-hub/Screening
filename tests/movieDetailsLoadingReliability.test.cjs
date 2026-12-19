@@ -406,10 +406,8 @@ function firebase(services = {}) {
     assert.equal(deniedDetails.currentPersonalRating, legacyRating,
         'the title rating is patched even when the private episode read is denied');
     assert.equal(deniedDetails.hasEpisodeRatingsPermissionDenied(), true);
-    const unavailableControl = deniedDetails.renderEpisodeRatingControl({ seasonNumber: 1, episodeNumber: 1 });
-    assert.match(unavailableControl, /series_episode_rules_error/);
-    assert.doesNotMatch(unavailableControl, /role="radio"/,
-        'unavailable episode stars are replaced by a message while the independent title rating remains usable');
+    assert.equal(deniedDetails.getEpisodeRatingControlAccess(), 'unavailable',
+        'the rows offer no rating and the note above them says why, while the title rating remains usable');
 
     // The dialog's save (tests/ratingDialog.test.cjs covers the dialog itself).
     await deniedDetails.saveRating(deniedDetails.selectedMovie, {

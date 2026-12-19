@@ -211,14 +211,14 @@
 }
 
 .comment-reaction-image-fallback {
-    font-size: var(--font-size-2xs);
+    font-size: var(--font-size-xs);
     overflow-wrap: anywhere;
 }
 
 .comment-reaction-count {
     min-width: 0;
     font-family: var(--font-data, monospace);
-    font-size: var(--font-size-2xs);
+    font-size: var(--font-size-xs);
     font-variant-numeric: tabular-nums;
 }
 

@@ -6,6 +6,7 @@
  */
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+const { JSDOM } = require('jsdom');
 const {
     resolveWatchTarget, resolveAdjacentEpisode, getReleasedSeasons, getReleasedEpisodes,
     isEpisodeWatchedThrough, isAirDateReached
@@ -136,31 +137,31 @@ test('the page: hero button, arrows and the seasons tab use only what is out', (
         lastEpisode: { seasonNumber: 1, episodeNumber: 9, airDate: '2000-03-01' },
         nextEpisode: { seasonNumber: 1, episodeNumber: 10, airDate: '2099-01-01', name: 'Finale' }
     };
-    const label = () => doc.querySelector('.watch-movie-label').textContent;
+    // The verb on the button and, in the line under it, the episode it starts.
+    const label = () => `${doc.querySelector('.watch-movie-label').textContent} · ${doc.querySelector('.hero-watch-note').textContent.split(' ')[0]}`;
     const show = progress => {
         m.currentProgressRecord = progress;
         m.currentWatchTarget = m.resolveWatchTarget(m.selectedMovie, progress);
         m.patchHeroWatchButtons(m.selectedMovie);
     };
     show(at(1, 8, 20 * 60, 24 * 60));
-    assert.equal(label(), 'Продолжить · S1E8', 'four minutes left: resume');
+    assert.equal(label(), 'Продолжить · E8', 'four minutes left: resume');
     show(at(1, 8, 21.5 * 60, 24 * 60));
-    assert.equal(label(), 'Продолжить · S1E9', 'into the credits: the next episode, from its start');
+    assert.equal(label(), 'Продолжить · E9', 'into the credits: the next episode, from its start');
     assert.equal(m.getHeroWatchState().timestamp, 0);
     assert.equal(doc.querySelector('.watch-restart-btn').hidden, true);
     show(at(1, 9, 21.5 * 60, 24 * 60));
-    assert.equal(label(), 'Пересмотреть · S1E9', 'the next one is announced: this one again');
-    assert.equal(doc.querySelector('.watch-movie-btn').getAttribute('aria-label'), 'Пересмотреть S1E9: следующая серия ещё не вышла');
-    assert(m.renderHeroNextEpisode(m.selectedMovie).includes('S1E10'), 'the card beside it names the coming episode and its date');
-    assert.equal(m.renderSeasonsContinueBanner(m.selectedMovie, m.currentProgressRecord, m.currentWatchTarget, m.selectedMovie.seasons), '');
+    assert.equal(label(), 'Пересмотреть · E9', 'the next one is announced: this one again');
+    assert.equal(doc.querySelector('.watch-movie-btn').getAttribute('aria-label'), 'Пересмотреть E9: следующая серия ещё не вышла');
+    assert(m.renderHeroNextEpisode(m.selectedMovie).includes('E10'), 'the line under the title names the coming episode and its date');
     // No stored length: the catalogue runtime decides once it is known.
     m.selectedMovie.nextEpisode = null;
     m.selectedMovie.lastEpisode = { seasonNumber: 1, episodeNumber: 10, airDate: '2000-03-08' };
     show(at(1, 8, 21.5 * 60, null));
-    assert.equal(label(), 'Продолжить · S1E8', 'no length known: the position stays');
+    assert.equal(label(), 'Продолжить · E8', 'no length known: the position stays');
     m.seasonsBrowserCache = new Map([[1, { episodes: [{ seasonNumber: 1, episodeNumber: 8, runtime: 24 }] }]]);
     m.refreshWatchTargetFromCatalogue(1);
-    assert.equal(label(), 'Продолжить · S1E9');
+    assert.equal(label(), 'Продолжить · E9');
 
     // Arrows: an announced episode is never the next one, even when the season summary counts it.
     m.selectedMovie.lastEpisode = { seasonNumber: 1, episodeNumber: 9, airDate: '2000-03-01' };
@@ -180,16 +181,15 @@ test('the page: hero button, arrows and the seasons tab use only what is out', (
     assert.deepEqual(episodes.map(ep => ep.episodeNumber), [8, 9, 10]);
     m.seasonsBrowserSeasons = [{ number: 1, episodeCount: 9 }];
     m.getEpisodeRatingFor = () => null;
-    const plural = (n, forms) => forms[(n % 10 === 1 && n % 100 !== 11) ? 0 : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20)) ? 1 : 2];
-    m.getPluralEpisodes = n => plural(n, ['серия', 'серии', 'серий']);
-    m.getPluralSeasons = n => plural(n, ['сезон', 'сезона', 'сезонов']);
     m.renderEpisodeRatingControl = () => '';
-    m.seasonsBrowserEpisode = 10;
-    const html = m.renderEpisodesList(episodes, null, null, null, {}, null, '2000-01-01');
-    assert.match(html, /Серии S1 · 2 серии · оценок пока нет/);
-    assert.match(html, /episode-column is-selected is-unrated is-upcoming"[^>]*data-episode-number="10"/);
-    assert.match(html, /<span class="badge-upcoming">Выйдет 01\.01\.2099<\/span>/);
+    m.seasonsBrowserSeason = 1;
+    const list = new JSDOM(m.renderEpisodesList(episodes, '2000-01-01', { progress: null, watchTarget: null, history: {} })).window.document;
+    assert.deepEqual([...list.querySelectorAll('.episode-row')].map(row => row.dataset.episodeNumber), ['8', '9', '10']);
+    const upcoming = list.querySelector('.episode-row.is-upcoming');
+    assert.equal(upcoming.dataset.episodeNumber, '10');
+    assert.equal(upcoming.querySelector('.tag').textContent, 'Выйдет 1 января 2099');
+    assert.equal(upcoming.querySelector('button'), null, 'an episode not out yet cannot be played, marked or rated');
+    assert.match(m.getEpisodeSeasonSummary(episodes, m.getSeasonEpisodeChartStats(episodes, '2000-01-01'), 1), /^2 серии/, 'the announced one is not counted');
     const tab = m.renderSeasonsTab(m.selectedMovie.seasons, m.selectedMovie.nextEpisode, m.selectedMovie.lastEpisode, 1, null, null, {});
-    assert.match(tab, /1 сезон</, 'season 2 (announced, empty) is not a tab');
-    assert.doesNotMatch(tab, /season-browser-tab-2/);
+    assert.doesNotMatch(tab, /role="tab"|season-picker/, 'season 2 (announced, empty) is not offered, and one season needs no picker');
 });

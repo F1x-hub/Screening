@@ -27,7 +27,7 @@ function pageStyles(file) {
 const fixture = '<div class="settings-main"><div class="settings-pane active"></div></div>' +
     '<div class="movie-details-page-container"><div class="movie-card-component fade-in"></div>' +
     '<div class="rating-card-entering rating-card-visible"></div></div>' +
-    '<div class="main-container"></div><div class="app-loader__indicator"></div>' +
+    '<main class="page-shell random-page"></main><div class="app-loader__indicator"></div>' +
     '<div class="report-widget-drawer"></div><div class="utils-toast motion-toast"></div><button class="btn btn-primary">Focus</button>' +
     '<div class="games-modal-overlay"><div id="gameProbe" style="animation: probe-game 2s linear infinite"></div></div>';
 
@@ -78,7 +78,7 @@ async function main() {
                 }
                 assert.equal(await page.locator('#gameProbe').evaluate(node => getComputedStyle(node).animationName), 'probe-game', 'shared policy must not disable game-owned animations');
                 if (file.includes('/random/')) {
-                    assert.equal(await page.locator('.main-container').evaluate(node => getComputedStyle(node).opacity), '1', 'Random remains visible without its entry animation');
+                    assert.equal(await page.locator('.random-page').evaluate(node => getComputedStyle(node).opacity), '1', 'Random remains visible without its entry animation');
                 }
             }
         }

@@ -6,7 +6,7 @@
 - Year in review («Сеанс года», the signed-in user's own year): `YearReview.js` holds the pure
   counts. `YearReviewStory.js` is the stage: one full-window modal `<dialog>`, the timer, keys
   and cuts; it links its own stylesheets (`src/shared/styles/year-review/stage.css` and one
-  `<key>.css` per scene) and the Outfit font where the page has none, so it opens on any page
+  `<key>.css` per scene) and `fonts.css` where the page has none, so it opens on any page
   and must not depend on `profile.css`. Each page is a scene, `year-review/scenes/<key>.js`,
   registered in `year-review/scenes.js`; the contract a scene follows (page fields, `ctx`, the
   two colour poles, the `--yr-*` size scale, motion, the harness) is the comment at the top of
@@ -14,7 +14,7 @@
   classified in `tests/visualDesignContract.test.js`. Scene pitfalls: nothing scrolls and a
   page without data is left out, never shown empty; `[data-fit]` only fits inside a
   `minmax(0, 1fr)` track (an auto track grows with the line); `-webkit-text-stroke` draws seams
-  inside Outfit glyphs; story paragraphs need `.yr-layer`-scoped colours (`.light-theme p`
+  inside Onest's glyphs (a variable font's contours overlap); story paragraphs need `.yr-layer`-scoped colours (`.light-theme p`
   beats a single class and vanishes on reversed pages); a control that must work on pause
   uses a transition, since the stage pauses animations; `--yr-pad-x` already clears the side
   arrows. A real browser window is about 2:1 (2560×1225, 1920×940, 1366×650), lower than 16:9:
@@ -24,7 +24,10 @@
   shown far above its own size is soft: `kit.larger()` asks TMDB and Google for a larger copy,
   and a Kinopoisk person photo (360px wide, no larger copy) keeps a frame capped near its own
   width (`--own` in `people.css`). The share card exists twice, the replica in `final.css` and
-  the canvas in `scenes/final.js` (`renderCard`), by the same measures: change both.
+  the canvas in `scenes/final.js` (`renderCard`), by the same measures: change both. Big words and
+  numerals are `--font-heading` (Onest), running text `--font-family` (Inter), in the CSS and on the
+  canvas alike; a canvas never waits for a font, so `cardFonts` loads each face for the text it
+  draws (Onest keeps Latin and Cyrillic in two files), and a new weight on the card goes there too.
   `scratch/year-review-harness/` plays the story from a fixture without Firebase (`?real=1` a
   heavy viewer's year, `?long=1` the longest texts); its `shots.cjs` writes full-size stills
   of every page at the given window sizes with a layout audit, and `card.cjs` saves the card's

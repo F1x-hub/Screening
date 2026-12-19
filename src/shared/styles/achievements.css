@@ -1,28 +1,17 @@
-/* Achievements tab of the profile: stats row, filters, badge cards and the tier dialog. */
-.ach-intro {
+/* Achievements tab of the profile: the rank, filters, badge cards and the tier dialog. Panels,
+   chips, banners and buttons are the shared ones from components.css. */
+.profile-container .ach-intro {
     max-width: 68ch;
-    margin: 0 0 14px;
-    color: var(--theme-text-secondary);
-    font-size: var(--font-size-md);
-    line-height: 1.5;
+    margin: 0 0 20px;
+    color: var(--ui-color-content-muted);
 }
 
-/* The rank card gets the room to keep its frame beside the text; the counts need little. */
-.ach-hero__stats {
-    display: grid;
-    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
-    gap: 12px;
-    margin-bottom: 18px;
-}
-
-.ach-intro[hidden],
-.ach-filters[hidden],
-.ach-filter[hidden],
-.ach-note[hidden],
-.ach-empty[hidden],
+.profile-container .ach-intro[hidden],
 .ach-message[hidden],
+.ach-empty[hidden],
 .ach-section[hidden],
 .ach-card[hidden],
+.ach-filters > [hidden],
 #achLoader[hidden] {
     display: none;
 }
@@ -34,30 +23,50 @@
     margin: 32px auto;
 }
 
+/* The rank panel gets the room to keep its frame beside the text; the counts need little. */
+.ach-hero__stats {
+    display: grid;
+    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+    gap: var(--space-md);
+    margin-bottom: var(--space-lg);
+}
+
+/* The counts panel is as tall as the rank panel: its few lines sit in the middle. */
 .ach-stat {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    justify-content: center;
+    gap: 6px;
     min-width: 0;
-    padding: 14px 16px;
-    border: 1px solid var(--theme-border);
-    border-radius: var(--radius-lg);
-    background: var(--theme-bg-card);
 }
 
-/* The counts card is as tall as the rank card: its few lines sit in the middle. */
-.ach-stat:not(.ach-stat--rank) {
-    justify-content: center;
+.ach-stat__label {
+    color: var(--ui-color-content-subtle);
+    font-size: var(--font-size-xs);
+    font-weight: 500;
+}
+
+.ach-stat__value {
+    font-family: var(--font-heading);
+    font-size: var(--font-size-2xl);
+    font-weight: 700;
+    line-height: 1.15;
+}
+
+.ach-stat__sub {
+    color: var(--ui-color-content-subtle);
+    font-size: var(--font-size-sm);
+    font-variant-numeric: tabular-nums;
 }
 
 /*
- * Rank card: the current avatar frame sits on the right as a preview while the card is
- * wide enough for both; a narrower card (a half-screen window, a phone) puts it under the
+ * Rank panel: the current avatar frame sits on the right as a preview while the panel is
+ * wide enough for both; a narrower one (a half-screen window, a phone) puts it under the
  * text instead of squeezing the text into a column.
  */
 .ach-stat--rank {
     position: relative;
-    min-height: 132px;
+    min-height: 184px;
     container: ach-rank / inline-size;
 }
 
@@ -65,11 +74,11 @@
 .ach-frame-picker {
     order: 1;
     display: grid;
-    grid-template-columns: 28px 96px 28px;
+    grid-template-columns: 32px 104px 32px;
     align-items: center;
     align-self: center;
     justify-items: center;
-    gap: 4px;
+    gap: 8px;
     margin-top: 10px;
 }
 
@@ -79,57 +88,60 @@
 
 @container ach-rank (width >= 440px) {
     .ach-stat--rank > :not(.ach-frame-picker) {
-        margin-right: 172px;
+        margin-right: 208px;
     }
 
     .ach-frame-picker {
         position: absolute;
         top: 50%;
-        right: 10px;
+        right: var(--space-lg);
         margin: 0;
         transform: translateY(-50%);
     }
 }
 
-.ach-frame-picker__nav {
-    display: grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    border: 1px solid var(--theme-border);
-    border-radius: var(--radius-md);
-    background: var(--theme-bg-tertiary);
-    color: var(--theme-text-primary);
-    cursor: var(--cursor-pointer, pointer);
-}
-
+/* Another user's frame is only looked at: the arrows leave their places empty. */
 .ach-frame-picker__nav[hidden] {
-    display: grid;
     visibility: hidden;
-}
-
-.ach-frame-picker__nav:disabled {
-    opacity: 0.3;
-    cursor: var(--cursor-default, default);
-}
-
-.ach-frame-picker__nav:focus-visible {
-    outline: 2px solid var(--ui-color-content);
-    outline-offset: 2px;
 }
 
 .ach-frame-picker__name {
     grid-column: 1 / -1;
     min-height: 1lh;
-    color: var(--theme-text-muted);
+    color: var(--ui-color-content-subtle);
     font-size: var(--font-size-xs);
     text-align: center;
 }
 
 .ach-stat__frame {
-    width: 96px;
-    height: 96px;
+    grid-area: 1 / 2;
+    width: 104px;
+    height: 104px;
+}
+
+/* The photo under the frame: the ring's inner edge is 78/120 of the frame, as in the page's header. */
+.avatar.ach-frame-picker__photo {
+    grid-area: 1 / 2;
+    width: 68px;
+    height: 68px;
+    overflow: hidden;
+    border: 0;
+    background: var(--ui-color-surface-strong);
+}
+
+.avatar.ach-frame-picker__photo[hidden] {
+    display: none;
+}
+
+.ach-frame-picker__photo .profile-photo-placeholder {
+    font-size: var(--font-size-2xl);
+}
+
+.ach-stat__frame svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
 }
 
 /* A rank's frame not reached yet: shown grey and faded, as something to aim for. */
@@ -138,12 +150,28 @@
     opacity: 0.45;
 }
 
+/* The picker's «no frame» choice: an empty slot with a cross where a frame would hang. */
+.ach-frame-none {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    border: 1px dashed var(--ui-color-border-hover);
+    border-radius: var(--radius-lg);
+    color: var(--ui-color-content-subtle);
+}
+
+.ach-stat__frame .ach-frame-none svg {
+    width: 36px;
+    height: 36px;
+}
+
 .ach-frame-toggle {
     display: inline-flex;
     align-items: center;
     gap: 8px;
     margin-top: 8px;
-    color: var(--theme-text-secondary);
     font-size: var(--font-size-sm);
     cursor: var(--cursor-pointer, pointer);
 }
@@ -160,27 +188,22 @@
     cursor: var(--cursor-pointer, pointer);
 }
 
-/* The picker's «no frame» choice: an empty slot with a cross where a frame would hang. */
-.ach-frame-none {
-    display: grid;
-    place-items: center;
-    width: 100%;
-    height: 100%;
-    border: 2px dashed var(--theme-border);
-    border-radius: var(--radius-lg);
-    color: var(--theme-text-muted);
-}
-
-.ach-stat__frame .ach-frame-none svg {
-    width: 36px;
-    height: 36px;
-}
-
-.ach-stat__frame svg {
-    overflow: visible;
+.ach-bar {
     display: block;
-    width: 100%;
+    height: 4px;
+    margin-top: 4px;
+    overflow: hidden;
+    border-radius: var(--radius-xs);
+    background: var(--ui-color-surface-strong);
+}
+
+/* Empty until the page sets a width: never a full bar before the numbers are known. */
+.ach-bar > span {
+    display: block;
+    width: 0;
     height: 100%;
+    background: var(--ui-color-content);
+    transition: width var(--motion-duration-slow) var(--motion-ease-out);
 }
 
 /*
@@ -318,161 +341,45 @@
     100% { transform: translate(0, 0) rotate(-360deg); }
 }
 
-.ach-stat__label {
-    color: var(--theme-text-muted);
-    font-size: var(--font-size-xs);
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-}
-
-.ach-stat__value {
-    font-size: var(--font-size-2xl);
-    font-weight: 700;
-    line-height: 1.1;
-}
-
-.ach-stat__sub {
-    font-size: var(--font-size-md);
-    font-variant-numeric: tabular-nums;
-}
-
-.ach-bar {
-    display: block;
-    height: 5px;
-    margin-top: 6px;
-    overflow: hidden;
-    border-radius: var(--radius-pill);
-    background: var(--theme-bg-tertiary);
-}
-
-/* Empty until the page sets a width: never a full bar before the numbers are known. */
-.ach-bar > span {
-    display: block;
-    width: 0;
-    height: 100%;
-    border-radius: inherit;
-    background: var(--ui-color-content);
-    transition: width var(--motion-duration-slow) var(--ease-out, ease-out);
-}
-
-.ach-filters {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-bottom: 12px;
-}
-
-.ach-filter {
-    padding: 7px 14px;
-    border: 1px solid var(--theme-border);
-    border-radius: var(--radius-md);
-    background: transparent;
-    color: var(--theme-text-muted);
-    font: inherit;
-    font-size: var(--font-size-md);
-    cursor: var(--cursor-pointer, pointer);
-}
-
-.ach-filter:hover {
-    color: var(--theme-text-primary);
-    border-color: var(--theme-border-hover);
-}
-
-.ach-filter.is-active {
-    border-color: var(--ui-color-content-muted);
-    background: var(--theme-bg-tertiary);
-    color: var(--theme-text-primary);
-}
-
-.ach-filter:focus-visible,
-.ach-card:focus-visible,
-.ach-dialog button:focus-visible {
-    outline: 2px solid var(--ui-color-content);
-    outline-offset: 2px;
-}
-
-.ach-note,
-.ach-empty,
 .ach-message {
-    color: var(--theme-text-muted);
-    font-size: var(--font-size-md);
+    margin-top: var(--space-md);
 }
 
-.ach-empty {
-    padding: 48px 0;
-    text-align: center;
+.profile-container .ach-note {
+    margin: var(--space-md) 0 0;
 }
 
-.ach-message {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: 12px;
-    padding: 24px 0;
-    text-align: center;
-}
-
+/* ---- Badge cards ---- */
 .ach-section {
-    margin-top: 28px;
-}
-
-.ach-section__title {
-    margin: 0 0 14px;
-    font-size: var(--font-size-base);
-    font-weight: 600;
-}
-
-.ach-section__title span {
-    margin-left: 6px;
-    color: var(--theme-text-muted);
-    font-size: var(--font-size-md);
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
+    margin-top: var(--space-xl);
 }
 
 .ach-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
-    gap: 14px;
+    grid-template-columns: repeat(auto-fill, minmax(184px, 1fr));
+    gap: var(--space-md);
 }
 
-/* A badge card hangs on a lanyard: the notch at the top echoes a badge clip. */
 .ach-card {
     position: relative;
     display: flex;
     flex-direction: column;
-    align-items: stretch;
+    align-items: center;
     gap: 6px;
     min-width: 0;
-    padding: 22px 14px 14px;
-    border: 1px solid var(--theme-border);
+    padding: 16px 14px 14px;
+    border: 1px solid var(--ui-color-border);
     border-radius: var(--radius-lg);
-    background: var(--theme-bg-card);
-    color: var(--theme-text-primary);
+    background: var(--ui-color-surface-card);
+    color: var(--ui-color-content);
     font: inherit;
-    text-align: left;
+    text-align: center;
     cursor: var(--cursor-pointer, pointer);
-    transition: transform var(--motion-duration-base) var(--ease-out, ease-out), border-color var(--motion-duration-base) var(--motion-ease-out);
-}
-
-.ach-card::before {
-    content: "";
-    position: absolute;
-    top: -1px;
-    left: 50%;
-    width: 36px;
-    height: 8px;
-    margin-left: -18px;
-    border: 1px solid var(--theme-border);
-    border-top: 0;
-    border-radius: 0 0 var(--radius-md) var(--radius-md);
-    background: var(--theme-bg-primary);
+    transition: transform var(--motion-duration-base) var(--motion-ease-out), border-color var(--motion-duration-base) var(--motion-ease-out);
 }
 
 .ach-card:hover {
-    border-color: var(--theme-border-hover);
+    border-color: var(--ui-color-border-field);
 }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
@@ -481,27 +388,14 @@
     }
 }
 
-.ach-card--done {
-    border-color: color-mix(in srgb, var(--success, #22c55e) 55%, var(--theme-border));
-}
-
 .ach-card--new {
-    border-color: color-mix(in srgb, var(--ui-color-content) 45%, var(--theme-border));
-}
-
-.ach-card__chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    min-height: 1lh;
-    font-size: var(--font-size-xs);
+    border-color: var(--ui-color-border-field);
 }
 
 .ach-card__badge {
     display: block;
-    width: 112px;
-    max-width: 100%;
-    margin: 0 auto 4px;
+    width: 88px;
+    margin-bottom: 4px;
 }
 
 .ach-card__badge svg,
@@ -522,73 +416,94 @@
     opacity: 0.5;
 }
 
-.ach-chip {
-    align-self: flex-start;
-    padding: 2px 9px;
-    border-radius: var(--radius-sm);
-    background: var(--theme-bg-tertiary);
-    color: var(--theme-text-secondary, var(--theme-text-muted));
-    font-size: var(--font-size-xs);
-    font-variant-numeric: tabular-nums;
+/* Room for one line of labels, so names without any stand on the same line. */
+.ach-card__chips {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+    min-height: 22px;
 }
 
-.ach-chip--ok {
+/* The look of .tag; the share of users may take two lines on a narrow card. */
+.ach-chip {
+    padding: 3px 8px;
+    border-radius: var(--radius-sm);
+    background: var(--ui-color-surface-strong);
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-xs);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    line-height: 16px;
+}
+
+.ach-chip--share,
+.ach-chip--rare,
+.ach-chip--live {
+    background: none;
+    box-shadow: inset 0 0 0 1px var(--ui-color-border-hover);
+}
+
+/* Few people have it, or a season running now. */
+.ach-chip--rare,
+.ach-chip--live {
+    color: var(--ui-color-content);
+}
+
+.ach-chip--ok,
+.ach-chip--new {
     background: color-mix(in srgb, var(--success, #22c55e) 16%, transparent);
     color: var(--success, #22c55e);
 }
 
-.light-theme .ach-chip--ok {
+.light-theme :is(.ach-chip--ok, .ach-chip--new) {
     color: color-mix(in srgb, var(--success, #28a745) 62%, #000);
-}
-
-/* Few people have it: the content colour, not a new hue. */
-.ach-chip--rare,
-.ach-chip--new {
-    background: color-mix(in srgb, var(--ui-color-content) 14%, transparent);
-    color: var(--theme-text-primary);
-    font-weight: 600;
-}
-
-/* A season running now, against one that opens later. */
-.ach-chip--live {
-    box-shadow: inset 0 0 0 1px var(--ui-color-content-muted);
-    color: var(--theme-text-primary);
 }
 
 .ach-card__name {
     font-size: var(--font-size-md);
     font-weight: 600;
+    line-height: 1.35;
 }
 
 .ach-card--locked .ach-card__name {
-    color: var(--theme-text-secondary);
+    color: var(--ui-color-content-muted);
 }
 
 /* A line kept for the progress, so the cards do not grow when the recompute answers. */
 .ach-card__progress {
     min-height: 1lh;
-    color: var(--theme-text-secondary, var(--theme-text-muted));
+    color: var(--ui-color-content-subtle);
     font-size: var(--font-size-xs);
     font-variant-numeric: tabular-nums;
 }
 
-/* One achievement, tier by tier: a native modal dialog. */
+/* The bars of one row stand on one line whatever is above them. */
+.ach-card > .ach-bar {
+    width: 100%;
+    margin-top: auto;
+}
+
+/* ---- One achievement, tier by tier: a native modal dialog ---- */
 .ach-dialog {
     flex-direction: column;
     align-items: center;
     gap: 8px;
-    width: min(440px, calc(100vw - 32px));
+    width: min(420px, calc(100vw - 32px));
     max-width: none;
     max-height: calc(100dvh - 32px);
+    box-sizing: border-box;
     margin: auto;
-    padding: 22px 22px 20px;
+    padding: 20px;
     overflow-y: auto;
     overscroll-behavior: contain;
-    border: 1px solid var(--theme-border);
+    border: 1px solid var(--ui-color-border);
     border-radius: var(--radius-xl);
-    background: var(--theme-bg-secondary, var(--theme-bg-primary));
+    background: var(--ui-color-surface);
     box-shadow: var(--elevation-3);
-    color: var(--theme-text-primary);
+    color: var(--ui-color-content);
+    font-size: var(--font-size-md);
+    line-height: 1.5;
     text-align: center;
     opacity: 0;
     transition-property: opacity, transform, display, overlay;
@@ -607,17 +522,17 @@
 }
 
 .ach-dialog::backdrop {
-    background: rgb(0 0 0 / 0);
+    background: transparent;
     transition-property: background-color, display, overlay;
     transition-duration: var(--motion-duration-fast);
     transition-behavior: allow-discrete;
 }
 
 .ach-dialog[open]::backdrop {
-    background: rgb(0 0 0 / 0.6);
+    background: var(--ui-color-scrim);
     transition-duration: var(--motion-duration-base);
 
-    @starting-style { background: rgb(0 0 0 / 0); }
+    @starting-style { background: transparent; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -630,115 +545,86 @@
     }
 }
 
-.ach-dialog__close {
-    position: absolute;
-    top: 12px;
-    right: 12px;
-    display: grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 1px solid var(--theme-border);
-    border-radius: var(--radius-md);
-    background: transparent;
-    color: var(--theme-text-muted);
-    cursor: var(--cursor-pointer, pointer);
-}
-
-.ach-dialog__close:hover {
-    color: var(--theme-text-primary);
+.ach-dialog__head {
+    display: flex;
+    align-items: flex-start;
+    align-self: stretch;
+    gap: 12px;
 }
 
 .ach-dialog__tags {
     display: flex;
+    flex: 1;
     flex-wrap: wrap;
-    justify-content: center;
+    align-items: center;
     gap: 6px;
-    min-height: 22px;
-    padding: 0 36px;
+    min-height: 36px;
 }
 
 .ach-dialog__stage {
     display: grid;
-    grid-template-columns: 40px minmax(0, 200px) 40px;
+    grid-template-columns: 36px 140px 36px;
     align-items: center;
-    gap: 8px;
-}
-
-.ach-dialog__nav {
-    display: grid;
-    place-items: center;
-    width: 40px;
-    height: 40px;
-    padding: 0;
-    border: 1px solid var(--theme-border);
-    border-radius: var(--radius-md);
-    background: var(--theme-bg-tertiary);
-    color: var(--theme-text-primary);
-    cursor: var(--cursor-pointer, pointer);
-}
-
-.ach-dialog__nav:disabled {
-    opacity: 0.35;
-    cursor: var(--cursor-default, default);
+    gap: 12px;
 }
 
 .ach-dialog__nav[hidden] {
+    display: inline-flex;
     visibility: hidden;
-    display: grid;
 }
 
-.ach-dialog__title {
+.ach-dialog .ach-dialog__title {
     margin: 4px 0 0;
     font-size: var(--font-size-xl);
+    font-weight: 600;
+    line-height: 1.25;
 }
 
-.ach-dialog__condition,
-.ach-dialog__text,
-.ach-dialog__progress {
+.ach-dialog :is(.ach-dialog__condition, .ach-dialog__text, .ach-dialog__progress) {
     margin: 0;
 }
 
-.ach-dialog__condition {
-    color: var(--theme-text-secondary, var(--theme-text-muted));
-    font-size: var(--font-size-md);
-}
-
-.ach-dialog .ach-chip {
-    align-self: center;
+.ach-dialog .ach-dialog__condition {
+    color: var(--ui-color-content-muted);
 }
 
 .ach-dialog .ach-chip[hidden] {
     display: none;
 }
 
-.ach-dialog__text {
-    font-size: var(--font-size-md);
-    line-height: 1.5;
+#achDialogLevel {
+    background: none;
+    box-shadow: inset 0 0 0 1px var(--ui-color-border-hover);
 }
 
-.ach-dialog__progress {
-    align-self: stretch;
-    margin-top: 6px;
-    color: var(--theme-text-secondary, var(--theme-text-muted));
+.ach-dialog .ach-dialog__text {
+    color: var(--ui-color-content-subtle);
+}
+
+.ach-dialog .ach-dialog__progress {
+    color: var(--ui-color-content);
     font-size: var(--font-size-sm);
     font-variant-numeric: tabular-nums;
-    text-align: left;
 }
 
 .ach-bar--wide {
     align-self: stretch;
 }
 
-@media (max-width: 480px) {
-    .ach-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 10px;
-    }
-
+@media (max-width: 1024px) {
     .ach-hero__stats {
         grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 640px) {
+    .ach-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+    }
+
+    .ach-card {
+        padding-inline: 8px;
     }
 }
 

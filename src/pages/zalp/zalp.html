@@ -4,9 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title data-i18n="games.zalp.page_title">Залп</title>
+    <link rel="stylesheet" href="../../shared/styles/fonts.css">
     <link rel="stylesheet" href="../../shared/styles/common.css">
     <script defer src="../../shared/components/NumberStepper.js"></script>
     <link rel="stylesheet" href="../../shared/styles/theme.css">
+    <link rel="stylesheet" href="../../shared/styles/components.css">
     <link rel="stylesheet" href="zalp.css">
     <script src="../../shared/services/ThemeService.js"></script>
     <script src="../../shared/services/CursorService.js"></script>
@@ -29,16 +31,16 @@
                     <small><span data-i18n="games.zalp.wind">Ветер</span><span id="zlWindValue">0</span></small>
                     <div class="zl-wind__track"><i id="zlWindBar"></i></div>
                 </div>
-                <button class="zl-icon-btn" id="zlFast" type="button" aria-pressed="false" data-i18n="[aria-label]games.zalp.fast" aria-label="Ускорить ходы ботов" hidden>
+                <button class="icon-btn icon-btn--outline" id="zlFast" type="button" aria-pressed="false" data-i18n="[aria-label]games.zalp.fast" aria-label="Ускорить ходы ботов" hidden>
                     <svg data-icon="FAST_FORWARD" aria-hidden="true" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 5.7C2 4.7 2.9 4.1 3.7 4.7L9.2 8.9C10 9.5 10 10.5 9.2 11.1L3.7 15.3C2.9 15.9 2 15.3 2 14.3ZM10 5.7C10 4.7 10.9 4.1 11.7 4.7L17.2 8.9C18 9.5 18 10.5 17.2 11.1L11.7 15.3C10.9 15.9 10 15.3 10 14.3Z"/></svg>
                 </button>
-                <button class="zl-icon-btn" id="zlSound" type="button" aria-pressed="false" data-i18n="[aria-label]games.zalp.sound" aria-label="Выключить звук">
+                <button class="icon-btn icon-btn--outline" id="zlSound" type="button" aria-pressed="false" data-i18n="[aria-label]games.zalp.sound" aria-label="Выключить звук">
                     <svg data-icon="VOLUME_HIGH" class="zl-snd-on" aria-hidden="true" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.4A3.8 3.8 0 0 1 13.6 12.6M15.8 4.6A7.6 7.6 0 0 1 15.8 15.4"/></svg><svg data-icon="VOLUME_MUTE" class="zl-snd-off" aria-hidden="true" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.8L18 12.2M18 7.8L13.6 12.2"/></svg>
                 </button>
-                <button class="zl-icon-btn" id="zlFullscreen" type="button" data-i18n="[aria-label]games.zalp.fullscreen" aria-label="На весь экран">
+                <button class="icon-btn icon-btn--outline" id="zlFullscreen" type="button" data-i18n="[aria-label]games.zalp.fullscreen" aria-label="На весь экран">
                     <svg data-icon="FULLSCREEN" class="zl-fs-enter" aria-hidden="true" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7V5A2 2 0 0 1 5 3H7M13 3H15A2 2 0 0 1 17 5V7M17 13V15A2 2 0 0 1 15 17H13M7 17H5A2 2 0 0 1 3 15V13"/></svg><svg data-icon="FULLSCREEN_EXIT" class="zl-fs-exit" aria-hidden="true" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 3V5A2 2 0 0 1 5 7H3M13 3V5A2 2 0 0 0 15 7H17M17 13H15A2 2 0 0 0 13 15V17M7 17V15A2 2 0 0 0 5 13H3"/></svg>
                 </button>
-                <button class="zl-icon-btn" id="zlPauseBtn" type="button" data-i18n="[aria-label]games.zalp.pause" aria-label="Пауза">
+                <button class="icon-btn icon-btn--outline" id="zlPauseBtn" type="button" data-i18n="[aria-label]games.zalp.pause" aria-label="Пауза">
                     <svg data-icon="PAUSE" aria-hidden="true" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5.2 3H6.8A1.2 1.2 0 0 1 8 4.2V15.8A1.2 1.2 0 0 1 6.8 17H5.2A1.2 1.2 0 0 1 4 15.8V4.2A1.2 1.2 0 0 1 5.2 3ZM13.2 3H14.8A1.2 1.2 0 0 1 16 4.2V15.8A1.2 1.2 0 0 1 14.8 17H13.2A1.2 1.2 0 0 1 12 15.8V4.2A1.2 1.2 0 0 1 13.2 3Z"/></svg>
                 </button>
             </div>
@@ -74,77 +76,77 @@
     </div>
 
     <div class="zl-overlay" id="zlMenu" role="dialog" aria-modal="true" aria-labelledby="zlMenuTitle">
-        <div class="zl-card">
-            <a class="zl-back" id="zlBack" href="../games/games.html"><span aria-hidden="true">←</span> <span data-i18n="games.zalp.back">Все игры</span></a>
-            <div class="zl-logo">
+        <div class="modal zl-card">
+            <a class="page-back zl-back" id="zlBack" href="../games/games.html"><svg data-icon="CHEVRON_LEFT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12.5 5L7.5 10L12.5 15"/></svg><span data-i18n="games.zalp.back">Все игры</span></a>
+            <header class="page-header__body zl-logo">
                 <h1 id="zlMenuTitle" data-i18n="games.zalp.title">ЗАЛП</h1>
                 <p data-i18n="games.zalp.tagline">Пошаговая артиллерия на разрушаемых островах</p>
-            </div>
+            </header>
             <div class="zl-field"><span data-i18n="games.zalp.mode">Режим</span>
-                <div class="zl-seg">
-                    <input type="radio" name="zlMode" id="zlModeSolo" value="solo" checked><label for="zlModeSolo" data-i18n="games.zalp.mode_solo">Соло</label>
-                    <input type="radio" name="zlMode" id="zlModeOnline" value="online"><label for="zlModeOnline" data-i18n="games.zalp.mode_online">Онлайн</label>
+                <div class="segmented segmented--fill">
+                    <label for="zlModeSolo"><input type="radio" name="zlMode" id="zlModeSolo" value="solo" checked><span data-i18n="games.zalp.mode_solo">Соло</span></label>
+                    <label for="zlModeOnline"><input type="radio" name="zlMode" id="zlModeOnline" value="online"><span data-i18n="games.zalp.mode_online">Онлайн</span></label>
                 </div>
             </div>
 
             <div class="zl-panel" id="zlSoloPanel">
                 <p class="zl-note" data-i18n="games.zalp.solo_note">Вы управляете одним бойцом своей команды, остальных бойцов и противников ведёт компьютер.</p>
                 <div class="zl-field"><span data-i18n="games.zalp.difficulty">Сложность</span>
-                    <div class="zl-seg">
-                        <input type="radio" name="zlDiff" id="zlDiff0" value="0"><label for="zlDiff0" data-i18n="games.zalp.diff_0">Новобранец</label>
-                        <input type="radio" name="zlDiff" id="zlDiff1" value="1" checked><label for="zlDiff1" data-i18n="games.zalp.diff_1">Сержант</label>
-                        <input type="radio" name="zlDiff" id="zlDiff2" value="2"><label for="zlDiff2" data-i18n="games.zalp.diff_2">Снайпер</label>
+                    <div class="segmented segmented--fill">
+                        <label for="zlDiff0"><input type="radio" name="zlDiff" id="zlDiff0" value="0"><span data-i18n="games.zalp.diff_0">Новобранец</span></label>
+                        <label for="zlDiff1"><input type="radio" name="zlDiff" id="zlDiff1" value="1" checked><span data-i18n="games.zalp.diff_1">Сержант</span></label>
+                        <label for="zlDiff2"><input type="radio" name="zlDiff" id="zlDiff2" value="2"><span data-i18n="games.zalp.diff_2">Снайпер</span></label>
                     </div>
                 </div>
                 <div class="zl-split">
                     <div class="zl-field"><span data-i18n="games.zalp.squad">Бойцов в команде</span>
-                        <div class="zl-seg">
-                            <input type="radio" name="zlCount" id="zlCount2" value="2"><label for="zlCount2">2</label>
-                            <input type="radio" name="zlCount" id="zlCount3" value="3" checked><label for="zlCount3">3</label>
-                            <input type="radio" name="zlCount" id="zlCount4" value="4"><label for="zlCount4">4</label>
-                            <input type="radio" name="zlCount" id="zlCount5" value="5"><label for="zlCount5">5</label>
+                        <div class="segmented segmented--fill">
+                            <label for="zlCount2"><input type="radio" name="zlCount" id="zlCount2" value="2"><span>2</span></label>
+                            <label for="zlCount3"><input type="radio" name="zlCount" id="zlCount3" value="3" checked><span>3</span></label>
+                            <label for="zlCount4"><input type="radio" name="zlCount" id="zlCount4" value="4"><span>4</span></label>
+                            <label for="zlCount5"><input type="radio" name="zlCount" id="zlCount5" value="5"><span>5</span></label>
                         </div>
                     </div>
                     <div class="zl-field"><span data-i18n="games.zalp.teams_count">Команд</span>
-                        <div class="zl-seg">
-                            <input type="radio" name="zlTeams" id="zlTeams2" value="2" checked><label for="zlTeams2">2</label>
-                            <input type="radio" name="zlTeams" id="zlTeams3" value="3"><label for="zlTeams3">3</label>
-                            <input type="radio" name="zlTeams" id="zlTeams4" value="4"><label for="zlTeams4">4</label>
+                        <div class="segmented segmented--fill">
+                            <label for="zlTeams2"><input type="radio" name="zlTeams" id="zlTeams2" value="2" checked><span>2</span></label>
+                            <label for="zlTeams3"><input type="radio" name="zlTeams" id="zlTeams3" value="3"><span>3</span></label>
+                            <label for="zlTeams4"><input type="radio" name="zlTeams" id="zlTeams4" value="4"><span>4</span></label>
                         </div>
                     </div>
                 </div>
             </div>
 
             <div class="zl-field"><span data-i18n="games.zalp.terrain">Местность</span>
-                <div class="zl-seg">
-                    <input type="radio" name="zlTheme" id="zlThemeRandom" value="random" checked><label for="zlThemeRandom" data-i18n="games.zalp.terrain_random">Случайная</label>
-                    <input type="radio" name="zlTheme" id="zlThemeMeadow" value="meadow"><label for="zlThemeMeadow" data-i18n="games.zalp.terrain_meadow">Луга</label>
-                    <input type="radio" name="zlTheme" id="zlThemeDesert" value="desert"><label for="zlThemeDesert" data-i18n="games.zalp.terrain_desert">Каньон</label>
-                    <input type="radio" name="zlTheme" id="zlThemeSnow" value="snow"><label for="zlThemeSnow" data-i18n="games.zalp.terrain_snow">Ледник</label>
-                    <input type="radio" name="zlTheme" id="zlThemeVolcano" value="volcano"><label for="zlThemeVolcano" data-i18n="games.zalp.terrain_volcano">Вулкан</label>
+                <div class="segmented segmented--fill">
+                    <label for="zlThemeRandom"><input type="radio" name="zlTheme" id="zlThemeRandom" value="random" checked><span data-i18n="games.zalp.terrain_random">Случайная</span></label>
+                    <label for="zlThemeMeadow"><input type="radio" name="zlTheme" id="zlThemeMeadow" value="meadow"><span data-i18n="games.zalp.terrain_meadow">Луга</span></label>
+                    <label for="zlThemeDesert"><input type="radio" name="zlTheme" id="zlThemeDesert" value="desert"><span data-i18n="games.zalp.terrain_desert">Каньон</span></label>
+                    <label for="zlThemeSnow"><input type="radio" name="zlTheme" id="zlThemeSnow" value="snow"><span data-i18n="games.zalp.terrain_snow">Ледник</span></label>
+                    <label for="zlThemeVolcano"><input type="radio" name="zlTheme" id="zlThemeVolcano" value="volcano"><span data-i18n="games.zalp.terrain_volcano">Вулкан</span></label>
                 </div>
             </div>
 
-            <button class="zl-btn" id="zlStart" type="button" data-i18n="games.zalp.start">В бой!</button>
+            <button class="btn btn-primary zl-btn" id="zlStart" type="button" data-i18n="games.zalp.start">В бой!</button>
 
             <div class="zl-panel" id="zlOnlinePanel" hidden>
                 <div class="zl-guest" id="zlOnlineGuest" hidden>
                     <p class="zl-note" id="zlGuestText">Онлайн-бои открываются после входа в аккаунт расширения.</p>
-                    <button class="zl-btn zl-btn--ghost" id="zlSignIn" type="button" data-i18n="games.zalp.sign_in">Войти</button>
+                    <button class="btn zl-btn" id="zlSignIn" type="button" data-i18n="games.zalp.sign_in">Войти</button>
                 </div>
                 <div class="zl-online" id="zlOnlineReady" hidden>
                     <p class="zl-note" data-i18n="games.zalp.online_note">Каждый игрок управляет одним бойцом. Четыре, шесть или восемь игроков делятся на две равные команды, нечётное число играет каждый за себя.</p>
                     <div class="zl-field"><span data-i18n="games.zalp.visibility">Кто может войти</span>
-                        <div class="zl-seg">
-                            <input type="radio" name="zlVis" id="zlVisPublic" value="public" checked><label for="zlVisPublic" data-i18n="games.zalp.vis_public">Все, бой в списке</label>
-                            <input type="radio" name="zlVis" id="zlVisPrivate" value="private"><label for="zlVisPrivate" data-i18n="games.zalp.vis_private">Только по коду</label>
+                        <div class="segmented segmented--fill">
+                            <label for="zlVisPublic"><input type="radio" name="zlVis" id="zlVisPublic" value="public" checked><span data-i18n="games.zalp.vis_public">Все, бой в списке</span></label>
+                            <label for="zlVisPrivate"><input type="radio" name="zlVis" id="zlVisPrivate" value="private"><span data-i18n="games.zalp.vis_private">Только по коду</span></label>
                         </div>
                     </div>
-                    <button class="zl-btn" id="zlCreate" type="button" data-i18n="games.zalp.create">Создать бой</button>
+                    <button class="btn btn-primary zl-btn" id="zlCreate" type="button" data-i18n="games.zalp.create">Создать бой</button>
                     <form class="zl-join" id="zlJoinForm">
                         <label class="sr-only" for="zlCode" data-i18n="games.zalp.code_label">Код боя</label>
-                        <input class="zl-input" id="zlCode" type="text" maxlength="6" autocomplete="off" spellcheck="false" data-i18n="[placeholder]games.zalp.code_placeholder" placeholder="Код боя">
-                        <button class="zl-btn zl-btn--ghost" id="zlJoin" type="submit" data-i18n="games.zalp.join">Войти</button>
+                        <input class="form-input zl-input" id="zlCode" type="text" maxlength="6" autocomplete="off" spellcheck="false" data-i18n="[placeholder]games.zalp.code_placeholder" placeholder="Код боя">
+                        <button class="btn zl-btn" id="zlJoin" type="submit" data-i18n="games.zalp.join">Войти</button>
                     </form>
                     <div class="zl-field"><span data-i18n="games.zalp.open_games">Открытые бои</span>
                         <div class="zl-lobby" id="zlLobby"></div>
@@ -155,53 +157,53 @@
 
             <p class="zl-error" id="zlError" role="alert" hidden></p>
             <details class="zl-help">
-                <summary data-i18n="games.zalp.controls">Управление</summary>
+                <summary><svg data-icon="CHEVRON_RIGHT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 5L12.5 10L7.5 15"/></svg><span data-i18n="games.zalp.controls">Управление</span></summary>
                 <dl class="zl-keys" data-controls></dl>
             </details>
         </div>
     </div>
 
     <div class="zl-overlay" id="zlRoom" role="dialog" aria-modal="true" aria-labelledby="zlRoomTitle" hidden>
-        <div class="zl-card">
+        <div class="modal zl-card">
             <h2 id="zlRoomTitle"></h2>
             <div class="zl-room__code">
                 <span data-i18n="games.zalp.room_code">Код для друзей</span>
                 <b id="zlRoomCode"></b>
-                <button class="zl-btn zl-btn--ghost zl-btn--small" id="zlRoomCopy" type="button" data-i18n="games.zalp.room_copy">Скопировать</button>
+                <button class="btn btn-sm zl-btn" id="zlRoomCopy" type="button" data-i18n="games.zalp.room_copy">Скопировать</button>
             </div>
             <p class="zl-note" id="zlRoomSplit"></p>
             <ol class="zl-room__players" id="zlRoomPlayers"></ol>
             <p class="zl-note" id="zlRoomNote"></p>
             <p class="zl-error" id="zlRoomError" role="alert" hidden></p>
             <div class="zl-row">
-                <button class="zl-btn" id="zlRoomStart" type="button" data-i18n="games.zalp.room_start">Начать бой</button>
-                <button class="zl-btn zl-btn--ghost" id="zlRoomLeave" type="button" data-i18n="games.zalp.room_leave">Выйти</button>
+                <button class="btn btn-primary zl-btn" id="zlRoomStart" type="button" data-i18n="games.zalp.room_start">Начать бой</button>
+                <button class="btn zl-btn" id="zlRoomLeave" type="button" data-i18n="games.zalp.room_leave">Выйти</button>
             </div>
         </div>
     </div>
 
     <div class="zl-overlay" id="zlPause" role="dialog" aria-modal="true" aria-labelledby="zlPauseTitle" hidden>
-        <div class="zl-card">
+        <div class="modal zl-card">
             <h2 id="zlPauseTitle" data-i18n="games.zalp.paused">Пауза</h2>
             <details class="zl-help">
-                <summary data-i18n="games.zalp.controls">Управление</summary>
+                <summary><svg data-icon="CHEVRON_RIGHT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 5L12.5 10L7.5 15"/></svg><span data-i18n="games.zalp.controls">Управление</span></summary>
                 <dl class="zl-keys" data-controls></dl>
             </details>
             <p class="zl-note" id="zlPauseNote" data-i18n="games.zalp.online_pause_note" hidden>В онлайне бой не останавливается.</p>
             <div class="zl-row">
-                <button class="zl-btn" id="zlResume" type="button" data-i18n="games.zalp.resume">Продолжить</button>
-                <button class="zl-btn zl-btn--ghost" id="zlQuit" type="button" data-i18n="games.zalp.quit">Выйти в меню</button>
+                <button class="btn btn-primary zl-btn" id="zlResume" type="button" data-i18n="games.zalp.resume">Продолжить</button>
+                <button class="btn zl-btn" id="zlQuit" type="button" data-i18n="games.zalp.quit">Выйти в меню</button>
             </div>
         </div>
     </div>
 
     <div class="zl-overlay" id="zlResult" role="dialog" aria-modal="true" aria-labelledby="zlResultTitle" hidden>
-        <div class="zl-card">
+        <div class="modal zl-card">
             <h2 id="zlResultTitle"></h2>
             <p class="zl-result__stats" id="zlResultStats"></p>
             <div class="zl-row">
-                <button class="zl-btn" id="zlAgain" type="button" data-i18n="games.zalp.again">Ещё бой</button>
-                <button class="zl-btn zl-btn--ghost" id="zlToMenu" type="button" data-i18n="games.zalp.to_menu">В меню</button>
+                <button class="btn btn-primary zl-btn" id="zlAgain" type="button" data-i18n="games.zalp.again">Ещё бой</button>
+                <button class="btn zl-btn" id="zlToMenu" type="button" data-i18n="games.zalp.to_menu">В меню</button>
             </div>
         </div>
     </div>

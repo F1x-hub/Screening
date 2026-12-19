@@ -457,6 +457,7 @@ class BattleshipPage {
             return `<button class="bs-level" type="button" role="radio" data-action="bot-level" data-level="${level}" aria-checked="${checked}" tabindex="${checked ? 0 : -1}">
                 <span class="bs-level__name">${escapeHtml(this.levelName(level))}</span>
                 <span class="bs-level__text">${escapeHtml(tb(`bot.levels.${level}.text`))}</span>
+                <span class="bs-tick" aria-hidden="true"><svg data-icon="CHECK" aria-hidden="true" width="12" height="12" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10.6L8 14.6L16 5.4"/></svg></span>
             </button>`;
         }).join('');
         const levels = this.elements.botLevels;
@@ -485,7 +486,7 @@ class BattleshipPage {
                 <strong>${escapeHtml(tb('bot.resume_title'))}</strong>
                 <small>${escapeHtml(detail)}</small>
             </span>
-            <button class="btn btn-secondary btn-sm" type="button" data-action="resume-bot">${escapeHtml(tb('bot.resume'))}</button>`;
+            <button class="btn btn-primary btn-sm" type="button" data-action="resume-bot">${escapeHtml(tb('bot.resume'))}</button>`;
     }
 
     selectLevel(level, focus = false) {
@@ -564,7 +565,7 @@ class BattleshipPage {
                     <small><span class="bs-status-dot ${myTurn || placing ? 'is-active' : ''}" aria-hidden="true"></span>${escapeHtml(this.summaryStatus(summary))} · ${escapeHtml(gameId)}</small>
                 </span>
                 <span class="bs-row__actions">
-                    <button class="btn ${myTurn ? 'btn-primary' : 'btn-secondary'} btn-sm" type="button" data-action="open-game" data-game="${escapeHtml(gameId)}">${escapeHtml(tb('lobby.open'))}</button>
+                    <button class="btn ${myTurn ? 'btn-primary' : ''} btn-sm" type="button" data-action="open-game" data-game="${escapeHtml(gameId)}">${escapeHtml(tb('lobby.open'))}</button>
                 </span>
             </li>`;
         }).join('');
@@ -590,7 +591,7 @@ class BattleshipPage {
                 </span>
                 <span class="bs-row__actions">
                     ${mine
-                        ? `<button class="btn btn-secondary btn-sm" type="button" data-action="open-game" ${attributes}>${escapeHtml(tb('lobby.open'))}</button>`
+                        ? `<button class="btn btn-sm" type="button" data-action="open-game" ${attributes}>${escapeHtml(tb('lobby.open'))}</button>`
                         : this.pendingButton('join-open', tb('lobby.open_join'), 'primary', attributes)}
                 </span>
             </li>`;
@@ -618,7 +619,7 @@ class BattleshipPage {
             const challengeAttributes = entry.opponentUid
                 ? `data-uid="${escapeHtml(entry.opponentUid)}" data-name="${escapeHtml(name)}"` : '';
             return `<li class="bs-row bs-row--compact">
-                <span class="bs-result ${won ? 'is-win' : 'is-loss'}">${escapeHtml(won ? tb('lobby.result_win') : tb('lobby.result_loss'))}</span>
+                <span class="tag bs-result ${won ? 'is-win' : 'is-loss'}">${escapeHtml(won ? tb('lobby.result_win') : tb('lobby.result_loss'))}</span>
                 <span class="bs-row__copy">
                     <strong>${escapeHtml(tb('lobby.vs', { name }))}</strong>
                     <small>${escapeHtml([this.relativeTime(entry.finishedAtMs), accuracy !== null ? tb('lobby.accuracy', { percent: accuracy }) : ''].filter(Boolean).join(' · '))}</small>

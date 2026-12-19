@@ -170,7 +170,7 @@ const parts = [
             .insertAdjacentHTML('afterbegin', manager.renderHistorySection(movie));
         const section = document.getElementById('movieHistorySection');
         assert.equal(section.querySelector('.md-section-label').textContent, 'Франшиза и связанное');
-        assert.equal(section.querySelector('h3').textContent, 'Сага — вся история');
+        assert.equal(section.querySelector('h2').textContent, 'Сага — вся история');
         assert(section.querySelector('.md-skeleton-card'), 'the collection waits on skeletons');
 
         manager.renderHistoryInto(movie, parts);

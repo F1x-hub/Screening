@@ -51,7 +51,7 @@ class SearchManager {
 
         // UI State Manager (for search results area)
         const _psm = Utils.createPageStateManager({
-            loader: document.querySelector('.initial-loading-content'),
+            loader: document.querySelector('.search-loading-state'),
             errorScreen: document.querySelector('.error-message'),
             errorMessage: document.querySelector('.error-message'),
             contentContainer: document.getElementById('resultsGrid')
@@ -723,7 +723,7 @@ class SearchManager {
             }
             
             // Show results header
-            this.elements.resultsHeader.style.display = 'flex';
+            this.elements.resultsHeader.style.display = 'block';
             this.resultsFiltered = this.countActiveFilters(filters) > 0;
             this.renderResultsCount(filteredDocs.length);
             this.elements.resultsGrid.classList.remove('single-item');
@@ -965,14 +965,19 @@ class SearchManager {
         this.elements.resultsGrid.classList.add('single-item');
         this.elements.resultsGrid.innerHTML = `
             <div class="empty-state" data-mascot-empty>
-                <div class="empty-state-icon"><svg data-icon="SEARCH" aria-hidden="true" width="40" height="40" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3A6 6 0 1 0 9 15A6 6 0 1 0 9 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 3L9 15C12.32 15 15 12.31 15 9C15 5.69 12.32 3 9 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13.6 13.6L17.6 17.6"/></svg></div>
+                <div class="empty-state-icon">${window.Icons?.[hiddenCount > 0 ? 'FILTER' : 'SEARCH'] || ''}</div>
                 <h3 class="empty-state-title">${i18n.get(`search.${title}`)}</h3>
                 <p class="empty-state-text">${text}</p>
-                ${hiddenCount > 0 ? `<button type="button" class="btn btn-secondary empty-state-btn">${i18n.get('search.clear_filters_action')}</button>` : ''}
+                ${hiddenCount > 0 ? `<button type="button" class="btn empty-state-btn">${i18n.get('search.clear_filters_action')}</button>` : ''}
             </div>
         `;
         this.elements.resultsGrid.querySelector('.empty-state-btn')?.addEventListener('click', () => this.clearFilters());
-        this.elements.resultsHeader.style.display = 'none';
+        // The filters hid everything: the count above says 0. Nothing found at all has no count.
+        this.elements.resultsHeader.style.display = hiddenCount > 0 ? 'block' : 'none';
+        if (hiddenCount > 0) {
+            this.resultsFiltered = true;
+            this.renderResultsCount(0);
+        }
         this.hideTrigger();
         this.hideEndOfResults();
     }
@@ -1084,8 +1089,10 @@ class SearchManager {
         const collections = this.availableCollections || [];
         return {
             variant: 'search',
+            ratingBadges: 'single',
             showFavorite: true,
             showWatching: true,
+            showWatched: true,
             showWatchlist: true,
             showUserInfo: false,
             showAverageRating: true,
@@ -1302,9 +1309,10 @@ class SearchManager {
     }
 
     renderResultsCount(fitting) {
-        this.elements.resultsInfo.textContent = this.resultsFiltered
-            ? i18n.get('search.found_filtered').replace('{count}', fitting)
-            : i18n.get('search.found_count').replace('{count}', this.currentResults.total);
+        const [before, after = ''] = i18n.get(this.resultsFiltered ? 'search.found_filtered' : 'search.found_count').split('{count}');
+        const count = document.createElement('b');
+        count.textContent = String(this.resultsFiltered ? fitting : this.currentResults.total);
+        this.elements.resultsInfo.replaceChildren(before, count, after);
     }
 
     getSelectedFilters() {
@@ -1478,10 +1486,9 @@ class SearchManager {
 
     getSearchLoadingMarkup() {
         return `
-            <div class="initial-loading-content search-loading-state app-loader app-loader--section" role="status" aria-live="polite">
+            <div class="search-loading-state app-loader app-loader--section" role="status" aria-live="polite">
                 <div class="app-loader__indicator" aria-hidden="true"></div>
-                <h3 class="loading-title">Ищем фильмы</h3>
-                <p class="loading-text app-loader__label">Ищем фильмы…</p>
+                <p class="app-loader__label">Ищем фильмы…</p>
             </div>
         `;
     }
@@ -1583,6 +1590,7 @@ class SearchManager {
 
             const bookmark = bookmarksMap?.[String(movieId)] || bookmarksMap?.[movieId] || null;
             MovieCard.setStatusButtons(card, bookmark?.status || null);
+            MovieCard.setFavoriteButton(card, bookmark?.isFavorite === true);
         });
     }
 
@@ -1642,7 +1650,7 @@ class SearchManager {
         
         if (history.length === 0) {
             this.elements.searchHistoryList.style.display = 'none';
-            this.elements.searchHistoryEmpty.style.display = 'block';
+            this.elements.searchHistoryEmpty.style.display = 'flex';
         } else {
             this.elements.searchHistoryEmpty.style.display = 'none';
             this.elements.searchHistoryList.style.display = 'block';
@@ -1650,7 +1658,6 @@ class SearchManager {
         }
 
         this.elements.searchHistoryDropdown.style.display = 'block';
-        this.elements.searchInputWrapper?.classList.add('dropdown-open');
         this.isHistoryDropdownOpen = true;
     }
 
@@ -1658,7 +1665,6 @@ class SearchManager {
         if (!this.elements.searchHistoryDropdown) return;
 
         this.elements.searchHistoryDropdown.style.display = 'none';
-        this.elements.searchInputWrapper?.classList.remove('dropdown-open');
         this.isHistoryDropdownOpen = false;
     }
 
@@ -1669,28 +1675,25 @@ class SearchManager {
 
         history.forEach(item => {
             const historyItem = document.createElement('div');
-            historyItem.className = 'search-history-item';
+            historyItem.className = 'search-history__item';
             historyItem.innerHTML = `
-                <div class="history-item-content">
-                    <div class="history-item-query">${this.escapeHtml(item.query)}</div>
-                    <div class="history-item-time">${this.escapeHtml(i18n.formatRelativeTime(item.timestamp))}</div>
-                </div>
-                <div class="history-item-actions">
-                    <button class="history-item-delete" data-item-id="${item.id}" title="${this.escapeHtml(i18n.get('search.remove_from_history'))}">
-                        <span class="delete-icon">×</span>
-                    </button>
-                </div>
+                <button type="button" class="menu-item search-history__query">
+                    ${window.Icons?.CLOCK || ''}
+                    <span>
+                        <b>${this.escapeHtml(item.query)}</b>
+                        <small>${this.escapeHtml(i18n.formatRelativeTime(item.timestamp))}</small>
+                    </span>
+                </button>
+                <button type="button" class="icon-btn icon-btn--sm search-history__remove" data-item-id="${item.id}" title="${this.escapeHtml(i18n.get('search.remove_from_history'))}">
+                    ${window.Icons?.CLOSE || '×'}
+                </button>
             `;
 
             // Click on item to select it
-            historyItem.addEventListener('click', (e) => {
-                if (!e.target.closest('.history-item-delete')) {
-                    this.selectHistoryItem(item.query);
-                }
-            });
+            historyItem.querySelector('.search-history__query').addEventListener('click', () => this.selectHistoryItem(item.query));
 
             // Delete item
-            const deleteBtn = historyItem.querySelector('.history-item-delete');
+            const deleteBtn = historyItem.querySelector('.search-history__remove');
             deleteBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 this.removeHistoryItem(item.id);

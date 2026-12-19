@@ -402,9 +402,7 @@ console.log('--- 13 & 14: Testing Rating Hierarchy & Isolation ---');
     assert(/15\s*тыс\./.test(html), 'TMDB votes 15 тыс. formatted in About tab');
 
     const css = readText('src/pages/movie-details/movie-details.css');
-    assert(css.includes('.rating-item-large.kp {\n    flex: 1 1 0;'), 'KP has equal 50% flex 1 1 0');
-    assert(css.includes('.rating-item-large.imdb {\n    flex: 1 1 0;'), 'IMDb has equal 50% flex 1 1 0');
-    assert(css.includes('.meta-item--tmdb'), 'CSS contains meta-item--tmdb styling');
+    assert(/\.movie-detail-ratings-container \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/.test(css), 'Kinopoisk and IMDb share the plate equally');
 
     // Isolation check: zero TMDB rating
     const zeroTmdb = { kinopoiskId: 601, name: 'Zero TMDB', rating: { kp: 7.5, tmdb: 0 } };
@@ -455,9 +453,8 @@ console.log('--- 15 & 16: Testing CSP Zero-Inline & Person Navigation Routes ---
 console.log('--- 17: Testing Metadata Grid Layout Contract ---');
 {
     const css = readText('src/pages/movie-details/movie-details.css');
-    assert(css.includes('grid-template-columns: 160px 1fr;'), 'Standard meta grid uses 160px label + 1fr value');
-    assert(css.includes('.meta-item--nested {\n    display: grid;\n    grid-template-columns: 146px 1fr;'),
-        'Nested meta rows maintain aligned 146px label column');
+    assert(/\.meta-item \{[^}]*grid-template-columns: \d+px minmax\(0, 1fr\);/.test(css), 'The table has a fixed column of labels');
+    assert(!css.includes('.meta-item--nested'), 'The rest of the crew are rows of the same table, in the same columns');
 
     console.log('  ✅ 17. Metadata grid adheres to unified 2-column layout contract');
 }
@@ -468,12 +465,9 @@ console.log('--- 17: Testing Metadata Grid Layout Contract ---');
 console.log('--- 19A: Testing Movie action button typography contract ---');
 {
     const css = readText('src/pages/movie-details/movie-details.css');
-    assert(css.includes('.movie-actions-container .btn-lg {'),
-        'Movie action buttons use a scoped typography variant');
-    assert(css.includes('font-size: var(--font-size-base);'),
-        'Movie action buttons align with the page base text size');
+    assert(!css.includes('.btn-lg'), 'Movie actions are the shared buttons, without a size of their own');
 
-    console.log('  PASS: Movie action buttons use the page base text scale');
+    console.log('  PASS: Movie action buttons use the shared button text');
 }
 
 // TEST 19: Phase UI-1 / UI-2 Presentation Contracts
@@ -482,28 +476,20 @@ console.log('--- 19: Testing Phase UI-1 / UI-2 Presentation Contracts ---');
 {
     const css = readText('src/pages/movie-details/movie-details.css');
 
-    // UI-1: the backdrop must no longer be a fixed 380px clipped layer.
-    assert(css.includes('height: clamp(440px, 56vw, 640px);'),
-        'Hero backdrop uses a responsive atmospheric height');
-    assert(css.includes('mask-image: linear-gradient('),
-        'Hero backdrop uses a standard alpha mask');
-    assert(css.includes('-webkit-mask-image: linear-gradient('),
-        'Hero backdrop uses a WebKit alpha mask fallback');
-    assert(css.includes('transparent 100%'),
-        'Hero backdrop mask reaches zero opacity at the layer end');
-    assert(css.includes('object-position: center 20%;'),
-        'Hero backdrop preserves cover with a stable focal position');
+    // UI-1: the backdrop is the shared, barely visible atmosphere, not a layer of this page.
+    assert(!css.includes('hero-backdrop'), 'The page draws no backdrop of its own');
+    assert(/Utils\.setPageAtmosphere\(/.test(readText('src/pages/movie-details/movie-details.js')), 'The still behind the page goes through Utils.setPageAtmosphere');
 
     // UI-2: preserve provider pixels and use a presentation-level contrast well.
     assert(!css.includes('.light-theme .production-company-logo {\n    filter:'),
         'Light theme no longer applies a blanket logo filter');
-    assert(css.includes('background: linear-gradient('),
-        'Light theme logo presentation provides a contrast well');
+    assert(/\.production-company-logo \{[^}]*background: /.test(css),
+        'Logos stand on a light plate in both themes');
     const rendererSource = readText('src/pages/movie-details/MetaRenderer.js');
     assert(rendererSource.includes('data-fallback="company-logo"'),
         'Company logo failed-image fallback contract remains in the renderer');
 
-    console.log('  ✅ 19. Hero mask, responsive height, original logo pixels, and fallback contract verified');
+    console.log('  ✅ 19. Shared atmosphere, original logo pixels, and fallback contract verified');
 }
 
 // =========================================================================
@@ -512,10 +498,8 @@ console.log('--- 19: Testing Phase UI-1 / UI-2 Presentation Contracts ---');
 console.log('--- 20: Testing Movie Detail Poster Fallback & Placeholder Containment ---');
 {
     const css = readText('src/pages/movie-details/movie-details.css');
-    assert(css.includes('.movie-detail-poster-container > .movie-poster-placeholder {'),
-        'Detail poster placeholder overrides card-level absolute overlay styles');
-    assert(css.includes('position: static;\n    inset: auto;\n    width: 250px;\n    height: 375px;'),
-        'Detail poster placeholder occupies the 250x375 poster slot in normal flow');
+    assert(/\.movie-detail-poster-frame > \.movie-poster-placeholder \{[^}]*width: 100%;\n    height: 100%;/.test(css),
+        'Detail poster placeholder fills the poster frame');
 
     const mgr = Object.create(MovieDetailsManager.prototype);
     mgr.selectedMovie = {

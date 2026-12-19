@@ -19,6 +19,11 @@
   `getUserRatingsForMovies` per new set of IDs, drawn with `MovieCard.setUserRating`, which
   keeps the score in `data-user-rating` so redrawn provider badges keep it. A rated title the
   enrichment has not identified yet shows no score.
+- List states: a failed request shows the danger banner with its own «Повторить» and hides
+  «Показать ещё»; an empty rating order is explained by the note alone, without the empty frame.
+- The ⋮ menu is `HomeRenderer`'s: the page loads `MovieCardActions.js` and `FavoriteService.js`
+  and passes `resolveMovie`, which finds the Kinopoisk ID of a card the enrichment has not
+  reached when its menu opens.
 - Country names come from `src/shared/data/countries.js` by a dynamic `import()` («США»);
   Intl's names are only the fallback. Test: `tests/studioPage.test.mjs`, rig
   `tests/e2e/specs/studio.spec.cjs` (the fake TMDB has studio 777).

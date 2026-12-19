@@ -177,7 +177,7 @@ console.log('--- 1. Testing MovieCard.createCompactDetail with year ---');
     assert.doesNotThrow(() => {
         const card = MovieCard.createCompactDetail(movie);
         assert.ok(card, 'Card should be created');
-        assert.ok(card.innerHTML.includes('ГОД ПРОИЗВОДСТВА:'), 'Card should include year label');
+        assert.ok(card.innerHTML.includes('Год производства'), 'Card should include year label');
         assert.ok(card.innerHTML.includes('1999'), 'Card should include year value');
         assert.ok(card.innerHTML.includes('Матрица'), 'Card should include movie name');
         assert.ok(card.innerHTML.includes('The Matrix'), 'Card should include alternative name');
@@ -199,7 +199,7 @@ console.log('\n--- 2. Testing MovieCard.createCompactDetail with null / missing 
     assert.doesNotThrow(() => {
         const card = MovieCard.createCompactDetail(movieWithoutYear);
         assert.ok(card, 'Card should be created');
-        assert.ok(!card.innerHTML.includes('ГОД ПРОИЗВОДСТВА:'), 'Card should omit year row when year is null');
+        assert.ok(!card.innerHTML.includes('Год производства'), 'Card should omit year row when year is null');
         assert.strictEqual(card.dataset.movieId, '9999', 'Fallback ID should be used');
     }, 'createCompactDetail without year should not throw');
     console.log('  ✅ null / missing year omits year row without exception');

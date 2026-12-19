@@ -140,7 +140,7 @@ function badgeRibbon(ink, p, text, last) {
     ink.poly([[CX - w, y - 9], [CX + w, y - 9], [CX + w, y - 5.5], [CX - w, y - 5.5]], fill(p[0]));
     // The last tier's ribbon carries a star at each end, around the numeral rather than in its place.
     if (last) for (const d of [-1, 1]) ink.poly(starPts(CX + d * (w - 8), y + 0.5, 4.8, 2), fill(p[3]));
-    if (text) ink.raw(`<text x="${CX}" y="${f(y + 5.3)}" text-anchor="middle" font-family="Outfit, system-ui, sans-serif" font-size="15" font-weight="700" fill="${p[3]}">${text}</text>`);
+    if (text) ink.raw(`<text x="${CX}" y="${f(y + 5.3)}" text-anchor="middle" font-family="Onest, system-ui, sans-serif" font-size="15" font-weight="700" fill="${p[3]}">${text}</text>`);
 }
 
 function laurel(ink, p) {

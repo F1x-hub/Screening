@@ -6,8 +6,7 @@
     left: 0;
     width: 100vw;
     height: 100vh;
-    background: rgba(0, 0, 0, 0.85);
-    backdrop-filter: blur(5px);
+    background: var(--ui-color-scrim);
     z-index: var(--z-top);
     display: flex;
     justify-content: center;
@@ -75,7 +74,7 @@
     -webkit-user-drag: none;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 768px) {
     .image-lightbox-stage {
         --image-lightbox-gutter: 24px;
     }
@@ -85,24 +84,22 @@
     position: absolute;
     top: 20px;
     right: 24px;
-    background: rgba(0, 0, 0, 0.5);
-    color: white;
+    background: #18181b;
+    color: #ffffff;
     border: 1px solid rgba(255, 255, 255, 0.15);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-md);
     width: 36px;
     height: 36px;
     cursor: var(--cursor-pointer, pointer);
     display: flex;
     justify-content: center;
     align-items: center;
-    transition: background-color var(--motion-duration-base) var(--motion-ease-out), border-color var(--motion-duration-base) var(--motion-ease-out), color var(--motion-duration-base) var(--motion-ease-out), opacity var(--motion-duration-base) var(--motion-ease-out), transform var(--motion-duration-base) var(--motion-ease-out), box-shadow var(--motion-duration-base) var(--motion-ease-out), filter var(--motion-duration-base) var(--motion-ease-out);
+    transition: background-color var(--motion-duration-base) var(--motion-ease-out), border-color var(--motion-duration-base) var(--motion-ease-out);
     padding: 0;
-    backdrop-filter: blur(10px);
 }
 
 .image-lightbox-close:hover {
-    background: rgba(255, 255, 255, 0.25);
-    transform: scale(1.1);
+    background: #3f3f46;
     border-color: rgba(255, 255, 255, 0.3);
 }
 
@@ -114,35 +111,33 @@
 .image-lightbox-counter {
     position: absolute;
     bottom: 24px;
-    background: rgba(0, 0, 0, 0.6);
-    color: rgba(255, 255, 255, 0.9);
+    background: #18181b;
+    color: #ffffff;
     padding: 6px 14px;
     border-radius: var(--radius-md);
     font-size: var(--font-size-sm);
     font-weight: 600;
-    letter-spacing: 0.5px;
-    backdrop-filter: blur(10px);
+    font-variant-numeric: tabular-nums;
     border: 1px solid rgba(255, 255, 255, 0.1);
     pointer-events: none;
-    font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: var(--font-family);
 }
 
 .image-lightbox-nav {
     position: absolute;
     top: 50%;
     transform: translateY(-50%);
-    background: rgba(0, 0, 0, 0.5);
-    color: white;
+    background: #18181b;
+    color: #ffffff;
     border: 1px solid rgba(255, 255, 255, 0.15);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-md);
     width: 36px;
     height: 36px;
     cursor: var(--cursor-pointer, pointer);
     display: flex;
     justify-content: center;
     align-items: center;
-    transition: background-color var(--motion-duration-base) var(--motion-ease-out), border-color var(--motion-duration-base) var(--motion-ease-out), color var(--motion-duration-base) var(--motion-ease-out), opacity var(--motion-duration-base) var(--motion-ease-out), transform var(--motion-duration-base) var(--motion-ease-out), box-shadow var(--motion-duration-base) var(--motion-ease-out), filter var(--motion-duration-base) var(--motion-ease-out);
-    backdrop-filter: blur(10px);
+    transition: background-color var(--motion-duration-base) var(--motion-ease-out), border-color var(--motion-duration-base) var(--motion-ease-out);
     user-select: none;
     z-index: calc(var(--z-top) + 1);
     padding: 0;
@@ -163,14 +158,8 @@
 }
 
 .image-lightbox-nav:hover {
-    background: rgba(255, 255, 255, 0.25);
-    transform: translateY(-50%) scale(1.08);
-    border-color: rgba(255, 255, 255, 0.4);
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .image-lightbox-nav:hover { transform: translateY(-50%); }
-    .image-lightbox-close:hover { transform: none; }
+    background: #3f3f46;
+    border-color: rgba(255, 255, 255, 0.3);
 }
 
 .image-lightbox-nav:focus-visible {

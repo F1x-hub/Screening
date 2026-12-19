@@ -213,7 +213,6 @@
             this.diagnosticsCategory = btn.dataset.diagCategory || 'all';
             document.querySelectorAll('#diagnosticsCategoryTabs button[data-diag-category]').forEach(el => {
                 const active = el === btn;
-                el.classList.toggle('active', active);
                 el.setAttribute('aria-pressed', active ? 'true' : 'false');
             });
             this.renderDiagnostics();
@@ -379,7 +378,7 @@
                     const tr = document.createElement('tr');
                     const td = document.createElement('td');
                     td.colSpan = 7;
-                    td.className = 'diagnostics-empty';
+                    td.className = 'admin-note';
                     td.textContent = 'Ошибка загрузки данных. Проверьте права доступа или попробуйте позже.';
                     tr.append(td);
                     tbody.append(tr);
@@ -434,14 +433,14 @@
             topEl.replaceChildren();
             if (summary.topTargets.length === 0) {
                 const empty = document.createElement('span');
-                empty.className = 'admin-panel-card-meta';
+                empty.className = 'result-count';
                 empty.textContent = 'Пока нет проблемных доменов или источников';
                 topEl.append(empty);
             } else {
                 for (const item of summary.topTargets) {
                     const chip = document.createElement('button');
                     chip.type = 'button';
-                    chip.className = 'diagnostics-top-chip';
+                    chip.className = 'chip';
                     chip.title = 'Нажмите, чтобы отфильтровать по этому источнику';
                     const label = document.createElement('span');
                     label.className = 'diagnostics-top-chip-name';
@@ -470,7 +469,7 @@
             const tr = document.createElement('tr');
             const td = document.createElement('td');
             td.colSpan = 7;
-            td.className = 'diagnostics-empty';
+            td.className = 'admin-note';
             td.textContent = allRows.length
                 ? 'По текущему фильтру ничего не найдено.'
                 : 'За выбранный период автоматических ошибок не зафиксировано.';
@@ -489,26 +488,26 @@
             timeMain.className = 'diagnostics-cell-primary';
             timeMain.textContent = formatDiagnosticTime(row.createdAtMs);
             const timeSub = document.createElement('div');
-            timeSub.className = 'diagnostics-cell-sub';
+            timeSub.className = 'user-email';
             timeSub.textContent = `${row.page}${row.ver ? ` · v${row.ver}` : ''}`;
             tdTime.append(timeMain, timeSub);
 
             // 2. Category
             const tdCat = document.createElement('td');
             const badge = document.createElement('span');
-            badge.className = `diagnostics-badge diagnostics-badge--${row.category}`;
+            badge.className = `tag`;
             badge.textContent = CATEGORY_LABELS[row.category] || row.category;
             tdCat.append(badge);
 
             // 3. Target + subType
             const tdTarget = document.createElement('td');
             const targetMain = document.createElement('div');
-            targetMain.className = 'diagnostics-cell-primary diagnostics-mono';
+            targetMain.className = 'diagnostics-cell-primary';
             targetMain.textContent = row.target;
             tdTarget.append(targetMain);
             if (row.subType) {
                 const targetSub = document.createElement('div');
-                targetSub.className = 'diagnostics-cell-sub';
+                targetSub.className = 'user-email';
                 targetSub.textContent = row.subType;
                 tdTarget.append(targetSub);
             }
@@ -520,7 +519,7 @@
             reasonMain.className = 'diagnostics-cell-primary';
             reasonMain.textContent = row.httpStatus ? `${reasonText} (${row.httpStatus})` : reasonText;
             const reasonSub = document.createElement('div');
-            reasonSub.className = 'diagnostics-cell-sub';
+            reasonSub.className = 'user-email';
             reasonSub.textContent = `×${row.count}${row.online === false ? ' · офлайн' : ''}`;
             tdReason.append(reasonMain, reasonSub);
 
@@ -534,7 +533,7 @@
             tdUser.append(userMain);
             if (row.userId) {
                 const userSub = document.createElement('div');
-                userSub.className = 'diagnostics-cell-sub diagnostics-mono';
+                userSub.className = 'admin-code';
                 userSub.textContent = row.userId.slice(0, 10);
                 userSub.title = row.userId;
                 tdUser.append(userSub);
@@ -544,7 +543,7 @@
             const tdMovie = document.createElement('td');
             if (row.movieId) {
                 const link = document.createElement('a');
-                link.className = 'diagnostics-movie-link diagnostics-mono';
+                link.className = 'admin-link';
                 link.href = `../movie-details/movie-details.html?movieId=${encodeURIComponent(String(row.movieId))}`;
                 link.target = '_blank';
                 link.rel = 'noopener noreferrer';

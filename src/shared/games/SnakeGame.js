@@ -284,7 +284,11 @@ export class SnakeGame {
         if (this.view || !this.canvas?.parentElement || !canUseWebGL(this.canvas.ownerDocument)) return;
         const token = ++this.viewToken;
         try {
-            const { SnakeRenderer3D } = await import('./SnakeRenderer3D.js');
+            // The scores are drawn once into textures, so their font has to be ready first.
+            const [{ SnakeRenderer3D }] = await Promise.all([
+                import('./SnakeRenderer3D.js'),
+                this.canvas.ownerDocument.fonts?.load('700 48px Onest', '+0123456789').catch(() => null)
+            ]);
             if (this.stopped || token !== this.viewToken || this.view) return;
             this.view = new SnakeRenderer3D(this.canvas.parentElement, {
                 game: this,
@@ -385,7 +389,7 @@ export class SnakeGame {
         ctx.roundRect(inset, centerY - bandHeight / 2, boardSize - inset * 2, bandHeight, Math.round(fontSize * 0.6));
         ctx.fill();
         ctx.fillStyle = '#e5e7eb';
-        ctx.font = `600 ${fontSize}px Outfit, sans-serif`;
+        ctx.font = `600 ${fontSize}px Inter, sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(t('overlay.snake_start'), boardSize / 2, centerY + 1, boardSize - inset * 4);

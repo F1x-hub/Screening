@@ -13,6 +13,8 @@ const CLOCKS = ['3+2', '5+3', '10+5', '15+10', 'none'];
 const SEARCH_DEBOUNCE_MS = 300;
 const TOAST_MS = 3200;
 
+const TICK = '<svg data-icon="CHECK" aria-hidden="true" width="12" height="12" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10.6L8 14.6L16 5.4"/></svg>';
+
 /**
  * The chess page: the lobby (games against the bot; online games, codes,
  * challenges, open games, rating) and, for `?bot` or `?game=CODE`, the game
@@ -415,8 +417,11 @@ class ChessPage {
         this.renderSearch();
     }
 
-    radioHtml(group, value, checked, content, extraClass = 'chess-choice') {
-        return `<button class="${extraClass}" type="button" role="radio" data-group="${group}" data-value="${escapeHtml(value)}" aria-checked="${checked}" tabindex="${checked ? 0 : -1}">${content}</button>`;
+    radioHtml(group, value, checked, content, tileClass = '') {
+        // A tile carries a tick in its corner; an option of a shared .segmented row has no class of its own.
+        const look = tileClass ? ` class="${tileClass}"` : '';
+        const tick = tileClass ? `<span class="chess-tick" aria-hidden="true">${TICK}</span>` : '';
+        return `<button${look} type="button" role="radio" data-group="${group}" data-value="${escapeHtml(value)}" aria-checked="${checked}" tabindex="${checked ? 0 : -1}">${content}${tick}</button>`;
     }
 
     renderLevels() {
@@ -454,12 +459,12 @@ class ChessPage {
         const move = Math.floor(saved.moves.length / 2) + 1;
         box.hidden = false;
         box.innerHTML = `
-            <span class="chess-avatar chess-avatar--bot" aria-hidden="true"><svg data-icon="ROBOT" aria-hidden="true" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 7H14A3 3 0 0 1 17 10V14A3 3 0 0 1 14 17H6A3 3 0 0 1 3 14V10A3 3 0 0 1 6 7Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 7V4"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 1.2A1.6 1.6 0 1 0 10 4.4A1.6 1.6 0 1 0 10 1.2ZM7.2 9.9A1.3 1.3 0 1 0 7.2 12.5A1.3 1.3 0 1 0 7.2 9.9ZM12.8 9.9A1.3 1.3 0 1 0 12.8 12.5A1.3 1.3 0 1 0 12.8 9.9Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M8.4 14.2H11.6"/></svg></span>
+            <span class="icon-well" aria-hidden="true"><svg data-icon="ROBOT" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 7H14A3 3 0 0 1 17 10V14A3 3 0 0 1 14 17H6A3 3 0 0 1 3 14V10A3 3 0 0 1 6 7Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 7V4"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 1.2A1.6 1.6 0 1 0 10 4.4A1.6 1.6 0 1 0 10 1.2ZM7.2 9.9A1.3 1.3 0 1 0 7.2 12.5A1.3 1.3 0 1 0 7.2 9.9ZM12.8 9.9A1.3 1.3 0 1 0 12.8 12.5A1.3 1.3 0 1 0 12.8 9.9Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M8.4 14.2H11.6"/></svg></span>
             <span class="chess-resume__copy">
                 <strong>${escapeHtml(tc('lobby.resume_title'))}</strong>
                 <small>${escapeHtml(tc('lobby.resume_text', { level: tc(`levels.${saved.level}.name`), side: tc(`lobby.as_${saved.playerColor}`), move }))}</small>
             </span>
-            <button class="btn btn-secondary btn-sm" type="button" data-action="resume-bot">${escapeHtml(tc('lobby.resume'))}</button>`;
+            <button class="btn btn-primary btn-sm" type="button" data-action="resume-bot">${escapeHtml(tc('lobby.resume'))}</button>`;
     }
 
     renderClocks() {
@@ -467,7 +472,7 @@ class ChessPage {
         this.elements.clocks.innerHTML = CLOCKS.map(value => {
             const label = value === 'none' ? tc('controls.none') : value.replace('+', ' + ');
             const kind = tc(`controls.kind.${value === 'none' ? 'none' : value}`);
-            return this.radioHtml('timeControl', value, value === current, `${escapeHtml(label)}${kind ? ` <small>${escapeHtml(kind)}</small>` : ''}`);
+            return this.radioHtml('timeControl', value, value === current, `<strong>${escapeHtml(label)}</strong>${kind ? ` <small>${escapeHtml(kind)}</small>` : ''}`, 'chess-choice');
         }).join('');
     }
 
@@ -547,7 +552,7 @@ class ChessPage {
                     <small><span class="chess-status-dot ${myTurn ? 'is-active' : ''}" aria-hidden="true"></span>${escapeHtml([this.summaryStatus(summary), this.controlText(summary.timeControl), gameId].join(' · '))}</small>
                 </span>
                 <span class="chess-row__actions">
-                    <button class="btn ${myTurn ? 'btn-primary' : 'btn-secondary'} btn-sm" type="button" data-action="open-game" data-game="${escapeHtml(gameId)}">${escapeHtml(tc('lobby.open'))}</button>
+                    <button class="btn ${myTurn ? 'btn-primary' : ''} btn-sm" type="button" data-action="open-game" data-game="${escapeHtml(gameId)}">${escapeHtml(tc('lobby.open'))}</button>
                 </span>
             </li>`;
         }).join('');
@@ -573,7 +578,7 @@ class ChessPage {
                 </span>
                 <span class="chess-row__actions">
                     ${mine
-                        ? `<button class="btn btn-secondary btn-sm" type="button" data-action="open-game" ${attributes}>${escapeHtml(tc('lobby.open'))}</button>`
+                        ? `<button class="btn btn-sm" type="button" data-action="open-game" ${attributes}>${escapeHtml(tc('lobby.open'))}</button>`
                         : this.pendingButton('join-open', tc('lobby.open_join'), 'primary', attributes)}
                 </span>
             </li>`;
@@ -601,7 +606,7 @@ class ChessPage {
             const challengeAttributes = entry.opponentUid
                 ? `data-uid="${escapeHtml(entry.opponentUid)}" data-name="${escapeHtml(name)}"` : '';
             return `<li class="chess-row chess-row--compact">
-                <span class="chess-result-tag is-${escapeHtml(entry.result)}">${escapeHtml(tc(`lobby.result_${entry.result}`))}</span>
+                <span class="tag chess-result-tag is-${escapeHtml(entry.result)}">${escapeHtml(tc(`lobby.result_${entry.result}`))}</span>
                 <span class="chess-row__copy">
                     <strong>${escapeHtml(tc('lobby.vs', { name }))}</strong>
                     <small>${escapeHtml([tc(`reasons_short.${entry.reason}`), deltaText, this.relativeTime(entry.finishedAtMs)].filter(Boolean).join(' · '))}</small>

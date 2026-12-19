@@ -63,9 +63,15 @@
   time, picked in «Топ недели»; only `featured` cards carry `backdrop` and `description`), the
   personal tier, «Потому что вы оценили», «Популярное» (the four discovery grids are tab panels;
   hidden ones keep their cards), then the box office and community list panels. Rows are
-  `.home-row`: one line that scrolls sideways, never trimmed to full rows. Posters keep both
-  KP and IMDb badges (the owner wants both); the personal rows show up to
-  `HOME_PERSONAL_PREVIEW_LIMIT` (14) films, more than one screen of seven.
+  `.home-row`: one line that scrolls sideways, never trimmed to full rows. The personal rows
+  show up to `HOME_PERSONAL_PREVIEW_LIMIT` (14) films, more than one screen of seven.
+- A poster card (`HomeRenderer.createMovieCard`, also the catalogue and the studio page) shows
+  one score in the upper left corner (`ratingBadges: 'single'`: Kinopoisk, or IMDb when
+  Kinopoisk has none), the viewer's own on the right under the ⋮ (`MovieCard.setUserRating`) and
+  the airing label in the lower left. The ⋮ menu appears only where the page loads
+  `MovieCardActions.js` and `FavoriteService.js` (Home, the catalogue, the studio page). Cards are drawn without
+  bookmarks and mostly without a Kinopoisk ID, so `syncOnOpen` reads both when a menu opens;
+  do not read bookmarks for a whole grid.
 - Hero cards stay `.featured-card`, so `MovieRatingsEnrichmentService.updateFeaturedRatings` fills
   them; card navigation treats a click anywhere inside one as «open», so «Смотреть» and «Буду
   смотреть» are handled in a capture listener on the stage that stops the event. Both resolve the
@@ -108,3 +114,4 @@
   length is known (`watchProgress.duration`, or a film's runtime).
 - The catalogue (`src/pages/catalog/`) is TMDB-only until a click and never resolves KP IDs for a
   whole page; old `search.html?type=...` links redirect to `catalog.html?category=...`.
+  It loads `RecommendationService.js` only for the genre names on the cards (`genreNamesFor`).

@@ -1193,20 +1193,20 @@ class MovieRatingsEnrichmentService {
             return value && value !== fullKey ? value : fallback;
         };
         if (kpPending && kpRating <= 0) {
-            badges.push(`<span class="featured-rating-badge featured-rating-badge--loading" aria-label="${label('rating_kp_loading', 'Загрузка рейтинга КП')}"><span>КП</span><i aria-hidden="true"></i></span>`);
+            badges.push(`<span class="featured-rating-badge featured-rating-badge--loading" aria-label="${label('rating_kp_loading', 'Загрузка рейтинга КП')}"><span class="source-badge">КП</span><i aria-hidden="true"></i></span>`);
         }
         if (kpRating > 0) {
-            badges.push(`<span class="featured-rating-badge featured-rating-badge--kp" title="${label('rating_kp', 'Оценка Кинопоиска')}">КП ${kpRating.toFixed(1)}</span>`);
+            badges.push(`<span class="featured-rating-badge featured-rating-badge--kp" title="${label('rating_kp', 'Оценка Кинопоиска')}"><span class="source-badge source-badge--kp">КП</span> ${kpRating.toFixed(1)}</span>`);
         } else if (isSettled) {
-            badges.push(`<span class="featured-rating-badge featured-rating-badge--unavailable" title="${label('rating_kp_unavailable', 'Оценка Кинопоиска недоступна')}">КП —</span>`);
+            badges.push(`<span class="featured-rating-badge featured-rating-badge--unavailable" title="${label('rating_kp_unavailable', 'Оценка Кинопоиска недоступна')}"><span class="source-badge">КП</span> —</span>`);
         }
         if (imdbPending && imdbRating <= 0) {
-            badges.push(`<span class="featured-rating-badge featured-rating-badge--loading" aria-label="${label('rating_imdb_loading', 'Загрузка рейтинга IMDb')}"><span>IMDb</span><i aria-hidden="true"></i></span>`);
+            badges.push(`<span class="featured-rating-badge featured-rating-badge--loading" aria-label="${label('rating_imdb_loading', 'Загрузка рейтинга IMDb')}"><span class="source-badge">IMDb</span><i aria-hidden="true"></i></span>`);
         }
         if (imdbRating > 0) {
-            badges.push(`<span class="featured-rating-badge featured-rating-badge--imdb" title="${label('rating_imdb', 'Оценка IMDb')}">IMDb ${imdbRating.toFixed(1)}</span>`);
+            badges.push(`<span class="featured-rating-badge featured-rating-badge--imdb" title="${label('rating_imdb', 'Оценка IMDb')}"><span class="source-badge source-badge--imdb">IMDb</span> ${imdbRating.toFixed(1)}</span>`);
         } else if (isSettled) {
-            badges.push(`<span class="featured-rating-badge featured-rating-badge--unavailable" title="${label('rating_imdb_unavailable', 'Оценка IMDb недоступна')}">IMDb —</span>`);
+            badges.push(`<span class="featured-rating-badge featured-rating-badge--unavailable" title="${label('rating_imdb_unavailable', 'Оценка IMDb недоступна')}"><span class="source-badge">IMDb</span> —</span>`);
         }
         overlay.innerHTML = badges.join('');
         return true;

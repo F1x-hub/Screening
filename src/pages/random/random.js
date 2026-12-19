@@ -57,6 +57,11 @@ function getMarathonPosterUrls(value, kpId) {
 /**
  * RandomManager - Controller for the Random Movie page
  */
+const svgIcon = (name, path, size = 18) => `<svg data-icon="${name}" aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="${path}"/></svg>`;
+const ADD_ICON = svgIcon('PLUS', 'M10 4V16M4 10H16');
+const ADDED_ICON = svgIcon('CHECK', 'M4 10.6L8 14.6L16 5.4');
+const RETRY_ICON = svgIcon('REFRESH', 'M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7', 16);
+
 class RandomManager {
     constructor() {
         this.types = [];
@@ -360,7 +365,6 @@ class RandomManager {
         
         if (!body || !btn) return;
 
-        const icon = btn.querySelector('.icon-chevron');
         const isCollapsed = body.classList.contains('collapsed');
         const shouldExpand = forceState !== null ? forceState : isCollapsed;
         this.elements.configHeader.setAttribute('aria-expanded', String(shouldExpand));
@@ -368,10 +372,8 @@ class RandomManager {
 
         if (shouldExpand) {
             body.classList.remove('collapsed');
-            if (icon) icon.style.transform = 'rotate(180deg)';
         } else {
             body.classList.add('collapsed');
-            if (icon) icon.style.transform = 'rotate(0deg)';
         }
     }
 
@@ -668,7 +670,11 @@ class RandomManager {
         this._failureKind = kind;
         document.getElementById('randomFailureText').textContent = i18n.get(`random.states.${kind === 'empty' ? 'no_movie' : 'load_error'}`);
         document.getElementById('randomFailureHint').textContent = i18n.get(`random.states.${kind === 'empty' ? 'relax_filters' : 'load_error_hint'}`);
-        this.elements.tryAgainBtn.textContent = i18n.get(`random.states.${kind === 'empty' ? 'relax_action' : 'retry_load'}`);
+        const action = this._escapeHtml(i18n.get(`random.states.${kind === 'empty' ? 'relax_action' : 'retry_load'}`));
+        this.elements.tryAgainBtn.innerHTML = kind === 'empty' ? action : `${RETRY_ICON}<span>${action}</span>`;
+        const icon = document.getElementById('randomFailureIcon');
+        icon.className = kind === 'empty' ? 'empty-state-icon' : 'error-state-icon';
+        icon.innerHTML = window.Icons?.[kind === 'empty' ? 'SAD' : 'WARNING'] || '';
         this._renderRelaxSuggestions(kind === 'empty' ? this._lastRandomFilters : null);
         this.showState('error');
     }
@@ -716,7 +722,7 @@ class RandomManager {
         if (!container) {
             container = document.createElement('div');
             container.id = 'randomRelaxOptions';
-            container.className = 'random-relax-options';
+            container.className = 'chips random-relax-options';
             this.elements.tryAgainBtn.before(container);
         }
         const suggestions = this._getRelaxSuggestions(filters);
@@ -730,7 +736,7 @@ class RandomManager {
         for (const suggestion of suggestions) {
             const button = document.createElement('button');
             button.type = 'button';
-            button.className = 'btn btn-secondary random-relax-btn';
+            button.className = 'chip';
             button.textContent = suggestion.label;
             button.addEventListener('click', () => {
                 suggestion.apply();
@@ -796,15 +802,16 @@ class RandomManager {
             
             this.elements.movieResult.innerHTML = '';
             if (this._repeatedDraw) {
-                const note = document.createElement('p');
-                note.className = 'random-repeat-note';
+                const note = document.createElement('div');
+                note.className = 'banner random-repeat-note';
                 note.setAttribute('role', 'status');
-                note.textContent = this._stateText('repeat_note', { count: SKIP_SEEN_MAX_ATTEMPTS });
+                note.innerHTML = `<span class="banner__icon" aria-hidden="true">${window.Icons?.INFO || ''}</span><p class="banner__body"></p>`;
+                note.lastElementChild.textContent = this._stateText('repeat_note', { count: SKIP_SEEN_MAX_ATTEMPTS });
                 this.elements.movieResult.append(note);
             }
             this.elements.movieResult.appendChild(card);
 
-            // Inject Add-to-Pool FAB over poster
+            this._dressResultCard(card);
             this._injectPoolFab(card, movie);
             this._applyResultPoster(card, movie);
             this._labelReloadShortcut(card);
@@ -842,17 +849,28 @@ class RandomManager {
         }
     }
 
+    /** The shared compact card in this page's clothes: a panel, shared buttons, source badges. */
+    _dressResultCard(card) {
+        card.classList.add('panel', 'random-result');
+        card.querySelector('.cmc-reload-btn')?.classList.add('btn', 'btn-sm');
+        card.querySelector('.cmc-watch-btn')?.classList.add('btn', 'btn-primary');
+        for (const [badge, source] of [['.cmc-rating-kp', 'kp'], ['.cmc-rating-imdb', 'imdb']]) {
+            card.querySelector(`${badge} .cmc-rating-label`)?.classList.add('source-badge', `source-badge--${source}`);
+        }
+    }
+
     /** Inject "add to pool" button into the card header, right of the reload button */
     _injectPoolFab(card, movie) {
         const header = card.querySelector('.cmc-header');
         if (!header) return;
 
-        const svgPlus = `<svg data-icon="PLUS" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 4V16M4 10H16"/></svg>`;
-        const svgCheck = `<svg data-icon="CHECK" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10.6L8 14.6L16 5.4"/></svg>`;
+        const svgPlus = `<svg data-icon="PLUS" aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 4V16M4 10H16"/></svg>`;
+        const svgCheck = `<svg data-icon="CHECK" aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10.6L8 14.6L16 5.4"/></svg>`;
 
         const btn = document.createElement('button');
         const inPool = this._isInPool(movie.kinopoiskId);
-        btn.className = 'cmc-pool-btn' + (inPool ? ' in-pool' : '');
+        btn.className = 'icon-btn icon-btn--sm icon-btn--outline cmc-pool-btn' + (inPool ? ' in-pool' : '');
+        btn.type = 'button';
         btn.title = inPool ? this._t('pool_remove') : this._t('pool_add');
         btn.innerHTML = inPool ? svgCheck : svgPlus;
         btn._poolIcons = { added: svgCheck, removed: svgPlus };
@@ -917,7 +935,10 @@ class RandomManager {
         const text = document.createElement('span');
         text.className = 'cmc-reload-text';
         text.textContent = this._stateText('roll_again');
-        reload.append(text);
+        const key = document.createElement('kbd');
+        key.className = 'random-kbd';
+        key.textContent = 'R';
+        reload.append(text, key);
     }
 
     /** "R" rolls again in the Pick mode (any layout: matched by physical key) unless typing or a dialog is open. */
@@ -952,12 +973,7 @@ class RandomManager {
              
              if (action === 'reload') {
                  if (this._findBusy || this._disposed) return;
-                 // Animate button
-                 const icon = actionBtn.querySelector('svg');
-                 if (icon) {
-                     icon.style.transition = 'transform 0.5s ease';
-                     icon.style.transform = 'rotate(360deg)';
-                 }
+                 actionBtn.classList.add('is-rolling');
                  
                  // Always roll a new random movie (pool rolls only via the pool modal)
                  clearTimeout(this._reloadTimer);
@@ -1147,6 +1163,7 @@ class RandomManager {
         for (const button of document.querySelectorAll('#poolSearchResults .pool-result-add')) {
             const added = this._isInPool(button.dataset.movieId);
             button.classList.toggle('added', added);
+            button.innerHTML = added ? ADDED_ICON : ADD_ICON;
             button.setAttribute('aria-pressed', String(added));
             button.title = added ? this._t('pool_already') : this._t('add');
         }
@@ -1647,7 +1664,7 @@ class RandomManager {
             const listText = error ? this._t('try_later') : (user ? this._t('admin_can_create') : '');
             list.innerHTML = listText ? `<div class="pool-list-empty">${this._escapeHtml(listText)}</div>` : '';
             actions.innerHTML = !error && this.marathonIsAdmin
-                ? `<button class="btn-roll-from-pool" data-marathon-action="create">${this._escapeHtml(this._t('create_round'))}</button>` : '';
+                ? `<button type="button" class="btn btn-primary" data-marathon-action="create">${this._escapeHtml(this._t('create_round'))}</button>` : '';
             if (listCard) listCard.hidden = !listText && !actions.innerHTML;
             this._bindMarathonActions();
             this._syncMarathonActionState();
@@ -1681,10 +1698,10 @@ class RandomManager {
         const info = document.createElement('div');
         info.className = 'marathon-round-info';
         const title = document.createElement('h2');
-        title.className = 'marathon-round-title';
+        title.className = 'panel-title marathon-round-title';
         title.textContent = this._t('round_title', { n: Number(round.roundId) || 0 });
         const status = document.createElement('span');
-        status.className = 'marathon-status';
+        status.className = `tag${collecting ? ' tag--warning' : active ? ' tag--success' : ''}`;
         status.textContent = statusLabel;
         title.append(' ', status);
         const counts = document.createElement('p');
@@ -1701,7 +1718,6 @@ class RandomManager {
         ['step_collecting', 'step_active', 'step_completed'].forEach((key, index) => {
             const step = document.createElement('li');
             step.textContent = this._t(key);
-            step.classList.toggle('is-reached', index <= stage);
             if (index === stage) step.setAttribute('aria-current', 'step');
             steps.appendChild(step);
         });
@@ -1722,7 +1738,6 @@ class RandomManager {
         if (current && active && (selected || queued.length)) {
             current.hidden = false;
             if (selected) {
-                current.classList.remove('marathon-spotlight--wait');
                 current.appendChild(this._createMarathonPoster(selected));
                 const body = document.createElement('div');
                 body.className = 'marathon-spotlight-body';
@@ -1730,7 +1745,7 @@ class RandomManager {
                 eyebrow.className = 'marathon-spotlight-eyebrow';
                 eyebrow.textContent = this._t('spotlight_picked');
                 const heading = document.createElement('h2');
-                heading.className = 'marathon-spotlight-title';
+                heading.className = 'panel-title marathon-spotlight-title';
                 const currentLink = document.createElement('a');
                 currentLink.className = 'marathon-current-movie-link';
                 currentLink.href = chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?movieId=${selected.kpId}`);
@@ -1742,17 +1757,16 @@ class RandomManager {
                 const row = document.createElement('div');
                 row.className = 'marathon-spotlight-actions';
                 row.innerHTML = this.marathonIsAdmin
-                    ? `<button class="btn-roll-from-pool" data-marathon-action="watched">${this._escapeHtml(this._t('mark_watched'))}</button><button class="btn btn-danger" data-marathon-action="removed">${this._escapeHtml(this._t('remove_picked'))}</button>`
+                    ? `<button type="button" class="btn btn-primary btn-sm" data-marathon-action="watched">${this._escapeHtml(this._t('mark_watched'))}</button><button type="button" class="btn btn-danger btn-sm" data-marathon-action="removed">${this._escapeHtml(this._t('remove_picked'))}</button>`
                     : `<p class="marathon-spotlight-note">${this._escapeHtml(this._t('current_viewer_hint'))}</p>`;
                 body.append(eyebrow, heading, meta, row);
                 current.appendChild(body);
             } else {
-                current.classList.add('marathon-spotlight--wait');
                 const last = queued.length === 1;
                 const body = document.createElement('div');
                 body.className = 'marathon-spotlight-body';
                 const heading = document.createElement('h2');
-                heading.className = 'marathon-spotlight-title';
+                heading.className = 'panel-title marathon-spotlight-title';
                 heading.textContent = this._t(last ? 'wait_last_title' : 'wait_title');
                 const text = document.createElement('p');
                 text.className = 'marathon-spotlight-meta';
@@ -1761,7 +1775,7 @@ class RandomManager {
                 const side = document.createElement('div');
                 side.className = 'marathon-spotlight-actions';
                 side.innerHTML = this.marathonIsAdmin
-                    ? `<button class="btn-roll-from-pool" data-marathon-action="roll">${this._escapeHtml(last ? this._t('pick_last') : this._t('spin_wheel'))}</button>`
+                    ? `<button type="button" class="btn btn-primary btn-sm" data-marathon-action="roll">${this._escapeHtml(last ? this._t('pick_last') : this._t('spin_wheel'))}</button>`
                     : `<p class="marathon-spotlight-note">${this._escapeHtml(this._t('wait_admin_only'))}</p>`;
                 current.append(body, side);
             }
@@ -1793,10 +1807,10 @@ class RandomManager {
 
         actions.innerHTML = '';
         if (this.marathonIsAdmin && collecting) {
-            actions.innerHTML += `<button class="btn-roll-from-pool" data-marathon-action="start">${this._escapeHtml(this._t('start_marathon'))}</button>`;
+            actions.innerHTML += `<button type="button" class="btn btn-primary" data-marathon-action="start">${this._escapeHtml(this._t('start_marathon'))}</button>`;
         }
         if (this.marathonIsAdmin && ['completed', 'cancelled'].includes(round.status)) {
-            actions.innerHTML += `<button class="btn-roll-from-pool" data-marathon-action="create">${this._escapeHtml(this._t('open_new_round'))}</button>`;
+            actions.innerHTML += `<button type="button" class="btn btn-primary" data-marathon-action="create">${this._escapeHtml(this._t('open_new_round'))}</button>`;
         }
         if (listCard) listCard.hidden = told && !actions.innerHTML;
         this._bindMarathonActions();
@@ -1839,13 +1853,12 @@ class RandomManager {
         if (!rounds.length) return;
         const asked = Number(new URL(window.location.href).searchParams.get('round'));
         const head = document.createElement('div');
-        head.className = 'random-card-head';
+        head.className = 'section-header';
         const title = document.createElement('h2');
-        title.className = 'random-card-title';
         title.textContent = this._t('history_title');
         head.append(title);
         const list = document.createElement('div');
-        list.className = 'marathon-history-list';
+        list.className = 'panel random-card marathon-history-list';
         section.append(head, list);
         const current = this.marathonState?.round;
         const finished = current?.status === 'completed' ? Number(current.roundId) : null;
@@ -1860,7 +1873,7 @@ class RandomManager {
         if (hidden.length) {
             const more = document.createElement('button');
             more.type = 'button';
-            more.className = 'btn btn-secondary marathon-history-more';
+            more.className = 'btn btn-sm marathon-history-more';
             more.textContent = this._t('history_more', { n: hidden.length });
             more.addEventListener('click', () => {
                 this._marathonHistoryFull = true;
@@ -1878,23 +1891,26 @@ class RandomManager {
 
     _createHistoryRound(round) {
         const details = document.createElement('details');
-        details.className = 'filter-disclosure marathon-history-round';
+        details.className = 'marathon-history-round';
         details.dataset.round = String(round.roundId);
         const summary = document.createElement('summary');
-        summary.className = 'filter-disclosure__summary disclosure-summary';
+        summary.className = 'disclosure-summary marathon-history-summary';
+        const heading = document.createElement('span');
+        heading.className = 'marathon-history-heading';
         const label = document.createElement('span');
-        label.className = 'filter-disclosure__label';
+        label.className = 'pool-list-item-title';
         label.textContent = this._t('round_title', { n: round.roundId });
         const note = document.createElement('span');
-        note.className = 'filter-disclosure__selection';
+        note.className = 'pool-list-item-sub';
         note.textContent = [
             this._formatRoundDates(round),
             this._t('history_films', { n: round.films }),
             this._t('history_bringers', { n: round.bringers })
         ].filter(Boolean).join(' · ');
-        summary.append(label, note);
+        heading.append(label, note);
+        summary.append(heading);
         const body = document.createElement('div');
-        body.className = 'filter-disclosure__content marathon-history-body';
+        body.className = 'marathon-history-body';
         details.append(summary, body);
         details.addEventListener('toggle', () => {
             if (details.open) this._fillHistoryRound(round, body);
@@ -1918,7 +1934,7 @@ class RandomManager {
             const result = describeRound(round, currentRatings, names);
             const standings = this._createHistoryStandings(result);
             const films = document.createElement('div');
-            films.className = 'marathon-history-films';
+            films.className = 'card marathon-history-films';
             films.append(...result.films.map(film => this._createHistoryFilm(film, film === result.best)));
             body.replaceChildren(...standings, films);
             body.dataset.state = 'ready';
@@ -1942,7 +1958,7 @@ class RandomManager {
         }
         if (people.length > 1) {
             const label = document.createElement('p');
-            label.className = 'marathon-history-note';
+            label.className = 'form-label';
             label.textContent = this._t('history_people_label');
             const list = document.createElement('ul');
             list.className = 'marathon-history-people';
@@ -1965,17 +1981,17 @@ class RandomManager {
 
     _createHistoryFilm(film, isBest) {
         const row = document.createElement('article');
-        row.className = 'marathon-history-film';
+        row.className = 'pool-list-item marathon-history-film';
         row.classList.toggle('is-best', isBest);
         const poster = this._createMarathonPoster(film);
         const meta = document.createElement('div');
-        meta.className = 'marathon-history-meta';
+        meta.className = 'pool-list-item-meta';
         const title = document.createElement('a');
-        title.className = 'marathon-current-movie-link';
+        title.className = 'pool-list-item-title marathon-current-movie-link';
         title.href = chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?movieId=${film.kpId}`);
         title.textContent = film.title || this._t('untitled');
         const by = document.createElement('p');
-        by.className = 'marathon-history-note';
+        by.className = 'pool-list-item-sub';
         by.textContent = [
             this._t('history_brought_by', { name: film.addedByName || this._t('participant') }),
             film.watchedAt ? new Intl.DateTimeFormat(i18n.currentLocale, { day: 'numeric', month: 'short' }).format(film.watchedAt) : ''
@@ -1983,13 +1999,14 @@ class RandomManager {
         meta.append(title, by);
         if (film.scores.length) {
             const scores = document.createElement('p');
-            scores.className = 'marathon-history-note';
+            scores.className = 'pool-list-item-sub';
             scores.textContent = film.scores.map(entry => `${entry.name || this._t('participant')} ${entry.score}`).join(' · ');
             meta.append(scores);
         }
         const score = document.createElement('span');
         score.className = 'marathon-history-score';
         score.textContent = film.average === null ? '—' : this._formatMarathonScore(film.average);
+        if (film.average !== null) score.insertAdjacentHTML('afterbegin', window.Icons?.STAR || '');
         score.title = film.average === null ? this._t('history_unscored') : this._t('history_score_hint');
         row.append(poster, meta, score);
         return row;
@@ -2085,21 +2102,16 @@ class RandomManager {
         const title = document.createElement('div');
         title.className = 'pool-list-item-title';
         title.textContent = item.title || this._t('untitled');
-        const sub = document.createElement('div');
-        sub.className = 'pool-list-item-sub';
-        sub.textContent = item.year || '';
         const author = document.createElement('div');
         author.className = 'marathon-item-author';
-        const authorLabel = document.createElement('span');
-        authorLabel.textContent = this._t('added_by');
-        author.append(authorLabel, ` ${addedBy}`);
-        meta.append(title, sub, author);
+        author.textContent = [item.year, `${this._t('added_by')} ${addedBy}`].filter(Boolean).join(' · ');
+        meta.append(title, author);
         const rowActions = document.createElement('div');
         rowActions.className = 'marathon-item-actions';
         // Groups name the state; only an optimistic add still needs its own label.
         if (item.__pending) {
             const state = document.createElement('span');
-            state.className = 'marathon-item-state';
+            state.className = 'tag';
             state.textContent = this._t('state_adding');
             rowActions.appendChild(state);
         }
@@ -2109,6 +2121,7 @@ class RandomManager {
             score.className = 'marathon-history-score';
             score.title = this._t('history_score_hint');
             score.textContent = this._formatMarathonScore(film.average);
+            score.insertAdjacentHTML('afterbegin', window.Icons?.STAR || '');
             rowActions.appendChild(score);
         }
         row.append(poster, meta, rowActions);
@@ -2124,10 +2137,11 @@ class RandomManager {
         });
         if (!item.__pending && ((round.status === 'collecting' && item.addedBy === user?.uid) || (this.marathonIsAdmin && item.state !== 'watched' && item.state !== 'removed'))) {
             const remove = document.createElement('button');
-            remove.className = 'pool-list-item-remove';
+            remove.type = 'button';
+            remove.className = 'icon-btn pool-list-item-remove';
             remove.title = this._t('remove_from_marathon');
             remove.setAttribute('aria-label', this._t('remove_title_from_marathon', { title: item.title || this._t('movie') }));
-            remove.textContent = '×';
+            remove.innerHTML = window.Icons?.TRASH || '';
             remove.addEventListener('click', async (event) => {
                 event.stopPropagation();
                 this._marathonPendingRemovals.add(item.id);
@@ -2357,7 +2371,7 @@ class RandomManager {
     async _searchForMarathon(query, searchId = ++this._marathonSearchId) {
         const results = document.getElementById('marathonSearchResults');
         if (!results || !this.marathonService) return;
-        results.innerHTML = `<div style="padding:12px;color:#999;font-size:13px">${this._escapeHtml(this._t('searching'))}</div>`;
+        results.innerHTML = `<div class="pool-result-note">${this._escapeHtml(this._t('searching'))}</div>`;
         results.classList.remove('hidden');
         try {
             const data = await this.kinopoiskService.searchMovies(query, 1, 20);
@@ -2365,7 +2379,7 @@ class RandomManager {
             const movies = this.kinopoiskService.withoutEmptyRecords?.(data.docs, query) ?? (data.docs || []);
             results.innerHTML = '';
             if (!movies.length) {
-                results.innerHTML = `<div style="padding:12px;color:#999;font-size:13px">${this._escapeHtml(this._t('nothing_found'))}</div>`;
+                results.innerHTML = `<div class="pool-result-note">${this._escapeHtml(this._t('nothing_found'))}</div>`;
                 return;
             }
             movies.slice(0, 8).forEach((movie) => {
@@ -2381,8 +2395,8 @@ class RandomManager {
                 meta.append(title, year);
                 const button = document.createElement('button');
                 button.type = 'button';
-                button.className = 'pool-result-add';
-                button.textContent = '+';
+                button.className = 'icon-btn icon-btn--sm icon-btn--outline pool-result-add';
+                button.innerHTML = ADD_ICON;
                 button.setAttribute('aria-label', this._t('add_to_marathon'));
                 row.append(poster, meta, button);
                 this._makePosterAccessible(poster, movie.name || movie.alternativeName);
@@ -2397,7 +2411,7 @@ class RandomManager {
             });
         } catch (error) {
             if (this._disposed || searchId !== this._marathonSearchId || document.getElementById('marathonSearchInput').value.trim() !== query) return;
-            results.innerHTML = `<div style="padding:12px;color:#999;font-size:13px">${this._escapeHtml(error.message || this._t('search_error'))}</div>`;
+            results.innerHTML = `<div class="pool-result-note pool-result-note--error">${this._escapeHtml(error.message || this._t('search_error'))}</div>`;
         }
     }
 
@@ -2415,7 +2429,7 @@ class RandomManager {
     /** Search Kinopoisk and display dropdown results */
     async _searchForPool(query, searchId = ++this._poolSearchId) {
         const resultsEl = document.getElementById('poolSearchResults');
-        resultsEl.innerHTML = `<div style="padding:12px;color:#999;font-size:13px">${this._escapeHtml(this._t('searching'))}</div>`;
+        resultsEl.innerHTML = `<div class="pool-result-note">${this._escapeHtml(this._t('searching'))}</div>`;
         resultsEl.classList.remove('hidden');
 
         try {
@@ -2429,14 +2443,14 @@ class RandomManager {
             this._poolRenderedQuery = query;
         } catch {
             if (this._disposed || searchId !== this._poolSearchId || document.getElementById('poolSearchInput').value.trim() !== query) return;
-            resultsEl.innerHTML = `<div style="padding:12px;color:#e74c3c;font-size:13px">${this._escapeHtml(this._t('search_error'))}</div>`;
+            resultsEl.innerHTML = `<div class="pool-result-note pool-result-note--error">${this._escapeHtml(this._t('search_error'))}</div>`;
         }
     }
 
     /** Render dropdown search results */
     _renderSearchResults(movies, container) {
         if (!movies.length) {
-            container.innerHTML = `<div style="padding:12px;color:#999;font-size:13px">${this._escapeHtml(this._t('nothing_found'))}</div>`;
+            container.innerHTML = `<div class="pool-result-note">${this._escapeHtml(this._t('nothing_found'))}</div>`;
             return;
         }
         container.innerHTML = '';
@@ -2458,8 +2472,8 @@ class RandomManager {
             meta.append(title, sub);
             const addBtn = document.createElement('button');
             addBtn.type = 'button';
-            addBtn.className = `pool-result-add${inPool ? ' added' : ''}`;
-            addBtn.textContent = '+';
+            addBtn.className = `icon-btn icon-btn--sm icon-btn--outline pool-result-add${inPool ? ' added' : ''}`;
+            addBtn.innerHTML = inPool ? ADDED_ICON : ADD_ICON;
             addBtn.dataset.movieId = kpId;
             addBtn.title = inPool ? this._t('pool_already') : this._t('add');
             addBtn.setAttribute('aria-label', this._t('add_to_pool_title', { title: m.name || m.alternativeName || this._t('movie') }));
@@ -2485,10 +2499,11 @@ class RandomManager {
         if (foot) foot.hidden = !this.pool.length;
         if (!this.pool.length) {
             list.innerHTML = `
-                <div class="random-empty">
-                    <h3>${this._escapeHtml(this._t('pool_empty_title'))}</h3>
-                    <p>${this._escapeHtml(this._t('pool_empty'))}</p>
-                    <button type="button" class="btn random-empty-action" data-random-mode="pick">${this._escapeHtml(this._t('go_to_pick'))}</button>
+                <div class="empty-state">
+                    <span class="empty-state-icon" aria-hidden="true">${window.Icons?.GRID || ''}</span>
+                    <h3 class="empty-state-title">${this._escapeHtml(this._t('pool_empty_title'))}</h3>
+                    <p class="empty-state-text">${this._escapeHtml(this._t('pool_empty'))}</p>
+                    <button type="button" class="btn empty-state-btn" data-random-mode="pick">${this._escapeHtml(this._t('go_to_pick'))}</button>
                 </div>`;
             return;
         }
@@ -2534,9 +2549,9 @@ class RandomManager {
                 && marathonItem.state !== 'removed'
             );
             const marathonAction = inMarathon
-                ? `<span class="pool-list-item-marathon-state" aria-label="${this._escapeHtml(this._t('in_marathon_label'))}">${this._escapeHtml(this._t('in_marathon'))}</span>`
+                ? `<span class="tag tag--success pool-list-item-marathon-state" aria-label="${this._escapeHtml(this._t('in_marathon_label'))}">${this._escapeHtml(this._t('in_marathon'))}</span>`
                 : (marathonCanAdd
-                    ? `<button type="button" class="pool-list-item-marathon-add" title="${this._escapeHtml(this._t('to_marathon_title'))}" aria-label="${this._escapeHtml(this._t('to_marathon_aria', { title: m.title || this._t('movie') }))}">${this._escapeHtml(this._t('to_marathon'))}</button>`
+                    ? `<button type="button" class="btn btn-sm pool-list-item-marathon-add" title="${this._escapeHtml(this._t('to_marathon_title'))}" aria-label="${this._escapeHtml(this._t('to_marathon_aria', { title: m.title || this._t('movie') }))}">${this._escapeHtml(this._t('to_marathon'))}</button>`
                     : '');
             const item = document.createElement('div');
             item.className = 'pool-list-item';
@@ -2548,14 +2563,14 @@ class RandomManager {
                     <div class="pool-list-item-sub">${this._escapeHtml(subLine)}</div>
                     <div class="pool-list-item-bonus">
                         <span>${this._escapeHtml(this._t('added_on', { date: dateStr }))}</span>
-                        <span class="bonus-tag" title="${this._escapeHtml(this._t('bonus_title', { n: bonusPercent }))}">+${bonusPercent}%</span>
-                        <span class="chance-tag" title="${this._escapeHtml(this._t('chance_title'))}">${chancePercent}%</span>
+                        <span class="tag bonus-tag" title="${this._escapeHtml(this._t('bonus_title', { n: bonusPercent }))}">+${bonusPercent}%</span>
+                        <span class="tag chance-tag" title="${this._escapeHtml(this._t('chance_title'))}">${chancePercent}%</span>
                     </div>
                 </div>
                 <div class="pool-list-item-actions">
                     ${marathonAction}
-                    <button type="button" class="pool-list-item-remove" title="${this._escapeHtml(this._t('pool_remove'))}" aria-label="${this._escapeHtml(this._t('remove_from_pool_aria', { title: m.title || this._t('movie') }))}">
-                    <svg data-icon="CLOSE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg>
+                    <button type="button" class="icon-btn pool-list-item-remove" title="${this._escapeHtml(this._t('pool_remove'))}" aria-label="${this._escapeHtml(this._t('remove_from_pool_aria', { title: m.title || this._t('movie') }))}">
+                        ${window.Icons?.TRASH || ''}
                     </button>
                 </div>`;
 
@@ -2641,41 +2656,39 @@ class RandomManager {
     _buildRollOverlay() {
         const el = document.createElement('div');
         el.id = 'rollAnimOverlay';
-        el.className = 'roll-modal-overlay hidden';
+        el.className = 'modal-overlay roll-modal-overlay hidden';
         el.innerHTML = `
-            <div class="roll-modal-box" role="dialog" aria-modal="true" aria-labelledby="rollTitle">
-                <div class="roll-header">
+            <div class="modal roll-modal-box" role="dialog" aria-modal="true" aria-labelledby="rollTitle">
+                <div class="modal-header roll-header">
                     <div class="roll-header-controls">
-                        <button class="roll-settings-btn" id="rollSettingsBtn" type="button" aria-label="${this._escapeHtml(this._t('wheel_settings'))}" aria-expanded="false" aria-controls="rollSettingsPanel">
-                            <svg data-icon="SETTINGS" aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10.58 1.22C10.96 1.25 11.41 1.12 11.58 2.04C11.76 2.97 11.88 3.57 12.13 3.71C12.39 3.85 12.66 3.96 12.94 4.04C13.22 4.13 13.73 3.78 14.51 3.25C15.29 2.73 15.51 3.14 15.8 3.38C16.1 3.63 16.37 3.9 16.62 4.2C16.86 4.49 17.27 4.71 16.75 5.49C16.22 6.27 15.87 6.78 15.96 7.06C16.04 7.34 16.15 7.61 16.29 7.87C16.43 8.12 17.03 8.24 17.96 8.42C18.88 8.59 18.75 9.04 18.78 9.42C18.82 9.81 18.82 10.19 18.78 10.58C18.75 10.96 18.88 11.41 17.96 11.58C17.03 11.76 16.43 11.88 16.29 12.13C16.15 12.39 16.04 12.66 15.96 12.94C15.87 13.22 16.22 13.73 16.75 14.51C17.27 15.29 16.86 15.51 16.62 15.8C16.37 16.1 16.1 16.37 15.8 16.62C15.51 16.86 15.29 17.27 14.51 16.75C13.73 16.22 13.22 15.87 12.94 15.96C12.66 16.04 12.39 16.15 12.13 16.29C11.88 16.43 11.76 17.03 11.58 17.96C11.41 18.88 10.96 18.75 10.58 18.78C10.19 18.82 9.81 18.82 9.42 18.78C9.04 18.75 8.59 18.88 8.42 17.96C8.24 17.03 8.12 16.43 7.87 16.29C7.61 16.15 7.34 16.04 7.06 15.96C6.78 15.87 6.27 16.22 5.49 16.75C4.71 17.27 4.49 16.86 4.2 16.62C3.9 16.37 3.63 16.1 3.38 15.8C3.14 15.51 2.73 15.29 3.25 14.51C3.78 13.73 4.13 13.22 4.04 12.94C3.96 12.66 3.85 12.39 3.71 12.13C3.57 11.88 2.97 11.76 2.04 11.58C1.12 11.41 1.25 10.96 1.22 10.58C1.18 10.19 1.18 9.81 1.22 9.42C1.25 9.04 1.12 8.59 2.04 8.42C2.97 8.24 3.57 8.12 3.71 7.87C3.85 7.61 3.96 7.34 4.04 7.06C4.13 6.78 3.78 6.27 3.25 5.49C2.73 4.71 3.14 4.49 3.38 4.2C3.63 3.9 3.9 3.63 4.2 3.38C4.49 3.14 4.71 2.73 5.49 3.25C6.27 3.78 6.78 4.13 7.06 4.04C7.34 3.96 7.61 3.85 7.87 3.71C8.12 3.57 8.24 2.97 8.42 2.04C8.59 1.12 9.04 1.25 9.42 1.22C9.81 1.18 10.19 1.18 10.58 1.22ZM10 6.8A3.2 3.2 0 1 0 10 13.2A3.2 3.2 0 1 0 10 6.8Z"/></svg>
+                        <button class="btn btn-ghost btn-sm roll-settings-btn" id="rollSettingsBtn" type="button" aria-label="${this._escapeHtml(this._t('wheel_settings'))}" aria-expanded="false" aria-controls="rollSettingsPanel">
+                            <svg data-icon="TIMER" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 5A6 6 0 1 0 10 17A6 6 0 1 0 10 5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 8V11M10 2V4M15.6 4.6L16.4 5.4"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M8 1H12A1 1 0 0 1 13 2V2A1 1 0 0 1 12 3H8A1 1 0 0 1 7 2V2A1 1 0 0 1 8 1Z"/></svg>
                             <span class="roll-duration-badge" id="rollDurationBadge">${this.rollDurationSeconds}${this._escapeHtml(this._t('seconds').slice(0, 1))}</span>
                         </button>
-                        <button class="roll-volume-btn" id="rollVolumeBtn" type="button" aria-label="${this._escapeHtml(this._t('volume'))}" aria-expanded="false" aria-controls="rollVolumePanel">
+                        <button class="icon-btn icon-btn--sm roll-volume-btn" id="rollVolumeBtn" type="button" aria-label="${this._escapeHtml(this._t('volume'))}" aria-expanded="false" aria-controls="rollVolumePanel">
                             <svg data-icon="VOLUME_HIGH" class="roll-volume-waves" aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.4A3.8 3.8 0 0 1 13.6 12.6M15.8 4.6A7.6 7.6 0 0 1 15.8 15.4"/></svg><svg data-icon="VOLUME_MUTE" class="roll-volume-muted-mark" aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.8L18 12.2M18 7.8L13.6 12.2"/></svg>
                         </button>
                     </div>
-                    <div class="roll-title" id="rollTitle">${this._escapeHtml(this._t('wheel_title'))}</div>
-                    <div class="roll-header-close">
-                        <button class="roll-close-btn" id="rollCloseBtn" type="button" aria-label="${this._escapeHtml(this._t('close_wheel'))}">×</button>
-                    </div>
+                    <h2 class="modal-title roll-title" id="rollTitle">${this._escapeHtml(this._t('wheel_title'))}</h2>
+                    <button class="modal-close roll-close-btn" id="rollCloseBtn" type="button" aria-label="${this._escapeHtml(this._t('close_wheel'))}">${window.Icons?.CLOSE || '×'}</button>
                 </div>
-                <form class="roll-settings-panel" id="rollSettingsPanel" novalidate hidden>
-                    <label for="rollDurationInput">${this._escapeHtml(this._t('spin_time'))}</label>
-                    <div class="roll-duration-presets" id="rollDurationPresets">
+                <form class="popover-surface roll-settings-panel" id="rollSettingsPanel" novalidate hidden>
+                    <label class="form-label" for="rollDurationInput">${this._escapeHtml(this._t('spin_time'))}</label>
+                    <div class="segmented segmented--fill roll-duration-presets" id="rollDurationPresets">
                         <button type="button" class="roll-preset-btn" data-roll-preset="3">3${this._escapeHtml(this._t('seconds').slice(0, 1))}</button>
                         <button type="button" class="roll-preset-btn" data-roll-preset="6">6${this._escapeHtml(this._t('seconds').slice(0, 1))}</button>
                         <button type="button" class="roll-preset-btn" data-roll-preset="15">15${this._escapeHtml(this._t('seconds').slice(0, 1))}</button>
                         <button type="button" class="roll-preset-btn" data-roll-preset="30">30${this._escapeHtml(this._t('seconds').slice(0, 1))}</button>
                     </div>
-                    <div class="roll-settings-field"><input id="rollDurationInput" type="number" min="2" max="1800" step="1" inputmode="numeric" aria-describedby="rollSettingsHint rollSettingsError" required><span>${this._escapeHtml(this._t('seconds'))}</span></div>
-                    <div class="roll-settings-hint" id="rollSettingsHint">${this._escapeHtml(this._t('spin_hint'))}</div>
+                    <div class="field-box roll-settings-field"><input id="rollDurationInput" type="number" min="2" max="1800" step="1" inputmode="numeric" aria-describedby="rollSettingsHint rollSettingsError" required><span>${this._escapeHtml(this._t('seconds'))}</span></div>
+                    <div class="form-hint roll-settings-hint" id="rollSettingsHint">${this._escapeHtml(this._t('spin_hint'))}</div>
                     <div class="roll-settings-error" id="rollSettingsError" aria-live="polite"></div>
-                    <button class="roll-settings-save" type="submit">${this._escapeHtml(this._t('save'))}</button>
+                    <button class="btn btn-primary btn-sm roll-settings-save" type="submit">${this._escapeHtml(this._t('save'))}</button>
                 </form>
                 <div class="popover-surface roll-volume-panel roll-volume-control" id="rollVolumePanel" hidden>
                     <label for="rollVolumeInput">${this._escapeHtml(this._t('volume'))}</label>
                     <output id="rollVolumeValue" for="rollVolumeInput" aria-hidden="true"></output>
-                    <input id="rollVolumeInput" type="range" min="0" max="100" step="1">
+                    <input id="rollVolumeInput" class="range" type="range" min="0" max="100" step="1">
                 </div>
                 <div class="roll-wheel-stage">
                     <div class="roll-wheel-frame"><canvas class="roll-wheel" id="rollWheel" aria-hidden="true"></canvas></div>
@@ -2685,10 +2698,10 @@ class RandomManager {
                     <div class="roll-result" id="rollResult" aria-live="polite"></div>
                     <p class="roll-gesture-hint" id="rollGestureHint" hidden>${this._escapeHtml(this._t('wheel_gesture_hint'))}</p>
                     <p id="rollPoolHint" hidden aria-live="polite"></p>
-                    <div class="roll-actions" id="rollActions" hidden>
-                        <button class="roll-action-btn secondary" id="rollRerollBtn">${this._escapeHtml(this._t('spin_again'))}</button>
-                        <button class="roll-action-btn" id="rollGoBtn" style="flex:2">${this._escapeHtml(this._t('watch'))}</button>
-                    </div>
+                </div>
+                <div class="modal-footer roll-actions" id="rollActions" hidden>
+                    <button type="button" class="btn" id="rollRerollBtn">${this._escapeHtml(this._t('spin_again'))}</button>
+                    <button type="button" class="btn btn-primary" id="rollGoBtn">${this._escapeHtml(this._t('watch'))}</button>
                 </div>
             </div>`;
         document.body.appendChild(el);
@@ -2718,6 +2731,7 @@ class RandomManager {
         };
         const showVolume = () => {
             volumeValue.textContent = `${this.rollVolumePercent}%`;
+            volumeInput.style.setProperty('--range-fill', `${this.rollVolumePercent}%`);
             const label = this.rollVolumePercent === 0 ? this._t('volume_off_label') : this._t('volume_label', { n: this.rollVolumePercent });
             volumeButton.setAttribute('aria-label', label);
             volumeButton.title = label;
@@ -2887,7 +2901,6 @@ class RandomManager {
         this.rollAnimRunning = busy;
         const overlay = document.getElementById('rollAnimOverlay');
         if (!overlay) return;
-        overlay.classList.toggle('is-spinning', busy);
         overlay.querySelector('#rollSettingsBtn').disabled = busy;
         overlay.querySelector('#rollCloseBtn').disabled = busy;
         if (busy) {

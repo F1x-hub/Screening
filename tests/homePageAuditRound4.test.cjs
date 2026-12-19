@@ -147,10 +147,12 @@ async function run() {
 
     // Heading structure: one h1, no h3 before the first h2.
     const html = read('src/pages/home/home.html');
-    assert.match(html, /<h1 class="home-visually-hidden" data-i18n="home\.page_heading">/);
+    assert.match(html, /<h1 class="sr-only" data-i18n="home\.page_heading">/);
     const renderer = read('src/pages/home/HomeRenderer.js');
     assert.match(renderer, /<h2 class="home-hero__title"><a [^>]*class="featured-title"/);
-    assert.ok(!/<h3/.test(renderer), 'Home renderer emits no h3 headings');
+    // The only h3 are the messages of the shelves, which stand under «Популярное» (h2).
+    assert.deepEqual([...renderer.matchAll(/<h3 class="([^"]*)"|<h3/g)].map(match => match[1]), ['error-state-title', 'empty-state-title']);
+    assert.ok(html.indexOf('<h2 id="popular-title"') < html.indexOf('id="films-grid"'));
 
     // Report widget meets the 24px minimum target size.
     assert.match(read('src/shared/styles/report-widget.css'), /\.report-widget-btn \{[^}]*width: 24px;/);

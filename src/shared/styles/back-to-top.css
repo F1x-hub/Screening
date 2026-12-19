@@ -13,11 +13,9 @@
     padding: 0;
     border: 1px solid var(--theme-border, rgba(255, 255, 255, 0.08));
     border-radius: var(--radius-md, 8px);
-    background: var(--theme-bg-card, rgba(24, 24, 27, 0.88));
+    background: var(--ui-color-surface, #18181b);
     color: var(--theme-text-secondary, #a1a1aa);
     box-shadow: var(--elevation-2, 0 8px 24px rgba(0, 0, 0, 0.24));
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
     cursor: var(--cursor-pointer, pointer);
     opacity: 0;
     visibility: hidden;

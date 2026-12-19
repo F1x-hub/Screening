@@ -63,9 +63,6 @@ class MovieCard {
         }
     };
 
-    static ACTIVE_STATUS_BACKGROUND = '#c0c0c0';
-    static ACTIVE_STATUS_COLOR = '#000';
-
     // A deferred poster holds this transparent 1×1 GIF until its owner swaps in
     // data-deferred-poster-url: the container's muted background shows meanwhile,
     // with no request and no error event (an empty src would fire one).
@@ -91,15 +88,12 @@ class MovieCard {
         const item = MovieCard.menuItem(status);
         const active = Boolean(isActive);
         const ratingAttribute = ratingId === undefined ? '' : ` data-rating-id="${MovieCard.escapeHtml(ratingId || '')}"`;
-        const activeStyle = active
-            ? ` style="background-color: ${MovieCard.ACTIVE_STATUS_BACKGROUND}; color: ${MovieCard.ACTIVE_STATUS_COLOR};"`
-            : '';
         return `
                             <button class="mc-menu-item" data-action="${item.action}"${ratingAttribute}
                                     data-movie-id="${MovieCard.escapeHtml(movieId || '')}"
-                                    ${item.attribute}="${active}"${activeStyle}>
+                                    ${item.attribute}="${active}">
                                 <span class="mc-menu-item-icon">${MovieCard.statusIconHtml(status, active)}</span>
-                                <span class="mc-menu-item-text"${active ? ' style="font-weight: 500;"' : ''}>${MovieCard.statusLabel(status, active)}</span>
+                                <span class="mc-menu-item-text">${MovieCard.statusLabel(status, active)}</span>
                             </button>`;
     }
 
@@ -107,15 +101,10 @@ class MovieCard {
     static paintMenuButton(button, key, isActive) {
         const item = MovieCard.menuItem(key);
         button.setAttribute(item.attribute, String(isActive));
-        button.style.backgroundColor = isActive ? MovieCard.ACTIVE_STATUS_BACKGROUND : '';
-        button.style.color = isActive ? MovieCard.ACTIVE_STATUS_COLOR : '';
         const icon = button.querySelector('.mc-menu-item-icon');
         if (icon) icon.innerHTML = MovieCard.statusIconHtml(key, isActive);
         const text = button.querySelector('.mc-menu-item-text');
-        if (text) {
-            text.textContent = MovieCard.statusLabel(key, isActive);
-            text.style.fontWeight = isActive ? '500' : '';
-        }
+        if (text) text.textContent = MovieCard.statusLabel(key, isActive);
     }
 
     /** Repaints every status item inside `root` (a card) for the given status, or none for null. The heart is left alone. */
@@ -151,7 +140,7 @@ class MovieCard {
         return Boolean(root?.querySelector?.(`[data-action="${item.action}"][${item.attribute}="true"]`));
     }
 
-    static COLLECTION_CHECK_HTML = '<span class="mc-collection-check" style="margin-left: auto; font-weight: bold; color: var(--accent-color, #4CAF50);"><svg data-icon="CHECK" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10.6L8 14.6L16 5.4"/></svg></span>';
+    static COLLECTION_CHECK_HTML = '<span class="mc-collection-check"><svg data-icon="CHECK" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10.6L8 14.6L16 5.4"/></svg></span>';
 
     /** One collection item of the card menu, checked when the film is in that collection. */
     static collectionMenuItemHtml(collection, isInCollection, movieId) {
@@ -162,7 +151,7 @@ class MovieCard {
                                             data-collection-id="${MovieCard.escapeHtml(collection.id)}"
                                             data-in-collection="${inCollection}">
                                         <span class="mc-menu-item-icon">${MovieCard.collectionIconHtml(collection.icon)}</span>
-                                        <span class="mc-menu-item-text" style="${inCollection ? 'font-weight: 500;' : ''}">
+                                        <span class="mc-menu-item-text">
                                             ${MovieCard.escapeHtml(collection.name)}
                                         </span>
                                         ${inCollection ? MovieCard.COLLECTION_CHECK_HTML : ''}
@@ -176,8 +165,6 @@ class MovieCard {
         button.setAttribute('data-in-collection', String(inCollection));
         button.querySelector('.mc-collection-check')?.remove();
         if (inCollection) button.insertAdjacentHTML('beforeend', MovieCard.COLLECTION_CHECK_HTML);
-        const text = button.querySelector('.mc-menu-item-text');
-        if (text) text.style.fontWeight = inCollection ? '500' : '';
     }
 
     static renderCompactRatingBadges({
@@ -193,7 +180,8 @@ class MovieCard {
         upcoming = null,
         kpForming = false,
         kpVotes = 0,
-        kpOnly = false
+        kpOnly = false,
+        single = false
     } = {}) {
         const kp = this.normalizeRating(kpRating);
         const imdb = this.normalizeRating(imdbRating);
@@ -241,6 +229,15 @@ class MovieCard {
             }
             return '';
         };
+        // The poster card of Home, the catalogue and the studio page: one score with its
+        // source, Kinopoisk first. Nothing stands there once neither source has one.
+        if (single) {
+            const waiting = showSkeleton || kpPending || imdbPending;
+            const badge = kp > 0 || imdb <= 0
+                ? providerBadge('КП', kp, 'mc-badge-kp', 'Кинопоиска', waiting, false, kpForming)
+                : providerBadge('IMDb', imdb, 'mc-badge-imdb', 'IMDb', false, false);
+            return `${badge}${this.renderUserRatingBadge(user)}`;
+        }
         return `
             ${providerBadge('КП', kp, 'mc-badge-kp', 'Кинопоиска', !kpForming && (showSkeleton || kpPending), kpUnavailable || showUnavailable, kpForming)}
             ${providerBadge('IMDb', imdb, 'mc-badge-imdb', 'IMDb', showSkeleton || imdbPending, imdbUnavailable || showUnavailable)}
@@ -405,7 +402,8 @@ class MovieCard {
             upcoming: this.upcomingReleaseForCard(card),
             kpForming: ratings.kpState === 'forming',
             kpVotes: Number(ratings.votes?.kp ?? ratings.kpVotes) || 0,
-            kpOnly: card.dataset.ratingBadges === 'kp'
+            kpOnly: card.dataset.ratingBadges === 'kp',
+            single: card.dataset.ratingBadges === 'single'
         });
         overlay.dataset.ratingsLoaded = 'true';
         return true;
@@ -436,14 +434,14 @@ class MovieCard {
             showUserRating = true,
             showGenres = true, // New option
             showDescription = true, // New option
-            animeStyle = false, // New: Use anime-style card design
             watchingProgress = null,
             availableCollections = [], // New: List of all custom collections
             movieCollections = [],     // New: List of collection IDs this movie is in
             showRatingSkeleton = false,
             lazyPoster = false,
             deferPoster = false,
-            // 'kp': the Kinopoisk badge alone (a compact rail); 'all' is the default set.
+            // 'kp': the Kinopoisk badge alone (a compact rail); 'single': one score, Kinopoisk or
+            // else IMDb, and the viewer's own in the lower right corner; 'all' is the default set.
             ratingBadges = 'all',
             // The viewer's own mark on the poster («Ваша 8», «В планах»); search variant only.
             personalMark = ''
@@ -550,7 +548,7 @@ class MovieCard {
 
         // Create card element
         const card = document.createElement('div');
-        card.className = `movie-card-component fade-in${isSearchVariant ? ' mc-variant-search' : ''}${animeStyle ? ' anime-style' : ''}${isLoading ? ' mc-is-loading' : ''}`;
+        card.className = `movie-card-component fade-in${isSearchVariant ? ' mc-variant-search' : ''}${isLoading ? ' mc-is-loading' : ''}`;
         if (canonicalMovieId) card.dataset.movieId = String(canonicalMovieId);
         if (movie.tmdbId) card.dataset.tmdbId = String(movie.tmdbId);
         if (movie.isTmdbOnly) card.dataset.isTmdbOnly = 'true';
@@ -570,7 +568,7 @@ class MovieCard {
         if (movie.mediaType || movie.type) card.dataset.mediaType = String(movie.mediaType || movie.type);
         if (data.id) card.dataset.ratingId = data.id;
         if (hasReview) card.dataset.hasReview = 'true';
-        if (kpOnlyBadges) card.dataset.ratingBadges = 'kp';
+        if (['kp', 'single'].includes(ratingBadges)) card.dataset.ratingBadges = ratingBadges;
 
         const detailsUrl = canonicalMovieId 
             ? chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?movieId=${canonicalMovieId}`)
@@ -587,7 +585,7 @@ class MovieCard {
                          class="mc-poster"${posterLoadingAttributes}${posterDeferredAttributes}>
                     <div class="mc-poster-overlay"></div>
                     
-                    <div class="mc-badges-overlay" aria-label="${this.escapeHtml(this.t('ratings_label', 'Рейтинги'))}">${this.renderCompactRatingBadges({ kpRating: kinopoiskRating, imdbRating, userRating: displayedUserRating, showSkeleton: showRatingSkeleton, upcoming: this.upcomingReleaseForCard(card), kpOnly: kpOnlyBadges })}</div>
+                    <div class="mc-badges-overlay" aria-label="${this.escapeHtml(this.t('ratings_label', 'Рейтинги'))}">${this.renderCompactRatingBadges({ kpRating: kinopoiskRating, imdbRating, userRating: displayedUserRating, showSkeleton: showRatingSkeleton, upcoming: this.upcomingReleaseForCard(card), kpOnly: kpOnlyBadges, single: ratingBadges === 'single' })}</div>
                     ${personalMark ? `<span class="mc-personal-mark">${this.escapeHtml(personalMark)}</span>` : ''}
                 </a>
                 
@@ -604,8 +602,8 @@ class MovieCard {
                             <button class="mc-menu-item" data-action="open-review"
                                     data-movie-id="${canonicalMovieId}"
                                     data-rating-id="${this.escapeHtml(data.id || '')}">
-                                <span class="mc-menu-item-icon">▤</span>
-                                <span class="mc-menu-item-text">Читать рецензию</span>
+                                <span class="mc-menu-item-icon"><svg data-icon="DOCUMENT" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 3H6A2 2 0 0 0 4 5V15A2 2 0 0 0 6 17H14A2 2 0 0 0 16 15V8"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M11 2H11.2A2 2 0 0 1 12.6 2.6L16.4 6.4A2 2 0 0 1 17 7.8V8H12A1 1 0 0 1 11 7Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12H12"/></svg></span>
+                                <span class="mc-menu-item-text">${this.escapeHtml(this.t('read_review', 'Read the review'))}</span>
                             </button>
                         ` : ''}
                         ${showEditRating ? `
@@ -653,7 +651,7 @@ class MovieCard {
                             </button>
                         ` : ''}
                         ${availableCollections.length > 0 ? `
-                        <div class="mc-menu-divider" style="height: 1px; background: rgba(255,255,255,0.1); margin: 4px 0;"></div>
+                        <div class="mc-menu-divider"></div>
                         <div class="mc-menu-collections">
                             ${availableCollections.map(col => MovieCard.collectionMenuItemHtml(col, movieCollections.includes(col.id), canonicalMovieId)).join('')}
                         </div>
@@ -678,23 +676,24 @@ class MovieCard {
                         ${isLoading ? '' : [
                             year,
                             genres.slice(0, 2).join(', ')
-                        ].filter(Boolean).join(' • ')}
+                        ].filter(Boolean).join(' · ')}
                     </div>
                 </div>
             `;
         } else {
             // Build standard card HTML
+            const allRatersLabel = this.escapeHtml(this.t('all_raters', 'Everyone who rated it'));
+            const moreRaters = this.escapeHtml(this.t('more_raters', '+{count} more').replace('{count}', String((data.allRaters?.length || 1) - 1)));
             card.innerHTML = `
             <a href="${detailsUrl}" class="mc-poster-container ${isLoading ? 'mc-skeleton' : ''}" data-action="view-details"${canonicalMovieId ? ` data-movie-id="${canonicalMovieId}"` : ''} ${movie.tmdbId ? `data-tmdb-id="${movie.tmdbId}"` : ''} data-movie-title="${this.escapeHtml(title)}">
                 <img src="${this.escapeHtml(posterUrl)}"
                      alt="${this.escapeHtml(title)}" 
                      class="mc-poster"${posterLoadingAttributes}${posterDeferredAttributes}>
-                ${animeStyle ? '<div class="mc-poster-overlay"></div>' : ''}
             </a>
             
             ${showThreeDotMenu ? `
                     <button class="mc-menu-btn" data-menu="true" data-action="stop-propagation" aria-label="${window.i18n?.get('movie_card.options') || 'Параметры'}" aria-haspopup="menu" aria-expanded="false" title="Options">
-                        <span class="mc-menu-icon">⋮</span>
+                        <span class="mc-menu-icon"><svg data-icon="MORE_VERTICAL" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 2.4A1.6 1.6 0 1 0 10 5.6A1.6 1.6 0 1 0 10 2.4ZM10 8.4A1.6 1.6 0 1 0 10 11.6A1.6 1.6 0 1 0 10 8.4ZM10 14.4A1.6 1.6 0 1 0 10 17.6A1.6 1.6 0 1 0 10 14.4Z"/></svg></span>
                     </button>
                     <div class="mc-menu-dropdown" role="menu" data-action="stop-propagation">
                         ${showFavorite ? MovieCard.statusMenuItemHtml('favorite', isFavorite, { movieId: canonicalMovieId, ratingId: data.id }) : ''}
@@ -705,8 +704,8 @@ class MovieCard {
                             <button class="mc-menu-item" data-action="open-review"
                                     data-movie-id="${canonicalMovieId}"
                                     data-rating-id="${this.escapeHtml(data.id || '')}">
-                                <span class="mc-menu-item-icon">▤</span>
-                                <span class="mc-menu-item-text">Читать рецензию</span>
+                                <span class="mc-menu-item-icon"><svg data-icon="DOCUMENT" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 3H6A2 2 0 0 0 4 5V15A2 2 0 0 0 6 17H14A2 2 0 0 0 16 15V8"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M11 2H11.2A2 2 0 0 1 12.6 2.6L16.4 6.4A2 2 0 0 1 17 7.8V8H12A1 1 0 0 1 11 7Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12H12"/></svg></span>
+                                <span class="mc-menu-item-text">${this.escapeHtml(this.t('read_review', 'Read the review'))}</span>
                             </button>
                         ` : ''}
                         ${showEditRating ? `
@@ -754,7 +753,7 @@ class MovieCard {
                             </button>
                         ` : ''}
                         ${availableCollections.length > 0 ? `
-                        <div class="mc-menu-divider" style="height: 1px; background: rgba(255,255,255,0.1); margin: 4px 0;"></div>
+                        <div class="mc-menu-divider"></div>
                         <div class="mc-menu-collections">
                             ${availableCollections.map(col => MovieCard.collectionMenuItemHtml(col, movieCollections.includes(col.id), canonicalMovieId)).join('')}
                         </div>
@@ -773,23 +772,22 @@ class MovieCard {
                         ${isLoading ? '' : this.escapeHtml(title)}
                     </a>
                     ${hasReview ? '<span class="mc-review-indicator" title="Есть рецензия" aria-label="Есть рецензия">Рецензия</span>' : ''}
-                    ${year ? `<span class="mc-year">${year}</span>` : (isLoading ? '<span class="mc-year mc-skeleton" style="width: 40px; height: 1.2em; border-radius: 4px;"></span>' : '')}
+                    ${year ? `<span class="mc-year">${year}</span>` : (isLoading ? '<span class="mc-year mc-skeleton"></span>' : '')}
                 </div>
                 
                 ${(showGenres && genres.length > 0) || isLoading ? `
-                    <div class="mc-genres ${isLoading ? 'mc-skeleton' : ''}" style="${isLoading ? 'height: 20px; border-radius: 4px;' : ''}">
+                    <div class="mc-genres ${isLoading ? 'mc-skeleton' : ''}">
                         ${isLoading ? '' : genres.slice(0, 3).map(genre => 
                             `<span class="mc-genre-tag">${this.escapeHtml(genre)}</span>`
                         ).join('')}
                     </div>
                 ` : ''}
 
-                ${watchingProgress && !animeStyle ? `
+                ${watchingProgress ? `
                     <div class="mc-progress-info" 
                          data-action="resume-watching"
                          data-movie-id="${canonicalMovieId || ''}"
-                         title="Нажмите, чтобы продолжить просмотр"
-                         style="margin-top: 6px; font-size: 13px; color: #4da6ff; font-weight: 500; display: flex; align-items: center; gap: 5px; cursor: var(--cursor-pointer, pointer); transition: opacity 0.2s;">
+                         title="Нажмите, чтобы продолжить просмотр">
                         <svg data-icon="PLAY_BOX" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 3H14A3 3 0 0 1 17 6V14A3 3 0 0 1 14 17H6A3 3 0 0 1 3 14V6A3 3 0 0 1 6 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M8 7.2C8 6.6 8.7 6.2 9.2 6.6L13 9.3C13.5 9.7 13.5 10.3 13 10.7L9.2 13.4C8.7 13.8 8 13.4 8 12.8Z"/></svg>
                         <span>${this.escapeHtml(watchingProgress)}</span>
                     </div>
@@ -799,35 +797,7 @@ class MovieCard {
                     <p class="mc-description">${this.escapeHtml(truncatedDescription)}</p>
                 ` : ''}
                 
-                ${animeStyle ? `
-                    <${(options.watchingProgress || isWatched) ? 'div' : 'a href="' + detailsUrl + '"'} class="mc-progress-display" data-action="${options.watchingProgress || isWatched ? 'resume-watching' : 'view-details'}" data-movie-id="${canonicalMovieId || ''}">
-                        ${isWatched ? `
-                                <svg data-icon="CHECK" style="color: #4ade80;" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10.6L8 14.6L16 5.4"/></svg>
-                                <span class="mc-progress-text" style="color: #4ade80;"> ${window.i18n?.get('movie_card.add_watched') || 'Просмотрено'}</span>
-                            ` : options.watchingProgress ? `
-                                <svg data-icon="CLOCK" style="color: #4ade80;" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3A7 7 0 1 0 10 17A7 7 0 1 0 10 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6V10L12.6 12"/></svg>
-                                <span class="mc-progress-text">${this.escapeHtml(options.watchingProgress)}</span>
-                            ` : `
-                                <svg data-icon="INFO" style="color: #94a3b8;" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 3H14A3 3 0 0 1 17 6V14A3 3 0 0 1 14 17H6A3 3 0 0 1 3 14V6A3 3 0 0 1 6 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 10V13.4"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 5.5A1.3 1.3 0 1 0 10 8.1A1.3 1.3 0 1 0 10 5.5Z"/></svg>
-                                <span class="mc-progress-text placeholder">Не смотрели</span>
-                            `}
-                    </${(options.watchingProgress || isWatched) ? 'div' : 'a'}>
-                    
-                    <div class="mc-rating-blocks">
-                        ${kinopoiskRating > 0 ? `
-                            <div class="mc-rating-block">
-                                <span class="mc-rating-block-label">КИНОПОИСК</span>
-                                <span class="mc-rating-block-value kp">${this.formatProviderRating(kinopoiskRating)}</span>
-                            </div>
-                        ` : ''}
-                        ${imdbRating > 0 ? `
-                            <div class="mc-rating-block">
-                                <span class="mc-rating-block-label">IMDb</span>
-                                <span class="mc-rating-block-value imdb">${this.formatProviderRating(imdbRating)}</span>
-                            </div>
-                        ` : ''}
-                    </div>
-                ` : (kinopoiskRating > 0 || imdbRating > 0 || (showAverageRating && ratingsCount > 0)) ? `
+                ${(kinopoiskRating > 0 || imdbRating > 0 || (showAverageRating && ratingsCount > 0)) ? `
                 <div class="mc-ratings-row">
                     <div class="mc-rating-item">
                         <div class="mc-rating-label">${window.i18n?.get('movie_card.kinopoisk') || 'Кинопоиск'}</div>
@@ -867,24 +837,24 @@ class MovieCard {
                         ${rating > 0 ? `<span class="mc-user-rating"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg> ${rating}</span>` : ''}
                         
                         ${data.allRaters && data.allRaters.length > 1 ? `
-                            <span class="mc-raters-count">${this.escapeHtml(this.t('more_raters', '+{count} more').replace('{count}', String(data.allRaters.length - 1)))}</span>
-                            <div class="mc-raters-popup">
+                            <button type="button" class="mc-raters-count" aria-expanded="false" title="${allRatersLabel}" aria-label="${allRatersLabel}, ${moreRaters}">${moreRaters}</button>
+                            <div class="mc-raters-popup" role="group" aria-label="${allRatersLabel}" tabindex="-1">
                                 <div class="mc-raters-popup-inner">
                                 ${data.allRaters.map(r => {
                                     const raterDate = r.createdAt?.seconds ? new Date(r.createdAt.seconds * 1000) : new Date(r.createdAt || Date.now());
                                     const dateStr = Number.isNaN(raterDate.getTime()) ? '' : raterDate.toLocaleDateString(this.dateLocale(), { day: '2-digit', month: '2-digit', year: 'numeric' });
                                     return `
-                                    <div class="mc-rater-row clickable-rater" data-user-id="${this.escapeHtml(r.userId)}">
+                                    <button type="button" class="mc-rater-row clickable-rater" data-user-id="${this.escapeHtml(r.userId)}">
                                         <img src="${this.escapeHtml(this.safeImageUrl(r.userPhoto))}" alt="" class="mc-rater-avatar" decoding="async">
-                                        <div class="mc-rater-details">
+                                        <span class="mc-rater-details">
                                             <span class="mc-rater-name">${this.escapeHtml(r.userDisplayName || r.userEmail?.split('@')[0] || this.t('user_fallback', 'User'))}</span>
                                             <span class="mc-rater-date">${dateStr}</span>
-                                        </div>
+                                        </span>
                                         <span class="mc-rater-score">
                                             <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
                                             ${this.escapeHtml(r.rating)}
                                         </span>
-                                    </div>
+                                    </button>
                                     `;
                                 }).join('')}
                                 </div>
@@ -903,6 +873,8 @@ class MovieCard {
 
         // Attach event listeners
         this.attachEventListeners(card);
+        // Only cards that name who rated the film (Ratings) can hold the raters list.
+        if (showUserInfo) this.bindRatersList(card);
         // CSP blocks inline onerror handlers, so image fallbacks are bound here
         this.bindImageFallbacks(card);
         if (typeof Utils !== 'undefined') Utils.bindImageReveal?.(card, '.mc-poster, .mc-user-avatar, .mc-rater-avatar');
@@ -975,7 +947,12 @@ class MovieCard {
         const menuBtn = card?.querySelector?.('.mc-menu-btn');
         menuBtn?.setAttribute('aria-expanded', String(isOpen));
 
-        if (isOpen) this.fitMenuToClipArea(menuDropdown);
+        if (!isOpen) return;
+        this.fitMenuToClipArea(menuDropdown);
+        // MovieCardActions reads the film's bookmark here on pages drawn without bookmarks.
+        if (typeof window !== 'undefined' && typeof window.CustomEvent === 'function') {
+            menuDropdown.dispatchEvent?.(new window.CustomEvent('mc-menu-open', { bubbles: true }));
+        }
     }
 
     /**
@@ -1127,6 +1104,34 @@ class MovieCard {
     }
 
     /**
+     * The list of everyone who rated the film: its button opens and closes it; Escape and
+     * leaving it close it. Bound to the card, because pages replace the row's markup.
+     */
+    static bindRatersList(card) {
+        const toggle = (button, isOpen) => button?.setAttribute('aria-expanded', String(isOpen));
+        const openButton = () => card.querySelector('.mc-raters-count[aria-expanded="true"]');
+
+        card.addEventListener('click', (event) => {
+            const button = event.target.closest?.('.mc-raters-count');
+            if (button) toggle(button, button.getAttribute('aria-expanded') !== 'true');
+            else if (!event.target.closest?.('.mc-raters-popup') || event.target.closest('.mc-rater-row')) return;
+            // The row around the list opens the profile of the one named in it.
+            event.preventDefault();
+            event.stopPropagation();
+        });
+        card.addEventListener('keydown', (event) => {
+            const button = event.key === 'Escape' && openButton();
+            if (!button) return;
+            event.stopPropagation();
+            toggle(button, false);
+            button.focus();
+        });
+        card.addEventListener('focusout', (event) => {
+            if (!event.relatedTarget?.closest?.('.mc-raters-count, .mc-raters-popup')) toggle(openButton(), false);
+        });
+    }
+
+    /**
      * Create a compact detailed movie card for random page
      * Shows all movie info in a two-column layout that fits on screen
      * @param {Object} movie - Full movie data object
@@ -1135,6 +1140,13 @@ class MovieCard {
      */
     static createCompactDetail(movie, options = {}) {
         // options is currently unused but kept for future extensions
+
+        const text = (key, fallback) => {
+            const value = globalThis.i18n?.get?.(key);
+            return value && value !== key ? value : fallback;
+        };
+        // The film page's names of the same facts, without the colon they end with there.
+        const label = (key, fallback) => text(`movie_details.meta.${key}`, fallback).replace(/:\s*$/, '');
 
         // Helper to get person names by profession
         const getPersonsByProfession = (persons, profession) => {
@@ -1161,18 +1173,19 @@ class MovieCard {
             if (!dateStr) return '';
             try {
                 const date = new Date(dateStr);
-                return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+                return date.toLocaleDateString(this.dateLocale(), { day: 'numeric', month: 'long', year: 'numeric' });
             } catch {
                 return dateStr;
             }
         };
 
-        const formatVotes = (votes) => (votes ? Utils.formatCompactNumber(votes) : '');
+        const formatVotes = (votes) => text('movie_details.votes_count', '{count} оценок')
+            .replace('{count}', Utils.formatCompactNumber(votes));
 
         // Extract data
         const posterUrl = (typeof PosterUrl !== 'undefined' ? PosterUrl.safe(movie.posterUrl) : '')
             || '/src/shared/assets/icons/app/icon48.png';
-        const movieName = movie.name || movie.nameRu || 'Неизвестный фильм';
+        const movieName = movie.name || movie.nameRu || text('movie_card.unknown_movie', 'Неизвестный фильм');
         const movieAltName = movie.alternativeName || movie.nameEn || '';
         const year = movie.year || '';
         const countries = typeof Utils !== 'undefined' && Utils.formatCountries
@@ -1208,26 +1221,27 @@ class MovieCard {
 
         // Build meta items array (only items with values)
         const metaItems = [];
-        if (year) metaItems.push({ label: 'ГОД ПРОИЗВОДСТВА:', value: year });
-        if (countries) metaItems.push({ label: 'СТРАНА:', value: countries });
-        if (genres) metaItems.push({ label: 'ЖАНР:', value: genres });
-        if (slogan) metaItems.push({ label: 'СЛОГАН:', value: `«${slogan}»` });
-        if (directors.length > 0) metaItems.push({ label: 'РЕЖИССЁР:', value: formatPersonNames(directors) });
-        if (writers.length > 0) metaItems.push({ label: 'СЦЕНАРИЙ:', value: formatPersonNames(writers) });
-        if (producers.length > 0) metaItems.push({ label: 'ПРОДЮСЕР:', value: formatPersonNames(producers) });
-        if (operators.length > 0) metaItems.push({ label: 'ОПЕРАТОР:', value: formatPersonNames(operators) });
-        if (composers.length > 0) metaItems.push({ label: 'КОМПОЗИТОР:', value: formatPersonNames(composers) });
-        if (designers.length > 0) metaItems.push({ label: 'ХУДОЖНИК:', value: formatPersonNames(designers) });
-        if (editors.length > 0) metaItems.push({ label: 'МОНТАЖ:', value: formatPersonNames(editors) });
-        if (budget) metaItems.push({ label: 'БЮДЖЕТ:', value: budget });
-        if (feesWorld) metaItems.push({ label: 'СБОРЫ В МИРЕ:', value: feesWorld });
-        if (premiereWorld) metaItems.push({ label: 'ПРЕМЬЕРА В МИРЕ:', value: premiereWorld });
-        if (ageRating) metaItems.push({ label: 'ВОЗРАСТ:', value: `${ageRating}+` });
+        if (year) metaItems.push({ label: label('year', 'Год производства'), value: year });
+        if (countries) metaItems.push({ label: label('country', 'Страна'), value: countries });
+        if (genres) metaItems.push({ label: label('genre', 'Жанр'), value: genres });
+        if (slogan) metaItems.push({ label: label('slogan', 'Слоган'), value: `«${slogan}»` });
+        if (directors.length > 0) metaItems.push({ label: label('director', 'Режиссёр'), value: formatPersonNames(directors) });
+        if (writers.length > 0) metaItems.push({ label: label('writer', 'Сценарий'), value: formatPersonNames(writers) });
+        if (producers.length > 0) metaItems.push({ label: label('producer', 'Продюсер'), value: formatPersonNames(producers) });
+        if (operators.length > 0) metaItems.push({ label: label('operator', 'Оператор'), value: formatPersonNames(operators) });
+        if (composers.length > 0) metaItems.push({ label: label('composer', 'Композитор'), value: formatPersonNames(composers) });
+        if (designers.length > 0) metaItems.push({ label: label('designer', 'Художник'), value: formatPersonNames(designers) });
+        if (editors.length > 0) metaItems.push({ label: label('editor', 'Монтаж'), value: formatPersonNames(editors) });
+        if (budget) metaItems.push({ label: label('finance_budget', 'Бюджет'), value: budget });
+        if (feesWorld) metaItems.push({ label: label('finance_world', 'Сборы в мире'), value: feesWorld });
+        if (premiereWorld) metaItems.push({ label: label('premiere_world', 'Премьера в мире'), value: premiereWorld });
+        if (ageRating) metaItems.push({ label: label('age_rating', 'Возраст'), value: `${ageRating}+` });
         if (duration) {
             const hours = Math.floor(duration / 60);
             const minutes = duration % 60;
-            const timeStr = hours > 0 ? `${hours} ч ${minutes} мин` : `${minutes} мин`;
-            metaItems.push({ label: 'ВРЕМЯ:', value: timeStr });
+            const minutesText = `${minutes} ${label('minutes', 'мин')}`;
+            const timeStr = hours > 0 ? `${hours} ${label('hours', 'ч')} ${minutesText}` : minutesText;
+            metaItems.push({ label: label('duration', 'Время'), value: timeStr });
         }
 
         // Canonical ID extraction
@@ -1251,16 +1265,16 @@ class MovieCard {
                     <div class="cmc-ratings">
                         ${kpRating > 0 ? `
                             <div class="cmc-rating-badge cmc-rating-kp">
-                                <span class="cmc-rating-label">Кинопоиск</span>
+                                <span class="cmc-rating-label">${this.escapeHtml(text('movie_card.kinopoisk', 'Кинопоиск'))}</span>
                                 <span class="cmc-rating-value">${this.formatProviderRating(kpRating)}</span>
-                                ${votes > 0 ? `<span class="cmc-rating-votes">${formatVotes(votes)} оценок</span>` : ''}
+                                ${votes > 0 ? `<span class="cmc-rating-votes">${this.escapeHtml(formatVotes(votes))}</span>` : ''}
                             </div>
                         ` : ''}
                         ${imdbRating > 0 ? `
                             <div class="cmc-rating-badge cmc-rating-imdb">
                                 <span class="cmc-rating-label">IMDb</span>
                                 <span class="cmc-rating-value">${this.formatProviderRating(imdbRating)}</span>
-                                ${imdbVotes > 0 ? `<span class="cmc-rating-votes">${formatVotes(imdbVotes)} оценок</span>` : ''}
+                                ${imdbVotes > 0 ? `<span class="cmc-rating-votes">${this.escapeHtml(formatVotes(imdbVotes))}</span>` : ''}
                             </div>
                         ` : ''}
                     </div>
@@ -1271,7 +1285,7 @@ class MovieCard {
                         <h2 class="cmc-title">${this.escapeHtml(movieName)}</h2>
                         ${movieAltName && movieAltName !== movieName ? `<p class="cmc-subtitle">${this.escapeHtml(movieAltName)}</p>` : ''}
                         
-                        <button class="cmc-reload-btn" data-action="reload" title="Найти другой фильм">
+                        <button class="cmc-reload-btn" data-action="reload" title="${this.escapeHtml(text('random.states.roll_again_title', 'Найти другой фильм'))}">
                             <svg data-icon="REFRESH" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg>
                         </button>
                     </div>
@@ -1279,7 +1293,7 @@ class MovieCard {
                     <div class="cmc-meta-grid">
                         ${metaItems.map(item => `
                             <div class="cmc-meta-item">
-                                <span class="cmc-meta-label">${item.label}</span>
+                                <span class="cmc-meta-label">${this.escapeHtml(item.label)}</span>
                                 <span class="cmc-meta-value" title="${this.escapeHtml(item.value)}">${this.escapeHtml(item.value)}</span>
                             </div>
                         `).join('')}
@@ -1289,7 +1303,7 @@ class MovieCard {
             
             <button class="cmc-watch-btn" data-action="watch" data-movie-id="${canonicalMovieId || ''}">
                 <svg data-icon="PLAY" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3.9C5 2.9 5.9 2.3 6.7 2.9L16.2 8.9C17 9.5 17 10.5 16.2 11.1L6.7 17.1C5.9 17.7 5 17.1 5 16.1Z"/></svg>
-                Смотреть
+                ${this.escapeHtml(text('random.pool_marathon.watch', 'Смотреть'))}
             </button>
         `;
 

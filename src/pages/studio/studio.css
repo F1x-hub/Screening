@@ -1,22 +1,11 @@
-/* Studio page: a studio and the films and series it made.
-   The hero follows the person page; the grid holds the shared compact movie cards. */
+/* Studio page: a studio and the films and series it made. The header follows the person
+   page; the column, segments, banners, states and film cards are the shared ones. */
 .studio-page-container {
-    max-width: 1280px;
-    margin: 80px auto 64px;
-    padding: 0 24px;
-    min-height: calc(100vh - 180px);
-    box-sizing: border-box;
-    width: 100%;
+    min-height: calc(100vh - var(--nav-height));
 }
 
 .studio-page-container [hidden] {
     display: none !important;
-}
-
-.studio-content {
-    display: flex;
-    flex-direction: column;
-    gap: 40px;
 }
 
 .studio-visually-hidden {
@@ -31,36 +20,34 @@
 }
 
 /* ==========================================
-   HERO
+   HERO: the logo and the facts stand on the page itself
    ========================================== */
-.studio-hero {
+.page-header.studio-hero {
     display: grid;
     grid-template-columns: 200px minmax(0, 1fr);
     gap: 32px;
     align-items: start;
-    padding: 24px;
-    background: var(--ui-color-surface-card);
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-xl);
+    margin-bottom: 40px;
 }
 
 /* TMDB studio marks are drawn for light backgrounds: the same light plate as the
-   studio row of a film page, in both themes. */
+   studio row of a film page, in both themes. Without a mark the name stands on a surface. */
 .studio-hero__logo-well {
     display: flex;
     align-items: center;
     justify-content: center;
     width: 100%;
-    aspect-ratio: 3 / 2;
+    aspect-ratio: 1;
     box-sizing: border-box;
     padding: 20px;
-    border-radius: var(--radius-lg);
+    border: 1px solid var(--ui-color-border);
+    border-radius: var(--radius-xl);
     background: rgba(244, 244, 245, 0.95);
     overflow: hidden;
 }
 
 .studio-hero__logo-well--text {
-    background: var(--ui-color-surface-muted);
+    background: var(--ui-color-surface);
 }
 
 .studio-hero__logo {
@@ -72,11 +59,18 @@
 
 .studio-hero__logo-text {
     color: var(--ui-color-content);
+    font-family: var(--font-heading);
     font-size: var(--font-size-xl);
     font-weight: 700;
-    line-height: 1.2;
+    line-height: 1.1;
+    letter-spacing: -0.01em;
     text-align: center;
     overflow-wrap: anywhere;
+}
+
+/* Over the light plate, while the mark is loading or when it failed. */
+.studio-hero__logo-well:not(.studio-hero__logo-well--text) .studio-hero__logo-text {
+    color: var(--ui-media-on-inverse);
 }
 
 .studio-hero__info {
@@ -84,56 +78,42 @@
     flex-direction: column;
     gap: 16px;
     min-width: 0;
-    padding-top: 4px;
+    padding-top: 8px;
 }
 
-.studio-hero__names {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-}
-
-.studio-hero__name {
-    margin: 0;
-    color: var(--ui-color-content);
-    font-size: var(--font-size-3xl);
-    font-weight: 700;
-    line-height: 1.15;
-    letter-spacing: -0.01em;
+.studio-hero h1 {
     overflow-wrap: anywhere;
-}
-
-.studio-hero__kind {
-    margin: 0;
-    color: var(--ui-color-content-muted);
-    font-size: var(--font-size-md);
-    line-height: 1.5;
 }
 
 .studio-hero__facts {
     display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
-    gap: 8px 24px;
+    grid-template-columns: 200px minmax(0, 1fr);
+    max-width: 640px;
     margin: 0;
-    font-size: var(--font-size-md);
-    line-height: 1.45;
+}
+
+.studio-hero__facts :is(dt, dd) {
+    margin: 0;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--ui-color-border);
+    overflow-wrap: anywhere;
 }
 
 .studio-hero__facts dt {
-    color: var(--ui-color-content-subtle);
+    padding-right: 16px;
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-sm);
 }
 
 .studio-hero__facts dd {
-    margin: 0;
     color: var(--ui-color-content);
-    overflow-wrap: anywhere;
 }
 
 .studio-hero__link {
     color: inherit;
     text-decoration: underline;
     text-decoration-color: var(--ui-color-border-hover);
-    text-underline-offset: 2px;
+    text-underline-offset: 3px;
 }
 
 .studio-hero__link:hover {
@@ -148,10 +128,8 @@
 
 .studio-hero__description {
     margin: 0;
-    max-width: 72ch;
+    max-width: 760px;
     color: var(--ui-color-content-muted);
-    font-size: var(--font-size-md);
-    line-height: 1.55;
 }
 
 /* ==========================================
@@ -160,7 +138,6 @@
 .studio-titles {
     display: flex;
     flex-direction: column;
-    gap: 24px;
 }
 
 .studio-toolbar {
@@ -169,25 +146,9 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px 24px;
-    padding-bottom: 16px;
+    margin-bottom: 20px;
+    padding-bottom: 20px;
     border-bottom: 1px solid var(--ui-color-border);
-}
-
-.studio-media {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-}
-
-.studio-media__choice {
-    min-width: 72px;
-}
-
-.studio-media__count {
-    color: var(--ui-color-content-subtle);
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
 }
 
 .studio-sort {
@@ -200,29 +161,27 @@
 
 .studio-sort__label {
     flex: 0 0 auto;
-    color: var(--ui-color-content-subtle);
-    font-size: var(--font-size-sm);
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-xs);
+    font-weight: 500;
 }
 
 .studio-sort .sort-control {
-    width: 220px;
+    width: 260px;
 }
 
-.studio-note,
-.studio-status {
-    margin: 0;
-    color: var(--ui-color-content-subtle);
-    font-size: var(--font-size-sm);
+.studio-note {
+    margin-bottom: 20px;
 }
 
-.studio-status:empty {
-    display: none;
+.studio-grid:not(:empty) ~ .studio-status {
+    margin-top: 20px;
 }
 
 .studio-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    gap: 16px;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: 24px 16px;
 }
 
 .studio-grid .movie-card-component {
@@ -238,69 +197,49 @@
     background: var(--ui-color-surface-muted);
 }
 
-.studio-empty {
-    margin: 0;
-    padding: 32px;
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-lg);
-    background: var(--ui-color-surface-card);
-    color: var(--ui-color-content-subtle);
-    font-size: var(--font-size-md);
-    text-align: center;
-}
-
 .studio-more {
     align-self: center;
+    margin-top: 28px;
 }
 
-/* ==========================================
-   ERROR
-   ========================================== */
-.studio-error {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 12px;
-    padding: 64px 24px;
-    text-align: center;
-}
-
-.studio-error__title {
-    margin: 0;
-    color: var(--ui-color-content);
-    font-size: var(--font-size-xl);
-    font-weight: 600;
-}
-
-.studio-error__text {
-    margin: 0;
-    max-width: 48ch;
-    color: var(--ui-color-content-muted);
-    font-size: var(--font-size-md);
-}
-
-.studio-error__actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 8px;
-    margin-top: 8px;
-}
-
-@media (width < 640px) {
-    .studio-page-container {
-        margin-top: 72px;
-        padding: 0 16px;
+@media (max-width: 1024px) {
+    .page-header.studio-hero {
+        grid-template-columns: 140px minmax(0, 1fr);
     }
+}
 
-    .studio-hero {
+@media (max-width: 768px) {
+    .page-header.studio-hero {
         grid-template-columns: minmax(0, 1fr);
         gap: 20px;
-        padding: 16px;
     }
 
     .studio-hero__logo-well {
-        width: 160px;
+        width: 140px;
+        padding: 16px;
+    }
+
+    .studio-hero__logo-text {
+        font-size: var(--font-size-base);
+    }
+
+    .studio-hero__info {
+        padding-top: 0;
+    }
+}
+
+@media (max-width: 640px) {
+    .studio-hero__facts {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .studio-hero__facts dt {
+        padding-bottom: 0;
+        border-bottom: 0;
+    }
+
+    .studio-hero__facts dd {
+        padding-top: 2px;
     }
 
     .studio-sort {

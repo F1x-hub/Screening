@@ -211,7 +211,11 @@ export class Game2048 {
         const wrapper = this.canvas?.parentElement;
         if (!this.webgl || this.view || !wrapper) return;
         try {
-            const { Game2048Renderer } = await import('./Game2048Renderer.js');
+            // The numbers are drawn once into textures, so their font has to be ready first.
+            const [{ Game2048Renderer }] = await Promise.all([
+                import('./Game2048Renderer.js'),
+                this.canvas.ownerDocument.fonts?.load('800 48px Onest', '0123456789').catch(() => null)
+            ]);
             if (this.stopped || this.view || !Game2048Renderer.isSupported(this.canvas.ownerDocument)) return;
             this.view = new Game2048Renderer(wrapper, {
                 size: Game2048.SIZE,
@@ -286,7 +290,7 @@ export class Game2048 {
         this.ctx.fill();
         if (!value) return;
         this.ctx.fillStyle = value <= 4 ? '#e5e7eb' : value > 2048 ? '#111827' : '#fff';
-        this.ctx.font = `700 ${Game2048.getTileFontSize(value, size)}px Outfit, sans-serif`;
+        this.ctx.font = `700 ${Game2048.getTileFontSize(value, size)}px Onest, Inter, sans-serif`;
         this.ctx.textAlign = 'center';
         this.ctx.textBaseline = 'middle';
         this.ctx.fillText(value, px + size / 2, py + size / 2 + 1);

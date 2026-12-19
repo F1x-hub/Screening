@@ -666,7 +666,7 @@ const UI = {
                 return;
             }
             if (drag) {
-                if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 7) { drag.moved = true; cv.style.cursor = 'grabbing'; }
+                if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 7) { drag.moved = true; cv.style.cursor = 'var(--cursor-grabbing, grabbing)'; }
                 if (drag.moved) { c.x -= dx / c.zoom; c.y -= dy / c.zoom; c.tx = c.x; c.ty = c.y; c.manual = 3; }
             }
         });

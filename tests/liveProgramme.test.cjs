@@ -7,7 +7,7 @@ const { JSDOM } = require('jsdom');
 const cinema = require('../src/shared/services/CinemaChannelService.js');
 const { programmeModel } = require('../src/pages/live/LiveProgramme.js');
 const root = path.resolve(__dirname, '..');
-const markup = fs.readFileSync(path.join(root, 'src/pages/live/live.html'), 'utf8').match(/<main class="live-root">[\s\S]*?<\/main>/)[0];
+const markup = fs.readFileSync(path.join(root, 'src/pages/live/live.html'), 'utf8').match(/<main class="page-shell live-root">[\s\S]*?<\/main>/)[0];
 const code = fs.readFileSync(path.join(root, 'src/pages/live/LiveProgramme.js'), 'utf8');
 const NOW = new Date(2026, 9, 25, 19, 12).getTime();
 const at = (hour, minute = 0) => new Date(2026, 9, 25, hour, minute).getTime();

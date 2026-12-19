@@ -254,10 +254,10 @@ for (const [, reference] of sideArt.matchAll(/url\(#(\w+)\)/g)) {
     banner.render(new Date(2027, 9, 20));
     assert.strictEqual(bannerRoot.hidden, false);
 
-    // New Year keeps one dismissal across the turn of the year, then returns next season.
-    assert.strictEqual(globalThis.HomeSeasonalBanner.getDismissToken(service.getActiveSeason(nyAt(2026, 12, 20))), 'newyear-2026');
-    assert.strictEqual(globalThis.HomeSeasonalBanner.getDismissToken(service.getActiveSeason(nyAt(2027, 1, 10))), 'newyear-2026');
-    assert.strictEqual(globalThis.HomeSeasonalBanner.getDismissToken(service.getActiveSeason(nyAt(2027, 12, 20))), 'newyear-2027');
+    // New Year keeps one mark across the turn of the year, then returns next season.
+    assert.strictEqual(globalThis.HomeSeasonalBanner.getSeasonToken(service.getActiveSeason(nyAt(2026, 12, 20))), 'newyear-2026');
+    assert.strictEqual(globalThis.HomeSeasonalBanner.getSeasonToken(service.getActiveSeason(nyAt(2027, 1, 10))), 'newyear-2026');
+    assert.strictEqual(globalThis.HomeSeasonalBanner.getSeasonToken(service.getActiveSeason(nyAt(2027, 12, 20))), 'newyear-2027');
 
     // The sign replaces the plain banner; off-season pages never load its scripts.
     let loaded = 0;

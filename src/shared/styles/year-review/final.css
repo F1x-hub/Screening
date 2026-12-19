@@ -49,9 +49,9 @@
 .yr-card__top { display: flex; align-items: center; gap: 2.22cqi; height: 7.41cqi; font-size: 3.15cqi; font-weight: 600; line-height: 1.2; }
 .yr-card__top .yr-avatar { width: 7.41cqi; height: 7.41cqi; font-size: 2.78cqi; }
 .yr-card__top > span:not(.yr-avatar) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.yr-card__year { margin: 4.07cqi 0 0 -1.48cqi; font-size: 37.04cqi; font-weight: 800; line-height: 0.78; letter-spacing: -0.06em; }
+.yr-card__year { margin: 4.07cqi 0 0 -1.48cqi; font-family: var(--font-heading); font-size: 37.04cqi; font-weight: 800; line-height: 0.78; letter-spacing: -0.06em; }
 /* The size is set by the scene: a long type keeps to one line. */
-.yr-card__type { margin-top: 2.78cqi; overflow: hidden; font-size: 5.19cqi; font-weight: 700; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
+.yr-card__type { margin-top: 2.78cqi; overflow: hidden; font-family: var(--font-heading); font-size: 5.19cqi; font-weight: 700; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
 /* The fan: every poster stands --o posters from the middle one, turned and lowered by it. */
 .yr-card__fan { position: relative; flex: 1 1 0; min-height: 0; }
 .yr-card__sheet {
@@ -65,9 +65,10 @@
 }
 .yr-card__sheet .yr-poster { border-radius: 1.3cqi; font-size: 1.6cqi; box-shadow: 0 1.7cqi 3.7cqi color-mix(in srgb, var(--ui-broadcast-bg) 35%, transparent); }
 .yr-card__film span { display: block; font-size: 2.78cqi; font-weight: 500; line-height: 1.2; opacity: 0.65; }
-.yr-card__film b { display: -webkit-box; margin-top: 0.93cqi; overflow: hidden; font-size: 6.67cqi; font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.yr-card__film b { display: -webkit-box; margin-top: 0.93cqi; overflow: hidden; font-family: var(--font-heading); font-size: 6.67cqi; font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* Proportional figures, as the canvas draws them (common.css makes every [class*="stat"] tabular). */
 .yr-card__stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 2.22cqi; margin-top: 4.07cqi; padding-top: 3.7cqi; border-top: max(1px, 0.19cqi) solid color-mix(in srgb, var(--c-fg) 22%, transparent); }
-.yr-card__stats b { display: block; overflow: hidden; font-size: 6.3cqi; font-weight: 800; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
+.yr-card__stats b { display: block; overflow: hidden; font-family: var(--font-heading); font-size: 6.3cqi; font-weight: 800; font-variant-numeric: normal; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
 .yr-card__stats span { display: block; margin-top: 0.74cqi; font-size: 2.59cqi; font-weight: 500; line-height: 1.2; opacity: 0.65; }
 .yr-card__foot { margin-top: 5.93cqi; overflow: hidden; font-size: 2.59cqi; font-weight: 500; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; opacity: 0.6; }
 

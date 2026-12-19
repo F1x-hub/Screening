@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Админ-панель — Сеанс</title>
+    <link rel="stylesheet" href="../../shared/styles/fonts.css">
     <link rel="stylesheet" href="../../shared/styles/common.css">
     <script defer src="../../shared/components/NumberStepper.js"></script>
     <link rel="stylesheet" href="../../shared/styles/theme.css">
@@ -19,17 +20,30 @@
     <link rel="icon" type="image/png" sizes="16x16" href="../../shared/assets/icons/app/favicon16.png">
     <link rel="icon" type="image/png" sizes="32x32" href="../../shared/assets/icons/app/favicon32.png">
 </head>
-<body class="settings-page-body admin-page-body">
+<body class="admin-page-body">
     <div class="app-container">
         <!-- Navigation will be injected here -->
         <nav class="navbar" id="navbar" aria-label="Основная навигация"></nav>
         
-        <main class="main-content settings-main admin-main">
-            <div class="settings-layout admin-shell">
+        <main class="main-content page-shell page-shell--wide admin-main">
+            <header class="page-header">
+                <h1>Администрирование</h1>
+                <div class="admin-search" id="adminSearch" hidden>
+                    <label class="field-box admin-search-field" for="adminSearchInput">
+                        <svg data-icon="SEARCH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3A6 6 0 1 0 9 15A6 6 0 1 0 9 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 3L9 15C12.32 15 15 12.31 15 9C15 5.69 12.32 3 9 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13.6 13.6L17.6 17.6"/></svg>
+                        <span class="sr-only">Поиск по админке</span>
+                        <input type="search" id="adminSearchInput" autocomplete="off" spellcheck="false" placeholder="Раздел, пользователь, фильм или ID" role="combobox" aria-expanded="false" aria-controls="adminSearchResults" aria-autocomplete="list">
+                        <kbd class="admin-search-kbd" aria-hidden="true">Ctrl K</kbd>
+                    </label>
+                    <div class="admin-search-results" id="adminSearchResults" role="listbox" aria-label="Результаты поиска" hidden></div>
+                </div>
+            </header>
+
+            <div class="admin-shell">
                 <!-- Section navigation -->
-                <aside class="settings-sidebar admin-section-nav" id="adminSectionNav" style="display: none;">
+                <aside class="admin-section-nav" id="adminSectionNav" style="display: none;">
                     <div class="admin-brand">
-                        <span class="admin-brand-mark" aria-hidden="true">ML</span>
+                        <span class="icon-well" aria-hidden="true">ML</span>
                         <span class="admin-brand-text">
                             <strong>Админка</strong>
                             <small id="adminBrandVersion">Сеанс</small>
@@ -69,7 +83,7 @@
                             <span class="admin-nav-count" id="adminNavTmdbCount"></span>
                         </button>
                         <button class="sidebar-link" data-target="ratings" type="button">
-                            <span class="icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg></span>
+                            <span class="icon" aria-hidden="true"><svg data-icon="RATED" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M10 2.3L12.59 7.14L17.99 8.1L14.18 12.06L14.94 17.5L10 15.1L5.06 17.5L5.82 12.06L2.01 8.1L7.41 7.14Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 2.31L10 15.1L14.94 17.5L14.18 12.06L17.99 8.1L12.59 7.14L10 2.31Z"/></svg></span>
                             <span class="sidebar-link-label">Оценки</span>
                             <span class="admin-nav-count" id="adminNavRatingsCount"></span>
                         </button>
@@ -99,19 +113,7 @@
                 </aside>
 
                 <!-- Content Area -->
-                <section class="settings-content-area admin-content-area">
-                    <header class="admin-topbar">
-                        <h1 class="admin-topbar-title">Администрирование</h1>
-                        <div class="admin-search" id="adminSearch" hidden>
-                            <label class="admin-search-field" for="adminSearchInput">
-                                <svg data-icon="SEARCH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3A6 6 0 1 0 9 15A6 6 0 1 0 9 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 3L9 15C12.32 15 15 12.31 15 9C15 5.69 12.32 3 9 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13.6 13.6L17.6 17.6"/></svg>
-                                <span class="admin-visually-hidden">Поиск по админке</span>
-                                <input type="search" id="adminSearchInput" autocomplete="off" spellcheck="false" placeholder="Раздел, пользователь, фильм или ID" role="combobox" aria-expanded="false" aria-controls="adminSearchResults" aria-autocomplete="list">
-                                <kbd class="admin-search-kbd" aria-hidden="true">Ctrl K</kbd>
-                            </label>
-                            <div class="admin-search-results" id="adminSearchResults" role="listbox" aria-label="Результаты поиска" hidden></div>
-                        </div>
-                    </header>
+                <section class="admin-content-area">
                     <!-- Loading State -->
                     <div class="admin-loading app-loader app-loader--section" id="adminLoading" role="status" aria-live="polite">
                         <div class="app-loader__indicator" aria-hidden="true"></div>
@@ -119,31 +121,31 @@
                     </div>
 
                     <!-- Error Message -->
-                    <div class="admin-error" id="adminError" role="alert" aria-live="assertive" aria-hidden="true" style="display: none;">
-                        <span class="error-icon"><svg data-icon="WARNING" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3.2L17.4 16H2.6Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3.2L17.4 16H2.6ZM10 7H10A1 1 0 0 1 11 8V10.6A1 1 0 0 1 10 11.6H10A1 1 0 0 1 9 10.6V8A1 1 0 0 1 10 7ZM10 12.45A1.15 1.15 0 1 0 10 14.75A1.15 1.15 0 1 0 10 12.45Z"/></svg></span>
-                        <p id="errorText"></p>
+                    <div class="banner banner--danger" id="adminError" role="alert" aria-live="assertive" aria-hidden="true" style="display: none;">
+                        <span class="banner__icon"><svg data-icon="WARNING" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3.2L17.4 16H2.6Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3.2L17.4 16H2.6ZM10 7H10A1 1 0 0 1 11 8V10.6A1 1 0 0 1 10 11.6H10A1 1 0 0 1 9 10.6V8A1 1 0 0 1 10 7ZM10 12.45A1.15 1.15 0 1 0 10 14.75A1.15 1.15 0 1 0 10 12.45Z"/></svg></span>
+                        <p class="banner__body" id="errorText"></p>
                     </div>
 
                     <div id="adminContent" style="display: none;">
                         <!-- Overview Pane -->
                         <div class="settings-pane active" id="pane-overview">
-                            <div class="pane-header admin-pane-header">
+                            <div class="pane-header">
                                 <div>
                                     <h2>Обзор</h2>
                                     <p>Что ждёт решения и как себя чувствует расширение.</p>
                                 </div>
                                 <div class="pane-actions">
-                                    <span class="admin-overview-updated" id="adminOverviewUpdated" aria-live="polite"></span>
-                                    <button id="refreshOverviewBtn" class="button-refresh" type="button">
-                                        <span class="refresh-icon"><svg data-icon="REFRESH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg></span> Обновить
+                                    <span class="result-count" id="adminOverviewUpdated" aria-live="polite"></span>
+                                    <button id="refreshOverviewBtn" class="btn btn-sm" type="button">
+                                        <svg data-icon="REFRESH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg> Обновить
                                     </button>
                                 </div>
                             </div>
 
-                            <section class="admin-panel-card admin-attention" aria-labelledby="adminAttentionTitle">
-                                <div class="admin-panel-card-head">
+                            <section class="panel admin-card" aria-labelledby="adminAttentionTitle">
+                                <div class="admin-card-head">
                                     <h3 id="adminAttentionTitle">Требует внимания</h3>
-                                    <span class="admin-panel-card-meta" id="adminAttentionSummary">Собираем задачи…</span>
+                                    <span class="result-count" id="adminAttentionSummary">Собираем задачи…</span>
                                 </div>
                                 <ul class="admin-attention-list" id="adminAttentionList" aria-busy="true">
                                     <li class="admin-attention-item admin-attention-item--skeleton" aria-hidden="true"></li>
@@ -153,77 +155,78 @@
                             </section>
 
                             <section class="admin-health-grid" aria-label="Состояние расширения">
-                                <button class="admin-health-card" type="button" data-goto="live-channel">
+                                <button class="card admin-health-card" type="button" data-goto="live-channel">
                                     <span class="admin-health-head">
-                                        <span class="admin-health-kicker">Эфир</span>
-                                        <span class="admin-health-badge" id="adminHealthLiveBadge" data-tone="neutral">—</span>
+                                        <span>Эфир</span>
+                                        <span class="tag" id="adminHealthLiveBadge">—</span>
                                     </span>
-                                    <strong class="admin-health-title" id="adminHealthLiveTitle">Загружаем эфир…</strong>
+                                    <strong class="admin-health-value" id="adminHealthLiveTitle">Загружаем эфир…</strong>
                                     <span class="admin-health-note" id="adminHealthLiveMeta"></span>
                                 </button>
-                                <button class="admin-health-card" type="button" data-goto="usage">
+                                <button class="card admin-health-card" type="button" data-goto="usage">
                                     <span class="admin-health-head">
-                                        <span class="admin-health-kicker">Firestore, чтения сегодня</span>
-                                        <span class="admin-health-badge" id="adminHealthReadsBadge" data-tone="neutral">—</span>
+                                        <span>Firestore, чтения сегодня</span>
+                                        <span class="tag" id="adminHealthReadsBadge">—</span>
                                     </span>
                                     <strong class="admin-health-value" id="adminHealthReadsValue">—</strong>
                                     <span class="admin-health-bar" aria-hidden="true"><span id="adminHealthReadsBar"></span></span>
                                     <span class="admin-health-note" id="adminHealthReadsNote">Загружаем статистику…</span>
                                 </button>
-                                <button class="admin-health-card" type="button" data-goto="provider-keys">
+                                <button class="card admin-health-card" type="button" data-goto="provider-keys">
                                     <span class="admin-health-head">
-                                        <span class="admin-health-kicker">API-ключи</span>
-                                        <span class="admin-health-badge" id="adminHealthKeysBadge" data-tone="neutral">—</span>
+                                        <span>API-ключи</span>
+                                        <span class="tag" id="adminHealthKeysBadge">—</span>
                                     </span>
                                     <strong class="admin-health-value" id="adminHealthKeysValue">—</strong>
                                     <span class="admin-health-note" id="adminHealthKeysNote">Загружаем ключи…</span>
                                 </button>
-                                <button class="admin-health-card" type="button" data-goto="users">
+                                <button class="card admin-health-card" type="button" data-goto="users">
                                     <span class="admin-health-head">
-                                        <span class="admin-health-kicker">Сообщество</span>
+                                        <span>Сообщество</span>
                                     </span>
                                     <strong class="admin-health-value" id="adminHealthUsersValue">—</strong>
                                     <span class="admin-health-note" id="adminHealthUsersNote">Считаем участников…</span>
                                 </button>
                             </section>
 
-                            <section class="admin-panel-card admin-quick-actions" aria-labelledby="adminQuickActionsTitle">
-                                <div class="admin-panel-card-head">
+                            <section class="panel admin-card" aria-labelledby="adminQuickActionsTitle">
+                                <div class="admin-card-head">
                                     <h3 id="adminQuickActionsTitle">Быстрые действия</h3>
                                 </div>
                                 <div class="admin-quick-actions-grid">
-                                    <button class="admin-quick-action" type="button" data-quick-action="live-add">Поставить передачу в эфир</button>
-                                    <button class="admin-quick-action" type="button" data-quick-action="manual-mapping">Связать TMDB и Кинопоиск вручную</button>
-                                    <button class="admin-quick-action" type="button" data-quick-action="add-key">Добавить API-ключ</button>
-                                    <button class="admin-quick-action" type="button" data-quick-action="approvals">Разобрать заявки на вход</button>
+                                    <button class="btn" type="button" data-quick-action="live-add"><svg data-icon="LIVE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 7A3 3 0 1 0 10 13A3 3 0 1 0 10 7Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4.2 4.6A8 8 0 0 0 4.2 15.4M15.8 4.6A8 8 0 0 1 15.8 15.4"/></svg> Поставить передачу в эфир</button>
+                                    <button class="btn" type="button" data-quick-action="manual-mapping"><svg data-icon="LINK" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.4 11.6L11.6 8.4M9.6 5.9L11.2 4.3A3.18 3.18 0 0 1 15.7 8.8L14.1 10.4M10.4 14.1L8.8 15.7A3.18 3.18 0 0 1 4.3 11.2L5.9 9.6"/></svg> Связать TMDB и Кинопоиск вручную</button>
+                                    <button class="btn" type="button" data-quick-action="add-key"><svg data-icon="KEY" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6.6 10A3.4 3.4 0 1 0 6.6 16.8A3.4 3.4 0 1 0 6.6 10Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 11L16.6 3.4M13 7L15.8 9.8"/></svg> Добавить API-ключ</button>
+                                    <button class="btn" type="button" data-quick-action="approvals"><svg data-icon="CLOCK" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3A7 7 0 1 0 10 17A7 7 0 1 0 10 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6V10L12.6 12"/></svg> Разобрать заявки на вход</button>
                                 </div>
                             </section>
                         </div>
 
                         <!-- Users Pane -->
                         <div class="settings-pane" id="pane-users">
-                            <div class="pane-header admin-pane-header">
+                            <div class="pane-header">
                                 <div>
                                     <h2>Пользователи</h2>
                                     <p>Профили, права и активность участников Сеанса.</p>
                                 </div>
                                 <div class="pane-actions">
-                                    <span class="badge-count" id="usersCount">0 пользователей</span>
+                                    <span class="result-count" id="usersCount">0 пользователей</span>
                                 </div>
                             </div>
 
-                            <div class="settings-section">
+                            <div class="admin-section">
                                 <div class="admin-users-toolbar">
-                                    <div class="admin-segmented" id="userStatusTabs" role="group" aria-label="Статус аккаунта">
-                                        <button class="admin-segment is-active" type="button" data-user-status="all" aria-pressed="true">Все</button>
-                                        <button class="admin-segment" type="button" data-user-status="pending" aria-pressed="false">Ждут <span class="admin-segment-count" id="userStatusCountPending"></span></button>
-                                        <button class="admin-segment" type="button" data-user-status="approved" aria-pressed="false">Одобрены</button>
-                                        <button class="admin-segment" type="button" data-user-status="rejected" aria-pressed="false">Заблокированы</button>
+                                    <div class="segmented segmented--scroll" id="userStatusTabs" role="group" aria-label="Статус аккаунта">
+                                        <button type="button" data-user-status="all" aria-pressed="true">Все</button>
+                                        <button type="button" data-user-status="pending" aria-pressed="false">Ждут <span class="segmented__count" id="userStatusCountPending"></span></button>
+                                        <button type="button" data-user-status="approved" aria-pressed="false">Одобрены</button>
+                                        <button type="button" data-user-status="rejected" aria-pressed="false">Заблокированы</button>
                                     </div>
-                                    <div class="admin-users-search">
-                                        <label class="admin-visually-hidden" for="userSearchFilterInput">Найти пользователя</label>
-                                        <input type="search" id="userSearchFilterInput" class="filter-input" placeholder="Имя, email или ID…" autocomplete="off">
-                                    </div>
+                                    <label class="field-box admin-users-search" for="userSearchFilterInput">
+                                        <svg data-icon="SEARCH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3A6 6 0 1 0 9 15A6 6 0 1 0 9 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 3L9 15C12.32 15 15 12.31 15 9C15 5.69 12.32 3 9 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13.6 13.6L17.6 17.6"/></svg>
+                                        <span class="sr-only">Найти пользователя</span>
+                                        <input type="search" id="userSearchFilterInput" placeholder="Имя, email или ID…" autocomplete="off">
+                                    </label>
                                 </div>
 
                                 <div class="admin-users-layout">
@@ -234,8 +237,8 @@
                                                     <tr>
                                                         <th>Пользователь</th>
                                                         <th>Статус</th>
-                                                        <th>Оценки</th>
-                                                        <th>Коллекции</th>
+                                                        <th class="admin-num">Оценки</th>
+                                                        <th class="admin-num">Коллекции</th>
                                                         <th>С нами с</th>
                                                     </tr>
                                                 </thead>
@@ -248,10 +251,10 @@
                                         <!-- Users Pagination -->
                                         <div class="pagination-container" id="usersPaginationContainer">
                                             <div class="pagination-controls">
-                                                <button id="user-first-page" class="btn-page" type="button" title="Первая страница">«</button>
-                                                <button id="user-prev-page" class="btn-page" type="button">‹ Назад</button>
+                                                <button id="user-first-page" class="btn btn-sm" type="button" title="Первая страница">К первой</button>
+                                                <button id="user-prev-page" class="btn btn-sm" type="button"><svg data-icon="CHEVRON_LEFT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12.5 5L7.5 10L12.5 15"/></svg> Назад</button>
                                                 <span id="user-page-numbers" class="page-numbers">Страница 1</span>
-                                                <button id="user-next-page" class="btn-page" type="button">Вперёд ›</button>
+                                                <button id="user-next-page" class="btn btn-sm" type="button">Вперёд <svg data-icon="CHEVRON_RIGHT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 5L12.5 10L7.5 15"/></svg></button>
 
                                                 <select id="user-page-size-select" class="page-size-select" aria-label="Строк на странице">
                                                     <option value="20" selected>20 / стр</option>
@@ -259,13 +262,13 @@
                                                     <option value="100">100 / стр</option>
                                                 </select>
                                             </div>
-                                            <div class="pagination-info" id="usersPaginationInfo">
+                                            <div class="result-count" id="usersPaginationInfo">
                                             </div>
                                         </div>
                                     </div>
 
-                                    <aside class="admin-panel-card admin-user-panel" id="userDetailPanel" aria-label="Карточка пользователя" aria-live="polite">
-                                        <p class="admin-user-panel-empty">Выберите пользователя в таблице, чтобы увидеть его карточку и действия.</p>
+                                    <aside class="panel admin-card admin-user-panel" id="userDetailPanel" aria-label="Карточка пользователя" aria-live="polite">
+                                        <p class="admin-note">Выберите пользователя в таблице, чтобы увидеть его карточку и действия.</p>
                                     </aside>
                                 </div>
 
@@ -274,29 +277,29 @@
 
                         <!-- Approvals Pane -->
                         <div class="settings-pane" id="pane-approvals">
-                            <div class="pane-header admin-pane-header">
+                            <div class="pane-header">
                                 <div>
                                     <h2>Заявки на одобрение</h2>
                                     <p>Очередь новых пользователей, ожидающих проверки администратором.</p>
                                 </div>
                                 <div class="pane-actions">
-                                    <button id="refreshApprovalsBtn" class="button-refresh" title="Обновить список заявок" type="button">
-                                        <span class="refresh-icon"><svg data-icon="REFRESH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg></span> Обновить
+                                    <span class="result-count" id="approvalsCount">0 заявок</span>
+                                    <button id="refreshApprovalsBtn" class="btn btn-sm" title="Обновить список заявок" type="button">
+                                        <svg data-icon="REFRESH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg> Обновить
                                     </button>
-                                    <button id="batchApproveBtn" class="button-refresh btn-approve-batch" title="Одобрить выбранные аккаунты" type="button" disabled>
-                                        <span class="refresh-icon"><svg data-icon="CHECK" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10.6L8 14.6L16 5.4"/></svg></span> Одобрить выбранные (<span id="selectedApprovalsCount">0</span>)
+                                    <button id="batchApproveBtn" class="btn btn-primary btn-sm" title="Одобрить выбранные аккаунты" type="button" disabled>
+                                        <svg data-icon="CHECK" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10.6L8 14.6L16 5.4"/></svg> <span>Одобрить выбранные (<span id="selectedApprovalsCount">0</span>)</span>
                                     </button>
-                                    <span class="badge-count" id="approvalsCount">0 заявок</span>
                                 </div>
                             </div>
 
-                            <div class="settings-section">
+                            <div class="admin-section">
                                 <div class="users-table-container" tabindex="0" role="region" aria-label="Таблица заявок на одобрение">
                                     <table class="users-table approvals-table">
                                         <thead>
                                             <tr>
-                                                <th style="width: 40px; text-align: center;">
-                                                    <input type="checkbox" id="selectAllApprovalsCheckbox" title="Выбрать все">
+                                                <th class="col-checkbox">
+                                                    <input type="checkbox" class="admin-checkbox" id="selectAllApprovalsCheckbox" title="Выбрать все">
                                                 </th>
                                                 <th>Пользователь</th>
                                                 <th>Email</th>
@@ -316,66 +319,66 @@
 
                         <!-- Ratings Pane -->
                         <div class="settings-pane" id="pane-ratings">
-                            <div class="pane-header admin-pane-header">
+                            <div class="pane-header">
                                 <div>
                                     <h2>Оценки каталога</h2>
                                     <p>Все оценки пользователей: поиск, правка и удаление.</p>
                                 </div>
                                 <div class="pane-actions">
-                                    <span class="data-age" id="dataAge"></span>
-                                    <span class="offline-indicator" id="offlineIndicator" style="display: none;"><svg data-icon="WARNING" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3.2L17.4 16H2.6Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3.2L17.4 16H2.6ZM10 7H10A1 1 0 0 1 11 8V10.6A1 1 0 0 1 10 11.6H10A1 1 0 0 1 9 10.6V8A1 1 0 0 1 10 7ZM10 12.45A1.15 1.15 0 1 0 10 14.75A1.15 1.15 0 1 0 10 12.45Z"/></svg> Офлайн режим</span>
-                                    <button id="refreshDataBtn" class="button-refresh" title="Обновить данные">
-                                        <span class="refresh-icon"><svg data-icon="REFRESH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg></span> Обновить
+                                    <span class="result-count" id="ratingsCount">0 оценок</span>
+                                    <span class="result-count" id="dataAge"></span>
+                                    <span class="tag" id="offlineIndicator" style="display: none;"><svg data-icon="WARNING" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3.2L17.4 16H2.6Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3.2L17.4 16H2.6ZM10 7H10A1 1 0 0 1 11 8V10.6A1 1 0 0 1 10 11.6H10A1 1 0 0 1 9 10.6V8A1 1 0 0 1 10 7ZM10 12.45A1.15 1.15 0 1 0 10 14.75A1.15 1.15 0 1 0 10 12.45Z"/></svg> Офлайн</span>
+                                    <button id="refreshDataBtn" class="btn btn-sm" title="Обновить данные">
+                                        <svg data-icon="REFRESH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg> Обновить
                                     </button>
-                                    <span class="badge-count" id="ratingsCount">0 оценок</span>
                                 </div>
                             </div>
 
-                            <div class="settings-section">
+                            <div class="admin-section">
                                 <!-- Filters -->
                                 <div class="ratings-filters">
-                                    <div class="filter-group">
-                                        <label class="filter-label" for="movieSearchFilter">Поиск</label>
-                                        <input type="search" id="movieSearchFilter" class="filter-input" placeholder="Фильм, ID, пользователь или комментарий" autocomplete="off">
+                                    <div>
+                                        <label class="form-label" for="movieSearchFilter">Поиск</label>
+                                        <input type="search" id="movieSearchFilter" class="form-input" placeholder="Фильм, ID, пользователь или комментарий" autocomplete="off">
                                     </div>
-                                    <div class="filter-group">
-                                        <label class="filter-label" for="userFilter">Пользователь</label>
-                                        <select id="userFilter" class="filter-select">
+                                    <div>
+                                        <label class="form-label" for="userFilter">Пользователь</label>
+                                        <select id="userFilter" class="form-input">
                                             <option value="">Все пользователи</option>
                                         </select>
                                     </div>
-                                    <div class="filter-group">
-                                        <label class="filter-label" for="ratingStatusFilter">Показать</label>
-                                        <select id="ratingStatusFilter" class="filter-select">
+                                    <div>
+                                        <label class="form-label" for="ratingStatusFilter">Показать</label>
+                                        <select id="ratingStatusFilter" class="form-input">
                                             <option value="all">Все оценки</option>
                                             <option value="commented">С комментарием или рецензией</option>
                                             <option value="reviewed">Только с рецензией</option>
                                             <option value="plain">Без текста</option>
                                         </select>
                                     </div>
-                                    <div class="filter-group align-bottom">
-                                        <button id="clearRatingsFilters" class="btn-clear-filters">Сбросить</button>
+                                    <div>
+                                        <button id="clearRatingsFilters" class="btn">Сбросить</button>
                                     </div>
                                 </div>
 
                                 <!-- Bulk Actions Toolbar -->
                                 <div class="bulk-actions-toolbar" id="bulkActionsToolbar">
-                                    <div class="toolbar-left">
-                                        <label class="checkbox-wrapper">
+                                    <div class="admin-actions">
+                                        <label class="admin-check">
                                             <input type="checkbox" id="selectAllCheckbox" class="admin-checkbox">
                                             <span>Выбрать все</span>
                                         </label>
-                                        <span class="selection-counter" id="selectionCounter">Выбрано: 0</span>
+                                        <span class="result-count" id="selectionCounter">Выбрано: 0</span>
                                     </div>
-                                    <div class="toolbar-right">
-                                        <button id="bulkClearCacheBtn" class="btn-action" disabled>
-                                            <span class="icon"><svg data-icon="TRASH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M7 4V3A1 1 0 0 1 8 2H12A1 1 0 0 1 13 3V4H16A1 1 0 0 1 17 5V6A1 1 0 0 1 16 7H4A1 1 0 0 1 3 6V5A1 1 0 0 1 4 4Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 8V15A2 2 0 0 0 7 17H13A2 2 0 0 0 15 15V8M10 10V13"/></svg></span> Очистить кэш
+                                    <div class="admin-actions">
+                                        <button id="bulkClearCacheBtn" class="btn btn-sm" disabled>
+                                            <svg data-icon="TRASH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M7 4V3A1 1 0 0 1 8 2H12A1 1 0 0 1 13 3V4H16A1 1 0 0 1 17 5V6A1 1 0 0 1 16 7H4A1 1 0 0 1 3 6V5A1 1 0 0 1 4 4Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 8V15A2 2 0 0 0 7 17H13A2 2 0 0 0 15 15V8M10 10V13"/></svg> Очистить кэш
                                         </button>
-                                        <button id="bulkUpdateInfoBtn" class="btn-action" disabled>
-                                            <span class="icon"><svg data-icon="REFRESH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg></span> Обновить инфо
+                                        <button id="bulkUpdateInfoBtn" class="btn btn-sm" disabled>
+                                            <svg data-icon="REFRESH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg> Обновить инфо
                                         </button>
-                                        <button id="bulkDeleteBtn" class="btn-delete" disabled>
-                                            <span class="icon"><svg data-icon="CLOSE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg></span> Удалить оценки
+                                        <button id="bulkDeleteBtn" class="btn btn-danger btn-sm btn-delete" disabled>
+                                            <svg data-icon="CLOSE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg> Удалить оценки
                                         </button>
                                     </div>
                                 </div>
@@ -393,7 +396,7 @@
                                                 <th>Оценка</th>
                                                 <th>Комментарий</th>
                                                 <th>Дата</th>
-                                                <th class="col-actions"><span class="admin-visually-hidden">Действия</span></th>
+                                                <th class="col-actions"><span class="sr-only">Действия</span></th>
                                             </tr>
                                         </thead>
                                         <tbody id="ratingsTableBody">
@@ -405,11 +408,11 @@
                                 <!-- Pagination -->
                                 <div class="pagination-container" id="paginationContainer">
                                     <div class="pagination-controls">
-                                        <button id="first-page" class="btn-page" title="Первая страница">«</button>
-                                        <button id="prev-page" class="btn-page">‹ Назад</button>
+                                        <button id="first-page" class="btn btn-sm" title="Первая страница">К первой</button>
+                                        <button id="prev-page" class="btn btn-sm"><svg data-icon="CHEVRON_LEFT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12.5 5L7.5 10L12.5 15"/></svg> Назад</button>
                                         <span id="page-numbers" class="page-numbers">Страница 1</span>
-                                        <button id="next-page" class="btn-page">Вперед ›</button>
-                                        <button id="last-page" class="btn-page" title="Последняя страница">»</button>
+                                        <button id="next-page" class="btn btn-sm">Вперёд <svg data-icon="CHEVRON_RIGHT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 5L12.5 10L7.5 15"/></svg></button>
+                                        <button id="last-page" class="btn btn-sm" title="Последняя страница">К последней</button>
                                         
                                         <select id="page-size-select" class="page-size-select">
                                             <option value="20" selected>20 / стр</option>
@@ -417,7 +420,7 @@
                                             <option value="100">100 / стр</option>
                                         </select>
                                     </div>
-                                    <div class="pagination-info" id="paginationInfo">
+                                    <div class="result-count" id="paginationInfo">
                                         Показано <span id="range-start">0</span>-<span id="range-end">0</span>
                                     </div>
                                 </div>
@@ -426,66 +429,65 @@
 
                         <!-- «Проверка ID»: one queue, checked automatically -->
                         <div class="settings-pane" id="pane-tmdb-fallbacks">
-                            <div class="pane-header admin-pane-header">
+                            <div class="pane-header">
                                 <div>
                                     <h2>Проверка ID</h2>
                                     <p>Связи TMDB ↔ Кинопоиск для Главной и IMDb ID для оценок в одной очереди.</p>
                                 </div>
                                 <div class="pane-actions">
-                                    <button id="refreshTmdbFallbacksBtn" class="button-refresh" type="button">Обновить</button>
-                                    <span class="badge-count" id="tmdbFallbacksCount">0 задач</span>
+                                    <span class="result-count" id="tmdbFallbacksCount">0 задач</span>
+                                    <button id="refreshTmdbFallbacksBtn" class="btn btn-sm" type="button"><svg data-icon="REFRESH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg> Обновить</button>
                                 </div>
                             </div>
 
-                            <section class="identity-workspace" aria-labelledby="identityWorkspaceTitle">
+                            <section class="panel identity-workspace" aria-labelledby="identityWorkspaceTitle">
                                 <div class="identity-workspace-heading">
                                     <div>
-                                        <p class="identity-workspace-eyebrow">Рабочая очередь</p>
                                         <h3 id="identityWorkspaceTitle">Следующее действие</h3>
                                         <p id="identityWorkspaceSummary" class="identity-workspace-summary" aria-live="polite">
                                             Загружаем задачи для проверки.
                                         </p>
                                     </div>
-                                    <button id="startIdentityWorkflowBtn" class="identity-workspace-cta" type="button" hidden>
+                                    <button id="startIdentityWorkflowBtn" class="btn btn-primary" type="button" hidden>
                                         К очереди
                                     </button>
                                 </div>
                             </section>
 
                             <!-- The one queue: Home titles without a Kinopoisk card and Kinopoisk films without an IMDb ID -->
-                            <div class="settings-section" style="margin-bottom: 24px;">
-                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                            <div class="admin-section">
+                                <div class="admin-section-head">
                                     <div>
-                                        <h3 class="admin-section-title">Очередь проверки</h3>
-                                        <p class="admin-section-subtitle">Тайтлы Главной без карточки Кинопоиска и фильмы Кинопоиска без IMDb ID для оценок. Топ-12 Главной идут первыми.</p>
+                                        <h3>Очередь проверки</h3>
+                                        <p class="admin-hint">Тайтлы Главной без карточки Кинопоиска и фильмы Кинопоиска без IMDb ID для оценок. Топ-12 Главной идут первыми.</p>
                                     </div>
-                                    <div style="display: flex; gap: 8px; align-items: center;">
-                                        <button id="clearUnmappedQueueBtn" class="btn btn-secondary admin-btn-sm" type="button">Очистить очередь Главной</button>
+                                    <div class="admin-actions">
+                                        <button id="clearUnmappedQueueBtn" class="btn btn-sm" type="button">Очистить очередь Главной</button>
                                     </div>
                                 </div>
 
                                 <!-- AI judge (DeepSeek through the identityAiJudge function) -->
-                                <div class="identity-ai" id="identityAiPanel">
+                                <div class="panel identity-ai" id="identityAiPanel">
                                     <div class="identity-ai-head">
                                         <div class="identity-ai-text">
                                             <h4 class="identity-ai-title">Автопроверка</h4>
                                             <p class="identity-ai-status" id="identityAiStatus" aria-live="polite">Сначала внешние ID и поиск по названию, году и типу, затем DeepSeek. Вам остаются только спорные тайтлы.</p>
                                         </div>
-                                        <div class="identity-ai-actions">
-                                            <button id="identityAiRunBtn" class="btn btn-primary admin-btn-sm" type="button">Разобрать очередь сейчас</button>
-                                            <button id="identityAiStopBtn" class="btn btn-secondary admin-btn-sm" type="button" hidden>Остановить</button>
+                                        <div class="admin-actions">
+                                            <button id="identityAiRunBtn" class="btn btn-primary btn-sm" type="button">Разобрать очередь сейчас</button>
+                                            <button id="identityAiStopBtn" class="btn btn-sm" type="button" hidden>Остановить</button>
                                         </div>
                                     </div>
                                     <div class="identity-ai-settings">
                                         <label class="identity-ai-field" for="identityAiModel">
                                             <span>Модель</span>
-                                            <select id="identityAiModel" class="admin-input">
+                                            <select id="identityAiModel" class="form-input">
                                                 <option value="deepseek-flash">deepseek-flash</option>
                                             </select>
                                         </label>
                                         <label class="identity-ai-field" for="identityAiThreshold">
                                             <span>Сохранять сама от уверенности</span>
-                                            <select id="identityAiThreshold" class="admin-input">
+                                            <select id="identityAiThreshold" class="form-input">
                                                 <option value="0.8">80%</option>
                                                 <option value="0.85">85%</option>
                                                 <option value="0.9">90%</option>
@@ -493,76 +495,76 @@
                                                 <option value="1">Никогда, только подсказки</option>
                                             </select>
                                         </label>
-                                        <label class="live-switch identity-ai-switch"><input id="identityAiAutoRun" type="checkbox"><span class="live-switch__track" aria-hidden="true"></span>Разбирать очередь сама, когда открываю раздел</label>
+                                        <label class="live-switch"><span class="toggle-switch"><input id="identityAiAutoRun" type="checkbox"><span class="toggle-slider" aria-hidden="true"></span></span>Разбирать очередь сама, когда открываю раздел</label>
                                         <p class="identity-ai-usage" id="identityAiUsage">Запросов к ИИ пока не было.</p>
-                                        <button id="identityAiResetUsageBtn" class="identity-ai-link" type="button">Сбросить счётчик</button>
+                                        <button id="identityAiResetUsageBtn" class="btn btn-ghost btn-sm" type="button">Сбросить счётчик</button>
                                     </div>
                                 </div>
 
                                 <!-- Priority & Category Filters -->
-                                <div class="queue-filter-bar" id="tmdbQueueFilterBar">
-                                    <button class="queue-filter-btn active" data-filter="all" type="button">Все <span class="badge-count-inline" id="filterCountAll">0</span></button>
-                                    <button class="queue-filter-btn" data-filter="critical" type="button"><svg data-icon="FIRE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.4 2.6C10.8 5.8 15.8 7.4 15.8 12A5.8 5.6 0 0 1 4.2 12C4.2 10 5.2 8.6 6.4 7.6C6.8 8.8 7.4 9.4 8.2 9.6C9.2 7.6 8.8 4.8 10.4 2.6Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3.23L10 17.6C13.21 17.6 15.8 15.09 15.8 12C15.8 7.4 10.8 5.8 10.4 2.6C10.25 2.8 10.12 3.01 10 3.23Z"/></svg> Топ-12 Главной <span class="badge-count-inline" id="filterCountCritical">0</span></button>
-                                    <button class="queue-filter-btn" data-filter="home" type="button">Главная <span class="badge-count-inline" id="filterCountHome">0</span></button>
-                                    <button class="queue-filter-btn" data-filter="ratings" type="button">Оценки без IMDb <span class="badge-count-inline" id="filterCountRatings">0</span></button>
-                                    <button class="queue-filter-btn" data-filter="snoozed" type="button">Отложенные <span class="badge-count-inline" id="filterCountSnoozed">0</span></button>
+                                <div class="segmented segmented--scroll admin-queue-filter" id="tmdbQueueFilterBar" role="group" aria-label="Какие тайтлы показать">
+                                    <button data-filter="all" type="button" aria-pressed="true">Все <span class="segmented__count" id="filterCountAll">0</span></button>
+                                    <button data-filter="critical" type="button" aria-pressed="false"><svg data-icon="FIRE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.4 2.6C10.8 5.8 15.8 7.4 15.8 12A5.8 5.6 0 0 1 4.2 12C4.2 10 5.2 8.6 6.4 7.6C6.8 8.8 7.4 9.4 8.2 9.6C9.2 7.6 8.8 4.8 10.4 2.6Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3.23L10 17.6C13.21 17.6 15.8 15.09 15.8 12C15.8 7.4 10.8 5.8 10.4 2.6C10.25 2.8 10.12 3.01 10 3.23Z"/></svg> Топ-12 Главной <span class="segmented__count" id="filterCountCritical">0</span></button>
+                                    <button data-filter="home" type="button" aria-pressed="false">Главная <span class="segmented__count" id="filterCountHome">0</span></button>
+                                    <button data-filter="ratings" type="button" aria-pressed="false">Оценки без IMDb <span class="segmented__count" id="filterCountRatings">0</span></button>
+                                    <button data-filter="snoozed" type="button" aria-pressed="false">Отложенные <span class="segmented__count" id="filterCountSnoozed">0</span></button>
                                 </div>
 
                                 <div class="identity-focus" id="tmdbFocusWorkspace">
                                     <div id="tmdbUnmappedList" class="identity-queue" aria-label="Очередь проверки">
-                                        <div class="reports-loading">Загрузка очереди…</div>
+                                        <div class="admin-note">Загрузка очереди…</div>
                                     </div>
-                                    <section class="identity-task" id="tmdbTaskPanel" aria-label="Текущая задача" aria-live="polite">
-                                        <p class="identity-task-empty">Выберите тайтл в очереди слева.</p>
+                                    <section class="panel identity-task" id="tmdbTaskPanel" aria-label="Текущая задача" aria-live="polite">
+                                        <p class="admin-note">Выберите тайтл в очереди слева.</p>
                                     </section>
                                 </div>
                             </div>
 
                             <!-- Active Manual Mappings -->
-                            <div class="settings-section">
+                            <div class="admin-section">
                                 <div class="admin-section-head">
                                     <div>
-                                        <h3 class="admin-section-title">Активные ручные привязки</h3>
-                                        <p style="margin: 4px 0 0; color: var(--text-secondary); font-size: 0.8rem;">Подтверждённые связи публикуются в общей базе для авторизованных пользователей.</p>
+                                        <h3>Активные ручные привязки</h3>
+                                        <p class="admin-hint">Подтверждённые связи публикуются в общей базе для авторизованных пользователей.</p>
                                     </div>
-                                    <div style="display: flex; gap: 8px;">
-                                        <button id="publishManualMappingsBtn" class="btn btn-secondary admin-btn-sm" type="button">Опубликовать локальные связи</button>
-                                        <button id="exportManualMappingsBtn" class="btn btn-secondary admin-btn-sm" type="button">Экспорт JSON</button>
-                                        <button id="importManualMappingsBtn" class="btn btn-secondary admin-btn-sm" type="button">Импорт JSON</button>
+                                    <div class="admin-actions">
+                                        <button id="publishManualMappingsBtn" class="btn btn-sm" type="button">Опубликовать локальные связи</button>
+                                        <button id="exportManualMappingsBtn" class="btn btn-sm" type="button">Экспорт JSON</button>
+                                        <button id="importManualMappingsBtn" class="btn btn-sm" type="button">Импорт JSON</button>
                                         <input type="file" id="importManualMappingsFile" accept=".json" style="display: none;">
                                     </div>
                                 </div>
                                 <div id="tmdbManualMappingsList">
-                                    <div class="reports-loading">Загрузка списка привязок...</div>
+                                    <div class="admin-note">Загрузка списка привязок...</div>
                                 </div>
                             </div>
 
                             <!-- Manual Quick Mapping Form -->
-                            <div class="tmdb-form-card">
-                                <h3 class="tmdb-form-title">Добавить связь вручную</h3>
-                                <p class="tmdb-form-desc">Сначала проверим карточку Кинопоиска, затем вы подтвердите связь для Главной страницы.</p>
-                                <form id="quickManualMappingForm" class="tmdb-form-grid">
-                                    <div class="tmdb-form-group">
-                                        <label class="tmdb-form-label" for="manualMapMediaType">Тип медиа</label>
-                                        <select id="manualMapMediaType" class="tmdb-select">
+                            <div class="panel admin-card">
+                                <h3>Добавить связь вручную</h3>
+                                <p class="result-count">Сначала проверим карточку Кинопоиска, затем вы подтвердите связь для Главной страницы.</p>
+                                <form id="quickManualMappingForm" class="admin-form-grid">
+                                    <div>
+                                        <label class="form-label" for="manualMapMediaType">Тип медиа</label>
+                                        <select id="manualMapMediaType" class="form-input">
                                             <option value="tv">Сериал / Аниме (tv)</option>
                                             <option value="movie">Фильм (movie)</option>
                                         </select>
                                     </div>
-                                    <div class="tmdb-form-group">
-                                        <label class="tmdb-form-label" for="manualMapTmdbId">TMDB ID / ссылка</label>
-                                        <input type="text" id="manualMapTmdbId" class="tmdb-input" placeholder="например, 312949" required>
-                                    </div>
-                                    <div class="tmdb-form-group">
-                                        <label class="tmdb-form-label" for="manualMapKpId">Kinopoisk ID / ссылка</label>
-                                        <input type="text" id="manualMapKpId" class="tmdb-input" placeholder="например, 5912401" required>
-                                    </div>
-                                    <div class="tmdb-form-group">
-                                        <label class="tmdb-form-label" for="manualMapTitle">Название (опционально)</label>
-                                        <input type="text" id="manualMapTitle" class="tmdb-input" placeholder="Название тайтла">
+                                    <div>
+                                        <label class="form-label" for="manualMapTmdbId">TMDB ID / ссылка</label>
+                                        <input type="text" id="manualMapTmdbId" class="form-input" placeholder="например, 312949" required>
                                     </div>
                                     <div>
-                                        <button type="submit" class="tmdb-btn-bind">Проверить кандидата</button>
+                                        <label class="form-label" for="manualMapKpId">Kinopoisk ID / ссылка</label>
+                                        <input type="text" id="manualMapKpId" class="form-input" placeholder="например, 5912401" required>
+                                    </div>
+                                    <div>
+                                        <label class="form-label" for="manualMapTitle">Название (опционально)</label>
+                                        <input type="text" id="manualMapTitle" class="form-input" placeholder="Название тайтла">
+                                    </div>
+                                    <div>
+                                        <button type="submit" class="btn btn-primary">Проверить кандидата</button>
                                     </div>
                                 </form>
                                 <div id="quickManualMappingPreview" class="identity-manual-preview" aria-live="polite"></div>
@@ -572,29 +574,27 @@
 
                         <!-- Firestore Usage Pane -->
                         <div class="settings-pane" id="pane-usage">
-                            <div class="pane-header admin-pane-header firestore-usage-header">
+                            <div class="pane-header">
                                 <div>
-                                    <span class="firestore-usage-eyebrow">FIRESTORE / FREE TIER</span>
                                     <h2>Использование Firestore</h2>
                                     <p>Текущее потребление бесплатных лимитов проекта.</p>
                                 </div>
                                 <div class="pane-actions">
-                                    <span class="firestore-usage-updated" id="firestoreUsageUpdated">Ещё не загружено</span>
-                                    <button id="refreshFirestoreUsageBtn" class="button-refresh" type="button">
-                                        <span class="refresh-icon"><svg data-icon="REFRESH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg></span>
+                                    <span class="result-count" id="firestoreUsageUpdated">Ещё не загружено</span>
+                                    <button id="refreshFirestoreUsageBtn" class="btn btn-sm" type="button">
+                                        <svg data-icon="REFRESH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg>
                                         Обновить
                                     </button>
                                 </div>
                             </div>
 
-                            <div class="settings-section firestore-usage-section">
+                            <div class="admin-section">
                                 <div class="firestore-usage-grid" id="firestoreUsageCards" aria-busy="false">
-                                    <article class="firestore-usage-card" data-usage-card="storage">
+                                    <article class="card firestore-usage-card" data-usage-card="storage">
                                         <div class="firestore-usage-card-topline">
-                                            <span class="firestore-usage-card-kicker">ХРАНИЛИЩЕ</span>
-                                            <span class="firestore-usage-status usage-status--neutral" id="firestoreUsageStorageStatus">Ожидание</span>
+                                            <h3>Хранилище</h3>
+                                            <span class="tag" id="firestoreUsageStorageStatus">Ожидание</span>
                                         </div>
-                                        <h3>Хранилище</h3>
                                         <div class="firestore-usage-value-row">
                                             <strong id="firestoreUsageStorageValue">—</strong>
                                             <span id="firestoreUsageStorageLimit">из 1 GiB</span>
@@ -605,12 +605,11 @@
                                         <p class="firestore-usage-card-note" id="firestoreUsageStorageNote">Метрика ещё не запрошена.</p>
                                     </article>
 
-                                    <article class="firestore-usage-card" data-usage-card="reads">
+                                    <article class="card firestore-usage-card" data-usage-card="reads">
                                         <div class="firestore-usage-card-topline">
-                                            <span class="firestore-usage-card-kicker">ЧТЕНИЯ / ДЕНЬ</span>
-                                            <span class="firestore-usage-status usage-status--neutral" id="firestoreUsageReadsStatus">Ожидание</span>
+                                            <h3>Чтения сегодня</h3>
+                                            <span class="tag" id="firestoreUsageReadsStatus">Ожидание</span>
                                         </div>
-                                        <h3>Чтения сегодня</h3>
                                         <div class="firestore-usage-value-row">
                                             <strong id="firestoreUsageReadsValue">—</strong>
                                             <span id="firestoreUsageReadsLimit">из 50 000</span>
@@ -621,12 +620,11 @@
                                             <p class="firestore-usage-card-note" id="firestoreUsageReadsNote">Дневной лимит сбрасывается по тихоокеанскому времени.</p>
                                     </article>
 
-                                    <article class="firestore-usage-card" data-usage-card="writes">
+                                    <article class="card firestore-usage-card" data-usage-card="writes">
                                         <div class="firestore-usage-card-topline">
-                                            <span class="firestore-usage-card-kicker">ЗАПИСИ / ДЕНЬ</span>
-                                            <span class="firestore-usage-status usage-status--neutral" id="firestoreUsageWritesStatus">Ожидание</span>
+                                            <h3>Записи сегодня</h3>
+                                            <span class="tag" id="firestoreUsageWritesStatus">Ожидание</span>
                                         </div>
-                                        <h3>Записи сегодня</h3>
                                         <div class="firestore-usage-value-row">
                                             <strong id="firestoreUsageWritesValue">—</strong>
                                             <span id="firestoreUsageWritesLimit">из 20 000</span>
@@ -638,21 +636,21 @@
                                     </article>
                                 </div>
 
-                                <div class="firestore-usage-error" id="firestoreUsageError" role="alert" hidden></div>
-                                <section class="admin-panel-card firestore-hourly" id="firestoreUsageHourlyCard" aria-labelledby="firestoreUsageHourlyTitle" hidden>
-                                    <div class="admin-panel-card-head">
+                                <div class="admin-alert" id="firestoreUsageError" role="alert" hidden></div>
+                                <section class="panel admin-card" id="firestoreUsageHourlyCard" aria-labelledby="firestoreUsageHourlyTitle" hidden>
+                                    <div class="admin-card-head">
                                         <h3 id="firestoreUsageHourlyTitle">Чтения по часам</h3>
-                                        <span class="admin-panel-card-meta" id="firestoreUsageHourlyMeta"></span>
+                                        <span class="result-count" id="firestoreUsageHourlyMeta"></span>
                                     </div>
                                     <ol class="firestore-hourly-bars" id="firestoreUsageHourly"></ol>
                                 </section>
-                                <div class="firestore-usage-footnote" id="firestoreUsageFootnote">
+                                <div class="admin-hint" id="firestoreUsageFootnote">
                                     Данные поступают из Cloud Monitoring и могут обновляться с задержкой до нескольких минут.
                                 </div>
-                                <section class="admin-panel-card source-health" id="sourceHealthCard" aria-labelledby="sourceHealthTitle">
-                                    <div class="admin-panel-card-head">
+                                <section class="panel admin-card" id="sourceHealthCard" aria-labelledby="sourceHealthTitle">
+                                    <div class="admin-card-head">
                                         <h3 id="sourceHealthTitle">Здоровье источников за 7 дней</h3>
-                                        <span class="admin-panel-card-meta" id="sourceHealthMeta" aria-live="polite">Ещё не загружено</span>
+                                        <span class="result-count" id="sourceHealthMeta" aria-live="polite">Ещё не загружено</span>
                                     </div>
                                     <div class="users-table-container">
                                         <table class="users-table source-health-table">
@@ -669,16 +667,16 @@
                                             <tbody id="sourceHealthRows"></tbody>
                                         </table>
                                     </div>
-                                    <p class="admin-panel-card-meta">Анонимные суточные сводки расширений: без пользователей и фильмов.</p>
+                                    <p class="result-count">Анонимные суточные сводки расширений: без пользователей и фильмов.</p>
                                 </section>
-                                <section class="admin-panel-card achievement-stats-card" id="achievementStatsCard" aria-labelledby="achievementStatsTitle">
-                                    <div class="admin-panel-card-head">
+                                <section class="panel admin-card" id="achievementStatsCard" aria-labelledby="achievementStatsTitle">
+                                    <div class="admin-card-head">
                                         <h3 id="achievementStatsTitle">Доли достижений</h3>
-                                        <span class="admin-panel-card-meta" id="achievementStatsStatus" aria-live="polite">Обновляются при каждой записи профиля</span>
+                                        <span class="result-count" id="achievementStatsStatus" aria-live="polite">Обновляются при каждой записи профиля</span>
                                     </div>
-                                    <p class="admin-panel-card-meta">«Есть у N%» в профилях считается только по одобренным участникам и достижениям из каталога. Пересчёт читает каждый профиль один раз и заменяет счётчики, если они разошлись с профилями.</p>
-                                    <div class="achievement-stats-actions">
-                                        <button id="rebuildAchievementStatsBtn" class="btn btn-secondary admin-btn-sm" type="button">Пересчитать доли</button>
+                                    <p class="result-count">«Есть у N%» в профилях считается только по одобренным участникам и достижениям из каталога. Пересчёт читает каждый профиль один раз и заменяет счётчики, если они разошлись с профилями.</p>
+                                    <div class="admin-actions">
+                                        <button id="rebuildAchievementStatsBtn" class="btn btn-sm" type="button">Пересчитать доли</button>
                                     </div>
                                 </section>
                             </div>
@@ -686,9 +684,8 @@
 
                         <!-- Provider API keys Pane -->
                         <div class="settings-pane" id="pane-provider-keys">
-                            <div class="pane-header admin-pane-header provider-keys-header">
+                            <div class="pane-header">
                                 <div>
-                                    <span class="provider-keys-eyebrow">SERVER-SIDE CREDENTIALS</span>
                                     <h2>API-ключи провайдеров</h2>
                                     <p>Ключи хранятся на сервере. В браузере видны только маска, статус и квота.</p>
                                 </div>
@@ -698,41 +695,41 @@
                                         <strong id="providerKeysQuotaValue">— / —</strong>
                                         <small id="providerKeysQuotaNote">Загрузка данных ключей…</small>
                                     </div>
-                                    <button id="refreshProviderKeysBtn" class="button-refresh" type="button">Обновить</button>
-                                    <button id="addProviderKeyBtn" class="btn-primary" type="button">Добавить ключ</button>
+                                    <button id="refreshProviderKeysBtn" class="btn btn-sm" type="button"><svg data-icon="REFRESH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg> Обновить</button>
+                                    <button id="addProviderKeyBtn" class="btn btn-primary btn-sm" type="button"><svg data-icon="PLUS" width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 4V16M4 10H16"/></svg> Добавить ключ</button>
                                 </div>
                             </div>
 
-                            <div class="settings-section provider-keys-section">
-                                <div class="provider-keys-notice" role="note">
+                            <div class="admin-section">
+                                <div class="admin-notice" role="note">
                                     <strong>Безопасность:</strong> исходное значение показывается только в форме добавления и не сохраняется в браузере.
                                 </div>
-                                <div class="provider-keys-state" id="providerKeysLoading" role="status" aria-live="polite" hidden>Загрузка ключей…</div>
-                                <div class="provider-keys-error" id="providerKeysError" role="alert" hidden></div>
+                                <div class="admin-note" id="providerKeysLoading" role="status" aria-live="polite" hidden>Загрузка ключей…</div>
+                                <div class="admin-alert" id="providerKeysError" role="alert" hidden></div>
                                 <div class="provider-keys-list" id="providerKeysList" aria-live="polite">
-                                    <div class="provider-keys-empty">Откройте раздел, чтобы загрузить реестр ключей.</div>
+                                    <div class="admin-note">Откройте раздел, чтобы загрузить реестр ключей.</div>
                                 </div>
                             </div>
                         </div>
 
                         <!-- Live Channel Pane -->
                         <div class="settings-pane" id="pane-live-channel">
-                            <div class="pane-header admin-pane-header">
+                            <div class="pane-header">
                                 <div>
                                     <h2>Эфир</h2>
                                     <p>Общий показ на странице «Эфир». Каждый зритель подключается к текущему моменту.</p>
                                 </div>
                             </div>
 
-                            <section class="live-now" id="liveNowCard" data-state="off" aria-labelledby="liveNowLabel">
+                            <section class="panel live-now" id="liveNowCard" data-state="off" aria-labelledby="liveNowLabel">
                                 <div class="live-now__media" id="liveNowMedia" aria-hidden="true"></div>
                                 <div class="live-now__body">
                                     <span class="live-now__label" id="liveNowLabel"><span class="live-now__dot" aria-hidden="true"></span><span id="liveNowState">Эфир выключен</span></span>
                                     <h3 class="live-now__title" id="liveNowTitle">Сейчас ничего не идёт</h3>
                                     <p class="live-now__meta" id="liveNowMeta">Выберите источник ниже и запустите показ.</p>
                                 </div>
-                                <div class="live-now__actions">
-                                    <a class="btn btn-secondary" href="../live/live.html" target="_blank" rel="noopener">Открыть эфир</a>
+                                <div class="admin-actions live-now__actions">
+                                    <a class="btn" href="../live/live.html" target="_blank" rel="noopener">Открыть эфир</a>
                                     <button type="button" class="btn btn-danger" id="liveStopBtn" hidden>Остановить</button>
                                 </div>
                             </section>
@@ -741,8 +738,8 @@
                                 <div class="live-planner__heading"><div><h3>Программа эфира</h3><p>Добавляйте передачи и расставляйте их по времени.</p></div><button type="button" class="btn btn-primary" id="livePlannerAdd">Добавить передачу</button></div>
                                 <div class="live-planner__surface">
                                     <div class="live-planner__toolbar">
-                                        <div class="live-planner__date"><button type="button" class="btn btn-secondary" id="livePlannerPrev" aria-label="Предыдущий день">‹</button><input id="livePlannerDate" type="hidden"><div class="live-planner__date-picker" id="livePlannerDatePicker"></div><button type="button" class="btn btn-secondary" id="livePlannerNext" aria-label="Следующий день">›</button></div>
-                                        <div class="live-planner__tools"><button type="button" class="btn btn-secondary" id="livePlannerToday">Сегодня</button><button type="button" class="btn btn-secondary" id="livePlannerNow">Сейчас</button><label class="live-planner__zoom"><span>Масштаб</span><select id="livePlannerZoom" aria-label="Масштаб программы" hidden tabindex="-1"><option value="24">24 часа</option><option value="12">12 часов</option><option value="6">6 часов</option><option value="3">3 часа</option></select></label></div>
+                                        <div class="live-planner__date"><button type="button" class="icon-btn icon-btn--sm icon-btn--outline" id="livePlannerPrev" aria-label="Предыдущий день"><svg data-icon="CHEVRON_LEFT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12.5 5L7.5 10L12.5 15"/></svg></button><input id="livePlannerDate" type="hidden"><div class="live-planner__date-picker" id="livePlannerDatePicker"></div><button type="button" class="icon-btn icon-btn--sm icon-btn--outline" id="livePlannerNext" aria-label="Следующий день"><svg data-icon="CHEVRON_RIGHT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 5L12.5 10L7.5 15"/></svg></button></div>
+                                        <div class="live-planner__tools"><button type="button" class="btn btn-sm" id="livePlannerToday">Сегодня</button><button type="button" class="btn btn-sm" id="livePlannerNow">Сейчас</button><label class="live-planner__zoom"><span>Масштаб</span><select id="livePlannerZoom" data-size="sm" aria-label="Масштаб программы" hidden tabindex="-1"><option value="24">24 часа</option><option value="12">12 часов</option><option value="6">6 часов</option><option value="3">3 часа</option></select></label></div>
                                     </div>
                                     <div class="live-planner__overview">
                                         <div class="live-planner__overview-label"><span>День целиком · 00:00–24:00</span><span id="livePlannerViewRange">На дорожке: 00:00–24:00</span></div>
@@ -758,7 +755,7 @@
                             </section>
 
                             <form class="live-editor live-workspace" id="liveChannelForm" novalidate>
-                              <section class="live-library">
+                              <section class="panel live-library">
                                 <h3 class="live-editor__heading">Что поставим в эфир?</h3>
                                 <div class="live-source-picker" role="radiogroup" aria-label="Источник показа">
                                     <label class="live-source">
@@ -776,16 +773,16 @@
                                 <div class="live-channel-group" data-live-mode="youtube">
                                     <label class="admin-form-field" for="liveYoutubeInput">
                                         <span>Ссылка на YouTube</span>
-                                        <input id="liveYoutubeInput" class="admin-input" type="url" autocomplete="off" placeholder="https://www.youtube.com/watch?v=… или youtube.com/live/…">
+                                        <input id="liveYoutubeInput" class="form-input" type="url" autocomplete="off" placeholder="https://www.youtube.com/watch?v=… или youtube.com/live/…">
                                     </label>
                                     <div class="live-preview" id="liveYoutubePreview" hidden>
                                         <img class="live-preview__thumb" id="liveYoutubeThumb" alt="" loading="lazy">
                                         <div class="live-preview__body">
                                             <strong id="liveYoutubeName">Видео YouTube</strong>
-                                            <label class="live-switch"><input id="liveYoutubeLive" type="checkbox"><span class="live-switch__track" aria-hidden="true"></span>Прямая трансляция — без перемотки</label>
+                                            <label class="live-switch"><span class="toggle-switch"><input id="liveYoutubeLive" type="checkbox"><span class="toggle-slider" aria-hidden="true"></span></span>Прямая трансляция — без перемотки</label>
                                             <label class="admin-form-field live-duration" for="liveYoutubeDurationInput">
                                                 <span>Длительность видео, мин</span>
-                                                <input id="liveYoutubeDurationInput" class="admin-input" type="text" inputmode="decimal" autocomplete="off" placeholder="Определяется из видео">
+                                                <input id="liveYoutubeDurationInput" class="form-input" type="text" inputmode="decimal" autocomplete="off" placeholder="Определяется из видео">
                                             </label>
                                         </div>
                                     </div>
@@ -794,52 +791,52 @@
                                 <div class="live-channel-group" data-live-mode="movie" hidden>
                                     <label class="admin-form-field" for="liveMovieSearch">
                                         <span>Найти фильм или сериал</span>
-                                        <input id="liveMovieSearch" class="admin-input" type="search" autocomplete="off" placeholder="Название или Kinopoisk ID">
+                                        <input id="liveMovieSearch" class="form-input" type="search" autocomplete="off" placeholder="Название или Kinopoisk ID">
                                     </label>
                                     <div class="live-results" id="liveMovieResults" role="listbox" aria-label="Результаты поиска"></div>
                                     <div class="live-preview" id="liveMoviePreview" hidden>
                                         <img class="live-preview__thumb live-preview__thumb--poster" id="liveMoviePoster" alt="" loading="lazy">
                                         <div class="live-preview__body">
                                             <strong id="liveMovieName"></strong>
-                                            <span class="live-preview__meta" id="liveMovieMeta"></span>
+                                            <span class="result-count" id="liveMovieMeta"></span>
                                             <label class="admin-form-field live-duration" for="liveMovieDurationInput">
                                                 <span id="liveMovieDurationLabel">Длительность фильма, мин</span>
-                                                <input id="liveMovieDurationInput" class="admin-input" type="text" inputmode="decimal" autocomplete="off" placeholder="136">
+                                                <input id="liveMovieDurationInput" class="form-input" type="text" inputmode="decimal" autocomplete="off" placeholder="136">
                                             </label>
                                         </div>
                                     </div>
                                     <section class="live-series" id="liveSeriesEditor" aria-label="Выбор серии для эфира" hidden>
                                         <div class="live-series__heading"><strong>Одна серия — один показ</strong><span>Выберите любую вышедшую серию</span></div>
                                         <div class="live-series__seasons" id="liveSeriesSeasons" role="group" aria-label="Сезон"></div>
-                                        <div class="live-series__caption"><span>Серии сезона</span><span>● уже в программе</span></div>
+                                        <div class="live-series__caption"><span>Серии сезона</span><span>■ уже в программе</span></div>
                                         <div class="live-series__episodes" id="liveSeriesEpisodes" role="group" aria-label="Серии сезона"></div>
                                         <p class="live-series__state" id="liveSeriesState" role="status" aria-live="polite"></p>
-                                        <button type="button" class="btn btn-secondary" id="liveSeriesRetry" hidden>Повторить загрузку</button>
+                                        <button type="button" class="btn" id="liveSeriesRetry" hidden>Повторить загрузку</button>
                                         <div class="live-series__detail" id="liveSeriesDetail" hidden><strong id="liveSeriesCode"></strong><span id="liveSeriesTitle"></span><small id="liveSeriesMeta"></small></div>
                                         <p class="live-series__last" id="liveSeriesLast" hidden></p>
-                                        <button type="button" class="btn btn-secondary" id="liveSeriesContinue" hidden>Подготовить следующую серию</button>
+                                        <button type="button" class="btn" id="liveSeriesContinue" hidden>Подготовить следующую серию</button>
                                     </section>
                                 </div>
 
                               </section>
-                              <section class="live-inspector">
+                              <section class="panel live-inspector">
                                 <div class="live-inspector__heading"><h3 class="live-editor__heading">Время в эфире</h3><span id="liveSelectionBadge">Новый показ</span></div>
                                 <div class="live-inspector__selection"><img id="liveSelectedPoster" alt="" hidden><div><strong id="liveSelectedName">Выберите передачу слева</strong><small id="liveSelectedMeta">Фильм, отдельная серия или видео YouTube</small></div></div>
                                 <label class="admin-form-field" for="liveTitleInput">
                                     <span>Название показа</span>
-                                    <input id="liveTitleInput" class="admin-input" type="text" maxlength="120" autocomplete="off" placeholder="Подставится из видео или фильма">
+                                    <input id="liveTitleInput" class="form-input" type="text" maxlength="120" autocomplete="off" placeholder="Подставится из видео или фильма">
                                 </label>
 
-                                <div class="live-slot-range"><label class="admin-form-field" for="liveSlotStart"><span>Начало</span><input id="liveSlotStart" class="admin-input" type="text" inputmode="numeric" maxlength="5" placeholder="18:00" autocomplete="off" spellcheck="false"></label><label class="admin-form-field" for="liveSlotEnd"><span>Конец</span><input id="liveSlotEnd" class="admin-input" type="text" inputmode="numeric" maxlength="8" placeholder="20:00" autocomplete="off" spellcheck="false"></label></div>
+                                <div class="live-slot-range"><label class="admin-form-field" for="liveSlotStart"><span>Начало</span><input id="liveSlotStart" class="form-input" type="text" inputmode="numeric" maxlength="5" placeholder="18:00" autocomplete="off" spellcheck="false"></label><label class="admin-form-field" for="liveSlotEnd"><span>Конец</span><input id="liveSlotEnd" class="form-input" type="text" inputmode="numeric" maxlength="8" placeholder="20:00" autocomplete="off" spellcheck="false"></label></div>
                                 <p class="live-slot-meta"><span id="livePlannerTimezone"></span><strong id="liveSlotDuration"></strong></p>
-                                <p class="live-slot-help">Длину показа меняйте правым краем блока на шкале или полем «Конец». После полуночи показ продолжится на следующий день.</p>
-                                <p class="live-slot-note" id="liveSlotNote"></p>
-                                <p class="live-series__timing" id="liveSeriesTiming" role="status" aria-live="polite" hidden></p>
-                                <button type="button" class="btn btn-secondary live-series__find" id="liveFindFreeSlotBtn" hidden>Найти свободное время</button>
+                                <p class="admin-hint">Длину показа меняйте правым краем блока на шкале или полем «Конец». После полуночи показ продолжится на следующий день.</p>
+                                <p class="admin-notice" id="liveSlotNote"></p>
+                                <p class="admin-notice" id="liveSeriesTiming" role="status" aria-live="polite" hidden></p>
+                                <button type="button" class="btn live-series__find" id="liveFindFreeSlotBtn" hidden>Найти свободное время</button>
 
                                 <div class="live-editor__footer">
                                     <p class="live-channel-status" id="liveChannelStatus" role="status" aria-live="polite"></p>
-                                    <button type="button" class="btn btn-secondary" id="liveDeleteShowBtn" hidden>Убрать из программы</button>
+                                    <button type="button" class="btn" id="liveDeleteShowBtn" hidden>Убрать из программы</button>
                                     <button type="submit" class="btn btn-primary" id="liveStartBtn" disabled>Добавить на дорожку</button>
                                 </div>
                               </section>
@@ -848,33 +845,32 @@
 
                         <!-- Comment Reactions Pane -->
                         <div class="settings-pane" id="pane-reaction-settings">
-                            <div class="pane-header admin-pane-header reaction-settings-header">
+                            <div class="pane-header">
                                 <div>
-                                    <span class="reaction-settings-eyebrow">COMMUNITY UI</span>
                                     <h2>Реакции комментариев</h2>
                                     <p>Общий каталог эмодзи для всех пользователей и версий с поддержкой реакций.</p>
                                 </div>
                                 <div class="pane-actions">
-                                    <span class="badge-count" id="commentReactionCount">—</span>
-                                    <button id="refreshCommentReactionsBtn" class="button-refresh" type="button">Обновить</button>
+                                    <span class="result-count" id="commentReactionCount">—</span>
+                                    <button id="refreshCommentReactionsBtn" class="btn btn-sm" type="button"><svg data-icon="REFRESH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg> Обновить</button>
                                 </div>
                             </div>
 
-                            <div class="settings-section comment-reaction-admin-section">
+                            <div class="admin-section">
                                 <div class="comment-reaction-admin-layout">
-                                    <form class="comment-reaction-form" id="commentReactionForm">
+                                    <form class="panel comment-reaction-form" id="commentReactionForm">
                                         <div class="comment-reaction-form-heading">
                                             <h3>Добавить эмодзи</h3>
                                             <p>Новая реакция появится у всех после сохранения каталога.</p>
                                         </div>
                                         <label class="admin-form-field" for="commentReactionEmojiInput">
                                             <span>Эмодзи или shortcode</span>
-                                            <input id="commentReactionEmojiInput" class="admin-input comment-reaction-emoji-input" type="text" maxlength="32" autocomplete="off" placeholder="👏 или :b45:" required aria-describedby="commentReactionEmojiHint">
+                                            <input id="commentReactionEmojiInput" class="form-input" type="text" maxlength="32" autocomplete="off" placeholder="👏 или :b45:" required aria-describedby="commentReactionEmojiHint">
                                             <small id="commentReactionEmojiHint">Обычный эмодзи или код кастомного, например :b45:.</small>
                                         </label>
                                         <label class="admin-form-field" for="commentReactionLabelInput">
                                             <span>Название реакции</span>
-                                            <input id="commentReactionLabelInput" class="admin-input" type="text" maxlength="64" autocomplete="off" placeholder="Аплодисменты" required>
+                                            <input id="commentReactionLabelInput" class="form-input" type="text" maxlength="64" autocomplete="off" placeholder="Аплодисменты" required>
                                         </label>
                                         <div class="admin-form-field">
                                             <span>Картинка кастомного эмодзи <small>(необязательно)</small></span>
@@ -895,54 +891,54 @@
                                             <img id="commentReactionAssetPreviewImage" alt="Предпросмотр кастомного эмодзи">
                                             <span id="commentReactionAssetPreviewName"></span>
                                         </div>
-                                        <button id="addCommentReactionBtn" class="btn-primary comment-reaction-submit" type="submit">
+                                        <button id="addCommentReactionBtn" class="btn btn-primary comment-reaction-submit" type="submit">
                                             Добавить реакцию
                                         </button>
                                     </form>
 
-                                    <div class="comment-reaction-catalog-card">
+                                    <div class="panel">
                                         <div class="comment-reaction-catalog-heading">
                                             <div>
                                                 <h3>Активный каталог</h3>
                                                 <p>Пользователь может выбрать до 3 реакций на один комментарий.</p>
                                             </div>
-                                            <span class="comment-reaction-config-status" id="commentReactionConfigStatus" role="status" aria-live="polite">Загрузка…</span>
+                                            <span class="tag" id="commentReactionConfigStatus" role="status" aria-live="polite">Загрузка…</span>
                                         </div>
                                         <div class="comment-reaction-admin-list" id="commentReactionList" aria-live="polite">
-                                            <div class="comment-reaction-admin-state">Откройте раздел, чтобы загрузить каталог.</div>
+                                            <div class="admin-note">Откройте раздел, чтобы загрузить каталог.</div>
                                         </div>
                                     </div>
                                 </div>
-                                <div class="comment-reaction-admin-error" id="commentReactionError" role="alert" hidden></div>
-                                <p class="comment-reaction-admin-footnote">Удаление скрывает реакцию для новых клиентов. Исторические пользовательские документы не удаляются.</p>
+                                <div class="admin-alert" id="commentReactionError" role="alert" hidden></div>
+                                <p class="admin-hint">Удаление скрывает реакцию для новых клиентов. Исторические пользовательские документы не удаляются.</p>
                             </div>
                         </div>
 
                         <!-- Reports Pane -->
                         <div class="settings-pane" id="pane-reports">
-                            <div class="pane-header admin-pane-header">
+                            <div class="pane-header">
                                 <div>
                                     <h2>Репорты и обратная связь</h2>
                                     <p>Новые обращения и уже обработанные сообщения.</p>
                                 </div>
                                 <div class="pane-actions">
-                                    <span class="badge-count" id="reportsCount">0 репортов</span>
+                                    <span class="result-count" id="reportsCount">0 репортов</span>
                                 </div>
                             </div>
 
-                            <div class="settings-section">
+                            <div class="admin-section">
                                 <div class="reports-container">
-                                    <div class="reports-column">
-                                        <h3 class="reports-column-title">Ожидают решения <span class="badge" id="pendingReportsCount">0</span></h3>
+                                    <div class="panel reports-column">
+                                        <h3 class="reports-column-title">Ожидают решения <span class="tag" id="pendingReportsCount">0</span></h3>
                                         <div class="reports-list" id="pendingReportsList">
-                                            <div class="reports-loading">Загрузка репортов...</div>
+                                            <div class="admin-note">Загрузка репортов...</div>
                                         </div>
                                     </div>
 
-                                    <div class="reports-column">
-                                        <h3 class="reports-column-title">Решённые <span class="badge" id="resolvedReportsCount">0</span></h3>
+                                    <div class="panel reports-column">
+                                        <h3 class="reports-column-title">Решённые <span class="tag" id="resolvedReportsCount">0</span></h3>
                                         <div class="reports-list" id="resolvedReportsList">
-                                            <div class="reports-loading">Загрузка репортов...</div>
+                                            <div class="admin-note">Загрузка репортов...</div>
                                         </div>
                                     </div>
                                 </div>
@@ -951,75 +947,76 @@
                         
                         <!-- Diagnostics Pane -->
                         <div class="settings-pane" id="pane-diagnostics">
-                            <div class="pane-header admin-pane-header">
+                            <div class="pane-header">
                                 <div>
                                     <h2>Автоматическая диагностика</h2>
                                     <p>Ошибки загрузки картинок, видеоисточников, API и скриптов у пользователей.</p>
                                 </div>
                                 <div class="pane-actions">
                                     <label class="diagnostics-period-field" for="diagnosticsDaysSelect">
-                                        <span class="admin-visually-hidden">Период</span>
-                                        <select id="diagnosticsDaysSelect" class="admin-input diagnostics-period-select" aria-label="Период диагностики">
+                                        <span class="sr-only">Период</span>
+                                        <select id="diagnosticsDaysSelect" class="form-input form-input--sm" aria-label="Период диагностики">
                                             <option value="1">За 24 часа</option>
                                             <option value="7" selected>За 7 дней</option>
                                             <option value="14">За 14 дней</option>
                                         </select>
                                     </label>
-                                    <button id="cleanupDiagnosticsBtn" class="btn btn-secondary admin-btn-sm" type="button">Очистить &gt;14 дн.</button>
-                                    <button id="refreshDiagnosticsBtn" class="button-refresh" type="button">
-                                        <span class="refresh-icon"><svg data-icon="REFRESH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg></span> Обновить
+                                    <button id="cleanupDiagnosticsBtn" class="btn btn-sm" type="button">Очистить &gt;14 дн.</button>
+                                    <button id="refreshDiagnosticsBtn" class="btn btn-sm" type="button">
+                                        <svg data-icon="REFRESH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg> Обновить
                                     </button>
                                 </div>
                             </div>
 
-                            <div class="diagnostics-summary-grid" aria-label="Сводка диагностики">
-                                <div class="diagnostics-stat-card">
-                                    <span class="diagnostics-stat-label">Всего сбоев</span>
-                                    <strong class="diagnostics-stat-value" id="diagStatTotal">0</strong>
+                            <div class="admin-stats" aria-label="Сводка диагностики">
+                                <div class="card admin-stat">
+                                    <span>Всего сбоев</span>
+                                    <strong id="diagStatTotal">0</strong>
                                 </div>
-                                <div class="diagnostics-stat-card">
-                                    <span class="diagnostics-stat-label">Картинки</span>
-                                    <strong class="diagnostics-stat-value" id="diagStatImage">0</strong>
+                                <div class="card admin-stat">
+                                    <span>Картинки</span>
+                                    <strong id="diagStatImage">0</strong>
                                 </div>
-                                <div class="diagnostics-stat-card">
-                                    <span class="diagnostics-stat-label">Источники</span>
-                                    <strong class="diagnostics-stat-value" id="diagStatSource">0</strong>
+                                <div class="card admin-stat">
+                                    <span>Источники</span>
+                                    <strong id="diagStatSource">0</strong>
                                 </div>
-                                <div class="diagnostics-stat-card">
-                                    <span class="diagnostics-stat-label">API</span>
-                                    <strong class="diagnostics-stat-value" id="diagStatApi">0</strong>
+                                <div class="card admin-stat">
+                                    <span>API</span>
+                                    <strong id="diagStatApi">0</strong>
                                 </div>
-                                <div class="diagnostics-stat-card">
-                                    <span class="diagnostics-stat-label">JS-ошибки</span>
-                                    <strong class="diagnostics-stat-value" id="diagStatRuntime">0</strong>
+                                <div class="card admin-stat">
+                                    <span>JS-ошибки</span>
+                                    <strong id="diagStatRuntime">0</strong>
                                 </div>
-                                <div class="diagnostics-stat-card">
-                                    <span class="diagnostics-stat-label">Пользователей</span>
-                                    <strong class="diagnostics-stat-value" id="diagStatUsers">0</strong>
+                                <div class="card admin-stat">
+                                    <span>Пользователей</span>
+                                    <strong id="diagStatUsers">0</strong>
                                 </div>
                             </div>
 
-                            <section class="admin-panel-card diagnostics-top-card" aria-labelledby="diagnosticsTopTitle">
-                                <div class="admin-panel-card-head">
+                            <section class="panel admin-card" aria-labelledby="diagnosticsTopTitle">
+                                <div class="admin-card-head">
                                     <h3 id="diagnosticsTopTitle">Частые проблемные домены и источники</h3>
-                                    <span class="admin-panel-card-meta" id="diagnosticsMeta" aria-live="polite">Ещё не загружено</span>
+                                    <span class="result-count" id="diagnosticsMeta" aria-live="polite">Ещё не загружено</span>
                                 </div>
-                                <div class="diagnostics-top-list" id="diagnosticsTopTargets"></div>
+                                <div class="chips" id="diagnosticsTopTargets"></div>
                             </section>
 
-                            <section class="admin-panel-card diagnostics-table-card" aria-labelledby="diagnosticsEventsTitle">
+                            <section class="admin-table-block" aria-labelledby="diagnosticsEventsTitle">
                                 <div class="diagnostics-toolbar">
-                                    <h3 id="diagnosticsEventsTitle" class="admin-visually-hidden">Журнал событий</h3>
-                                    <div class="diagnostics-category-tabs" id="diagnosticsCategoryTabs" role="group" aria-label="Фильтр по категории">
-                                        <button type="button" class="diagnostics-tab active" data-diag-category="all" aria-pressed="true">Все</button>
-                                        <button type="button" class="diagnostics-tab" data-diag-category="image" aria-pressed="false">Картинки</button>
-                                        <button type="button" class="diagnostics-tab" data-diag-category="source" aria-pressed="false">Источники</button>
-                                        <button type="button" class="diagnostics-tab" data-diag-category="api" aria-pressed="false">API</button>
-                                        <button type="button" class="diagnostics-tab" data-diag-category="runtime" aria-pressed="false">JS-ошибки</button>
+                                    <h3 id="diagnosticsEventsTitle" class="sr-only">Журнал событий</h3>
+                                    <div class="segmented segmented--scroll" id="diagnosticsCategoryTabs" role="group" aria-label="Фильтр по категории">
+                                        <button type="button" data-diag-category="all" aria-pressed="true">Все</button>
+                                        <button type="button" data-diag-category="image" aria-pressed="false">Картинки</button>
+                                        <button type="button" data-diag-category="source" aria-pressed="false">Источники</button>
+                                        <button type="button" data-diag-category="api" aria-pressed="false">API</button>
+                                        <button type="button" data-diag-category="runtime" aria-pressed="false">JS-ошибки</button>
                                     </div>
-                                    <label class="diagnostics-search-field" for="diagnosticsSearchInput">
-                                        <span class="admin-visually-hidden">Поиск по событиям диагностики</span>
-                                        <input type="search" id="diagnosticsSearchInput" class="admin-input diagnostics-search-input" placeholder="Поиск: userId, movieId, домен, провайдер, ошибка" autocomplete="off">
+                                    <label class="field-box diagnostics-search-field" for="diagnosticsSearchInput">
+                                        <svg data-icon="SEARCH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3A6 6 0 1 0 9 15A6 6 0 1 0 9 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 3L9 15C12.32 15 15 12.31 15 9C15 5.69 12.32 3 9 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13.6 13.6L17.6 17.6"/></svg>
+                                        <span class="sr-only">Поиск по событиям диагностики</span>
+                                        <input type="search" id="diagnosticsSearchInput" placeholder="Поиск: userId, movieId, домен, провайдер, ошибка" autocomplete="off">
                                     </label>
                                 </div>
                                 <div class="users-table-container" tabindex="0" role="region" aria-label="Таблица диагностики">
@@ -1051,16 +1048,16 @@
     <div class="modal-overlay provider-key-modal" id="addProviderKeyModal" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="addProviderKeyTitle">
         <div class="modal provider-key-dialog">
             <div class="modal-header">
-                <h3 id="addProviderKeyTitle">Добавить API-ключ</h3>
+                <h3 class="modal-title" id="addProviderKeyTitle">Добавить API-ключ</h3>
                 <button class="modal-close" id="closeAddProviderKeyBtn" type="button" aria-label="Закрыть">
                     <svg data-icon="CLOSE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg>
                 </button>
             </div>
             <form class="modal-body provider-key-form" id="providerKeyForm">
-                <div class="provider-key-form-note">Ключ будет проверен у провайдера и сохранён в защищённом хранилище.</div>
+                <div class="admin-hint">Ключ будет проверен у провайдера и сохранён в защищённом хранилище.</div>
                 <label class="admin-form-field" for="providerKeyProvider">
                     <span>Провайдер</span>
-                    <select id="providerKeyProvider" name="provider" class="admin-input" required>
+                    <select id="providerKeyProvider" name="provider" class="form-input" required>
                         <option value="kinopoisk">Кинопоиск</option>
                         <option value="tmdb">TMDB</option>
                         <option value="deepseek">DeepSeek (ИИ-проверка ID)</option>
@@ -1068,23 +1065,23 @@
                 </label>
                 <label class="admin-form-field" for="providerKeyLabel">
                     <span>Название ключа</span>
-                    <input id="providerKeyLabel" name="label" class="admin-input" type="text" maxlength="80" autocomplete="off" required aria-invalid="false" placeholder="Например, основной">
+                    <input id="providerKeyLabel" name="label" class="form-input" type="text" maxlength="80" autocomplete="off" required aria-invalid="false" placeholder="Например, основной">
                 </label>
                 <label class="admin-form-field" for="providerKeyPurpose">
                     <span>Для чего используется</span>
-                    <input id="providerKeyPurpose" name="purpose" class="admin-input" type="text" maxlength="160" autocomplete="off" required aria-invalid="false" placeholder="Поиск и карточки фильмов">
+                    <input id="providerKeyPurpose" name="purpose" class="form-input" type="text" maxlength="160" autocomplete="off" required aria-invalid="false" placeholder="Поиск и карточки фильмов">
                 </label>
                 <label class="admin-form-field" for="providerKeySecret">
                     <span>Секретное значение</span>
                     <div class="provider-key-secret-wrap">
-                        <input id="providerKeySecret" name="secret" class="admin-input" type="password" maxlength="4096" autocomplete="new-password" required aria-invalid="false" aria-describedby="providerKeySecretHint providerKeyFormError">
-                        <button id="toggleProviderKeySecretBtn" class="provider-key-secret-toggle" type="button" aria-label="Показать ключ">Показать</button>
+                        <input id="providerKeySecret" name="secret" class="form-input" type="password" maxlength="4096" autocomplete="new-password" required aria-invalid="false" aria-describedby="providerKeySecretHint providerKeyFormError">
+                        <button id="toggleProviderKeySecretBtn" class="btn" type="button" aria-label="Показать ключ">Показать</button>
                     </div>
                     <small id="providerKeySecretHint">После сохранения полное значение нельзя будет посмотреть.</small>
                 </label>
-                <div class="provider-key-form-error" id="providerKeyFormError" role="alert" aria-live="polite" hidden></div>
+                <div class="admin-alert" id="providerKeyFormError" role="alert" aria-live="polite" hidden></div>
                 <div class="modal-footer">
-                    <button class="btn btn-secondary" id="cancelAddProviderKeyBtn" type="button">Отмена</button>
+                    <button class="btn" id="cancelAddProviderKeyBtn" type="button">Отмена</button>
                     <button class="btn btn-primary" id="submitProviderKeyBtn" type="submit">Проверить и сохранить</button>
                 </div>
             </form>
@@ -1095,7 +1092,7 @@
         <div class="modal rating-edit-dialog">
             <div class="modal-header">
                 <div>
-                    <h3 id="ratingEditTitle">Изменить оценку</h3>
+                    <h3 class="modal-title" id="ratingEditTitle">Изменить оценку</h3>
                     <p class="rating-edit-subtitle" id="ratingEditSubtitle"></p>
                 </div>
                 <button class="modal-close" id="ratingEditClose" type="button" aria-label="Закрыть">
@@ -1105,22 +1102,22 @@
             <form class="modal-body rating-edit-form" id="ratingEditForm">
                 <label class="admin-form-field" for="ratingEditValue">
                     <span>Оценка</span>
-                    <select id="ratingEditValue" class="admin-input" required>
+                    <select id="ratingEditValue" class="form-input" required>
                         <option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option>
                         <option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option>
                     </select>
                 </label>
                 <label class="admin-form-field" for="ratingEditComment">
                     <span>Комментарий <small id="ratingEditCommentCount">0 / 500</small></span>
-                    <textarea id="ratingEditComment" class="admin-input" rows="3" maxlength="500"></textarea>
+                    <textarea id="ratingEditComment" class="form-input" rows="3" maxlength="500"></textarea>
                 </label>
                 <label class="admin-form-field" for="ratingEditReview">
                     <span>Рецензия <small id="ratingEditReviewCount">0 / 5000</small></span>
-                    <textarea id="ratingEditReview" class="admin-input" rows="7" maxlength="5000"></textarea>
+                    <textarea id="ratingEditReview" class="form-input" rows="7" maxlength="5000"></textarea>
                 </label>
-                <div class="provider-key-form-error" id="ratingEditError" role="alert" aria-live="polite" hidden></div>
+                <div class="admin-alert" id="ratingEditError" role="alert" aria-live="polite" hidden></div>
                 <div class="modal-footer">
-                    <button class="btn btn-secondary" id="ratingEditCancel" type="button">Отмена</button>
+                    <button class="btn" id="ratingEditCancel" type="button">Отмена</button>
                     <button class="btn btn-primary" id="ratingEditSubmit" type="submit">Сохранить</button>
                 </div>
             </form>

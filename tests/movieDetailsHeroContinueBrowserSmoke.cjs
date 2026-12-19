@@ -18,7 +18,7 @@ async function main() {
                     const fixture = createHarness(width === 375 ? 'ru' : 'en').manager;
                     fixture.selectedMovie.nextEpisode.name = 'Безликие';
                     fixture.selectedMovie.seasons[0].episodes[0].name = '1 серия — длинное название эпизода';
-                    await page.setContent(`<html class="${theme}"><head><style>${css}</style></head><body class="${theme}"><main class="movie-details-page-container"><div class="movie-detail-info-container"><h1>Название сериала</h1>${fixture.renderHeroNextEpisode(fixture.selectedMovie)}<p class="movie-detail-short-description">Описание сериала</p></div></main></body></html>`);
+                    await page.setContent(`<html class="${theme}"><head><style>${css}</style></head><body class="${theme}"><main class="movie-details-page-container"><div class="movie-detail-info-container"><h1>Название сериала</h1>${fixture.renderHeroNextEpisode(fixture.selectedMovie)}<p class="movie-detail-short-description">Описание сериала</p><div class="movie-actions-container">${fixture.renderHeroWatchButtons(fixture.selectedMovie)}</div></div></main></body></html>`);
                     await page.addScriptTag({ content: read('src/shared/i18n/locales.js').replace('export const locales', 'window.fixtureLocales') });
                     for (const file of readMovieDetailsFiles()) await page.addScriptTag({ content: file.source.replace(/^import .*;\r?$/gm, '') });
                     await page.evaluate(({ movie, progress, language }) => {
@@ -32,12 +32,11 @@ async function main() {
                         owner.currentProgressRecord = progress;
                         owner.currentWatchTarget = { reason: 'RESUME_IN_PROGRESS' };
                         window.selections = [];
-                        owner.playSelection = selection => selections.push(selection);
                         document.addEventListener('click', event => {
-                            if (event.target.closest('[data-action="continue-watch-progress"]')) owner.handleContinueWatching();
+                            if (event.target.closest('.watch-movie-btn')) selections.push(owner.getContinueWatchingAction());
                         });
                     }, { movie: fixture.selectedMovie, progress: fixture.currentProgressRecord, language: width === 375 ? 'ru' : 'en' });
-                    const button = page.locator('.hero-continue-button');
+                    const button = page.locator('.watch-movie-btn');
                     await button.focus();
                     await page.keyboard.press('Enter');
                     await page.keyboard.press('Space');
@@ -46,18 +45,21 @@ async function main() {
                     assert.equal(await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle), 'solid');
                     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal clipping');
                     const rect = await button.boundingBox();
-                    assert(rect.width > 100 && rect.x + rect.width <= width, 'whole continuation row fits');
+                    assert(rect.width > 100 && rect.x + rect.width <= width, 'the whole watch button fits');
+                    assert.equal(await button.locator('.watch-movie-label').textContent(), width === 375 ? 'Продолжить' : 'Continue');
+                    assert.equal(await page.locator('.watch-restart-btn').isVisible(), false, 'ten seconds in, there is nothing to start over');
                     if (reducedMotion === 'reduce') assert.equal(await button.evaluate(el => getComputedStyle(el).transitionDuration), '0s');
                     await page.evaluate(() => {
                         const button = document.activeElement;
                         owner.currentProgressRecord.timestamp = 80;
                         owner.patchHeroEpisodeCard();
-                        if (button !== document.activeElement || button.dataset.timestamp !== '80') throw new Error('refresh replaced focused button');
+                        if (!button.isConnected || button !== document.activeElement) throw new Error('refresh replaced focused button');
                     });
+                    assert.equal(await page.locator('.watch-restart-btn').isVisible(), true, 'a later position can be started over');
                     if (reducedMotion === 'no-preference') await page.screenshot({ path: `artifacts/hero-continue/${theme}-${width}.png` });
                     await page.evaluate(() => { delete owner.selectedMovie.nextEpisode; owner.patchHeroEpisodeCard(); });
-                    assert.equal(await page.locator('.hero-next-episode-header').count(), 0);
-                    assert.equal(await page.locator('.hero-continue-button').count(), 1);
+                    assert.equal(await page.locator('#heroNextEpisode').count(), 0);
+                    assert.equal(await button.count(), 1);
                     await page.close();
                 }
             }

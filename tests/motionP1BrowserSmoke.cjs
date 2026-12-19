@@ -142,31 +142,15 @@ async function main() {
         await slowRoute.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="3"/>' });
         await images.waitForFunction(() => document.querySelector('#cached').dataset.motionImage === 'ready');
         assert.equal(await images.locator('#cached').evaluate(node => getComputedStyle(node).transitionDuration), '0s');
-        const calendar = read('src/pages/calendar/calendar.js');
-        const bindCalendar = calendar.slice(calendar.indexOf('function bindInteractions('), calendar.indexOf('function ensureNavigationState('));
-        const disclosures = await browser.newPage();
-        for (const reducedMotion of ['no-preference', 'reduce']) {
-            await disclosures.emulateMedia({ reducedMotion });
-            await disclosures.setContent(`<style>${pageStyles('src/pages/calendar/calendar.html')}</style><div id="calendar"><button class="calendar-month-header" aria-expanded="false">Month</button><div class="calendar-month-body" inert><div class="calendar-month-content"><div style="height:150px"><button id="inside">Episode</button></div></div></div></div>`);
-            await disclosures.evaluate(code => { window.eval(code); bindInteractions(document.querySelector('#calendar')); }, bindCalendar);
-            await disclosures.locator('.calendar-month-header').focus();
-            await disclosures.keyboard.press('Enter');
-            assert.equal(await disclosures.locator('.calendar-month-header').getAttribute('aria-expanded'), 'true');
-            assert.equal(await disclosures.locator('.calendar-month-body').evaluate(node => node.inert), false);
-            await disclosures.waitForFunction(() => document.querySelector('.calendar-month-content').getBoundingClientRect().height >= 149);
-            await disclosures.keyboard.press('Enter');
-            assert.equal(await disclosures.locator('.calendar-month-body').evaluate(node => node.inert), true, 'accordion becomes inert synchronously');
-            await disclosures.keyboard.press('Tab');
-            assert.notEqual(await disclosures.evaluate(() => document.activeElement.id), 'inside', 'collapsed accordion is outside Tab');
-            await disclosures.waitForFunction(() => document.querySelector('.calendar-month-content').getBoundingClientRect().height === 0);
-        }
-        await disclosures.addScriptTag({ content: read('src/shared/utils/Utils.js') });
-        await disclosures.emulateMedia({ reducedMotion: 'no-preference' });
-        await disclosures.evaluate(() => Utils.revealContent(document.querySelector('#calendar')));
-        assert.equal(await disclosures.locator('#calendar').evaluate(node => node.getAnimations().length), 1);
-        await disclosures.emulateMedia({ reducedMotion: 'reduce' });
-        await disclosures.evaluate(() => Utils.revealContent(document.querySelector('#calendar')));
-        assert.equal(await disclosures.locator('#calendar').evaluate(node => node.getAnimations().length), 0, 'reduced content reveal cancels earlier motion without waiting');
+        const content = await browser.newPage();
+        await content.setContent(`<style>${pageStyles('src/pages/calendar/calendar.html')}</style><div id="calendar">Content</div>`);
+        await content.addScriptTag({ content: read('src/shared/utils/Utils.js') });
+        await content.emulateMedia({ reducedMotion: 'no-preference' });
+        await content.evaluate(() => Utils.revealContent(document.querySelector('#calendar')));
+        assert.equal(await content.locator('#calendar').evaluate(node => node.getAnimations().length), 1);
+        await content.emulateMedia({ reducedMotion: 'reduce' });
+        await content.evaluate(() => Utils.revealContent(document.querySelector('#calendar')));
+        assert.equal(await content.locator('#calendar').evaluate(node => node.getAnimations().length), 0, 'reduced content reveal cancels earlier motion without waiting');
         console.log('Motion P1 Chromium smoke passed: dialog semantics/reopen, notes entry/exit/ack/locale, toast replace/timing, cached/slow/error/stale-decode images and reduce in dark/light, desktop/narrow');
     } finally { await browser.close(); }
 }

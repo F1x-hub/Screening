@@ -149,7 +149,7 @@ async function main() {
     assert.match(valueRule, /white-space:\s*normal/);
     assert.match(valueRule, /overflow-wrap:\s*anywhere/);
     assert.doesNotMatch(valueRule, /ellipsis|nowrap/);
-    assert.match(css, /\.sort-control__trigger\s*\{[^}]*min-height:\s*44px/s);
+    assert.match(css, /\.sort-control__trigger\s*\{[^}]*min-height:\s*var\(--ui-control-height\)/s);
     dom.window.close();
     console.log('SortControl: interaction, sync, cleanup and readability checks passed');
 }

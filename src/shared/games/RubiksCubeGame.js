@@ -414,18 +414,18 @@ export class RubiksCubeGame {
                 <span class="rubiks-scramble" title="${escapeHtml(t('rubiks.scramble_title'))}" data-rubiks-scramble></span>
             </div>
             <div class="rubiks-toolbar">
-                <button type="button" class="rubiks-action-btn rubiks-size-btn" data-rubiks-action="size" aria-label="${escapeHtml(t('rubiks.size_change'))}"></button>
+                <button type="button" class="btn btn-sm" data-rubiks-action="size" aria-label="${escapeHtml(t('rubiks.size_change'))}"></button>
                 <div class="rubiks-actions" role="group" aria-label="${escapeHtml(t('rubiks.actions_label'))}">
-                    <button type="button" class="rubiks-action-btn" data-rubiks-action="undo" title="${escapeHtml(t('rubiks.undo_title'))}">${escapeHtml(t('rubiks.undo'))}</button>
-                    <button type="button" class="rubiks-action-btn" data-rubiks-action="reset">${escapeHtml(t('rubiks.reset'))}</button>
-                    <button type="button" class="rubiks-action-btn" data-rubiks-action="scramble">${escapeHtml(t('rubiks.scramble'))}</button>
+                    <button type="button" class="btn btn-sm" data-rubiks-action="undo" title="${escapeHtml(t('rubiks.undo_title'))}">${escapeHtml(t('rubiks.undo'))}</button>
+                    <button type="button" class="btn btn-sm" data-rubiks-action="reset">${escapeHtml(t('rubiks.reset'))}</button>
+                    <button type="button" class="btn btn-sm" data-rubiks-action="scramble">${escapeHtml(t('rubiks.scramble'))}</button>
                 </div>
             </div>
             <div class="rubiks-game-main">
                 <div class="rubiks-3d-viewport" data-rubiks-viewport tabindex="0" aria-label="${escapeHtml(t('rubiks.viewport_label'))}">
                     <div class="rubiks-net" data-rubiks-net role="img"></div>
                     <span class="rubiks-drag-hint">${escapeHtml(t('rubiks.drag_hint'))}</span>
-                    <button type="button" class="rubiks-view-reset" data-rubiks-action="view" title="${escapeHtml(t('rubiks.view_reset'))}" aria-label="${escapeHtml(t('rubiks.view_reset'))}">⟲</button>
+                    <button type="button" class="icon-btn icon-btn--sm on-media rubiks-view-reset" data-rubiks-action="view" title="${escapeHtml(t('rubiks.view_reset'))}" aria-label="${escapeHtml(t('rubiks.view_reset'))}">⟲</button>
                     <div class="rubiks-size-picker" data-rubiks-picker role="dialog" aria-label="${escapeHtml(t('rubiks.pick_title'))}">
                         <h4>${escapeHtml(t('rubiks.pick_title'))}</h4>
                         <p>${escapeHtml(t('rubiks.pick_text'))}</p>
@@ -438,8 +438,8 @@ export class RubiksCubeGame {
                     <div class="rubiks-control-panel">
                         <div data-rubiks-moves></div>
                         <form class="rubiks-algorithm" data-rubiks-algorithm>
-                            <input type="text" name="algorithm" spellcheck="false" autocomplete="off" placeholder="R U R' U'" aria-label="${escapeHtml(t('rubiks.algorithm_label'))}">
-                            <button type="submit" class="rubiks-action-btn">${escapeHtml(t('rubiks.algorithm_play'))}</button>
+                            <input type="text" class="form-input form-input--sm" name="algorithm" spellcheck="false" autocomplete="off" placeholder="R U R' U'" aria-label="${escapeHtml(t('rubiks.algorithm_label'))}">
+                            <button type="submit" class="btn btn-sm">${escapeHtml(t('rubiks.algorithm_play'))}</button>
                         </form>
                         <p class="rubiks-hint">${t('rubiks.keys_hint')}</p>
                     </div>

@@ -8,14 +8,15 @@
   `filterNewsItems` as `quick`, and the search filters its result on the page (`matchesSearch`,
   loaded days only); none of them changes saved settings. Saved settings have one place, the
   side panel; the item menu and the fold of «Главное» also save at once, through `updateSettings`.
-- One column, no left column and no «Вид» popover (both removed 2026-12-05; do not bring a
-  second settings surface back). `settings.view.textSize`/`spacing` become `data-size`/
+- One reading column; on wide screens «Главное» stands to its right (`#newsTopStories`, above
+  the feed up to 1024px). No left column and no «Вид» popover (both removed 2026-12-05; do not
+  bring a second settings surface back). `settings.view.textSize`/`spacing` become `data-size`/
   `data-spacing` on `#newsPage` and CSS variables in `news.css`; `images` (all/top/none, «top» =
   `visibleOutletCount >= 2`) and `summary` are applied when items are drawn.
 - An open item is `.news-open[data-action="collapse-area"]`: a press anywhere but `KEEPS_OPEN`
   (links, buttons, video, the menu, outlets, the title chip) closes it, unless text is selected;
-  Esc closes the current or last opened one. Its bar is `position: sticky; top: 60px` (the
-  navigation's height), which needs `body:has(> .news)` to stop being a scroll box
+  Esc closes the current or last opened one. Its bar is `position: sticky;
+  top: var(--nav-height)`, which needs `body:has(> .news)` to stop being a scroll box
   (`overflow-x: clip`): `common.css` gives `body` `overflow-x: hidden`. The theme greys every `<p>` (`.light-theme p`), so the article's blocks take `color: inherit` with a heavier selector.
 - Cards carry `data-no-frost`: the New Year frost stays off them (their whole width is text). Read marks (`news_read_v1`) and the last
   visit (`news_last_visit_v1`, for «Вы остановились здесь» and the «Афиша» count) are local only.

@@ -437,7 +437,7 @@ class MovieDetailsCreditsAndVideosMethods {
                     ${boundedCast.map(actor => this.renderActorCard(actor)).join('')}
                 </div>
                 <div class="actors-expand-container">
-                    <button type="button" class="btn-show-more-actors" data-action="toggle-actors" aria-expanded="false" aria-controls="actorsGrid">
+                    <button type="button" class="btn btn-show-more-actors" data-action="toggle-actors" aria-expanded="false" aria-controls="actorsGrid">
                         Показать ещё
                     </button>
                 </div>
@@ -561,7 +561,7 @@ class MovieDetailsCreditsAndVideosMethods {
         const title = this.mediaText('title', 'Видео и кадры');
 
         const tablist = withTabs ? `
-                    <div class="md-media-tabs" role="tablist" aria-label="${this.escapeHtml(title)}">
+                    <div class="segmented md-media-tabs" role="tablist" aria-label="${this.escapeHtml(title)}">
                         ${tabs.map(tab => `<button type="button" class="md-media-tab" role="tab" id="movieMediaTab-${tab.id}" data-media-tab="${tab.id}" aria-controls="movieMediaPanel-${tab.id}" aria-selected="${tab.id === active}" tabindex="${tab.id === active ? 0 : -1}">${this.escapeHtml(tab.label)} <span class="md-media-tab-count">${tab.count}</span></button>`).join('')}
                     </div>` : '';
         const panel = (id, content) => {
@@ -574,7 +574,7 @@ class MovieDetailsCreditsAndVideosMethods {
         return `
             <section class="md-media-section md-rail-section" id="movieMediaSection" aria-labelledby="movieMediaTitle" data-media-key="${this.escapeHtml(this.getMediaSignature(primary, videos, frames))}">
                 <div class="md-media-header">
-                    <h3 class="md-section-title" id="movieMediaTitle">${this.escapeHtml(title)}</h3>${tablist}
+                    <h2 class="md-section-title" id="movieMediaTitle">${this.escapeHtml(title)}</h2>${tablist}
                 </div>
                 <div class="md-media-stack">
                     ${videoCount > 0 ? panel('videos', this.renderMediaVideos(primary, videos)) : ''}
@@ -720,8 +720,7 @@ class MovieDetailsCreditsAndVideosMethods {
             const meta = this.getMediaVideoMeta(primary);
             return `
                     <button type="button" class="md-media-feature" ${this.renderMediaVideoAttrs(primary, name)}>
-                        <span class="md-media-thumb">${this.renderMediaThumbImage(this.getMediaVideoThumbs(primary, 'feature'), 'md-media-img--feature')}</span>
-                        <span class="md-media-play" aria-hidden="true">${MEDIA_PLAY_ICON}</span>
+                        <span class="md-media-thumb">${this.renderMediaThumbImage(this.getMediaVideoThumbs(primary, 'feature'), 'md-media-img--feature')}<span class="md-media-play" aria-hidden="true">${MEDIA_PLAY_ICON}</span></span>
                         <span class="md-media-feature-caption">
                             <span class="md-media-feature-title">${this.escapeHtml(name)}</span>
                             ${meta ? `<span class="md-media-feature-meta">${this.escapeHtml(meta)}</span>` : ''}
@@ -1152,7 +1151,7 @@ class MovieDetailsCreditsAndVideosMethods {
             <div class="facts-list">${initialFacts.map(renderFactCard).join('')}</div>
             ${hasMoreThan5 ? `
                 <div class="facts-list facts-list-hidden" style="display: none;">${hiddenFacts.map(renderFactCard).join('')}</div>
-                <button class="btn-show-all-facts">Показать ещё ${hiddenFacts.length} ${this.getPluralFacts(hiddenFacts.length)}</button>
+                <button type="button" class="btn btn-show-all-facts">Показать ещё ${hiddenFacts.length} ${this.getPluralFacts(hiddenFacts.length)}</button>
             ` : ''}
         `;
     }

@@ -1,5 +1,5 @@
 /**
- * Quick actions from the movie-card menu, shared by Search, Ratings and Bookmarks:
+ * Quick actions from the movie-card menu, shared by Search, Ratings, Bookmarks, Home and Catalogue:
  * the three bookmark statuses (watching, watched, plan to watch), the «Избранное»
  * heart and the collection items. One handler, so a button behaves the same on every page.
  *
@@ -14,16 +14,22 @@
  *
  * Pages supply only what differs between them:
  *   getUser()                      signed-in user or null
- *   getMovie(movieId)              film data for a new bookmark (null when unknown)
+ *   getMovie(movieId, card)        film data for a new bookmark (null when unknown)
  *   getStatus(movieId)             optional: the page's own record of the status
  *                                  (defaults to what the card shows)
- *   confirmRemove(movieId)         optional: resolves false to keep the bookmark
+ *   confirmRemove(movieId, bookmark)   optional: resolves false to keep the bookmark; the
+ *                                  bookmark itself comes with syncOnOpen
  *   onStatusChange(movieId, next, previous, card)   optional, after a saved change
  *   getFavorite(movieId)           optional: the page's own record of the heart
  *   onFavoriteChange(movieId, isFavorite, bookmark, card)   optional, after a saved heart
  *   getCollectionService()         CollectionService or null
  *   getCollections()               the page's collection list (its movieIds are kept current)
  *   onCollectionChange(movieId, collectionId, inCollection)   optional, after a saved change
+ *   syncOnOpen                     true on pages that draw cards without reading bookmarks:
+ *                                  the film's bookmark is read when its menu opens, and an
+ *                                  action waits for that read
+ *   resolveMovieId(card)           with syncOnOpen: finds the Kinopoisk ID of a card drawn
+ *                                  without one (0 or null when there is no match)
  */
 class MovieCardActions {
     static STATUS_BY_ACTION = {
@@ -45,6 +51,9 @@ class MovieCardActions {
     constructor(options = {}) {
         this.options = options;
         this.pending = new Set();
+        this.syncing = new WeakMap();
+        this.synced = new WeakMap();
+        this.bookmarks = new WeakMap();
     }
 
     /** True for the actions this handler owns. */
@@ -67,6 +76,13 @@ class MovieCardActions {
             event.stopPropagation();
             this.handle(button);
         });
+        if (this.options.syncOnOpen) {
+            root?.addEventListener('mc-menu-open', event => {
+                const card = event.target.closest?.('.movie-card-component');
+                if (!card || !this.options.getUser?.()?.uid || this.isWriting(card)) return;
+                this.sync(card).catch(error => console.warn('MovieCardActions: bookmark read failed', error));
+            });
+        }
         return this;
     }
 
@@ -78,9 +94,16 @@ class MovieCardActions {
         const action = button?.getAttribute?.('data-action');
         if (!MovieCardActions.handles(action)) return false;
         const card = button.closest('.movie-card-component');
+        if (this.options.syncOnOpen && card) {
+            void this.runSynced(button, card, action);
+            return true;
+        }
         const movieId = button.getAttribute('data-movie-id') || card?.getAttribute('data-movie-id');
-        if (!movieId) return true;
+        if (movieId) this.run(movieId, action, button);
+        return true;
+    }
 
+    run(movieId, action, button) {
         if (action === 'toggle-collection') {
             const collectionId = button.getAttribute('data-collection-id');
             if (collectionId) this.toggleCollection(movieId, collectionId, button);
@@ -89,7 +112,74 @@ class MovieCardActions {
         } else {
             this.toggleStatus(movieId, MovieCardActions.STATUS_BY_ACTION[action], button);
         }
-        return true;
+    }
+
+    isWriting(card) {
+        const movieId = card.dataset.movieId;
+        return this.pending.has(`status:${movieId}`) || this.pending.has(`favorite:${movieId}`);
+    }
+
+    /** Runs an action once the card shows the stored bookmark; what was asked for already may be there. */
+    async runSynced(button, card, action) {
+        if (!this.options.getUser?.()?.uid) {
+            this.toast('sign_in', 'warning');
+            return;
+        }
+        if (this.isWriting(card)) return;
+        const key = action === 'toggle-favorite' ? 'favorite' : MovieCardActions.STATUS_BY_ACTION[action];
+        const attribute = key && typeof MovieCard !== 'undefined' ? MovieCard.menuItem(key).attribute : '';
+        const shown = attribute && button.getAttribute(attribute);
+        let movieId;
+        try {
+            movieId = this.synced.get(card) || await this.sync(card);
+        } catch (error) {
+            console.error('MovieCardActions: bookmark read failed', error);
+            this.toast('status_error', 'error');
+            return;
+        }
+        if (!movieId) {
+            this.toast('not_found', 'error');
+            return;
+        }
+        const now = attribute && button.getAttribute(attribute);
+        if (attribute && now !== shown) {
+            this.toast(`${MovieCardActions.TOAST_PREFIX[key]}_${now === 'true' ? 'added' : 'removed'}`, 'success');
+            return;
+        }
+        // The write changes the bookmark: the next action reads it again.
+        this.synced.delete(card);
+        this.run(movieId, action, button);
+    }
+
+    /** Reads the film's bookmark into the card's menu. Resolves to its Kinopoisk ID, 0 when there is none. */
+    sync(card) {
+        const running = this.syncing.get(card);
+        if (running) return running;
+        this.synced.delete(card);
+        const menuButton = card.querySelector('.mc-menu-btn');
+        menuButton?.setAttribute('aria-busy', 'true');
+        const job = this.readBookmark(card).finally(() => {
+            this.syncing.delete(card);
+            menuButton?.removeAttribute('aria-busy');
+        });
+        this.syncing.set(card, job);
+        return job;
+    }
+
+    async readBookmark(card) {
+        const uid = this.options.getUser?.()?.uid;
+        let movieId = Number(card.dataset.movieId) || 0;
+        if (!movieId) {
+            movieId = Number(await this.options.resolveMovieId?.(card)) || 0;
+            if (!movieId) return 0;
+            card.dataset.movieId = String(movieId);
+        }
+        const bookmark = await this.favoriteService().getBookmark(uid, movieId, { throwOnError: true });
+        this.paint(card, bookmark?.status || null);
+        this.paintFavorite(card, bookmark?.isFavorite === true);
+        this.synced.set(card, movieId);
+        this.bookmarks.set(card, bookmark);
+        return movieId;
     }
 
     t(key) {
@@ -134,9 +224,9 @@ class MovieCardActions {
             const previous = this.currentStatus(movieId, card);
             const next = previous === status ? null : status;
 
-            if (next === null && this.options.confirmRemove && !(await this.options.confirmRemove(movieId))) return;
+            if (next === null && this.options.confirmRemove && !(await this.options.confirmRemove(movieId, this.bookmarks.get(card)))) return;
 
-            const movie = previous === null && next !== null ? this.options.getMovie?.(movieId) : null;
+            const movie = previous === null && next !== null ? this.options.getMovie?.(movieId, card) : null;
             if (previous === null && next !== null && !movie) {
                 console.warn('MovieCardActions: no film data to bookmark', movieId);
                 return;
@@ -207,7 +297,7 @@ class MovieCardActions {
                 }
             }
 
-            const movie = this.options.getMovie?.(movieId) || null;
+            const movie = this.options.getMovie?.(movieId, card) || null;
             if (next && previousStatus === null && !movie) {
                 console.warn('MovieCardActions: no film data to bookmark', movieId);
                 return;

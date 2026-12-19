@@ -7,7 +7,9 @@
   pure logic (items, counts, filters, sorting, collections, picker, «Продолжить», random pick) is
   in `bookmarksModel.js` and is tested there (`tests/bookmarksModel.test.mjs`); the create/edit
   collection `<dialog>` is `collectionModal.js`. The page uses no MovieCard: cards, table rows,
-  the `popover="auto"` menus (anchor positioning) and the bulk bar are its own markup.
+  the `popover="auto"` menus (anchor positioning) and the bulk bar are its own markup. The whole
+  card opens the film through the title's `.card-link`; buttons on the poster sit in `.card-media`,
+  above that link, or they stop taking clicks.
 - Data: one `getFavorites(uid, 'all')` and one `getCollections()` per visit, cached as
   `bookmarks_cache_{uid}` / `collections_cache_{uid}` for 7 days (a removed key means another page
   changed the data → reload). Films come once per visit from `getBatchCachedMovies`; tab, chip,

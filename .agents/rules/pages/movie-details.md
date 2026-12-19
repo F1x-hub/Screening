@@ -14,12 +14,13 @@
   load), `PlayerHost.js` (modal, frame messages, skip segments, registry, mount). Companions:
   `TorrentSourcePanel.js`, `WatchRoomPanel.js`, `WatchEntryPage.js`, `MetaRenderer.js`,
   `UserRatingsPanel.js`.
-- Hero actions under the poster are at most two rows in a 250px column: `.hero-watch-split`
-  («Смотреть» and the joined «Скачать» square, one primary surface that does not lift on hover)
-  with «С начала» under it, then `.hero-secondary-actions` («Оценить» and the admin-only
-  icon square «Анонсировать», which `patchAdminControl` inserts there). A resume label beside
-  the square drops its ▶ (CSS `:has`), since «Продолжить с 1:12:30» needs the whole width;
-  `.watch-movie-progress` draws the position along the button. Check new labels at 250px.
+- The poster column is 260px wide and stays in view beside a long tab: poster, the ratings
+  plate, `.hero-watch-split` («Смотреть» and the joined «Скачать», one control with a hairline
+  between the halves) with the resume note under it, then `.hero-secondary-actions` («Оценить»
+  and the admin-only icon square «Анонсировать», which `patchAdminControl` inserts there).
+  `.watch-movie-progress` draws the position along the button. Check new labels at 260px.
+- The page's frame is the film's backdrop in `#movieAtmosphere` (`Utils.setPageAtmosphere`),
+  set on every render and emptied for a film without one; there is no backdrop inside the head.
 - Installer rule: a classic `<script defer>` before the `movie-details.js` module, an IIFE with
   `class MovieDetails<Name>Methods` and `installMovieDetails<Name>(targetClass, getDeps)` that
   copies descriptors and throws on a name clash. Module bindings reach it only through the
@@ -52,6 +53,15 @@
   completion counts, earlier episodes are never inferred as watched, and later hydration keeps an
   explicit user selection. The tab lists only released seasons; a dated future episode stays in
   its season's list, muted (`.is-upcoming`, «Выйдет …»), and out of the counts.
+- The episode list («Серии», the open tab of a series) shows a part of a long season, kept in
+  `seasonsBrowserView`: over 30 episodes are split into ranges with a «go to number» field, and
+  over 12 show only the rows around the current one. A progress tick must not change the view,
+  or a row moves from under the pointer: patch rows through `refreshEpisodeRows`, and call
+  `resetEpisodeView` only for a new season, range or number. One rating scale or one «Отметить и
+  предыдущие?» is open at a time; the latter appears only after the viewer marks an episode with
+  unmarked released ones before it, and «yes» is one write (`markManyCompleted`).
+- A pending «просмотрено» is tracked in `episodeWatchedPending`, not with `disabled`, which would
+  drop the keyboard focus. Arrows on the rating scale only move the focus; Enter or Space saves.
 - Episode links: `?movieId=X&autoplay=true&season=S&episode=E` (Bookmarks «Продолжить», the
   Calendar) plays that episode through `handleEpisodePlay` (`WatchActions.episodeRouteFrom`,
   `playEpisodeRoute`), resuming only when the saved progress is that episode and unfinished. A

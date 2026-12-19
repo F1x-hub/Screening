@@ -3,13 +3,15 @@
  *
  * Presents the active season on Home. SeasonalThemeService decides whether a
  * season is active and enabled; this module only owns the banner copy and its
- * per-season dismissal. A season with a scene of its own is never removed: closing
- * collapses the scene, and the same mark remembers that until it is opened again.
+ * per-season dismissal. A season with a scene of its own is never removed: it starts as
+ * a strip, which leaves the first screen to the hero and the viewer's own rows, and a
+ * mark remembers a scene the viewer has opened until it is collapsed again.
  */
 (function (global) {
     'use strict';
 
     const DISMISS_KEY = 'movieExtensionSeasonBannerDismissed';
+    const OPEN_KEY = 'movieExtensionSeasonSceneOpen';
 
     class HomeSeasonalBanner {
         constructor(root = document.getElementById('season-banner')) {
@@ -27,22 +29,22 @@
             this.unsubscribe = global.SeasonalThemeService?.subscribe?.(() => this.render()) || null;
         }
 
-        static getDismissToken(season) {
+        static getSeasonToken(season) {
             return season ? `${season.id}-${season.year}` : '';
         }
 
-        isDismissed(season) {
+        isMarked(key, season) {
             try {
-                return global.localStorage?.getItem(DISMISS_KEY) === HomeSeasonalBanner.getDismissToken(season);
+                return global.localStorage?.getItem(key) === HomeSeasonalBanner.getSeasonToken(season);
             } catch {
                 return false;
             }
         }
 
-        remember(dismissed) {
+        setMark(key, marked) {
             try {
-                if (dismissed) global.localStorage?.setItem(DISMISS_KEY, HomeSeasonalBanner.getDismissToken(this.season));
-                else global.localStorage?.removeItem(DISMISS_KEY);
+                if (marked) global.localStorage?.setItem(key, HomeSeasonalBanner.getSeasonToken(this.season));
+                else global.localStorage?.removeItem(key);
             } catch {
                 // The choice still applies for this page view.
             }
@@ -50,7 +52,7 @@
 
         dismiss() {
             if (!this.season) return;
-            this.remember(true);
+            this.setMark(DISMISS_KEY, true);
             this.hide();
         }
 
@@ -83,8 +85,8 @@
                     this.sign = new global.NewYearScene(this.signHost, {
                         season,
                         translate: key => this.translate(key),
-                        collapsed: this.isDismissed(season),
-                        onCollapsedChange: collapsed => this.remember(collapsed)
+                        collapsed: !this.isMarked(OPEN_KEY, season),
+                        onCollapsedChange: collapsed => this.setMark(OPEN_KEY, !collapsed)
                     });
                 })
                 .catch(error => {
@@ -131,7 +133,7 @@
                 return;
             }
             this.hideSign();
-            if (this.isDismissed(season)) {
+            if (this.isMarked(DISMISS_KEY, season)) {
                 this.hide();
                 return;
             }

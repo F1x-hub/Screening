@@ -844,12 +844,12 @@ export class MovieQuizGame {
         const actions = document.createElement('div');
         actions.className = 'quiz-result-actions';
         const restart = document.createElement('button');
-        restart.className = 'game-btn-primary quiz-restart';
+        restart.className = 'btn btn-primary quiz-restart';
         restart.type = 'button';
         restart.textContent = t('quiz.play_again');
         restart.addEventListener('click', () => this.restart());
         const change = document.createElement('button');
-        change.className = 'quiz-secondary-btn';
+        change.className = 'btn quiz-secondary-btn';
         change.type = 'button';
         change.textContent = t('quiz.change_source');
         change.addEventListener('click', () => this.start());
@@ -906,7 +906,7 @@ export class MovieQuizGame {
         const actions = document.createElement('div');
         actions.className = 'quiz-result-actions';
         const primary = document.createElement('button');
-        primary.className = 'game-btn-primary quiz-restart';
+        primary.className = 'btn btn-primary quiz-restart';
         primary.type = 'button';
         if (offerPopular) {
             primary.textContent = t('quiz.play_popular');
@@ -916,7 +916,7 @@ export class MovieQuizGame {
             primary.addEventListener('click', () => this.restart());
         }
         const change = document.createElement('button');
-        change.className = 'quiz-secondary-btn';
+        change.className = 'btn quiz-secondary-btn';
         change.type = 'button';
         change.textContent = t('quiz.change_source');
         change.addEventListener('click', () => this.start());

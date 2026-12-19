@@ -43,6 +43,8 @@ function plural(base, count, forms) {
 
 const escapeHtml = text => Utils.escapeHtml(String(text ?? ''));
 const icon = (name, size = 16) => `<span class="bm-i bm-i--${size}" aria-hidden="true">${window.Icons?.[name] || ''}</span>`;
+/** «7 тайтлов» */
+const titlesCount = count => plural('bookmarks.summary.titles', count, { one: '{n} тайтл', few: '{n} тайтла', many: '{n} тайтлов', other: '{n} тайтла' });
 const detailsUrl = id => `${DETAILS_URL}?movieId=${encodeURIComponent(id)}`;
 
 async function eachLimited(list, limit, worker) {
@@ -116,6 +118,7 @@ class BookmarksPage {
             tabs: document.getElementById('bmTabs'),
             libBar: document.getElementById('bmLibBar'),
             collBar: document.getElementById('bmCollBar'),
+            collCount: document.getElementById('bmCollCount'),
             sort: document.getElementById('bmSort'),
             collSearch: document.getElementById('bmCollSearch'),
             collSort: document.getElementById('bmCollSort'),
@@ -186,7 +189,7 @@ class BookmarksPage {
     labelControls() {
         this.el.search.setAttribute('aria-label', t('bookmarks.search.label', 'Найти в закладках'));
         this.el.collSearch.setAttribute('aria-label', t('bookmarks.collections.search', 'Найти коллекцию'));
-        document.querySelectorAll('.bm-seg [data-view]').forEach(button => button.setAttribute('title', button.getAttribute('aria-label') || ''));
+        this.el.libBar.querySelectorAll('[data-view]').forEach(button => button.setAttribute('title', button.getAttribute('aria-label') || ''));
         if (typeof SortControl !== 'undefined') {
             SortControl.enhance(this.el.sort);
             SortControl.enhance(this.el.collSort);
@@ -876,7 +879,7 @@ class BookmarksPage {
         this.el.blank.innerHTML = this.blankHtml('USER',
             t('bookmarks.guest.title', 'Войдите, чтобы видеть закладки'),
             t('bookmarks.guest.text', 'Закладки и коллекции хранятся в аккаунте, поэтому одинаковые на всех ваших компьютерах.'),
-            `<button type="button" class="btn btn-primary" data-bm-action="sign-in">${escapeHtml(t('bookmarks.guest.action', 'Войти'))}</button>`,
+            `<button type="button" class="btn" data-bm-action="sign-in">${escapeHtml(t('bookmarks.guest.action', 'Войти'))}</button>`,
             t('bookmarks.title', 'Закладки'));
     }
 
@@ -888,32 +891,25 @@ class BookmarksPage {
         this.el.blank.innerHTML = this.blankHtml('BOOKMARK',
             t('bookmarks.empty.title', 'Здесь будут ваши фильмы и сериалы'),
             t('bookmarks.empty.text', 'Нажмите закладку на странице фильма: «Смотрю», «Буду смотреть» или «Просмотрено». Сериалы из «Смотрю» появятся наверху с кнопкой «Продолжить».'),
-            `<a class="btn btn-primary" href="../catalog/catalog.html">${escapeHtml(t('bookmarks.empty.catalog', 'Открыть каталог'))}</a>
-             <button type="button" class="btn btn-secondary" data-bm-action="new-collection">${icon('PLUS')}${escapeHtml(t('bookmarks.collections.create', 'Создать коллекцию'))}</button>`,
+            `<a class="btn" href="../catalog/catalog.html">${escapeHtml(t('bookmarks.empty.catalog', 'Открыть каталог'))}</a>
+             <button type="button" class="btn" data-bm-action="new-collection">${icon('PLUS')}${escapeHtml(t('bookmarks.collections.create', 'Создать коллекцию'))}</button>`,
             t('bookmarks.title', 'Закладки'));
         // The mascot in the bar looks sad while an empty list is on screen (src/shared/mascot/Mascot.js).
         this.el.blank.querySelector('.empty-state')?.setAttribute('data-mascot-empty', '');
     }
 
     blankHtml(iconName, title, text, actions, heading) {
-        return `<header class="bm-head"><div class="bm-head__text"><h1>${escapeHtml(heading)}</h1></div></header>
-            <div class="empty-state bm-empty">
+        return `<header class="page-header"><div class="page-header__body"><h1>${escapeHtml(heading)}</h1></div></header>
+            <div class="empty-state">
                 <span class="empty-state-icon">${window.Icons?.[iconName] || ''}</span>
                 <h2 class="empty-state-title">${escapeHtml(title)}</h2>
                 <p class="empty-state-text">${escapeHtml(text)}</p>
-                <div class="bm-empty__actions">${actions}</div>
+                <div class="empty-state-actions">${actions}</div>
             </div>`;
     }
 
     renderHeader(bookmarked) {
         const counts = Model.countItems(bookmarked);
-        const parts = [
-            plural('bookmarks.summary.titles', counts.all, { one: '{n} тайтл', few: '{n} тайтла', many: '{n} тайтлов', other: '{n} тайтла' }),
-            t('bookmarks.summary.watching', '{n} в процессе', { n: counts.watching })
-        ];
-        const fresh = Model.totalNewEpisodes(bookmarked, this.progress, this.calendar);
-        if (fresh > 0) parts.push(plural('bookmarks.summary.new_episodes', fresh, { one: '{n} новая серия ждёт вас', few: '{n} новые серии ждут вас', many: '{n} новых серий ждут вас', other: '{n} новой серии ждут вас' }));
-        this.el.summary.textContent = parts.join(' · ');
         this.el.random.hidden = counts.plan_to_watch === 0;
         // With the Фильмы/Сериалы chip on, the pick follows it; nothing of that kind disables it.
         const empty = counts.plan_to_watch > 0 && Model.randomPool(bookmarked, this.state.kind).length === 0;
@@ -927,13 +923,29 @@ class BookmarksPage {
         }
     }
 
+    /** «15 тайтлов · 4 в процессе …» over the list: how much the tab and its filters found. */
+    renderSummary(bookmarked, found) {
+        const parts = [`<b>${escapeHtml(titlesCount(found))}</b>`];
+        if (this.state.tab === 'all' && this.state.kind === 'all' && !this.state.query.trim()) {
+            parts.push(escapeHtml(t('bookmarks.summary.watching', '{n} в процессе', { n: Model.countItems(bookmarked).watching })));
+            const fresh = Model.totalNewEpisodes(bookmarked, this.progress, this.calendar);
+            if (fresh > 0) parts.push(escapeHtml(plural('bookmarks.summary.new_episodes', fresh, { one: '{n} новая серия ждёт вас', few: '{n} новые серии ждут вас', many: '{n} новых серий ждут вас', other: '{n} новой серии ждут вас' })));
+        }
+        this.setHtml(this.el.summary, parts.join(' · '));
+    }
+
+    /** A live region is read out again when it is rewritten, so it changes only with its text. */
+    setHtml(element, html) {
+        if (element.innerHTML !== html) element.innerHTML = html;
+    }
+
     renderContinue() {
         const cards = Model.continueCards(this.items, this.progress, this.calendar);
         const watchingCount = this.items.filter(item => item.inBookmarks && item.status === 'watching').length;
         this.el.continueSection.hidden = cards.length === 0;
         if (!cards.length) return;
         this.el.continueAll.innerHTML = watchingCount > cards.length
-            ? `<button type="button" class="bm-link" data-bm-action="tab" data-tab="watching">${escapeHtml(t('bookmarks.continue.all', 'Все «Смотрю» · {n}', { n: watchingCount }))}${icon('CHEVRON_RIGHT')}</button>`
+            ? `<button type="button" class="section-header__link" data-bm-action="tab" data-tab="watching">${escapeHtml(t('bookmarks.continue.all', 'Все «Смотрю» · {n}', { n: watchingCount }))}${icon('CHEVRON_RIGHT')}</button>`
             : '';
         this.el.continueList.innerHTML = cards.map(card => this.continueCardHtml(card)).join('');
     }
@@ -961,7 +973,7 @@ class BookmarksPage {
         const next = item.kind === 'series' && card.next ? this.untilText(card.next.airDate) : '';
         const right = next ? t('bookmarks.continue.next', 'след. серия {when}', { when: next }) : '';
         const badge = card.newCount > 0
-            ? `<span class="bm-label bm-label--light">${escapeHtml(plural('bookmarks.continue.new', card.newCount, { one: '{n} новая серия', few: '{n} новые серии', many: '{n} новых серий', other: '{n} новой серии' }))}</span>`
+            ? `<span class="bm-mark">${escapeHtml(plural('bookmarks.continue.new', card.newCount, { one: '{n} новая серия', few: '{n} новые серии', many: '{n} новых серий', other: '{n} новой серии' }))}</span>`
             : '';
         const fresh = variant === 'fresh';
         const playLabel = fresh
@@ -969,17 +981,18 @@ class BookmarksPage {
             : t('bookmarks.continue.resume_aria', 'Продолжить «{title}»', { title: item.title });
         const target = Model.playTarget(card);
         const play = card.play
-            ? `<button type="button" class="bm-play" data-bm-action="play" data-id="${escapeHtml(item.id)}"${target ? ` data-season="${target.season}" data-episode="${target.episode}"` : ''} aria-label="${escapeHtml(playLabel)}">${icon('PLAY', 20)}${fresh && item.kind === 'series' ? `<span>${escapeHtml(t('bookmarks.continue.from_first', 'С 1 серии'))}</span>` : ''}</button>`
+            ? `<button type="button" class="${fresh && item.kind === 'series' ? 'btn btn-sm btn-primary' : 'icon-btn'} on-media bm-play" data-bm-action="play" data-id="${escapeHtml(item.id)}"${target ? ` data-season="${target.season}" data-episode="${target.episode}"` : ''} aria-label="${escapeHtml(playLabel)}">${icon('PLAY')}${fresh && item.kind === 'series' ? `<span>${escapeHtml(t('bookmarks.continue.from_first', 'С 1 серии'))}</span>` : ''}</button>`
             : '';
         const art = item.backdrop || item.poster;
         return `<article class="bm-cont" data-focus-id="cont-${escapeHtml(item.id)}">
-            <div class="bm-cont__art">
+            <div class="bm-cont__art card-media">
                 ${art ? `<img src="${escapeHtml(art)}" alt="" loading="lazy" decoding="async">` : ''}
                 ${badge}
-                <a class="bm-cont__title" href="${detailsUrl(item.id)}"><b class="bm-clamp2">${escapeHtml(item.title)}</b><span>${escapeHtml(where)}</span></a>
                 ${play}
             </div>
             <div class="bm-cont__body">
+                <a class="bm-cont__title card-link" href="${detailsUrl(item.id)}" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</a>
+                <span class="bm-cont__where">${escapeHtml(where)}</span>
                 <div class="bm-bar" role="presentation"><i style="width:${Math.max(0, Math.min(100, card.pct))}%"></i></div>
                 <div class="bm-cont__row"><span>${escapeHtml(left)}</span><span>${escapeHtml(right)}</span></div>
             </div>
@@ -1009,11 +1022,11 @@ class BookmarksPage {
         const recent = Model.recentCollections(this.collections);
         const extra = this.collections.length - recent.length;
         this.el.collectionsAll.innerHTML = extra > 0
-            ? `<button type="button" class="bm-link" data-bm-action="tab" data-tab="collections">${escapeHtml(t('bookmarks.collections.all', 'Все коллекции · {n}', { n: this.collections.length }))}${icon('CHEVRON_RIGHT')}</button>`
+            ? `<button type="button" class="section-header__link" data-bm-action="tab" data-tab="collections">${escapeHtml(t('bookmarks.collections.all', 'Все коллекции · {n}', { n: this.collections.length }))}${icon('CHEVRON_RIGHT')}</button>`
             : '';
         this.el.shelves.innerHTML = recent.map(collection => this.shelfHtml(collection)).join('')
             + (extra > 0 ? `<button type="button" class="bm-shelf bm-shelf--all" data-bm-action="tab" data-tab="collections"><b>${escapeHtml(t('bookmarks.collections.more', 'ещё {n}', { n: extra }))}</b><span>${escapeHtml(t('bookmarks.collections.all_short', 'Все коллекции'))}</span></button>` : '')
-            + `<button type="button" class="bm-shelf bm-shelf--add" data-bm-action="new-collection">${icon('PLUS', 20)}<span>${escapeHtml(t('bookmarks.collections.new', 'Новая коллекция'))}</span></button>`;
+            + `<button type="button" class="bm-shelf bm-shelf--add" data-bm-action="new-collection">${icon('PLUS')}<span>${escapeHtml(t('bookmarks.collections.new', 'Новая коллекция'))}</span></button>`;
     }
 
     fanHtml(collection, limit = 3) {
@@ -1034,7 +1047,7 @@ class BookmarksPage {
     shelfHtml(collection) {
         const count = collection.movieIds?.length || 0;
         const size = count
-            ? plural('bookmarks.summary.titles', count, { one: '{n} тайтл', few: '{n} тайтла', many: '{n} тайтлов', other: '{n} тайтла' })
+            ? titlesCount(count)
             : t('bookmarks.collections.empty', 'пусто');
         return `<button type="button" class="bm-shelf" data-bm-action="open-collection" data-id="${escapeHtml(collection.id)}" data-focus-id="shelf-${escapeHtml(collection.id)}" title="${escapeHtml(collection.name)}">
             ${this.fanHtml(collection)}
@@ -1068,15 +1081,22 @@ class BookmarksPage {
 
         const items = this.libraryItems();
         const shown = items.slice(0, this.state.limit);
+        this.renderSummary(this.bookmarkedItems(), items.length);
         if (!items.length) {
-            const message = this.state.query.trim()
+            const searching = Boolean(this.state.query.trim());
+            const message = searching
                 ? t('bookmarks.library.no_results', 'По запросу «{query}» ничего нет.', { query: this.state.query.trim() })
                 : t('bookmarks.library.empty_tab', 'В этой вкладке пока пусто.');
-            this.el.list.innerHTML = `<p class="bm-empty-msg">${escapeHtml(message)}</p>`;
+            this.el.list.innerHTML = this.emptyListHtml(searching ? 'SEARCH' : 'BOOKMARK', message);
         } else {
             this.el.list.innerHTML = this.state.view === 'list' ? this.tableHtml(shown) : `<div class="bm-grid">${shown.map(item => this.cardHtml(item)).join('')}</div>`;
         }
         this.renderMore(this.el.more, shown.length, items.length, 'more');
+    }
+
+    /** An empty tab or a search with no match: the shared empty state, one line. */
+    emptyListHtml(iconName, title) {
+        return `<div class="empty-state empty-state--sm"><span class="empty-state-icon">${window.Icons?.[iconName] || ''}</span><h3 class="empty-state-title">${escapeHtml(title)}</h3></div>`;
     }
 
     libraryItems() {
@@ -1088,19 +1108,20 @@ class BookmarksPage {
         holder.hidden = shown >= total;
         if (holder.hidden) return;
         holder.innerHTML = `<span>${escapeHtml(t('bookmarks.library.shown', 'Показано {shown} из {total}', { shown, total }))}</span>
-            <button type="button" class="btn btn-secondary btn-sm" data-bm-action="${action}">${escapeHtml(t('bookmarks.library.show_more', 'Показать ещё'))}</button>`;
+            <button type="button" class="btn btn-sm" data-bm-action="${action}">${escapeHtml(t('bookmarks.library.show_more', 'Показать ещё'))}</button>`;
     }
 
     renderAllCollections() {
         const list = Model.sortCollections(this.collections, this.state.collSort, this.state.collQuery, i18n.currentLocale || 'ru');
+        this.setHtml(this.el.collCount, `<b>${escapeHtml(plural('bookmarks.collections.count', list.length, { one: '{n} коллекция', few: '{n} коллекции', many: '{n} коллекций', other: '{n} коллекции' }))}</b>`);
         if (list.length) {
             this.el.list.innerHTML = `<div class="bm-shelves">${list.map(collection => this.shelfHtml(collection)).join('')}</div>`;
             return;
         }
         const query = this.state.collQuery.trim();
         this.el.list.innerHTML = this.collections.length && query
-            ? `<p class="bm-empty-msg">${escapeHtml(t('bookmarks.collections.not_found', 'Коллекции «{query}» нет.', { query }))}</p>`
-            : `<p class="bm-empty-msg">${escapeHtml(t('bookmarks.collections.none', 'Коллекций пока нет.'))}</p>`;
+            ? this.emptyListHtml('FOLDER', t('bookmarks.collections.not_found', 'Коллекции «{query}» нет.', { query }))
+            : this.emptyListHtml('FOLDER', t('bookmarks.collections.none', 'Коллекций пока нет.'));
     }
 
     kindLabel(item) {
@@ -1146,14 +1167,16 @@ class BookmarksPage {
             const { pct } = Model.progressShare(progress);
             overlay = `<div class="bm-card__prog"><span>${escapeHtml(this.progressText(item))}</span><div class="bm-bar bm-bar--light"><i style="width:${pct}%"></i></div></div>`;
         } else if (item.myRating) {
-            overlay = `<span class="bm-card__mine" title="${escapeHtml(t('bookmarks.card.my_rating', 'Моя оценка'))}">${item.myRating}</span>`;
+            overlay = `<span class="bm-mark bm-card__mine" title="${escapeHtml(t('bookmarks.card.my_rating', 'Моя оценка'))}">${icon('STAR', 12)}${escapeHtml(t('bookmarks.card.my_rating_short', 'Вы {n}', { n: item.myRating }))}</span>`;
         }
-        const badge = item.status
-            ? `<span class="bm-card__badge" title="${escapeHtml(this.statusLabel(item.status))}">${icon(STATUS_ICON[item.status])}<span class="bm-sr">${escapeHtml(this.statusLabel(item.status))}</span></span>`
-            : `<span class="bm-label bm-label--dark bm-card__nobm">${escapeHtml(t('bookmarks.card.not_bookmarked', 'не в закладках'))}</span>`;
+        const label = item.status ? this.statusLabel(item.status) : '';
         const fav = item.isFavorite
-            ? `<span class="bm-card__fav" title="${escapeHtml(t('bookmarks.tabs.favorite', 'Избранное'))}">${icon('HEART_FILLED')}</span>`
+            ? `<span class="bm-card__fav" title="${escapeHtml(t('bookmarks.tabs.favorite', 'Избранное'))}">${icon('HEART_FILLED', 12)}</span>`
             : '';
+        const notBookmarked = escapeHtml(t('bookmarks.card.not_bookmarked', 'не в закладках'));
+        const badge = item.status
+            ? `<span class="bm-mark"><span class="bm-card__status" title="${escapeHtml(label)}">${icon(STATUS_ICON[item.status], 12)}<span class="sr-only">${escapeHtml(label)}</span></span>${fav}</span>`
+            : `<span class="bm-mark bm-card__nobm"><span title="${notBookmarked}">${notBookmarked}</span>${fav}</span>`;
         const inCollections = Model.collectionsOf(this.collections, item.id).length > 0;
         const poster = item.poster
             ? `<img src="${escapeHtml(item.poster)}" alt="" loading="lazy" decoding="async">`
@@ -1162,18 +1185,18 @@ class BookmarksPage {
             ? ` data-select-id="${id}" tabindex="0" role="checkbox" aria-checked="${selected}" aria-label="${title}"`
             : '';
         return `<article class="bm-card${selected ? ' is-selected' : ''}" data-focus-id="card-${id}"${selectAttrs}>
-            <div class="bm-card__media">
-                <a class="bm-poster" href="${detailsUrl(item.id)}" tabindex="-1" aria-hidden="true">${poster}</a>
-                ${badge}${fav}${overlay}
-                <div class="bm-quick" role="group" aria-label="${escapeHtml(t('bookmarks.card.quick', 'Быстрые действия'))}">
+            <div class="bm-card__media card-media">
+                <div class="bm-poster" aria-hidden="true">${poster}</div>
+                ${badge}${overlay}
+                <div class="bm-quick bm-actions" role="group" aria-label="${escapeHtml(t('bookmarks.card.quick', 'Быстрые действия'))}">
                     ${this.quickButtonsHtml(item, inCollections)}
                 </div>
-                <span class="bm-card__check" aria-hidden="true">${selected ? icon('CHECK') : ''}</span>
+                ${this.state.selecting
+                    ? `<span class="bm-card__check" aria-hidden="true">${selected ? icon('CHECK') : ''}</span>`
+                    : `<button type="button" class="icon-btn icon-btn--sm on-media bm-card__more" data-bm-action="menu" data-id="${id}" aria-haspopup="dialog" aria-label="${escapeHtml(t('bookmarks.card.actions', 'Действия: {title}', { title: item.title }))}">${icon('MORE_VERTICAL')}</button>`}
             </div>
-            <div class="bm-card__meta">
-                <div class="bm-card__text"><a class="bm-card__title bm-clamp2" href="${detailsUrl(item.id)}">${title}</a><span>${escapeHtml(this.subLine(item))}</span></div>
-                <button type="button" class="btn btn-ghost bm-icon-btn bm-icon-btn--sm" data-bm-action="menu" data-id="${id}" aria-haspopup="dialog" aria-label="${escapeHtml(t('bookmarks.card.actions', 'Действия: {title}', { title: item.title }))}">${icon('MORE')}</button>
-            </div>
+            <a class="bm-card__title card-link" href="${detailsUrl(item.id)}" title="${title}">${title}</a>
+            <span class="bm-card__sub">${escapeHtml(this.subLine(item))}</span>
         </article>`;
     }
 
@@ -1182,15 +1205,15 @@ class BookmarksPage {
         const statuses = Model.STATUSES.map(status => {
             const on = item.status === status;
             const label = this.statusLabel(status);
-            return `<button type="button" class="${on ? 'is-on' : ''}" data-action="${STATUS_ACTION[status]}" data-movie-id="${id}" aria-pressed="${on}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">${icon(STATUS_ICON[status])}</button>`;
+            return `<button type="button" data-action="${STATUS_ACTION[status]}" data-movie-id="${id}" aria-pressed="${on}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">${icon(STATUS_ICON[status])}</button>`;
         }).join('');
         const favLabel = t('bookmarks.tabs.favorite', 'Избранное');
         const pickLabel = escapeHtml(t('bookmarks.card.to_collection', 'В коллекцию'));
         const pick = picker
-            ? `<button type="button" class="${inCollections ? 'is-on' : ''}" data-bm-action="pick" data-id="${id}" aria-haspopup="dialog" title="${pickLabel}" aria-label="${pickLabel}">${icon('FOLDER')}</button>`
+            ? `<button type="button"${inCollections ? ' class="is-on"' : ''} data-bm-action="pick" data-id="${id}" aria-haspopup="dialog" title="${pickLabel}" aria-label="${pickLabel}">${icon('FOLDER')}</button>`
             : '';
         return `${statuses}
-            <button type="button" class="${item.isFavorite ? 'is-on' : ''}" data-action="toggle-favorite" data-movie-id="${id}" aria-pressed="${item.isFavorite}" title="${escapeHtml(favLabel)}" aria-label="${escapeHtml(favLabel)}">${icon(item.isFavorite ? 'HEART_FILLED' : 'HEART')}</button>
+            <button type="button" data-action="toggle-favorite" data-movie-id="${id}" aria-pressed="${item.isFavorite}" title="${escapeHtml(favLabel)}" aria-label="${escapeHtml(favLabel)}">${icon(item.isFavorite ? 'HEART_FILLED' : 'HEART')}</button>
             ${pick}`;
     }
 
@@ -1206,7 +1229,7 @@ class BookmarksPage {
             const status = item.status
                 ? `${icon(STATUS_ICON[item.status])}${escapeHtml(this.statusLabel(item.status))}`
                 : '—';
-            const fav = item.isFavorite ? ` · ${icon('HEART_FILLED')}<span class="bm-sr">${escapeHtml(t('bookmarks.tabs.favorite', 'Избранное'))}</span>` : '';
+            const fav = item.isFavorite ? ` · ${icon('HEART_FILLED')}<span class="sr-only">${escapeHtml(t('bookmarks.tabs.favorite', 'Избранное'))}</span>` : '';
             let progress = '—';
             if (item.status === 'watching') {
                 const record = this.progress[item.id] || this.progress[item.movieId];
@@ -1231,10 +1254,10 @@ class BookmarksPage {
                 <td class="bm-num">${item.kp ? item.kp.toFixed(1) : '—'}</td>
                 <td class="bm-num">${escapeHtml(length)}</td>
                 <td class="bm-muted">${escapeHtml(collectionText)}</td>
-                <td><button type="button" class="btn btn-ghost bm-icon-btn bm-icon-btn--sm" data-bm-action="menu" data-id="${id}" aria-haspopup="dialog" aria-label="${escapeHtml(t('bookmarks.card.actions', 'Действия: {title}', { title: item.title }))}">${icon('MORE')}</button></td>
+                <td><button type="button" class="icon-btn icon-btn--sm" data-bm-action="menu" data-id="${id}" aria-haspopup="dialog" aria-label="${escapeHtml(t('bookmarks.card.actions', 'Действия: {title}', { title: item.title }))}">${icon('MORE')}</button></td>
             </tr>`;
         }).join('');
-        return `<div class="bm-table-wrap"><table class="bm-table"><thead><tr>${head}<th scope="col"><span class="bm-sr">${escapeHtml(t('bookmarks.table.actions', 'Действия'))}</span></th></tr></thead><tbody>${rows}</tbody></table></div>`;
+        return `<div class="bm-table-wrap"><table class="bm-table"><thead><tr>${head}<th scope="col"><span class="sr-only">${escapeHtml(t('bookmarks.table.actions', 'Действия'))}</span></th></tr></thead><tbody>${rows}</tbody></table></div>`;
     }
 
     // ---------- open collection ----------
@@ -1270,7 +1293,7 @@ class BookmarksPage {
         this.el.collTitle.tabIndex = -1;
         document.title = `${collection.name} — ${t('bookmarks.title', 'Закладки')}`;
         const parts = [
-            plural('bookmarks.summary.titles', items.length, { one: '{n} тайтл', few: '{n} тайтла', many: '{n} тайтлов', other: '{n} тайтла' }),
+            titlesCount(items.length),
             t('bookmarks.collection.watched', '{n} просмотрено', { n: watched })
         ];
         if (outside) parts.push(t('bookmarks.collection.outside', '{n} не в закладках', { n: outside }));
@@ -1278,7 +1301,7 @@ class BookmarksPage {
         const shown = items.slice(0, this.state.collLimit);
         this.el.collList.innerHTML = items.length
             ? `<div class="bm-grid">${shown.map(item => this.cardHtml(item)).join('')}</div>`
-            : `<div class="empty-state bm-empty" data-mascot-empty><span class="empty-state-icon">${window.Icons?.FOLDER || ''}</span>
+            : `<div class="empty-state" data-mascot-empty><span class="empty-state-icon">${window.Icons?.FOLDER || ''}</span>
                 <h2 class="empty-state-title">${escapeHtml(t('bookmarks.collection.empty_title', 'Коллекция пуста'))}</h2>
                 <p class="empty-state-text">${escapeHtml(t('bookmarks.collection.empty_text', 'Добавьте фильмы кнопкой выше или через «В коллекцию» на любой карточке.'))}</p></div>`;
         this.renderMore(this.el.collMore, shown.length, items.length, 'coll-more');
@@ -1476,7 +1499,9 @@ class BookmarksPage {
         else if (mode === 'bulk-status') html = this.bulkStatusHtml();
         else if (mode === 'bulk-collection') html = this.bulkCollectionHtml();
         popover.innerHTML = html;
-        popover.setAttribute('role', mode === 'collection' || mode === 'bulk-status' ? 'menu' : 'dialog');
+        const menu = mode === 'collection' || mode === 'bulk-status';
+        popover.setAttribute('role', menu ? 'menu' : 'dialog');
+        popover.classList.toggle('bm-popover--menu', menu);
         popover.setAttribute('aria-label', this.popoverLabel());
 
         if (hadFocus) {
@@ -1500,8 +1525,8 @@ class BookmarksPage {
     }
 
     searchHtml(placeholder) {
-        return `<label class="bm-search bm-search--popover">
-            <span class="bm-search__icon">${window.Icons?.SEARCH || ''}</span>
+        return `<label class="field-box field-box--sm">
+            ${icon('SEARCH')}
             <input type="search" data-popover-search autocomplete="off" value="${escapeHtml(this.popover.query)}" placeholder="${escapeHtml(placeholder)}" aria-label="${escapeHtml(placeholder)}">
         </label>`;
     }
@@ -1520,16 +1545,16 @@ class BookmarksPage {
             ? plural('bookmarks.picker.in', holding, { one: 'В {n} коллекции', few: 'В {n} коллекциях', many: 'В {n} коллекциях', other: 'В {n} коллекциях' })
             : t('bookmarks.picker.in_none', 'Ни в одной коллекции');
         return `<div class="bm-pop__head"><b class="bm-clamp2">${escapeHtml(item.title)}</b></div>
-            <div class="bm-pop__statuses" role="group" aria-label="${escapeHtml(t('bookmarks.tabs.label', 'Статус'))}" data-focus-id="pop-${escapeHtml(item.id)}">${this.quickButtonsHtml(item, false, { picker: false })}</div>
+            <div class="bm-pop__statuses bm-actions" role="group" aria-label="${escapeHtml(t('bookmarks.tabs.label', 'Статус'))}" data-focus-id="pop-${escapeHtml(item.id)}">${this.quickButtonsHtml(item, false, { picker: false })}</div>
             ${this.searchHtml(t('bookmarks.picker.search', 'Найти или создать коллекцию'))}
             <div class="bm-pick-list">${rows}</div>
-            ${canCreate ? `<button type="button" class="btn btn-secondary btn-sm bm-pick-create" data-bm-action="pick-create">${icon('PLUS')}${escapeHtml(t('bookmarks.picker.create', 'Создать «{name}»', { name: this.popover.query.trim() }))}</button>` : ''}
-            <div class="bm-pop__foot"><span>${escapeHtml(footer)}</span><button type="button" class="btn btn-secondary btn-sm" data-bm-action="popover-close">${escapeHtml(t('bookmarks.picker.done', 'Готово'))}</button></div>`;
+            ${canCreate ? `<button type="button" class="btn btn-sm bm-pick-create" data-bm-action="pick-create">${icon('PLUS')}${escapeHtml(t('bookmarks.picker.create', 'Создать «{name}»', { name: this.popover.query.trim() }))}</button>` : ''}
+            <div class="bm-pop__foot"><span>${escapeHtml(footer)}</span><button type="button" class="btn btn-sm" data-bm-action="popover-close">${escapeHtml(t('bookmarks.picker.done', 'Готово'))}</button></div>`;
     }
 
     collectionMenuHtml() {
-        return `<button type="button" class="bm-menu-item" role="menuitem" data-bm-action="collection-edit">${icon('EDIT')}${escapeHtml(t('bookmarks.collection.edit', 'Переименовать и сменить иконку'))}</button>
-            <button type="button" class="bm-menu-item bm-menu-item--danger" role="menuitem" data-bm-action="collection-delete">${icon('TRASH')}${escapeHtml(t('bookmarks.collection.delete', 'Удалить коллекцию'))}</button>`;
+        return `<button type="button" class="menu-item" role="menuitem" data-bm-action="collection-edit">${icon('EDIT')}${escapeHtml(t('bookmarks.collection.edit', 'Переименовать и сменить иконку'))}</button>
+            <button type="button" class="menu-item delete-item" role="menuitem" data-bm-action="collection-delete">${icon('TRASH')}${escapeHtml(t('bookmarks.collection.delete', 'Удалить коллекцию'))}</button>`;
     }
 
     addPopoverHtml() {
@@ -1545,11 +1570,11 @@ class BookmarksPage {
             || `<span class="bm-pick__none">${escapeHtml(t('bookmarks.picker.nothing', 'Ничего не найдено'))}</span>`;
         return `${this.searchHtml(t('bookmarks.collection.add_search', 'Найти в закладках'))}
             <div class="bm-pick-list">${rows}</div>
-            <div class="bm-pop__foot"><span>${escapeHtml(t('bookmarks.collection.add_hint', 'Из ваших закладок'))}</span><button type="button" class="btn btn-secondary btn-sm" data-bm-action="popover-close">${escapeHtml(t('bookmarks.picker.done', 'Готово'))}</button></div>`;
+            <div class="bm-pop__foot"><span>${escapeHtml(t('bookmarks.collection.add_hint', 'Из ваших закладок'))}</span><button type="button" class="btn btn-sm" data-bm-action="popover-close">${escapeHtml(t('bookmarks.picker.done', 'Готово'))}</button></div>`;
     }
 
     bulkStatusHtml() {
-        return Model.STATUSES.map(status => `<button type="button" class="bm-menu-item" role="menuitem" data-bm-action="bulk-set-status" data-status="${status}">${icon(STATUS_ICON[status])}${escapeHtml(this.statusLabel(status))}</button>`).join('');
+        return Model.STATUSES.map(status => `<button type="button" class="menu-item" role="menuitem" data-bm-action="bulk-set-status" data-status="${status}">${icon(STATUS_ICON[status])}${escapeHtml(this.statusLabel(status))}</button>`).join('');
     }
 
     bulkCollectionHtml() {
@@ -1566,8 +1591,8 @@ class BookmarksPage {
         }).join('') || `<span class="bm-pick__none">${escapeHtml(t('bookmarks.picker.nothing', 'Ничего не найдено'))}</span>`;
         return `${this.searchHtml(t('bookmarks.picker.search', 'Найти или создать коллекцию'))}
             <div class="bm-pick-list">${rows}</div>
-            ${canCreate ? `<button type="button" class="btn btn-secondary btn-sm bm-pick-create" data-bm-action="pick-create">${icon('PLUS')}${escapeHtml(t('bookmarks.picker.create', 'Создать «{name}»', { name: query.trim() }))}</button>` : ''}
-            <div class="bm-pop__foot"><span>${escapeHtml(t('bookmarks.select.add_hint', 'Добавит все выбранные'))}</span><button type="button" class="btn btn-secondary btn-sm" data-bm-action="popover-close">${escapeHtml(t('bookmarks.picker.done', 'Готово'))}</button></div>`;
+            ${canCreate ? `<button type="button" class="btn btn-sm bm-pick-create" data-bm-action="pick-create">${icon('PLUS')}${escapeHtml(t('bookmarks.picker.create', 'Создать «{name}»', { name: query.trim() }))}</button>` : ''}
+            <div class="bm-pop__foot"><span>${escapeHtml(t('bookmarks.select.add_hint', 'Добавит все выбранные'))}</span><button type="button" class="btn btn-sm" data-bm-action="popover-close">${escapeHtml(t('bookmarks.picker.done', 'Готово'))}</button></div>`;
     }
 
     // ---------- selection ----------

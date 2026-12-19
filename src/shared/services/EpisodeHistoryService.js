@@ -276,9 +276,21 @@ class EpisodeHistoryService {
      * @returns {Promise<Record<string, { cAt: number, src: string }>>} Updated history map
      */
     async markCompleted(movieId, seasonNumber, episodeNumber, options = {}) {
-        const epKey = buildEpisodeHistoryKey(seasonNumber, episodeNumber);
-        if (!movieId || !epKey) {
-            throw new Error(`[EpisodeHistoryService] Invalid parameters for markCompleted: movieId=${movieId}, S=${seasonNumber}, E=${episodeNumber}`);
+        return this.markManyCompleted(movieId, [{ seasonNumber, episodeNumber }], options);
+    }
+
+    /**
+     * Marks several episodes as completed in one write. An episode already in the history
+     * keeps its time; a manual mark takes over an automatic one.
+     * @param {number|string} movieId
+     * @param {Array<{ seasonNumber: number|string, episodeNumber: number|string }>} episodes
+     * @param {{ source?: string, completedAt?: number }} [options] as in markCompleted
+     * @returns {Promise<Record<string, { cAt: number, src: string }>>} Updated history map
+     */
+    async markManyCompleted(movieId, episodes, options = {}) {
+        const keys = (Array.isArray(episodes) ? episodes : []).map(ep => buildEpisodeHistoryKey(ep?.seasonNumber, ep?.episodeNumber));
+        if (!movieId || !keys.length || keys.includes(null)) {
+            throw new Error(`[EpisodeHistoryService] Invalid parameters for markCompleted: movieId=${movieId}, episodes=${JSON.stringify(episodes)}`);
         }
 
         const source = VALID_COMPLETION_SOURCES.includes(options.source) ? options.source : 'AUTO_RELIABLE';
@@ -288,19 +300,11 @@ class EpisodeHistoryService {
 
         return this._enqueue(movieId, async () => {
             const history = await this.getHistory(movieId);
-
-            // Idempotency check: if already completed with same source, retain original completedAt
-            const existing = history[epKey];
-            if (existing) {
-                // If existing record was AUTO_RELIABLE and user clicks MANUAL, update source
-                history[epKey] = {
-                    cAt: existing.cAt || completedAt,
-                    src: source === 'MANUAL' ? 'MANUAL' : existing.src
-                };
-            } else {
-                history[epKey] = {
-                    cAt: completedAt,
-                    src: source
+            for (const key of keys) {
+                const existing = history[key];
+                history[key] = {
+                    cAt: existing?.cAt || completedAt,
+                    src: source === 'MANUAL' || !existing ? source : existing.src
                 };
             }
 

@@ -190,7 +190,22 @@
         }
     };
 
+    /**
+     * Starts loading the page's typefaces (fonts.css). On its own the browser asks for a
+     * weight only when it first draws it, so buttons and headings that appear later were
+     * drawn in a fallback and then moved. This is the one script every page runs first.
+     */
+    function warmFonts() {
+        const fonts = typeof document === 'undefined' ? null : document.fonts;
+        if (!fonts?.load) return;
+        for (const font of ['400 1em Inter', '500 1em Inter', '600 1em Inter', '700 1em Onest']) {
+            // «Я» and «A»: Onest keeps Cyrillic and Latin in separate files.
+            fonts.load(font, 'ЯA').catch(() => {});
+        }
+    }
+
     bindExternalListeners();
     applyCurrentTheme();
     updateToolbarIcon();
+    warmFonts();
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -7,7 +7,7 @@
 
 .games-page-body {
     /* common.css pads the body by the bar's height */
-    --games-bar-h: 60px;
+    --games-bar-h: var(--nav-height);
 }
 
 /* ---------- the dialog becomes the page ---------- */
@@ -17,8 +17,6 @@
     height: auto;
     padding: 0;
     background: transparent;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
     display: block;
     z-index: auto;
     transition: none;
@@ -42,47 +40,16 @@
 }
 
 /* ---------- catalogue ---------- */
-.games-page .games-menu {
-    width: 100%;
-    max-width: 1200px;
-    margin: 0 auto;
-    padding: 32px 24px 64px;
-    box-sizing: border-box;
-}
-
-.games-page-head h1 {
-    margin: 0;
-    font-size: var(--font-size-3xl);
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    color: var(--games-content);
-}
-
-.games-page-head p {
-    margin: 6px 0 0;
-    color: var(--games-content-muted);
-    font-size: var(--font-size-md);
-}
-
-.games-page-section {
-    margin-top: 36px;
-}
-
-.games-page-section h2 {
-    margin: 0 0 14px;
-    font-size: var(--font-size-lg);
-    font-weight: 600;
-    color: var(--games-content);
-}
+.games-page-section + .games-page-section { margin-top: 32px; }
 
 .games-page-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 16px;
 }
 
 .games-page-grid--wide {
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .games-page .game-menu-card.games-page-card {
@@ -94,7 +61,7 @@
     padding: 0;
     overflow: hidden;
     border: 1px solid var(--games-border);
-    border-radius: var(--radius-xl);
+    border-radius: var(--radius-lg);
     background: var(--games-surface);
     color: var(--games-content);
     text-align: left;
@@ -141,14 +108,8 @@
 .games-page-art svg {
     position: relative;
     z-index: 1;
-    width: 64px;
-    height: 64px;
-    filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.45));
-}
-
-.games-page-card--wide .games-page-art svg {
-    width: 84px;
-    height: 84px;
+    width: 48px;
+    height: 48px;
 }
 
 /* Each game's own colours: game content, not chrome. */
@@ -165,47 +126,54 @@
 .games-page .games-page-card .game-menu-card-copy {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    padding: 14px 16px 16px;
-}
-
-.games-page .games-page-card .game-menu-card-copy strong {
-    font-size: var(--font-size-md);
-}
-
-.games-page .games-page-card .game-menu-card-copy small {
-    color: var(--games-content-muted);
-    font-size: var(--font-size-sm);
+    gap: 2px;
+    padding: 12px 14px 14px;
 }
 
 .games-page-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     margin-top: 6px;
-    color: var(--games-content-subtle);
+    color: var(--games-content-muted);
     font-size: var(--font-size-xs);
+    font-variant-numeric: tabular-nums;
 }
 
-.games-page-meta:empty {
-    display: none;
-}
+.games-page-meta svg { width: 16px; height: 16px; }
+.games-page-meta:empty { display: none; }
 
 /* ---------- game screen ---------- */
+/* One card in the page column: the rail, the head and the board with its panel. The card
+   is a size container, so the board's height is known and its column takes the board's width. */
 .games-page .games-play-view {
+    --games-head-h: 56px;
     display: grid;
-    grid-template-columns: 64px minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: 72px minmax(0, 1fr);
+    grid-template-rows: var(--games-head-h) minmax(0, 1fr);
     grid-template-areas:
         "rail head"
         "rail body";
-    column-gap: 20px;
-    row-gap: 8px;
-    height: calc(100dvh - var(--games-bar-h));
-    padding: 12px 20px 20px;
+    width: calc(100% - 2 * var(--page-gutter));
+    max-width: calc(var(--page-width) - 2 * var(--page-gutter));
+    height: calc(100dvh - var(--games-bar-h) - 48px);
+    margin: 24px auto;
+    padding: 0;
     box-sizing: border-box;
-    background: var(--theme-bg-primary);
+    container-type: size;
+    overflow: hidden;
+    border: 1px solid var(--games-border);
+    border-radius: var(--radius-xl);
+    background: var(--games-surface);
 }
 
 .games-page .games-play-view:fullscreen {
+    width: 100%;
+    max-width: none;
     height: 100dvh;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
 }
 
 .games-rail {
@@ -214,79 +182,54 @@
     flex-direction: column;
     align-items: center;
     gap: 4px;
-    padding: 6px;
+    padding: 12px 8px;
     min-height: 0;
     overflow-y: auto;
-    border: 1px solid var(--games-border);
-    border-radius: var(--radius-lg);
-    background: var(--games-surface);
+    border-right: 1px solid var(--games-border);
+    background: var(--ui-color-page);
 }
 
-.games-rail-home,
-.games-rail-link,
+/* Named tabs: the icon over a short word, the shared icon buttons around them. */
 .games-page .games-rail .game-tab-btn {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 50px;
-    height: 50px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-md);
-    background: transparent;
-    color: var(--games-content-muted);
-    cursor: var(--cursor-pointer, pointer);
-}
-
-.games-rail-home:hover,
-.games-rail-link:hover,
-.games-page .games-rail .game-tab-btn:hover {
-    background: var(--games-fill-hover);
-    color: var(--games-content);
-}
-
-.games-page .games-rail .game-tab-btn.active {
-    background: var(--games-fill-active);
-    color: var(--games-content);
-    box-shadow: none;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    width: 100%;
+    height: auto;
+    min-height: 48px;
+    padding: 6px 2px;
+    font-size: var(--font-size-xs);
 }
 
 .games-rail svg,
 .games-page .games-rail .game-tab-btn svg {
-    width: 22px;
-    height: 22px;
+    width: 20px;
+    height: 20px;
 }
 
 .games-page .games-rail .game-tab-btn span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
+    max-width: 100%;
     overflow: hidden;
-    clip-path: inset(50%);
+    text-overflow: ellipsis;
     white-space: nowrap;
-}
-
-.games-rail-home:focus-visible,
-.games-rail-link:focus-visible {
-    outline: 2px solid var(--games-focus);
-    outline-offset: 1px;
 }
 
 .games-page .games-rail .games-tab-bar {
     display: flex;
     flex-direction: column;
+    align-items: stretch;
     gap: 4px;
+    width: 100%;
     margin: 0;
     padding: 6px 0;
-    border: 0;
     border-block: 1px solid var(--games-border);
-    background: transparent;
     overflow: visible;
 }
 
 .games-rail-links {
     display: flex;
     flex-direction: column;
+    align-items: center;
     gap: 4px;
 }
 
@@ -296,11 +239,13 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    min-height: 40px;
+    padding: 0 16px 0 24px;
+    border-bottom: 1px solid var(--games-border);
 }
 
 .games-stage-head h2 {
     margin: 0;
+    font-family: var(--font-heading);
     font-size: var(--font-size-xl);
     font-weight: 600;
     color: var(--games-content);
@@ -311,16 +256,23 @@
     gap: 4px;
 }
 
-/* the board owns the free height; the panel sits beside it */
+/* The board takes the free height and the panel stands right beside it; the pair is centred. */
 .games-page .games-modal-body {
+    --games-board-h: calc(100cqh - var(--games-head-h) - 48px);
+    --games-stage-w: var(--games-board-h);
     grid-area: body;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 280px;
-    gap: 20px;
+    grid-template-columns: minmax(0, var(--games-stage-w)) 240px;
+    gap: 24px;
     align-items: stretch;
+    justify-content: center;
     min-height: 0;
-    padding: 0;
+    padding: 24px;
 }
+
+.games-page .tetris-game .games-modal-body { --games-stage-w: calc(var(--games-board-h) * 10 / 17); }
+.games-page .rubiks-game-mode .games-modal-body { --games-stage-w: 960px; }
+.games-page :is(.quiz-game, .word-guess-game-mode) .games-modal-body { --games-stage-w: 820px; }
 
 .games-page .game-canvas-wrapper {
     justify-self: center;
@@ -339,7 +291,11 @@
     aspect-ratio: 10 / 17;
 }
 
-/* The 3D scenes paint their own space; their edges melt into the page. */
+/* The 3D scenes are lit for the page colour, so the stage takes it and their edges melt in. */
+.games-page :is(.tetris-game, .square-game) .games-modal-body {
+    background: var(--ui-color-page);
+}
+
 .games-page .game-canvas-wrapper:is(.has-tetris-3d, .snake-3d, .has-3d) {
     mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent),
         linear-gradient(to bottom, transparent, #000 5%, #000 95%, transparent);
@@ -362,15 +318,11 @@
     inset: 0;
 }
 
-.games-page .games-modal-container .game-sidebar {
+.games-modal-overlay.games-page .games-modal-container .game-sidebar {
     width: auto;
     min-height: 0;
     overflow-y: auto;
     align-content: start;
-}
-
-.games-page .games-modal-container .game-card-value {
-    font-size: var(--font-size-2xl);
 }
 
 .games-page .games-modal-container .game-controls-guide {
@@ -381,7 +333,6 @@
 /* Rubik's Cube, the quiz and the word game lay out their own content: give it the stage. */
 .games-page .games-modal-container.rubiks-game-mode .game-canvas-wrapper {
     width: 100%;
-    max-width: 960px;
     height: 100%;
     aspect-ratio: auto;
     overflow: auto;
@@ -389,62 +340,92 @@
 
 .games-page .games-modal-container:is(.quiz-game, .word-guess-game-mode) .games-modal-body > :is(.movie-quiz, .word-guess-game) {
     width: 100%;
-    max-width: 820px;
-    justify-self: center;
     min-height: 0;
     overflow-y: auto;
 }
 
-.games-page .games-modal-container.word-guess-game-mode .games-modal-body {
-    grid-template-columns: minmax(0, 1fr) 280px;
+/* The confirmation covers the whole window, the site's bar too: a transform on the
+   container (GamesModal.css sets one on the active dialog) would hold it inside. */
+.games-page.active .games-modal-container {
+    transform: none;
 }
 
-/* the confirmation sits over the screen, not inside a dialog */
 .games-page .games-close-confirm {
     position: fixed;
     z-index: var(--z-modal);
 }
 
-@media (max-width: 1000px) {
-    .games-page .games-play-view {
-        grid-template-columns: minmax(0, 1fr);
-        grid-template-areas:
-            "head"
-            "body";
-    }
-
-    .games-rail {
-        display: none;
-    }
-
-    .games-page .games-modal-body {
-        grid-template-columns: minmax(0, 1fr) 240px;
+@media (max-width: 1024px) {
+    .games-page-grid,
+    .games-page-grid--wide {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
 
-@media (max-width: 760px) {
-    .games-page .games-menu {
-        padding: 24px 16px 48px;
+/* A narrow window lays the rail above the board: it is the only way back to the games. */
+@media (max-width: 768px) {
+    .games-page-grid--wide {
+        grid-template-columns: minmax(0, 1fr);
     }
 
     .games-page .games-play-view {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto var(--games-head-h) auto;
+        grid-template-areas:
+            "rail"
+            "head"
+            "body";
         height: auto;
-        padding: 12px 16px 24px;
+        margin-block: 16px 24px;
+        container-type: normal;
     }
 
-    .games-page .games-modal-body,
-    .games-page .games-modal-container.word-guess-game-mode .games-modal-body {
+    .games-rail,
+    .games-page .games-rail .games-tab-bar,
+    .games-rail-links {
+        flex-direction: row;
+    }
+
+    .games-rail {
+        justify-content: space-between;
+        padding: 8px;
+        overflow: auto hidden;
+        border-right: 0;
+        border-bottom: 1px solid var(--games-border);
+    }
+
+    .games-page .games-rail .games-tab-bar {
+        order: 0;
+        width: auto;
+        padding: 0 6px;
+        border-block: 0;
+        border-inline: 1px solid var(--games-border);
+    }
+
+    .games-rail > *,
+    .games-page .games-rail .game-tab-btn {
+        flex: none;
+    }
+
+    .games-page .games-rail .game-tab-btn {
+        width: 64px;
+    }
+
+    /* The board fits the window below the bar, the rail and the head. */
+    .games-page .games-modal-body {
+        --games-board-h: calc(100dvh - var(--games-bar-h) - var(--games-head-h) - 112px);
         grid-template-columns: minmax(0, 1fr);
+        padding: 16px;
     }
 
     .games-page .game-canvas-wrapper {
         width: 100%;
         height: auto;
-        max-height: calc(100dvh - var(--games-bar-h) - 80px);
+        max-height: var(--games-board-h);
     }
 
     .games-page .game-canvas-wrapper.tetris-mode {
         width: auto;
-        height: calc(100dvh - var(--games-bar-h) - 80px);
+        height: var(--games-board-h);
     }
 }

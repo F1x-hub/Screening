@@ -34,7 +34,7 @@ assert.match(sharedStyles, /\.tooltip-surface\s*\{/);
 assert.match(sharedStyles, /\.popover-surface\s*\{/);
 
 assert.match(popupScript, /class="tooltip-surface average-score-tooltip"/);
-assert.match(popupStyles, /\.rating-menu-dropdown \.menu-item/);
+assert.match(popupStyles, /\.popup-page \.rating-menu-dropdown\s*\{/, 'the popup only places the menu; its rows are the shared ones');
 assert.match(popupScript, /class="popover-surface rating-menu-dropdown"/);
 assert.match(popupHtml, /href="\.\.\/shared\/styles\/components\.css"/);
 assert.match(searchHtml, /href="\.\.\/\.\.\/shared\/styles\/components\.css"/);

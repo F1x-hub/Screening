@@ -96,6 +96,24 @@ async function loadImage(url) {
     }
 }
 
+/**
+ * The families of the card, the same the replica takes from the stylesheets: the headings' face
+ * for the year, the type, the film and the figures, the text face for the rest. A canvas does
+ * not wait for a font it has not seen, so every face is loaded for the text it will draw.
+ */
+async function cardFonts(model, labels) {
+    const styles = getComputedStyle(document.documentElement);
+    const text = styles.getPropertyValue('--font-family').trim() || 'sans-serif';
+    const heading = styles.getPropertyValue('--font-heading').trim() || text;
+    const big = [model.year, model.type, model.film, ...model.stats.map(([value]) => value)].join(' ');
+    const small = [model.top, model.foot, labels, ...model.stats.map(([, label]) => label)].join(' ');
+    await Promise.all([
+        ...[700, 800].map(weight => [`${weight} 72px ${heading}`, big]),
+        ...[500, 600, 700].map(weight => [`${weight} 30px ${text}`, small])
+    ].map(([face, sample]) => document.fonts.load(face, sample).catch(() => {})));
+    return { text, heading };
+}
+
 /** Draws the share card at 1080×1920; pictures that cannot be read become plain tiles. */
 async function renderCard(ctx) {
     const { kit, review } = ctx;
@@ -107,17 +125,16 @@ async function renderCard(ctx) {
     // «Как тема» takes the pair the page shows.
     const shown = getComputedStyle(ctx.slide.querySelector('[data-card]'));
     const { bg, fg } = CARD_STYLES[style] || { bg: shown.backgroundColor, fg: shown.color };
-    const font = getComputedStyle(document.body).fontFamily || 'sans-serif';
-    await document.fonts?.ready;
     const model = cardModel(kit, review);
+    const fonts = await cardFonts(model, `${kit.t('card_film')} ${kit.user.name || ''}`);
     const [backdrop, face, ...images] = await Promise.all([
         style === 'poster' ? loadImage(backgroundOf(kit, review)) : null,
         loadImage(kit.safeImageUrl(kit.user.photo || '')),
         ...model.posters.map(movieId => loadImage(kit.titleOf(movieId).posterUrl))
     ]);
 
-    const setFont = (size, weight, spacing = 0) => {
-        context.font = `${weight} ${size}px ${font}`;
+    const setFont = (size, weight, { heading = false, spacing = 0 } = {}) => {
+        context.font = `${weight} ${size}px ${heading ? fonts.heading : fonts.text}`;
         context.letterSpacing = `${spacing}px`;
     };
     // The picture fills the box and keeps its proportions, as object-fit: cover does.
@@ -189,9 +206,9 @@ async function renderCard(ctx) {
     context.globalAlpha = 1;
     setFont(34, 600);
     line(cut(model.top, INNER - 104), PAD + 104, 96 + (80 - 34 * 1.2) / 2, 34, 1.2);
-    setFont(400, 800, -24);
+    setFont(400, 800, { heading: true, spacing: -24 });
     line(model.year, PAD - 16, 220, 400, 0.78);
-    setFont(model.typeSize, 700);
+    setFont(model.typeSize, 700, { heading: true });
     line(cut(model.type, INNER), PAD, 562, model.typeSize, 1.15);
     const headEnd = 562 + model.typeSize * 1.15;
 
@@ -201,7 +218,7 @@ async function renderCard(ctx) {
     const labels = model.stats.map(([, label]) => wrap(label, column, 2));
     const footTop = CARD_HEIGHT - PAD - 28 * 1.2;
     const statsTop = footTop - 64 - (2 + 40 + 68 * 1.1 + 8 + Math.max(1, ...labels.map(lines => lines.length)) * 28 * 1.2);
-    setFont(72, 800, -1.44);
+    setFont(72, 800, { heading: true, spacing: -1.44 });
     const title = model.film ? wrap(model.film, INNER, 2) : [];
     const filmTop = statsTop - 44 - (title.length ? 30 * 1.2 + 10 + title.length * 72 * 1.1 : 0);
     if (title.length) {
@@ -214,7 +231,7 @@ async function renderCard(ctx) {
     context.globalAlpha = 1;
     model.stats.forEach(([value], index) => {
         const x = PAD + index * (column + 24);
-        setFont(68, 800);
+        setFont(68, 800, { heading: true });
         line(cut(value, column), x, statsTop + 42, 68, 1.1);
         setFont(28, 500);
         labels[index].forEach((text, row) => line(text, x, statsTop + 124.8 + row * 33.6, 28, 1.2, 0.65));

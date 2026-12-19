@@ -56,7 +56,7 @@ const VIEW_FOV = 22;
 // Tallest point of a block above the floor (hover, bob and a merge's jump included).
 const VIEW_TOP = 0.8;
 const BOB_FRAME_MS = 33;
-const FONT_STACK = 'Outfit, "Segoe UI", system-ui, sans-serif';
+const FONT_STACK = 'Onest, Inter, "Segoe UI", sans-serif';
 
 const THEMES = Object.freeze({
     // nestFill tints the inside of a nest so the empty board reads on the dark floor.

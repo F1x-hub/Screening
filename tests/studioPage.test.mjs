@@ -294,7 +294,30 @@ console.log('  ✅ Studio page tabs, paging, orders and scores');
     const { page, $ } = await makePage({ totals: { movie: 0, tv: 0 } });
     await page.init();
     assert.ok(!$('studioEmpty').hidden);
-    assert.equal($('studioEmpty').textContent, locales.ru.studio.empty_studio);
+    assert.equal($('studioEmptyText').textContent, locales.ru.studio.empty_studio);
+}
+{
+    const { page, $, window } = await makePage({ totals: { movie: 45, tv: 6 } });
+    await page.init();
+    const answer = page.tmdbService.getCompanyTitlesPage;
+    assert.ok($('studioStatus').hidden, 'no failure banner over a loaded list');
+    page.tmdbService.getCompanyTitlesPage = async () => { throw new Error('offline'); };
+    $('studioSort').value = 'newest';
+    $('studioSort').dispatchEvent(new window.Event('change'));
+    await wait(0);
+    assert.ok(!$('studioStatus').hidden && $('studioStatusText').textContent === locales.ru.studio.list_error);
+    assert.ok($('studioMore').hidden && $('studioEmpty').hidden, 'a failed list offers only the retry in its banner');
+    page.tmdbService.getCompanyTitlesPage = async () => ({ page: 1, totalPages: 1, totalResults: 0, items: [] });
+    $('studioSort').value = 'rating';
+    $('studioSort').dispatchEvent(new window.Event('change'));
+    await wait(0);
+    assert.ok($('studioEmpty').hidden && $('studioNoteText').textContent === locales.ru.studio.empty_rating, 'an empty rating order is told by the note alone');
+    page.listFailed = 'reset';
+    page.tmdbService.getCompanyTitlesPage = answer;
+    $('studioListRetry').click();
+    await wait(0);
+    assert.ok($('studioStatus').hidden && $('studioGrid').children.length > 0, 'the banner button loads the list again');
+    window.close();
 }
 {
     const { page, $ } = await makePage({ search: '?id=abc' });

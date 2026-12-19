@@ -51,8 +51,13 @@ async function shot(page, name) {
     await page.screenshot({ path: path.join(SHOTS, `${name}.png`) });
 }
 
-const waitForSign = page => page.waitForFunction(() => document.querySelector('.ny-marquee .ny-tree__body')?.complete
-    && document.querySelector('.ny-marquee')?.dataset.layout, null, { timeout: 20000 });
+/* Home starts with the strip; the sign opens from it and stays open on later visits. */
+const waitForSign = async page => {
+    await page.waitForSelector('.ny-strip, .ny-marquee', { timeout: 20000 });
+    await page.evaluate(() => document.querySelector('.ny-strip')?.click());
+    await page.waitForFunction(() => document.querySelector('.ny-marquee .ny-tree__body')?.complete
+        && document.querySelector('.ny-marquee')?.dataset.layout && !document.querySelector('.ny-strip'), null, { timeout: 20000 });
+};
 
 /* Points a real pointer can click, from left to right along the pile. */
 const giftPoints = page => page.evaluate(() => {
@@ -604,7 +609,7 @@ async function main() {
                 ['profile/profile.html', ['.profile-content']],
                 // In the light theme the guest card is an opaque gradient of its own.
                 ['home/home.html', theme === 'dark' ? ['.home-cta-card'] : []],
-                ['catalog/catalog.html', ['.catalog-tabs']]
+                ['catalog/catalog.html', []]
             ]) {
                 await page.goto(url(`src/pages/${target}`));
                 for (const selector of selectors) {
@@ -617,6 +622,8 @@ async function main() {
                 }), true, `cards must be solid on ${target} (${theme})`);
             }
         }
+        // A guest's Home is a few rows tall: a lower window leaves it something to scroll.
+        await page.setViewportSize({ width: 1920, height: 700 });
         await page.goto(url(HOME));
         await page.waitForSelector('.ny-sky__aurora');
         const auroraOpacity = () => page.evaluate(() => Number(getComputedStyle(document.querySelector('.ny-sky__aurora')).opacity));
@@ -625,6 +632,7 @@ async function main() {
         await page.evaluate(() => scrollTo({ top: 400, behavior: 'instant' }));
         await page.waitForTimeout(300);
         assert.equal(await auroraOpacity(), 0.25, 'the aurora calms down past the first screen');
+        await page.setViewportSize({ width: 1920, height: 1080 });
         await page.goto(url('src/pages/live/live.html'));
         await page.waitForTimeout(1800);
         assert.deepEqual(errors, []);
@@ -686,10 +694,12 @@ async function main() {
         const scene = () => page.evaluate(() => ({
             sign: !!document.querySelector('.ny-marquee'),
             strip: !!document.querySelector('.ny-strip'),
-            saved: localStorage.getItem('movieExtensionSeasonBannerDismissed')
+            saved: localStorage.getItem('movieExtensionSeasonSceneOpen')
         }));
         const hostHeight = () => page.evaluate(() => document.getElementById('season-marquee').offsetHeight);
         await page.goto(url(HOME));
+        await page.waitForSelector('.ny-strip', { timeout: 20000 });
+        assert.deepEqual(await scene(), { sign: false, strip: true, saved: null }, 'the first visit shows the strip');
         await waitForSign(page);
         await page.waitForTimeout(1500);
         const signHeight = await hostHeight();
@@ -700,14 +710,22 @@ async function main() {
         const points = await giftPoints(page);
         await page.mouse.click(points[0].x, points[0].y);
         await page.waitForTimeout(400);
+        await page.evaluate(() => {
+            const host = document.getElementById('season-marquee');
+            const heights = window.__heights = [];
+            const read = () => {
+                heights.push(host.offsetHeight);
+                if (document.querySelector('.ny-marquee')) requestAnimationFrame(read);
+            };
+            requestAnimationFrame(read);
+        });
         await page.click('.ny-marquee__collapse');
-        await page.waitForTimeout(170);
-        const midway = await hostHeight();
-        assert.ok(midway < signHeight && midway > 100, `the box must ease between the heights (${midway})`);
-        await shot(page, 'strip-moving');
         await page.waitForSelector('.ny-marquee', { state: 'detached', timeout: 3000 });
+        const heights = await page.evaluate(() => window.__heights);
+        const settled = await hostHeight();
+        assert.ok(heights.some(height => height > settled + 5 && height < signHeight - 5), `the box must ease between the heights (${[...new Set(heights)]})`);
         await page.waitForTimeout(1400);
-        assert.deepEqual(await scene(), { sign: false, strip: true, saved: 'newyear-2026' });
+        assert.deepEqual(await scene(), { sign: false, strip: true, saved: null });
         const strip = await page.evaluate(() => {
             const button = document.querySelector('.ny-strip');
             const box = button.getBoundingClientRect();
@@ -749,7 +767,7 @@ async function main() {
         await page.reload();
         await page.waitForSelector('.ny-strip', { timeout: 20000 });
         await page.waitForTimeout(1200);
-        assert.deepEqual(await scene(), { sign: false, strip: true, saved: 'newyear-2026' });
+        assert.deepEqual(await scene(), { sign: false, strip: true, saved: null });
         assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').some(item => item.name.includes('tree-body'))), false);
 
         // The opt-out takes the strip away too, and turning decor on brings back the strip.
@@ -764,11 +782,11 @@ async function main() {
         await page.waitForSelector('.ny-strip', { timeout: 8000 });
         assert.equal((await scene()).sign, false);
 
-        // One click brings everything back and the choice is forgotten.
+        // One click brings everything back, and the choice is remembered.
         await page.click('.ny-strip');
         await page.waitForSelector('.ny-strip', { state: 'detached', timeout: 3000 });
         await page.waitForTimeout(600);
-        assert.deepEqual(await scene(), { sign: true, strip: false, saved: null });
+        assert.deepEqual(await scene(), { sign: true, strip: false, saved: 'newyear-2026' });
         assert.equal(await hostHeight(), signHeight);
         assert.equal(await page.evaluate(() => document.activeElement === document.querySelector('.ny-marquee__collapse')), true);
         assert.equal(await page.evaluate(() => document.querySelectorAll('.ny-gift').length), 12);
@@ -781,7 +799,7 @@ async function main() {
         await page.waitForSelector('.ny-strip', { state: 'detached', timeout: 3000 });
         await page.waitForTimeout(600);
         assert.equal(page.url(), before);
-        assert.deepEqual(await scene(), { sign: true, strip: false, saved: null });
+        assert.deepEqual(await scene(), { sign: true, strip: false, saved: 'newyear-2026' });
 
         const backPoints = await giftPoints(page);
         await page.mouse.click(backPoints[0].x, backPoints[0].y);
@@ -789,14 +807,13 @@ async function main() {
         assertCardHolds(await cardState(page), backPoints[0].index, 'a gift of the sign that came back');
         await page.reload();
         await waitForSign(page);
-        assert.deepEqual(await scene(), { sign: true, strip: false, saved: null });
+        assert.deepEqual(await scene(), { sign: true, strip: false, saved: 'newyear-2026' });
 
-        // A mark left by last season does not collapse this one.
-        await page.evaluate(() => localStorage.setItem('movieExtensionSeasonBannerDismissed', 'newyear-2025'));
+        // A mark left by last season does not open this one.
+        await page.evaluate(() => localStorage.setItem('movieExtensionSeasonSceneOpen', 'newyear-2025'));
         await page.reload();
-        await waitForSign(page);
-        assert.equal((await scene()).strip, false);
-        await page.evaluate(() => localStorage.removeItem('movieExtensionSeasonBannerDismissed'));
+        await page.waitForSelector('.ny-strip', { timeout: 20000 });
+        assert.equal((await scene()).sign, false);
         assert.deepEqual(errors, []);
     });
 

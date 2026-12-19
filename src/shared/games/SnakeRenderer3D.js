@@ -88,7 +88,7 @@ function radialTexture(stops) {
 function textTexture(text, color) {
     const canvas = makeCanvas(256, 128);
     const ctx = canvas.getContext('2d');
-    ctx.font = '800 84px Outfit, system-ui, sans-serif';
+    ctx.font = '700 84px Onest, Inter, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 12;

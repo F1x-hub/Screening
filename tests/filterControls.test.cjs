@@ -214,7 +214,7 @@ assert.equal(commits.length, commitsBeforeDestroy, 'destroy removes persistence 
 
 const css = fs.readFileSync(path.resolve(__dirname, '../src/shared/styles/filter-controls.css'), 'utf8');
 assert.doesNotMatch(css, /#[a-f\d]{3,8}\b|rgba?\(/i, 'shared chrome uses tokens');
-assert.match(css, /\.filter-choice\s*\{[^}]*min-height:\s*44px/s);
+assert.match(css, /\.filter-choice\s*\{[^}]*min-height:\s*var\(--ui-control-height-sm\)/s);
 assert.match(css, /\.filter-choices\s*\{[^}]*flex-wrap:\s*wrap[^}]*overflow:\s*visible/s);
 assert.match(css, /--filter-slider-thumb-size:\s*24px/, 'Slider target size meets the WCAG minimum target size');
 assert.match(css, /filter-range > \.filter-range__slider::-webkit-slider-thumb\s*\{[^}]*width:\s*var\(--filter-slider-thumb-size\)/s);

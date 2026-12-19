@@ -247,10 +247,10 @@ console.log('\n--- 4. Testing Facts Rendering & Expand Toggle ---');
     assert.ok(factsHtml.includes('person-facts__list--remaining is-collapsed'), 'Remaining facts start collapsed via class');
     assert.ok(!factsHtml.includes('style="display: none'), 'Facts visibility does not use inline styles');
     assert.ok(!factsHtml.includes('person-fact-bullet'), 'Facts do not introduce text bullet icons');
-    assert.ok(personDetailsCss.includes('.person-fact-item::before'), 'Facts use a structural CSS marker');
+    assert.ok(/\.person-fact-item \+ \.person-fact-item \{[^}]*border-top/.test(personDetailsCss), 'Facts are rows of one panel');
     assert.ok(/\.person-fact-item \{[^}]*color: var\(--ui-color-content-muted\)/.test(personDetailsCss), 'Facts take their colour from the theme tokens in both themes');
-    assert.ok(/\.person-facts__list \{[^}]*max-width: 75ch/.test(personDetailsCss), 'Facts keep a readable line length');
-    assert.ok(personDetailsCss.includes('.btn-toggle-facts'), 'Facts expansion control has dedicated compact styling');
+    assert.ok(/\.person-fact-item > span \{[^}]*max-width: 90ch/.test(personDetailsCss), 'Facts keep a readable line length');
+    assert.ok(factsHtml.includes('class="btn btn-toggle-facts"'), 'The facts expansion control is the shared button');
 
     const shortFactsHtml = controller.renderFacts({ facts: facts.slice(0, 5) });
     assert.ok(!shortFactsHtml.includes('btn-toggle-facts'), 'Five or fewer facts omit expansion control');
@@ -477,9 +477,8 @@ console.log('\n--- 6. Testing Filmography Roles, Filters, Sorting & Paging ---')
 
     // 6.5 PersonDetails card geometry contract is scoped to the canonical card root
     assert.ok(personDetailsCss.includes('.known-for-carousel .movie-card-component'), 'Known-For targets actual MovieCard root');
-    assert.ok(personDetailsCss.includes('flex: 0 0 160px'), 'Known-For uses fixed desktop card tracks');
-    assert.ok(personDetailsCss.includes('flex-shrink: 0'), 'Known-For cards cannot shrink');
-    assert.ok(personDetailsCss.includes('aspect-ratio: 2 / 3'), 'PersonDetails poster geometry is stable at 2:3');
+    assert.ok(personDetailsCss.includes('flex: 0 0 170px'), 'Known-For uses fixed desktop card tracks');
+    assert.ok(/\.known-for-carousel \.movie-card-component \{[^}]*--mc-lift: 0px/.test(personDetailsCss), 'Cards of a scrolling row do not rise: the row would clip them');
     assert.ok(!personDetailsCss.includes('.person-details-card-fallback'), 'Fallback card geometry is retired');
     assert.ok(!personDetailsJs.includes('person-details-card-fallback'), 'Fallback card renderer is retired');
     assert.ok(personDetailsCss.includes('.movie-card-component .person-details-poster-placeholder'), 'Canonical cards own missing poster treatment');
@@ -487,28 +486,21 @@ console.log('\n--- 6. Testing Filmography Roles, Filters, Sorting & Paging ---')
     assert.ok(!movieCardCss.includes('person-details-card-fallback'), 'Shared MovieCard CSS remains untouched by page-specific selectors');
 
     // 6.7 Person hero remains content-driven and responsive
-    assert.ok(personDetailsCss.includes('grid-template-columns: 200px minmax(0, 1fr)'), 'Desktop hero keeps a compact portrait column');
-    assert.ok(personDetailsCss.includes('aspect-ratio: 3 / 4'), 'Hero portrait preserves a stable headshot ratio');
+    assert.ok(personDetailsCss.includes('grid-template-columns: 240px minmax(0, 1fr)'), 'Desktop hero keeps a portrait column');
+    assert.ok(/\.person-hero__portrait-wrapper \{[^}]*aspect-ratio: 2 \/ 3/.test(personDetailsCss), 'Hero portrait preserves a stable headshot ratio');
     assert.ok(!/^\.person-hero\s*\{[^}]*\b(?:height|min-height):/ms.test(personDetailsCss), 'Hero has no fixed height or min-height');
     assert.ok(personDetailsCss.includes('@media (max-width: 640px)'), 'Hero has a narrow responsive breakpoint');
-    assert.ok(personDetailsCss.includes('grid-template-columns: 1fr;'), 'Hero stacks into one column on mobile');
+    assert.ok(/@media \(max-width: 768px\) \{\s*\.page-header\.person-hero \{\s*grid-template-columns: minmax\(0, 1fr\);/.test(personDetailsCss), 'Hero stacks into one column on mobile');
     assert.ok(!personDetailsCss.includes('.person-badge') && !personDetailsJs.includes('person-badge'), 'Professions are one line of text, not a row of chips');
     assert.ok(!/backdrop-filter/.test(personDetailsCss), 'The hero is a flat surface without a blur');
     assert.ok(!personDetailsCss.includes('person-hero__meta::before'), 'Missing metadata does not use a reserved placeholder row');
     assert.ok(personDetailsCss.includes('font-variant-numeric: tabular-nums'), 'Section counts use quiet numeric styling');
-    assert.ok(!personDetailsCss.includes('.person-section__count {\n    font-size: 14px'), 'Section counts no longer use oversized pill styling');
-    assert.ok(personDetailsCss.includes('.filmography-filter-pill {'), 'Filmography filter selector remains scoped');
+    assert.ok(/class="filmography-controls segmented"/.test(personDetailsJs) && /class="filmography-roles segmented segmented--scroll"/.test(personDetailsJs), 'One role and one kind of title are shared segments');
     assert.ok(/\.btn-show-more-filmography\[hidden\]\s*\{\s*display:\s*none/.test(personDetailsCss), 'A hidden show more button stays hidden despite the .btn display');
     assert.ok(/\.known-for-carousel \.movie-card-component\.mc-variant-search \{\s*height: auto;\s*align-self: stretch;/.test(personDetailsCss), 'Known For cards share the height of the tallest one');
-    assert.ok(!/\.filmography-choice__count[^{]*\{[^}]*background/.test(personDetailsCss), 'Choice counts are quiet text, not badges');
-    // The page's own white "active" skin lost to filter-controls.css in the dark theme
-    // and left dark text on a dark button; the filters now use the shared look alone.
-    assert.ok(!/\.filmography-filter-pill[^{]*\.active/.test(personDetailsCss), 'Filmography filters do not restyle the shared active choice');
-    assert.ok(!/\.filmography-filter-pill \{[^}]*(?:background|color):/.test(personDetailsCss), 'Filmography filters keep the shared FilterChoice colours');
-    assert.ok(personDetailsCss.includes('.carousel-nav-btn {'), 'Carousel controls remain scoped to PersonDetails');
-    assert.ok(personDetailsCss.includes('z-index: 20;'), 'Carousel controls stay above hovered movie cards');
-    assert.ok(personDetailsCss.includes('.person-details-content .movie-card-component.mc-variant-search {'), 'PersonDetails movie cards use local rectangular styling');
-    assert.ok(personDetailsCss.includes('.person-details-content .movie-card-component.mc-variant-search .mc-menu-btn'), 'Movie card menus use local rectangular styling');
+    assert.ok(personDetailsJs.includes('class="segmented__count" data-count') && !personDetailsCss.includes('segmented__count'), 'Choice counts are the shared quiet text, not badges');
+    assert.ok(!/\.filmography-(?:filter-pill|role-choice)/.test(personDetailsCss), 'Filmography choices do not restyle the shared segment');
+    assert.ok(!/carousel-nav-btn|mc-menu-btn|mc-poster-container/.test(personDetailsCss), 'Arrows and film cards keep the shared look');
     assert.ok(!movieCardCss.includes('.person-details-content .movie-card-component'), 'Shared MovieCard card geometry remains unchanged');
 
     // 6.6 Known-For behavior is DOM-measured and accessible
@@ -540,9 +532,8 @@ console.log('\n--- 6. Testing Filmography Roles, Filters, Sorting & Paging ---')
     assert.ok(personDetailsJs.includes('addEventListener(\'scroll\', this.knownForScrollHandler, { passive: true })'), 'Manual scrolling updates controls passively');
     assert.ok(!personDetailsJs.includes('scrollBy({ left: 320'), 'Magic scroll distance is removed');
     assert.ok(personDetailsJs.includes('Icons.CHEVRON_LEFT') && personDetailsJs.includes('Icons.CHEVRON_RIGHT'), 'Carousel uses canonical shared chevrons');
-    assert.ok(personDetailsCss.includes('.carousel-nav-btn:focus-visible'), 'Carousel controls expose a visible keyboard focus state');
-    assert.ok(personDetailsCss.includes('.carousel-nav-btn:disabled'), 'Carousel disabled state is visually distinct');
-    assert.ok(personDetailsCss.includes('.light-theme .carousel-nav-btn'), 'Carousel controls have a light-theme treatment');
+    assert.ok(/class="icon-btn icon-btn--outline carousel-nav-btn--prev"/.test(knownForMarkup) && /class="icon-btn icon-btn--outline carousel-nav-btn--next"/.test(knownForMarkup), 'The arrows are shared icon buttons, so focus, disabled and both themes come with them');
+    assert.ok(/\.known-for-nav \.icon-btn\[hidden\] \{\s*display: none/.test(personDetailsCss), 'Arrows of a row that fits stay hidden');
 
     console.log('  ✅ 6.1 Filmography filters, pagination, and independent artwork/navigation visibility verified');
 }

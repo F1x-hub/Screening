@@ -22,9 +22,9 @@ export class ProfileActivityCalendar {
     render(ratings) {
         const activity = computeDailyActivity(ratings);
         const header = summary => `
-            <div class="profile-section__header profile-section__header--text">
-                <h2 class="section-title">${this.escape(this.t('activity_title'))}</h2>
-                ${summary ? `<p class="dashboard-section-subtitle">${this.escape(summary)}</p>` : ''}
+            <div class="section-header">
+                <h2>${this.escape(this.t('activity_title'))}</h2>
+                ${summary ? `<span class="section-header__count">${this.escape(summary)}</span>` : ''}
             </div>`;
         if (!activity.total) {
             this.container.innerHTML = `${header('')}<p class="taste-empty">${this.escape(this.t('activity_empty'))}</p>`;
@@ -41,10 +41,9 @@ export class ProfileActivityCalendar {
             this.tn('activity_year', activity.total),
             this.tn('activity_days', activity.activeDays),
             activity.bestStreak > 1 ? this.tn('activity_streak', activity.bestStreak) : ''
-        ].filter(Boolean).join(', ');
+        ].filter(Boolean).join(' · ');
         const legend = ['0', '1', '2', '3–4', this.t('activity_level_max')].map((label, level) => `
             <span><i class="activity-cell" data-level="${level}"></i>${this.escape(label)}</span>`).join('');
-        const chevron = points => `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="${points}"></polyline></svg>`;
 
         this.container.innerHTML = `
             ${header(summary)}
@@ -63,8 +62,8 @@ export class ProfileActivityCalendar {
                     <strong class="activity-day__date"></strong>
                     <span class="activity-day__count" aria-live="polite"></span>
                     <div class="activity-day__nav">
-                        <button type="button" class="activity-day__button" data-step="-1" aria-label="${this.escape(this.t('activity_previous'))}">${chevron('15 18 9 12 15 6')}</button>
-                        <button type="button" class="activity-day__button" data-step="1" aria-label="${this.escape(this.t('activity_next'))}">${chevron('9 18 15 12 9 6')}</button>
+                        <button type="button" class="icon-btn icon-btn--sm icon-btn--outline" data-step="-1" aria-label="${this.escape(this.t('activity_previous'))}"><svg data-icon="CHEVRON_LEFT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12.5 5L7.5 10L12.5 15"/></svg></button>
+                        <button type="button" class="icon-btn icon-btn--sm icon-btn--outline" data-step="1" aria-label="${this.escape(this.t('activity_next'))}"><svg data-icon="CHEVRON_RIGHT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 5L12.5 10L7.5 15"/></svg></button>
                     </div>
                 </div>
                 <ul class="activity-day__list"></ul>

@@ -5,6 +5,8 @@ const files = {
     tokens: 'src/shared/styles/tokens.css',
     theme: 'src/shared/styles/theme.css',
     common: 'src/shared/styles/common.css',
+    // The extension's own typefaces: Inter for text, Onest for headings.
+    fonts: 'src/shared/styles/fonts.css',
     components: 'src/shared/styles/components.css',
     filterControls: 'src/shared/styles/filter-controls.css',
     // Awards and nominations on the film and person pages (AwardsList.js).
@@ -106,14 +108,23 @@ const neutralHex = new Set([
     '#27272a', '#3f3f46', '#49494b', '#52525b', '#666666', '#71717a',
     '#66666e', '#838080', '#85858e', '#a1a1aa', '#d4d4d8', '#e4e4e7', '#f4f4f5', '#fafafa',
     '#ffffff',
+    // Surfaces and lines of the solid monochrome theme (docs/design-system.md, "Surfaces").
+    '#141417', '#1c1c20', '#232328', '#27272c', '#3a3a41', '#4a4a52',
+    '#f0f0f2', '#e6e6ea', '#dcdce0', '#c4c4ca', '#8f8f98',
 ]);
 
 const documentedExceptions = new Set([
     '#28a745', '#ffc107', '#dc3545', '#17a2b8',
     '#ef4444', '#dc2626', '#f43f5e', '#f5c518',
+    // Kinopoisk's orange: the badge fill and plain text on the dark theme.
+    '#ff5500', '#ff6b00',
     // IMDb and Kinopoisk text on light surfaces, where the brand colours fall
     // below 3:1 (docs/design-system.md).
     '#7e5400', '#a03b02',
+    // Danger as text and outlines, dark and light theme.
+    '#f87171', '#b42318',
+    // "Done" and "needs attention" as text (the dark warning is --warning itself).
+    '#4ade80', '#166534', '#92400e',
 ]);
 
 const forbiddenDecorativeColors = [
@@ -132,9 +143,9 @@ function extractHexes(css) {
     return [...css.matchAll(/#[0-9a-f]{3,8}\b/gi)].map((match) => match[0].toLowerCase());
 }
 
-function assertOnlyApprovedHexes(file, allowExceptions) {
+function assertOnlyApprovedHexes(file, allowExceptions, own = []) {
     const unknown = [...new Set(extractHexes(read(file)))].filter((hex) => {
-        return !neutralHex.has(hex) && !(allowExceptions && documentedExceptions.has(hex));
+        return !neutralHex.has(hex) && !own.includes(hex) && !(allowExceptions && documentedExceptions.has(hex));
     });
     assert.deepStrictEqual(unknown, [], `${file} contains unapproved colors: ${unknown.join(', ')}`);
 }
@@ -167,7 +178,9 @@ const classifiedCssFiles = [
 ].sort();
 assert.deepStrictEqual(classifiedCssFiles, cssFilesInSource, 'Every stylesheet must be classified by the visual contract');
 
-assertOnlyApprovedHexes(files.tokens, true);
+// IMDb as text on the dark theme, only as the token --ui-source-imdb-text.
+assertOnlyApprovedHexes(files.tokens, true, ['#fbbf24']);
+assert.deepStrictEqual(read(files.tokens).split('\n').filter(line => line.includes('#fbbf24')).map(line => line.trim().split(':')[0]), ['--ui-source-imdb-text']);
 assertOnlyApprovedHexes(files.theme, false);
 assertOnlyApprovedHexes(files.common, true);
 assertOnlyApprovedHexes(files.components, true);
@@ -193,8 +206,57 @@ assert.match(theme, /--theme-accent-hover:\s*#d4d4d8;/);
 assert.match(theme, /\.light-theme\s*\{[\s\S]*?--theme-accent:\s*#18181b;/);
 assert.match(theme, /\.light-theme\s*\{[\s\S]*?--theme-accent-hover:\s*#3f3f46;/);
 
+// Surfaces are solid: a card never lets the page or a picture through.
+for (const name of ['--theme-bg-primary', '--theme-bg-secondary', '--theme-bg-tertiary', '--theme-bg-strong', '--theme-bg-card']) {
+    const values = [...theme.matchAll(new RegExp(`${name}:\\s*([^;]+);`, 'g'))].map(match => match[1].trim());
+    assert.strictEqual(values.length, 2, `${name} has a dark and a light value`);
+    for (const value of values) assert.match(value, /^#[0-9a-f]{6}$/i, `${name} must be opaque, got ${value}`);
+}
+
+// The primary button is one solid inverse fill, without a gradient or a glow.
+const tokens = read(files.tokens);
+assert.match(tokens, /--ui-button-primary-bg:\s*var\(--ui-color-inverse\);/);
+assert.doesNotMatch(tokens, /--ui-button[^;]*gradient/, 'buttons have no gradient');
+
+// Fonts come from the extension: one file, linked on every page that has common.css.
+const FONT_LINK = /<link rel="stylesheet" href="(?:\.\.\/)+shared\/styles\/fonts\.css">\s*<link rel="stylesheet" href="(?:\.\.\/)+shared\/styles\/common\.css">/;
+const htmlPages = fs.readdirSync('src', { recursive: true })
+    .map((file) => `src/${String(file).replaceAll('\\', '/')}`)
+    .filter((file) => file.endsWith('.html'));
+for (const page of htmlPages) {
+    const html = read(page);
+    assert.doesNotMatch(html, /fonts\.(?:googleapis|gstatic)\.com/, `${page} loads fonts from the network`);
+    if (/styles\/common\.css/.test(html)) assert.match(html, FONT_LINK, `${page} links fonts.css right before common.css`);
+}
+for (const file of cssFilesInSource) {
+    const source = read(file).replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.doesNotMatch(source, /\bOutfit\b|fonts\.googleapis/, `${file} uses the retired Outfit face or a network font`);
+}
+for (const [, src] of read(files.fonts).matchAll(/url\('\.\.\/([^']+)'\)/g)) {
+    assert.ok(fs.existsSync(`src/shared/${src}`), `fonts.css points to a missing file: ${src}`);
+}
+
 const catalog = read(files.catalog);
-assert.match(catalog, /--catalog-accent:\s*var\(--ui-color-interactive\);/);
+assert.doesNotMatch(catalog, /--catalog-[\w-]+\s*:/, 'the catalogue has no palette of its own');
+assert.match(read('src/pages/catalog/catalog.html'), /<nav class="tabs"/, 'the catalogue uses the shared tabs');
+
+// Parts that several pages had copies of before they moved to components.css.
+for (const selector of ['.sr-only', '.toggle-switch', '.toggle-slider', 'input[type="range"].range', '.sidebar-link', '.option-tile',
+    '.tag--success', '.tag--warning', '.tag--outline', '.tag--live', '.banner--warning .banner__icon', '.sort-control--sm .sort-control__trigger']) {
+    assert.ok(read(files.components).includes(`\n${selector} {`), `components.css must define ${selector}`);
+}
+for (const file of ['src/pages/settings/settings.css', 'src/shared/styles/admin.css', 'src/shared/styles/popup.css',
+    'src/pages/bookmarks/bookmarks.css', 'src/pages/downloads/downloads.css', 'src/pages/movie-details/movie-details.css',
+    'src/pages/home/home.css', 'src/pages/random/random.css', 'src/shared/styles/search.css']) {
+    const css = read(file);
+    assert.doesNotMatch(css, /visually-hidden|\.toggle-slider|\.sr-only\s*\{|\.tag--|\.menu-item svg/, `${file} keeps a private copy of a shared part`);
+}
+// A tile is a button with aria-checked or a label around a native radio; both look the same.
+assert.ok(read(files.components).includes('\n.option-tile:is([aria-checked="true"], :has(> input:checked)) {'), 'a tile with a checked radio is drawn as chosen');
+// A pressed chip is inverse with the weight of three classes; an excluded one has to match it.
+assert.ok(read(files.components).includes('\n.chip.chip--exclude[aria-pressed="true"],'), 'an excluded chip stays outlined when it is pressed');
+// These names once set a 60×90 poster and a column on every page.
+assert.doesNotMatch(read(files.components), /\.movie-(?:poster|info|title)\b/, 'movie rows are styled by the page that has them');
 assert.doesNotMatch(catalog, /103,\s*232,\s*249|#67e8f9|#cffafe/i);
 
 const home = read(files.home);
@@ -261,8 +323,9 @@ assert.match(movieDetails, /\.torrent-source-empty\s*\{/);
 assert.match(movieDetails, /\.torrent-playback-status__actions\s*\{/);
 assert.match(movieDetails, /var\(--ui-color-interactive\)/);
 assert.match(settingsScript, /saveBtn\.classList\.toggle\('is-dirty', isDirty\)/);
-assert.match(settingsStyles, /\.settings-actions-footer \.btn-primary\.is-dirty\s*\{[\s\S]*?background:\s*var\(--ui-color-status-success/);
-assert.match(settingsStyles, /\.sr-only\s*\{[\s\S]*?position:\s*absolute;[\s\S]*?clip:\s*rect\(0, 0, 0, 0\);/, 'settings assistive labels must not affect layout');
+// Decision 11: unsaved changes show a dot on the regular inverse primary button, not a green fill.
+assert.match(settingsStyles, /\.settings-actions-footer \.btn-primary\.is-dirty::before\s*\{[\s\S]*?background:\s*currentColor/);
+assert.match(read(files.components), /\.sr-only\s*\{[\s\S]*?position:\s*absolute;[\s\S]*?clip-path:\s*inset\(50%\);/, 'assistive labels must not affect layout');
 
 for (const file of [files.components, migrationGuardFiles.popup, migrationGuardFiles.player, migrationGuardFiles.search]) {
     assert.doesNotMatch(read(file), /--popover-(?:bg|border|radius|shadow|backdrop)\s*:/i, `${file} redefines a legacy generic popover token`);
@@ -295,7 +358,7 @@ assert.match(admin, /\.btn-resolve:disabled\s*\{[\s\S]*?color:\s*var\(--theme-te
 for (const [name, file] of Object.entries(files)) {
     const source = read(file).toLowerCase();
     for (const color of forbiddenDecorativeColors) {
-        if (name === 'components' && color === '#f43f5e') continue;
+        if (name === 'components' && color === '#f43f5e' || name === 'tokens' && color === '#fbbf24') continue;
         assert.ok(!source.includes(color), `${file} contains forbidden decorative color ${color}`);
     }
 }
@@ -361,7 +424,7 @@ const ROUND_AVATARS = {
     'src/shared/styles/navigation.css': ['.battleship-notice__avatar', '.nav-user-avatar', '.reaction-inbox__avatar'],
     'src/shared/styles/popup.css': ['.popup-page .avatar-btn', '.popup-page .rating-author-avatar', '.popup-page .user-avatar, .popup-page .avatar-fallback'],
     // The avatar, its preview and its crop frame.
-    'src/shared/styles/profile.css': ['.cropper-selection', '.photo-preview', '.photo-preview .preview-overlay', '.profile-photo'],
+    'src/shared/styles/profile.css': ['.cropper-selection', '.photo-preview', '.profile-photo'],
     'src/shared/styles/ratings.css': ['.movies-grid .mc-rater-avatar'],
     'src/shared/styles/year-review/stage.css': ['.yr-avatar']
 };
@@ -405,27 +468,12 @@ const CURSOR_FILE = 'src/shared/styles/cursors.css';
 const cursorSources = [...cssFilesInSource, ...fs.readdirSync('src', { recursive: true })
     .map(item => `src/${String(item).replace(/\\/g, '/')}`)
     .filter(item => /\.(?:js|html)$/.test(item))];
-// The grabbing hands joined the set later. These files still write the bare keyword until
-// their owners move them over; take a file off the list once it is clean (the check fails
-// while a listed file no longer needs the exception).
-const BARE_GRAB_PENDING = new Set([
-    'src/pages/battleship/battleship.css',
-    'src/pages/chess/chess.css',
-    'src/pages/random/random.css',
-    'src/pages/zalp/zalp.css',
-    'src/pages/zalp/zalp.js',
-    'src/shared/styles/ratings.css'
-]);
 const BARE_GRAB = /cursor\s*:\s*grab(?:bing)?\b|\.style\.cursor\s*=\s*['"]grab(?:bing)?['"]/;
 for (const file of cursorSources.filter(item => item !== CURSOR_FILE)) {
     const source = read(file).replace(/\/\*[\s\S]*?\*\//g, '');
     assert.doesNotMatch(source, /cursor\s*:\s*(?:pointer|default|text)\b|\.style\.cursor\s*=\s*['"](?:pointer|default|text)['"]/,
         `${file} sets a system cursor; write var(--cursor-pointer, pointer) and the like (${CURSOR_FILE})`);
-    if (BARE_GRAB_PENDING.has(file)) {
-        assert.match(source, BARE_GRAB, `${file} no longer writes a bare grab cursor: take it off BARE_GRAB_PENDING`);
-    } else {
-        assert.doesNotMatch(source, BARE_GRAB, `${file} sets a system grab cursor; write var(--cursor-grab, grab) or var(--cursor-grabbing, grabbing) (${CURSOR_FILE})`);
-    }
+    assert.doesNotMatch(source, BARE_GRAB, `${file} sets a system grab cursor; write var(--cursor-grab, grab) or var(--cursor-grabbing, grabbing) (${CURSOR_FILE})`);
 }
 const CURSOR_NAMES = ['default', 'pointer', 'text', 'grab', 'grabbing'];
 for (const name of CURSOR_NAMES) {
@@ -458,5 +506,50 @@ assert.ok(cleanerStart > 0);
 const cleanerRules = scrollbarRules(cleanerSource.slice(cleanerStart, cleanerSource.indexOf('.player-subtitle-appearance__preview {', cleanerStart)));
 assert.deepStrictEqual(cleanerRules, scrollbarRules(read(SCROLLBAR_FILE)), 'player controls in provider frames carry the same scrollbar');
 assert.doesNotMatch(cleanerSource, /scrollbar-color\s*:|scrollbar-width\s*:\s*thin/);
+
+// Surfaces are solid: only the player blurs what is behind its panels, and components.css
+// passes the player's own value through .popover-surface. No file may join them.
+const filesWithBlur = [files.components, 'src/shared/styles/player.css'];
+for (const file of cssFilesInSource) {
+    const blurs = /backdrop-filter\s*:(?!\s*none\b)/.test(read(file));
+    assert.equal(blurs, filesWithBlur.includes(file), `${file}: surfaces are solid, without backdrop-filter`);
+}
+assert.deepStrictEqual([...read(files.components).matchAll(/backdrop-filter:\s*([^;]+);/g)].map(match => match[1]),
+    ['var(--popover-surface-backdrop)', 'var(--popover-surface-backdrop)']);
+
+// Type scale: 11px is the sign of a rating's source, 18px is off the scale. The player, games
+// and seasonal art keep their own.
+const OWN_TYPE = /player\.css|seasonal|year-review|zalp\.css/;
+const SOURCE_SIGNS = { [files.components]: 1, 'src/shared/styles/movie-card.css': 1 };
+for (const file of cssFilesInSource.filter(item => item !== files.common && !OWN_TYPE.test(item))) {
+    const source = read(file);
+    assert.equal((source.match(/var\(--font-size-[23]xs\b/g) || []).length, SOURCE_SIGNS[file] || 0, `${file}: text starts at 12px (--font-size-xs)`);
+    assert.doesNotMatch(source, /var\(--font-size-lg\b/, `${file}: 18px is not on the type scale`);
+}
+
+// Pages change at the documented steps (docs/design-system.md, "Breakpoints"); a split where
+// content stops fitting is written as a range, (width < 880px).
+const STEPS = [360, 480, 640, 768, 900, 1024, 1280];
+const OWN_STEPS = /popup|player\.css|seasonal/;
+// The catalogue's filters go to two columns at the width its approved mockup sets.
+const EXTRA_STEPS = { 'src/pages/catalog/catalog.css': [1100] };
+for (const file of cssFilesInSource.filter(item => !OWN_STEPS.test(item))) {
+    for (const [, prelude] of read(file).matchAll(/@media([^{]*)\{/g)) {
+        for (const [, side, width] of prelude.matchAll(/(min|max)-width:\s*([\d.]+)px/g)) {
+            const near = side === 'min' ? Number(width) - 1 : Number(width) + 1;
+            const steps = [...STEPS, ...(EXTRA_STEPS[file] || [])];
+            assert.ok(steps.includes(Number(width)) || steps.includes(near), `${file}: @media ${side}-width ${width}px is not a documented step`);
+        }
+    }
+}
+
+// The ring of a focused control shows on a chosen option too, which is filled with its colour.
+assert.match(read(files.components), /\.segmented--scroll > :is\([^{]*\):focus-visible \{\s*outline-color: var\(--ui-color-on-inverse\);/);
+
+// The bar, its spare room under it and the page column are the same numbers everywhere.
+assert.match(read(files.tokens), /--nav-height:\s*56px;[\s\S]*--page-width:\s*1280px;/);
+assert.match(read(files.common), /padding-top:\s*var\(--nav-height/);
+assert.match(read('src/shared/styles/navigation.css'), /\.nav-container \{[^}]*max-width:\s*var\(--page-width\)/);
+assert.match(read(files.components), /\.page-shell \{[^}]*max-width:\s*var\(--page-width\)/);
 
 console.log('Visual design contract tests passed');

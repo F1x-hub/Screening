@@ -611,6 +611,22 @@ test('refresh replaces a feed without accepting its older in-flight pagination',
     assert.equal(h.document.getElementById('rating-20'), null);
 });
 
+test('a retry left by a failed refresh does not stay between older and newer cards', async h => {
+    h.manager.ratings = [rating(24)];
+    h.manager.ratingsLoaded = true;
+    h.manager.lastDocId = 'cursor';
+    h.manager.hasMore = true;
+    await h.manager.renderRatings();
+    h.cacheService.fetchAndCacheRatings = async () => { throw new Error('unavailable'); };
+    await h.manager.forceRefreshRatings();
+    const feed = h.manager.elements.feedContent;
+    assert.ok(feed.querySelector('#rating-24 + .feed-state-retry'), 'a failed refresh offers a retry after the cards');
+    h.cacheService.fetchAndCacheRatings = async () => page([rating(25)]);
+    await h.manager.loadMoreRatings();
+    assert.ok(feed.querySelector('#rating-25'));
+    assert.equal(feed.querySelector('.feed-state-retry'), null);
+});
+
 test('cold feed failures remain distinct from a genuine empty feed and offer retry', async h => {
     h.cacheService.getCachedRatingsWithBackgroundRefresh = async () => { throw new Error('unavailable'); };
     await h.manager.loadRatings();

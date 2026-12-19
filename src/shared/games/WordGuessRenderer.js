@@ -84,13 +84,13 @@ export class WordGuessRenderer {
                     <form class="word-guess-form" data-role="form">
                         <label for="wordGuessInput">${escapeHtml(t('word_guess.input_label'))}</label>
                         <div class="word-guess-input-row">
-                            <input id="wordGuessInput" name="word" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="wordGuessFeedback" placeholder="${escapeHtml(t('word_guess.placeholder'))}">
-                            <button class="word-guess-submit" data-role="submit" type="submit">${escapeHtml(t('word_guess.submit'))}</button>
+                            <input class="form-input" id="wordGuessInput" name="word" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="wordGuessFeedback" placeholder="${escapeHtml(t('word_guess.placeholder'))}">
+                            <button class="btn btn-primary" data-role="submit" type="submit">${escapeHtml(t('word_guess.submit'))}</button>
                         </div>
                     </form>
                     <div class="word-guess-actions" data-role="actions">
-                        <button class="word-guess-action" data-role="hint" type="button">${escapeHtml(t('word_guess.hint'))} <span data-role="hint-count"></span></button>
-                        <button class="word-guess-action word-guess-action--danger" data-role="give-up" type="button">${escapeHtml(t('word_guess.give_up'))}</button>
+                        <button class="btn btn-sm" data-role="hint" type="button">${escapeHtml(t('word_guess.hint'))} <span data-role="hint-count"></span></button>
+                        <button class="btn btn-sm word-guess-give-up" data-role="give-up" type="button">${escapeHtml(t('word_guess.give_up'))}</button>
                     </div>
                     <p class="word-guess-feedback" id="wordGuessFeedback" data-role="feedback" aria-live="polite"></p>
                     <section class="word-guess-history" aria-labelledby="wordGuessHistoryTitle">

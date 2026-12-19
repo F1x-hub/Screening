@@ -986,6 +986,46 @@ class Utils {
         img.src = fallback;
     }
 
+    /**
+     * Shows a film's frame as the page's atmosphere (.page-atmosphere in components.css).
+     * The picture is blurred, so the smallest TMDB frame is enough. Without a frame the
+     * layer is emptied; of several candidates the first that loads is shown.
+     * @param {HTMLElement|null} layer
+     * @param {string|string[]} [backdropUrl]
+     */
+    static setPageAtmosphere(layer, backdropUrl = '') {
+        if (!layer) return;
+        const urls = [backdropUrl].flat().map(item => String(item || '')).filter(item => /^https:\/\//.test(item))
+            .map(item => item.replace(/(image\.tmdb\.org\/t\/p\/)(?:w\d+|original)\//, '$1w300/'));
+        const url = urls[0] || '';
+        if ((layer.dataset.atmosphere || '') === url) return;
+        layer.dataset.atmosphere = url;
+        const retire = () => layer.querySelectorAll('img:not([data-current])').forEach(old => {
+            old.dataset.leaving = 'true';
+            setTimeout(() => old.remove(), 600);
+        });
+        layer.querySelectorAll('img').forEach(old => { delete old.dataset.current; });
+        if (!url) {
+            retire();
+            return;
+        }
+        const image = layer.ownerDocument.createElement('img');
+        image.alt = '';
+        image.decoding = 'async';
+        image.dataset.current = 'true';
+        image.onload = () => {
+            if (layer.dataset.atmosphere !== url) return;
+            layer.append(image);
+            retire();
+        };
+        image.onerror = () => {
+            if (layer.dataset.atmosphere !== url) return;
+            if (urls.length > 1) Utils.setPageAtmosphere(layer, urls.slice(1));
+            else retire();
+        };
+        image.src = url;
+    }
+
     /** Reveal decoded images without changing their reserved geometry. Each
      * source change invalidates older decode work, including on reused nodes. */
     static bindImageReveal(root, selector = 'img') {

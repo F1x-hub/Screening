@@ -32,9 +32,7 @@
     left: 0;
     width: 100vw;
     height: 100vh;
-    background-color: color-mix(in srgb, var(--ui-color-page, #09090b) 82%, transparent);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    background-color: var(--ui-color-scrim);
     z-index: var(--z-modal);
     display: flex;
     /* Every view keeps its top edge where the tallest one would be centred, so the
@@ -93,8 +91,8 @@
 }
 
 /* Game picker shown before any game is instantiated */
-.games-menu {
-    padding: 28px 28px 30px;
+.games-menu:not(.page-shell) {
+    padding: 24px;
 }
 
 .games-menu-copy {
@@ -103,16 +101,15 @@
 
 .games-menu-eyebrow {
     color: var(--games-content-subtle);
-    font-size: var(--font-size-2xs);
-    font-weight: 800;
-    letter-spacing: 0.14em;
+    font-size: var(--font-size-xs);
+    font-weight: 500;
 }
 
 .games-menu-copy h3 {
     margin: 8px 0 4px;
     color: var(--games-content);
-    font-size: clamp(1.45rem, 3vw, 1.8rem);
-    line-height: 1.1;
+    font-size: var(--font-size-2xl);
+    line-height: 1.25;
 }
 
 .games-menu-copy p {
@@ -186,13 +183,16 @@
 
 .game-menu-card-copy strong {
     color: var(--games-content);
-    font-size: var(--font-size-md);
+    font-family: var(--font-heading);
+    font-size: var(--font-size-base);
+    font-weight: 600;
+    line-height: 1.3;
 }
 
 .game-menu-card-copy small {
     overflow: hidden;
     color: var(--games-content-muted);
-    font-size: var(--font-size-2xs);
+    font-size: var(--font-size-sm);
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -227,7 +227,7 @@ a.game-menu-card {
     margin: 0 24px;
     padding: 4px 0;
     color: var(--games-content-muted);
-    font: 600 0.75rem var(--font-family);
+    font: 500 var(--font-size-sm) var(--font-family);
     background: transparent;
     border: 0;
     cursor: var(--cursor-pointer, pointer);
@@ -263,9 +263,7 @@ a.game-menu-card {
 }
 
 .games-eyebrow {
-    font-size: var(--font-size-3xs);
-    font-weight: 800;
-    letter-spacing: 0.12em;
+    font-size: var(--font-size-xs);
 }
 
 .games-heading h2 {
@@ -274,7 +272,7 @@ a.game-menu-card {
     font-weight: 700;
 }
 
-/* Game selector tabs */
+/* Game selector tabs, the look of .tabs--boxed */
 .games-tab-bar {
     display: flex;
     flex: 0 1 auto;
@@ -282,11 +280,7 @@ a.game-menu-card {
     overflow-x: auto;
     scrollbar-width: none;
     align-items: center;
-    gap: 2px;
-    padding: 4px;
-    background: var(--games-surface-muted);
-    border: 1px solid var(--games-border);
-    border-radius: var(--radius-md);
+    gap: var(--space-xs);
 }
 
 .game-tab-btn {
@@ -294,45 +288,33 @@ a.game-menu-card {
     flex: 0 0 auto;
     align-items: center;
     gap: 6px;
-    padding: 6px 10px;
-    border-radius: var(--radius-md);
+    height: var(--ui-control-height-icon);
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--ui-control-radius);
     background: transparent;
-    border: 1px solid transparent;
     color: var(--games-content-muted);
-    font-size: var(--font-size-md);
-    font-weight: 600;
     font-family: var(--font-family);
+    font-size: var(--font-size-sm);
+    font-weight: 500;
+    line-height: 1.4;
     cursor: var(--cursor-pointer, pointer);
-    transition: transform var(--motion-duration-menu) var(--motion-ease-out), background var(--motion-duration-menu) var(--motion-ease-out), color var(--motion-duration-menu) var(--motion-ease-out), border-color var(--motion-duration-menu) var(--motion-ease-out);
+    transition: background var(--motion-duration-menu) var(--motion-ease-out), color var(--motion-duration-menu) var(--motion-ease-out);
 }
 
 .game-tab-btn svg {
     width: 16px;
     height: 16px;
-    opacity: 0.7;
-    transition: opacity var(--motion-duration-base) var(--motion-ease-out);
 }
 
 .game-tab-btn:hover {
     color: var(--games-content);
-    background: var(--games-fill-hover);
-}
-
-.game-tab-btn:active,
-.games-icon-btn:active,
-.game-btn-primary:active {
-    transform: scale(0.97);
+    background: var(--games-surface-muted);
 }
 
 .game-tab-btn.active {
     color: var(--games-content);
-    background: var(--games-surface);
-    border-color: var(--games-border-hover);
-    box-shadow: var(--elevation-1);
-}
-
-.game-tab-btn.active svg {
-    opacity: 1;
+    background: var(--ui-color-surface-strong);
 }
 
 .games-modal-controls {
@@ -342,46 +324,6 @@ a.game-menu-card {
     gap: 8px;
     /* Stays at the right edge in the menu too, where the tab bar is hidden. */
     margin-left: auto;
-}
-
-@media (min-width: 641px) {
-    /* As tall as the tab bar, so the menu header is as high as a game's and the
-       buttons do not shift when a game opens. */
-    .games-modal-controls {
-        min-height: 42px;
-    }
-}
-
-.games-icon-btn {
-    width: 34px;
-    height: 34px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    color: var(--games-content-muted);
-    background: var(--games-fill);
-    border: 1px solid var(--games-border);
-    border-radius: var(--radius-md);
-    cursor: var(--cursor-pointer, pointer);
-    transition: transform var(--motion-duration-menu) var(--motion-ease-out), background var(--motion-duration-menu) var(--motion-ease-out), color var(--motion-duration-menu) var(--motion-ease-out), border-color var(--motion-duration-menu) var(--motion-ease-out);
-}
-
-.games-icon-btn svg {
-    width: 16px;
-    height: 16px;
-    stroke: currentColor;
-}
-
-.games-icon-btn:hover {
-    color: var(--games-content);
-    background: var(--games-fill-hover);
-    border-color: var(--games-border-hover);
-}
-
-.games-close-btn:hover {
-    color: var(--games-danger);
-    border-color: var(--games-danger);
 }
 
 /* Modal Content Area */
@@ -400,9 +342,8 @@ a.game-menu-card {
     width: 240px;
     height: 480px;
     background: var(--games-board);
-    border: 2px solid var(--games-board-border);
+    border: 1px solid var(--games-board-border);
     border-radius: var(--radius-lg);
-    box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.8);
     overflow: hidden;
     touch-action: none;
     user-select: none;
@@ -443,10 +384,9 @@ a.game-menu-card {
 
 .quiz-progress {
     color: var(--games-content-subtle);
-    font-size: var(--font-size-xs);
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: var(--font-size-sm);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
 }
 
 .quiz-poster {
@@ -465,7 +405,7 @@ a.game-menu-card {
 .quiz-prompt {
     margin: 0;
     color: var(--games-content);
-    font-size: var(--font-size-md);
+    font-size: var(--font-size-base);
     font-weight: 600;
 }
 
@@ -483,7 +423,7 @@ a.game-menu-card {
     gap: 8px;
     color: var(--games-content);
     text-align: left;
-    font: 600 0.75rem var(--font-family);
+    font: 500 var(--font-size-md)/1.4 var(--font-family);
     background: var(--games-fill);
     border: 1px solid var(--games-border);
     border-radius: var(--radius-md);
@@ -492,15 +432,15 @@ a.game-menu-card {
 }
 
 .quiz-option span {
-    width: 18px;
-    height: 18px;
+    width: 22px;
+    height: 22px;
     flex: 0 0 auto;
     display: grid;
     place-items: center;
     border-radius: var(--radius-sm);
     color: var(--games-content-muted);
     background: var(--games-fill-hover);
-    font: 700 0.65rem 'Geist Mono', monospace;
+    font: 600 var(--font-size-xs) var(--font-data);
 }
 
 .quiz-option:hover:not(:disabled) { border-color: var(--games-border-hover); background: var(--games-fill-hover); }
@@ -544,8 +484,8 @@ a.game-menu-card {
     background: var(--games-fill);
 }
 
-.quiz-result span { color: var(--games-content-subtle); font-size: var(--font-size-2xs); font-weight: 800; letter-spacing: 0.1em; }
-.quiz-result strong { color: var(--games-content); font: 800 2.6rem 'Geist Mono', monospace; }
+.quiz-result span { color: var(--games-content-subtle); font-size: var(--font-size-sm); font-weight: 500; }
+.quiz-result strong { color: var(--games-content); font: 700 var(--font-size-4xl)/1.1 var(--font-heading); font-variant-numeric: tabular-nums; }
 .quiz-result p { margin: 0; font-size: var(--font-size-md); }
 
 .quiz-result-actions {
@@ -554,20 +494,6 @@ a.game-menu-card {
     justify-content: center;
     gap: 8px;
 }
-
-.quiz-secondary-btn {
-    padding: 10px 16px;
-    color: var(--games-content);
-    font: 600 0.85rem var(--font-family);
-    background: var(--games-fill);
-    border: 1px solid var(--games-border);
-    border-radius: var(--radius-md);
-    cursor: var(--cursor-pointer, pointer);
-    transition: transform var(--motion-duration-fast) var(--motion-ease-out), background var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.quiz-secondary-btn:hover { background: var(--games-fill-hover); border-color: var(--games-border-hover); }
-.quiz-secondary-btn:active { transform: scale(0.97); }
 
 /* Source picker shown before a quiz round */
 .quiz-setup {
@@ -585,7 +511,7 @@ a.game-menu-card {
 .quiz-setup h3 {
     margin: 0;
     color: var(--games-content);
-    font-size: var(--font-size-lg);
+    font-size: var(--font-size-xl);
 }
 
 .quiz-setup p {
@@ -620,7 +546,7 @@ a.game-menu-card {
 }
 
 .quiz-source-card strong { font-size: var(--font-size-base); }
-.quiz-source-card small { color: var(--games-content-muted); font-size: var(--font-size-xs); line-height: 1.4; }
+.quiz-source-card small { color: var(--games-content-muted); font-size: var(--font-size-sm); line-height: 1.4; }
 
 @media (hover: hover) and (pointer: fine) {
     .quiz-source-card:hover {
@@ -664,7 +590,7 @@ a.game-menu-card {
     padding: 18px 20px;
     color: var(--games-content);
     font-size: var(--font-size-base);
-    line-height: 1.65;
+    line-height: 1.6;
     border: 1px solid var(--games-border);
     border-radius: var(--radius-lg);
     background: var(--games-fill);
@@ -738,7 +664,7 @@ a.game-menu-card {
 }
 
 .games-modal-container.square-game .game-card-value {
-    font-size: var(--font-size-lg);
+    font-size: var(--font-size-xl);
 }
 
 /* Rubik's Cube */
@@ -786,24 +712,21 @@ a.game-menu-card {
     display: block;
     margin-bottom: 3px;
     color: var(--games-content-subtle);
-    font-size: var(--font-size-3xs);
-    font-weight: 700;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
+    font-size: var(--font-size-xs);
+    font-weight: 500;
 }
 
 .rubiks-game-header h3 {
     margin: 0;
     color: var(--games-content);
     font-size: var(--font-size-xl);
-    letter-spacing: -0.03em;
 }
 
 .rubiks-scramble {
     max-width: 280px;
     overflow: hidden;
     color: var(--games-content-subtle);
-    font: 600 0.62rem/1.45 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
+    font: 500 var(--font-size-xs)/1.45 var(--font-mono);
     text-align: right;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -824,40 +747,6 @@ a.game-menu-card {
     gap: 6px;
 }
 
-.rubiks-action-btn {
-    min-height: 28px;
-    padding: 0 10px;
-    color: var(--games-content-muted);
-    font: 700 0.68rem var(--font-family);
-    background: transparent;
-    border: 1px solid transparent;
-    border-radius: var(--radius-md);
-    cursor: var(--cursor-pointer, pointer);
-    transition: transform var(--motion-duration-fast) var(--motion-ease-out), background var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.rubiks-action-btn {
-    background: var(--games-fill);
-    border-color: var(--games-border);
-}
-
-@media (hover: hover) and (pointer: fine) {
-    .rubiks-action-btn:not(:disabled):hover {
-        color: var(--games-content);
-        background: var(--games-fill-hover);
-        border-color: var(--games-border-hover);
-    }
-}
-
-.rubiks-action-btn:not(:disabled):active {
-    transform: scale(0.96);
-}
-
-.rubiks-action-btn:disabled {
-    opacity: 0.4;
-    cursor: var(--cursor-default, default);
-}
-
 .rubiks-3d-viewport {
     position: relative;
     display: grid;
@@ -867,7 +756,7 @@ a.game-menu-card {
     overflow: hidden;
     outline: none;
     touch-action: none;
-    background: radial-gradient(circle at 50% 42%, #182238 0%, #0d1422 58%, #080c15 100%);
+    background: #0d1422;
     border-radius: var(--radius-lg);
 }
 
@@ -925,32 +814,10 @@ a.game-menu-card {
 
 .rubiks-view-reset {
     position: absolute;
-    top: 10px;
-    right: 10px;
+    top: 12px;
+    right: 12px;
     z-index: 2;
-    display: grid;
-    place-items: center;
-    width: 30px;
-    height: 30px;
-    padding: 0;
-    color: #cbd5e1;
     font-size: var(--font-size-base);
-    background: rgba(2, 6, 23, 0.7);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: var(--radius-md);
-    cursor: var(--cursor-pointer, pointer);
-}
-
-.rubiks-view-reset:focus-visible {
-    outline: 2px solid var(--games-focus);
-    outline-offset: 2px;
-}
-
-@media (hover: hover) and (pointer: fine) {
-    .rubiks-view-reset:hover {
-        color: #f8fafc;
-        border-color: rgba(255, 255, 255, 0.4);
-    }
 }
 
 /* Size picker shown over the cube before an attempt starts. */
@@ -966,8 +833,7 @@ a.game-menu-card {
     padding: 16px;
     overflow-y: auto;
     text-align: center;
-    background: rgba(5, 9, 18, 0.82);
-    backdrop-filter: blur(6px);
+    background: rgba(5, 9, 18, 0.88);
 }
 
 .rubiks-size-picker[hidden] {
@@ -977,15 +843,14 @@ a.game-menu-card {
 .rubiks-size-picker h4 {
     margin: 0;
     color: #f8fafc;
-    font-size: var(--font-size-lg);
-    letter-spacing: -0.02em;
+    font-size: var(--font-size-xl);
 }
 
 .rubiks-size-picker p {
     max-width: 380px;
     margin: 0 0 6px;
     color: #94a3b8;
-    font-size: var(--font-size-xs);
+    font-size: var(--font-size-sm);
     line-height: 1.45;
 }
 
@@ -1015,7 +880,7 @@ a.game-menu-card {
 
 .rubiks-size-card small {
     color: #94a3b8;
-    font-size: var(--font-size-2xs);
+    font-size: var(--font-size-xs);
 }
 
 .rubiks-size-card.is-active {
@@ -1052,7 +917,7 @@ a.game-menu-card {
 
 .rubiks-size-preview i {
     background: #00a651;
-    border-radius: 1px;
+    border-radius: var(--radius-xs);
 }
 
 .rubiks-size-card:nth-child(2n) .rubiks-size-preview i { background: #d6202f; }
@@ -1080,8 +945,8 @@ a.game-menu-card {
 
 .rubiks-session small {
     color: var(--games-content-subtle);
-    font-size: var(--font-size-3xs);
-    font-weight: 700;
+    font-size: var(--font-size-xs);
+    font-weight: 500;
 }
 
 .rubiks-session b {
@@ -1103,18 +968,7 @@ a.game-menu-card {
 .rubiks-algorithm input {
     flex: 1 1 auto;
     min-width: 0;
-    min-height: 28px;
-    padding: 0 10px;
-    color: var(--games-content);
-    font: 600 0.72rem 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
-    background: var(--games-surface);
-    border: 1px solid var(--games-border);
-    border-radius: var(--radius-md);
-}
-
-.rubiks-algorithm input:focus-visible {
-    outline: 2px solid var(--games-focus);
-    outline-offset: 1px;
+    font-family: var(--font-mono);
 }
 
 .rubiks-drag-hint {
@@ -1126,7 +980,7 @@ a.game-menu-card {
     gap: 4px;
     padding: 4px 8px;
     color: #cbd5e1;
-    font-size: var(--font-size-2xs);
+    font-size: var(--font-size-xs);
     background: rgba(2, 6, 23, 0.7);
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: var(--radius-sm);
@@ -1154,8 +1008,8 @@ a.game-menu-card {
     justify-content: space-between;
     padding: 8px 12px;
     color: var(--games-content);
-    font-size: var(--font-size-2xs);
-    font-weight: 700;
+    font-size: var(--font-size-sm);
+    font-weight: 500;
     cursor: var(--cursor-pointer, pointer);
     list-style: none;
 }
@@ -1187,14 +1041,14 @@ a.game-menu-card {
 
 .rubiks-move-group > span {
     color: var(--games-content-muted);
-    font: 700 0.7rem 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
+    font: 600 var(--font-size-xs) var(--font-mono);
 }
 
 .rubiks-move-group button {
-    min-height: 27px;
+    min-height: 32px;
     padding: 0 3px;
     color: var(--games-content);
-    font: 700 0.68rem 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
+    font: 600 var(--font-size-xs) var(--font-mono);
     background: var(--games-fill);
     border: 1px solid var(--games-border);
     border-radius: var(--radius-sm);
@@ -1216,14 +1070,14 @@ a.game-menu-card {
 .rubiks-hint {
     margin: 10px 0 0;
     color: var(--games-content-subtle);
-    font-size: var(--font-size-2xs);
+    font-size: var(--font-size-xs);
     text-align: center;
 }
 
 .rubiks-hint kbd {
     padding: 2px 4px;
     color: var(--games-content);
-    font: 600 0.64rem 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
+    font: 500 var(--font-size-xs) var(--font-mono);
     background: var(--games-fill-hover);
     border: 1px solid var(--games-border);
     border-radius: var(--radius-sm);
@@ -1287,7 +1141,6 @@ a.game-menu-card {
     height: 100%;
     padding: 16px;
     background: rgba(9, 11, 16, 0.88);
-    backdrop-filter: blur(4px);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1315,8 +1168,9 @@ a.game-menu-card {
 .game-overlay .game-overlay-title {
     margin: 0;
     color: #fca5a5;
+    font-family: var(--font-heading);
     font-size: var(--font-size-2xl);
-    font-weight: 800;
+    font-weight: 700;
 }
 
 .game-overlay-title.pause-title {
@@ -1338,35 +1192,6 @@ a.game-menu-card {
     flex-wrap: wrap;
     justify-content: center;
     gap: 8px;
-}
-
-.game-btn-primary {
-    padding: 10px 22px;
-    color: var(--ui-button-primary-content, #09090b);
-    font: 600 0.9rem var(--font-family);
-    background: var(--ui-button-primary-bg, #fafafa);
-    border: 1px solid var(--ui-button-primary-border, transparent);
-    border-radius: var(--radius-md);
-    cursor: var(--cursor-pointer, pointer);
-    transition: transform var(--motion-duration-fast) var(--motion-ease-out), box-shadow var(--motion-duration-fast) var(--motion-ease-out), background var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-/* Overlay buttons sit on the dark board in both themes. */
-.game-overlay .game-btn-primary {
-    color: #09090b;
-    background: #f4f4f5;
-    border-color: transparent;
-}
-
-@media (hover: hover) and (pointer: fine) {
-    .game-btn-primary:hover {
-        transform: translateY(-1px);
-        background: var(--ui-button-primary-bg-hover, #e4e4e7);
-    }
-
-    .game-overlay .game-btn-primary:hover {
-        background: #e4e4e7;
-    }
 }
 
 /* Sidebar Stats & Controls */
@@ -1392,18 +1217,18 @@ a.game-menu-card {
 }
 
 .game-card-label {
-    font-size: var(--font-size-2xs);
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+    font-size: var(--font-size-xs);
+    font-weight: 500;
     color: var(--games-content-muted);
 }
 
 .game-card-value {
-    font-size: var(--font-size-xl);
-    font-weight: 700;
     color: var(--games-content);
-    font-family: 'Geist Mono', monospace;
+    font-family: var(--font-heading);
+    font-size: var(--font-size-2xl);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
 }
 
 .game-next-wrapper {
@@ -1448,35 +1273,26 @@ a.game-menu-card {
     color: var(--games-content);
     padding: 2px 4px;
     border-radius: var(--radius-sm);
-    font-family: 'Geist Mono', monospace;
-    font-size: var(--font-size-2xs);
+    font-family: var(--font-data);
+    font-size: var(--font-size-xs);
     text-align: right;
 }
 
 /* Focus rings follow the neutral interactive pole */
 .games-modal-container:focus-visible,
 .game-tab-btn:focus-visible,
-.games-icon-btn:focus-visible,
-.game-btn-primary:focus-visible,
 .game-menu-card:focus-visible,
 .games-back-btn:focus-visible,
 .quiz-option:focus-visible,
 .quiz-source-card:focus-visible,
-.quiz-secondary-btn:focus-visible,
-.rubiks-action-btn:focus-visible,
 .rubiks-move-group button:focus-visible,
-.rubiks-controls-drawer summary:focus-visible,
-.games-confirm-btn:focus-visible {
+.rubiks-controls-drawer summary:focus-visible {
     outline: 2px solid var(--games-focus);
     outline-offset: 2px;
 }
 
 .games-modal-container:focus {
     outline: none;
-}
-
-.game-overlay .game-btn-primary:focus-visible {
-    outline-color: #f8fafc;
 }
 
 /* Close confirmation (Escape / backdrop click during a running round) */
@@ -1488,72 +1304,21 @@ a.game-menu-card {
     align-items: center;
     justify-content: center;
     padding: 16px;
-    background: color-mix(in srgb, var(--ui-color-page, #09090b) 78%, transparent);
-    backdrop-filter: blur(4px);
+    background: var(--ui-color-scrim);
 }
 
 .games-close-confirm[hidden] {
     display: none;
 }
 
-.games-close-confirm-card {
-    width: min(100%, 320px);
-    padding: 20px;
-    text-align: center;
-    background: var(--games-surface);
-    border: 1px solid var(--games-border-hover);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--elevation-3);
-}
-
-.games-close-confirm-card h3 {
-    margin: 0 0 6px;
-    color: var(--games-content);
-    font-size: var(--font-size-base);
-}
-
-.games-close-confirm-card p {
-    margin: 0 0 16px;
-    color: var(--games-content-muted);
-    font-size: var(--font-size-sm);
-}
+.games-close-confirm-card { width: min(400px, 100%); padding: 20px; }
+.games-close-confirm-card p { margin: 8px 0 20px; color: var(--games-content-muted); font-size: var(--font-size-md); }
 
 .games-close-confirm-actions {
     display: flex;
     flex-wrap: wrap;
-    justify-content: center;
+    justify-content: flex-end;
     gap: 8px;
-}
-
-.games-confirm-btn {
-    min-height: 34px;
-    padding: 0 14px;
-    color: var(--games-content);
-    font: 600 0.8rem var(--font-family);
-    background: var(--games-fill);
-    border: 1px solid var(--games-border-hover);
-    border-radius: var(--radius-md);
-    cursor: var(--cursor-pointer, pointer);
-    transition: transform var(--motion-duration-fast) var(--motion-ease-out), background var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.games-confirm-btn:active {
-    transform: scale(0.97);
-}
-
-.games-confirm-btn--danger {
-    color: var(--games-danger);
-    border-color: var(--games-danger);
-}
-
-@media (hover: hover) and (pointer: fine) {
-    .games-confirm-btn:hover {
-        background: var(--games-fill-hover);
-    }
-
-    .games-confirm-btn--danger:hover {
-        background: color-mix(in srgb, var(--games-danger) 14%, transparent);
-    }
 }
 
 @media (max-width: 768px) {
@@ -1599,8 +1364,8 @@ a.game-menu-card {
         margin: 0;
     }
 
-    .games-menu {
-        padding: 22px 16px 20px;
+    .games-menu:not(.page-shell) {
+        padding: 20px 16px;
     }
 
     .games-menu-grid {
@@ -1674,17 +1439,12 @@ a.game-menu-card {
     .games-modal-overlay,
     .games-modal-container,
     .game-tab-btn,
-    .games-icon-btn,
-    .game-btn-primary,
     .game-menu-card,
     .game-menu-arrow,
     .rubiks-move-group button,
     .rubiks-size-card,
     .quiz-source-card,
-    .quiz-secondary-btn,
     .quiz-poster-reveal.is-revealed .quiz-reveal-image,
-    .rubiks-action-btn,
-    .games-confirm-btn,
     .games-back-btn { transition-duration: var(--motion-duration-press); }
 
 }

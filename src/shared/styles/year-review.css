@@ -1,187 +1,102 @@
 /*
- * Year in review («Сеанс года») on the profile: the banner on «Обзор» and the link in
- * «Статистика» (YearReviewView.js). The banner is the opposite pole of the page; colour comes
- * only from posters. The story itself is styled by year-review/stage.css and one file per scene
- * in year-review/, which YearReviewStory.js links on its own.
+ * Year in review («Сеанс года») on the profile: the banner on «Обзор» (.panel) and the row in
+ * «Статистика» (.banner--promo), both filled by YearReviewView.js. Colour comes only from
+ * posters. The story itself is styled by year-review/stage.css and one file per scene in
+ * year-review/, which YearReviewStory.js links on its own.
  */
-
-/* ---------- Banner on «Обзор»: the opposite pole of the page ---------- */
 .year-banner {
     position: relative;
     display: grid;
-    grid-template-columns: 1fr 340px;
+    grid-template-columns: minmax(0, 1fr) 300px;
     align-items: center;
-    min-height: 230px;
-    margin-bottom: 24px;
-    padding: 28px 32px;
-    border-radius: var(--radius-xl);
-    background: var(--ui-color-content);
-    color: var(--theme-bg-primary);
+    gap: var(--space-lg);
+    padding: 24px 32px;
     overflow: hidden;
 }
 
-.year-banner[hidden] {
+.year-banner[hidden],
+.year-link[hidden] {
     display: none;
 }
 
+/* The story's own numeral, outside the type scale. */
 .year-banner__year {
-    font-size: clamp(72px, 10vw, 120px);
+    margin-left: -0.04em;
+    font-family: var(--font-heading);
+    font-size: 64px;
     font-weight: 800;
-    line-height: 0.85;
-    letter-spacing: -0.05em;
+    line-height: 0.9;
+    letter-spacing: -0.04em;
     font-variant-numeric: tabular-nums;
 }
 
-/* The banner is the opposite pole: the theme's heading and text colours would vanish on it. */
 .year-banner h2 {
-    margin: 14px 0 6px;
-    color: inherit;
+    margin: 16px 0 0;
     font-size: var(--font-size-xl);
-    font-weight: 700;
+    font-weight: 600;
 }
 
-.year-banner p {
-    margin: 0;
-    color: inherit;
-    opacity: 0.72;
-    font-size: var(--font-size-md);
+.year-banner .year-banner__text {
+    max-width: 52ch;
+    margin: 8px 0 0;
+    color: var(--ui-color-content-muted);
 }
 
 .year-banner__actions {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-    margin-top: 18px;
-}
-
-.year-banner__btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    min-height: 40px;
-    padding: 8px 14px;
-    border: 1px solid color-mix(in srgb, var(--theme-bg-primary) 30%, transparent);
-    border-radius: var(--radius-md);
-    background: transparent;
-    color: var(--theme-bg-primary);
-    font: inherit;
-    font-size: var(--font-size-md);
-    font-weight: 500;
-    cursor: var(--cursor-pointer, pointer);
-    transition: background-color var(--motion-duration-base) var(--motion-ease-standard), opacity var(--motion-duration-base) var(--motion-ease-standard);
-}
-
-.year-banner__btn:hover {
-    background: color-mix(in srgb, var(--theme-bg-primary) 8%, transparent);
-}
-
-.year-banner__btn--primary {
-    border-color: var(--theme-bg-primary);
-    background: var(--theme-bg-primary);
-    color: var(--ui-color-content);
-    font-weight: 600;
-}
-
-.year-banner__btn--primary:hover {
-    background: var(--theme-bg-primary);
-    opacity: 0.9;
-}
-
-.year-banner__btn svg {
-    width: 20px;
-    height: 20px;
-}
-
-.year-banner__fan {
-    position: relative;
-    height: 200px;
-}
-
-.year-banner__poster {
-    position: absolute;
-    top: 10px;
-    width: 120px;
-    aspect-ratio: 2 / 3;
-    object-fit: cover;
-    border-radius: var(--radius-lg);
-    background: color-mix(in srgb, var(--theme-bg-primary) 12%, transparent);
-    box-shadow: 0 18px 40px color-mix(in srgb, var(--ui-broadcast-bg) 35%, transparent);
-    transition: transform var(--motion-duration-slow) var(--motion-ease-out);
-}
-
-.year-banner__poster:nth-child(1) { left: 0; transform: rotate(-9deg) translateY(16px); }
-.year-banner__poster:nth-child(2) { left: 104px; z-index: 2; transform: translateY(-8px); }
-.year-banner__poster:nth-child(3) { left: 208px; transform: rotate(9deg) translateY(16px); }
-
-@media (hover: hover) {
-    .year-banner:hover .year-banner__poster:nth-child(1) { transform: rotate(-13deg) translate(-8px, 12px); }
-    .year-banner:hover .year-banner__poster:nth-child(3) { transform: rotate(13deg) translate(8px, 12px); }
+    margin-top: 16px;
 }
 
 .year-banner__close {
     position: absolute;
-    top: 10px;
-    right: 10px;
+    top: 12px;
+    right: 12px;
     z-index: 3;
-    display: grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    border: 0;
+}
+
+/* The whole fan stays inside the panel: a 104px poster and the room its tilt takes. */
+.year-banner__fan {
+    position: relative;
+    height: 184px;
+}
+
+.year-banner__poster {
+    position: absolute;
+    top: 16px;
+    width: 104px;
+    box-sizing: border-box;
+    aspect-ratio: 2 / 3;
+    border: 1px solid var(--ui-color-border);
     border-radius: var(--radius-md);
-    background: transparent;
-    color: inherit;
-    opacity: 0.6;
-    cursor: var(--cursor-pointer, pointer);
+    background: var(--ui-color-surface-muted);
+    object-fit: cover;
+    transition: transform var(--motion-duration-slow) var(--motion-ease-out);
 }
 
-.year-banner__close:hover {
-    opacity: 1;
-    background: color-mix(in srgb, var(--theme-bg-primary) 10%, transparent);
+.year-banner__poster:nth-child(1) { left: 28px; transform: rotate(-8deg); }
+.year-banner__poster:nth-child(2) { top: 8px; left: 96px; z-index: 1; }
+.year-banner__poster:nth-child(3) { left: 164px; z-index: 2; transform: rotate(8deg); }
+
+@media (hover: hover) {
+    .year-banner:hover .year-banner__poster:nth-child(1) { transform: rotate(-11deg) translateX(-6px); }
+    .year-banner:hover .year-banner__poster:nth-child(3) { transform: rotate(11deg) translateX(6px); }
 }
 
-.year-banner__close svg {
-    width: 16px;
-    height: 16px;
-}
-
-@media (width < 768px) {
-    .year-banner { grid-template-columns: 1fr; }
+@media (width <= 1024px) {
+    .year-banner { grid-template-columns: minmax(0, 1fr); }
     .year-banner__fan { display: none; }
 }
 
-/* ---------- Link in «Статистика» ---------- */
-.year-link {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    margin-bottom: 20px;
-    padding: 14px 18px;
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-lg);
-    background: var(--ui-color-surface-card);
+@media (width <= 640px) {
+    .year-banner { padding: 20px 16px; }
 }
 
-.year-link[hidden] {
-    display: none;
-}
-
-.year-link__copy {
-    display: grid;
-    flex: 1;
-    gap: 2px;
-    min-width: 0;
-}
-
-.year-link__copy b {
-    font-size: var(--font-size-md);
-    font-weight: 700;
-}
-
-.year-link__copy span {
-    color: var(--ui-color-content-muted);
-    font-size: var(--font-size-sm);
+/* ---------- The row in «Статистика» ---------- */
+.year-link .icon-well svg {
+    width: 20px;
+    height: 20px;
 }
 
 .year-banner .btn--pending svg,

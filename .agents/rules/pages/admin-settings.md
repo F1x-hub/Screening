@@ -28,6 +28,13 @@
   was sent. AI provenance for Home stays in the local mapping cache (the shared Firestore mapping keeps
   its fixed field set); ratings mappings record `resolvedVia`/`tmdbId`. Keep `SYSTEM_PROMPT`
   byte-stable, DeepSeek caches its prefix.
+- Admin look: the section menu, buttons, fields, switches, segments, tags and panels are the shared
+  classes; `admin.css` only lays them out. A state is `.tag--success`, `--warning` or `--danger`;
+  `data-tone` is left for the menu counters and the overview's attention list. Classes such as `btn-resolve` or `identity-task-find` next to `.btn` are hooks for the code
+  and tests, not styles. Monospace is for codes and logs only (`.admin-code`, stack traces).
+- `settings.css` is also linked by the News page: its side panel shows `NewsSettingsPane`. Scope rules
+  by class, not by page, and check both places. Unsaved changes are a square mark in `#saveBtn`
+  (`is-dirty`); the button keeps its colour.
 - Settings: `settings.js` loads render-blocking from `<head>` and applies the saved language from
   `localStorage['movieExtensionLanguage']` before the first paint. Without a saved language the UI
   follows the browser's locale when it exists, otherwise English. Theme and «Курсор» apply at
@@ -35,5 +42,5 @@
   (`localStorage['movieExtensionCursor']`, absent for the defaults) own them. Cursors are five
   variables (default, pointer, text, grab, grabbing); `CursorService` draws the grab hands for every
   variant, and `cursors.css` must equal its defaults (`cursorService.test.cjs` for the first three,
-  the visual contract for the grab ones). A bare `grab`/`grabbing` is allowed only in files on
-  `BARE_GRAB_PENDING` in `tests/visualDesignContract.test.js`.
+  the visual contract for the grab ones). A bare `grab`/`grabbing` is never allowed
+  (`tests/visualDesignContract.test.js`).

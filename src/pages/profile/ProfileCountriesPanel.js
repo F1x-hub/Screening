@@ -35,7 +35,7 @@ export class ProfileCountriesPanel extends ProfileTastePanel {
         }
         const legend = [['none', 0], ['one', 1], ['few', 2], ['many', 3], ['most', 4]];
         body.innerHTML = `
-            <div class="insight-countries">
+            <div class="panel insight-countries">
                 <div class="insight-countries__map">
                     <div class="insight-map">
                         <svg class="insight-map__svg" viewBox="${WORLD_MAP.viewBox}" aria-hidden="true" focusable="false"></svg>
@@ -49,9 +49,9 @@ export class ProfileCountriesPanel extends ProfileTastePanel {
                     }))}</p>` : ''}
                 </div>
                 <div class="insight-countries__list">
-                    <h3 class="insight-subtitle">${this.escape(this.t('countries_most'))}</h3>
+                    <h3 class="panel-title">${this.escape(this.t('countries_most'))}</h3>
                     ${this.renderRows(countries.slice(0, ROWS_SHOWN), 0)}
-                    ${countries.length > ROWS_SHOWN ? `<button type="button" class="insight-countries__all" aria-expanded="false" aria-controls="insightCountriesMore"></button>` : ''}
+                    ${countries.length > ROWS_SHOWN ? `<button type="button" class="btn btn-sm insight-countries__all" aria-expanded="false" aria-controls="insightCountriesMore"></button>` : ''}
                 </div>
                 ${countries.length > ROWS_SHOWN ? this.renderRows(countries.slice(ROWS_SHOWN), ROWS_SHOWN) : ''}
                 <div class="insight-films" id="insightCountryFilms"></div>
@@ -75,7 +75,7 @@ export class ProfileCountriesPanel extends ProfileTastePanel {
             : '';
         return `<ul class="insight-genres ${more ? 'insight-countries__more' : 'insight-countries__rows'}"${attributes}>${countries.map((row, index) => `
             <li>
-                <button type="button" class="insight-genres__row${offset + index ? '' : ' is-top'}" data-taste="country" data-value="${this.escape(row.code)}" aria-expanded="false" aria-controls="insightCountryFilms">
+                <button type="button" class="insight-genres__row" data-taste="country" data-value="${this.escape(row.code)}" aria-expanded="false" aria-controls="insightCountryFilms">
                     <span class="insight-genres__name">${this.escape(countryName(row.code, this.locale))}</span>
                     <span class="insight-genres__bar" aria-hidden="true"><i style="width: ${Math.max(2, (row.count / max) * 100)}%"></i></span>
                     <span class="insight-genres__count">${this.escape(row.count)}</span>

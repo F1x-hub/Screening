@@ -54,7 +54,7 @@ function mount(document, html) {
     assert.equal(tiles[1].querySelector('img').getAttribute('src'), 'https://kp.example/original-2.jpg', 'no preview falls back to url');
     assert.equal(tiles[1].dataset.frameIndex, '1', 'tile index matches displayFrames after filtering');
     assert.deepEqual(Array.from(movie.displayFrames, frame => frame.url), ['https://kp.example/original-1.jpg', 'https://kp.example/original-2.jpg']);
-    assert.equal(holder.querySelector('h3.md-section-title').textContent, 'Видео и кадры');
+    assert.equal(holder.querySelector('h2.md-section-title').textContent, 'Видео и кадры');
 
     manager.selectedMovie = movie;
     manager.showFrameModal(tiles[1].dataset.frameUrl, 1);

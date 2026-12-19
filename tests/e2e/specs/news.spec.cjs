@@ -116,7 +116,7 @@ for (const theme of ['dark', 'light']) {
         await test.step('header, filters and «Главное»', async () => {
             await expect(page).toHaveTitle('Новости — Сеанс');
             await expect(page.locator('#newsSubtitle')).toContainText(`${VISIBLE} новых`);
-            await expect(page.locator('#newsCategories [data-category="anime"] .news-count')).toHaveText('1');
+            await expect(page.locator('#newsCategories [data-category="anime"] .tabs__count')).toHaveText('1');
             await expect(page.locator('.news-top__link')).toHaveCount(3);
             await expect(page.locator('.news-keys')).toBeVisible();
         });
@@ -205,11 +205,11 @@ for (const theme of ['dark', 'light']) {
         });
 
         await test.step('type chips: one type, then «Все темы» again', async () => {
-            await page.locator('.news-type[data-type="trailer"]').click();
-            await expect(page.locator('.news-type[data-type="trailer"]')).toHaveAttribute('aria-pressed', 'true');
+            await page.locator('#newsTypes [data-type="trailer"]').click();
+            await expect(page.locator('#newsTypes [data-type="trailer"]')).toHaveAttribute('aria-pressed', 'true');
             await expect(page.locator('.news-item')).toHaveCount(1);
             await expect(page.locator('.news-top')).toHaveCount(0);
-            await page.locator('.news-type[data-action="types-clear"]').click();
+            await page.locator('#newsTypes [data-action="types-clear"]').click();
             await expect(page.locator('.news-item')).toHaveCount(VISIBLE);
         });
 
@@ -221,7 +221,7 @@ for (const theme of ['dark', 'light']) {
             await page.locator('#newsSearch').fill('no such story');
             await expect(page.locator('.news-item')).toHaveCount(0);
             await expect(page.locator('.empty-state-title')).toHaveText('Ничего не нашлось');
-            await page.locator('.news-empty-actions [data-action="reset"]').click();
+            await page.locator('.empty-state-actions [data-action="reset"]').click();
             await expect(page.locator('#newsSearch')).toHaveValue('');
             await expect(page.locator('.news-item')).toHaveCount(VISIBLE);
         });
@@ -292,7 +292,7 @@ for (const theme of ['dark', 'light']) {
         });
 
         await test.step('J moves to an item, O opens it', async () => {
-            await page.locator('.news-title').click();
+            await page.locator('#newsPage h1').click();
             await page.keyboard.press('j');
             await expect(page.locator('.news-item[data-current="true"]')).toHaveAttribute('data-key', 'n-cast');
             await page.keyboard.press('j');

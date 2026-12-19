@@ -14,6 +14,15 @@ not independent color themes.
 The interface frame should be calm and monochrome. Posters, photographs, logos,
 provider content, and games may supply color inside their own content boundary.
 
+Surfaces are solid: the page, the navigation bar, cards, panels, menus and dialogs have an
+opaque fill and a one-pixel line, without frosted glass, gradients or glow. A picture of a
+film may lie behind a page's header (Home and Movie Details); what stands directly on it
+uses the `.on-media` variants. Four surfaces build the depth, page → surface → muted →
+strong (`--ui-color-page`, `-surface`, `-surface-muted`, `-surface-strong`), and shadows
+belong only to what floats: menus, popovers and dialogs. `backdrop-filter` is allowed only
+in the files listed in `tests/visualDesignContract.test.js`; a page that moves to the shared
+components leaves that list.
+
 ## Palette rules
 
 ### UI chrome: neutral only
@@ -130,6 +139,11 @@ Color is allowed only when it carries content or an unavoidable semantic:
    tiers earned) is the only coloured one, the success colour with its word;
    `--rare` and `--new` are a stronger neutral fill with heavier text, and `--live`
    (a season running now) is an outline, never a new hue.
+
+A state written in words (a tag, a message, a result) takes `--ui-color-danger-text`,
+`--ui-color-success-text` or `--ui-color-warning-text`: they read at 4.5:1 or more in both
+themes, on their own tint too. `--ui-color-status-*` are fills for bars, dots and tints and
+are too pale for text on the light theme.
 
 Exceptions must remain local, documented, and visually subordinate to the
 neutral interface. Semantic states require a label, icon, shape, border style, or
@@ -248,9 +262,9 @@ cinema under the snow at night, and it belongs to this season alone:
   `wide`, `compact` and `stacked` layouts chosen from the content column's width;
 - `.ny-strip`: the sign collapsed. «Свернуть» never removes the sign: one line of the
   same cinema front stays in its place, with two of the gifts, the title, the time left
-  and «Развернуть». The choice is kept per season in `movieExtensionSeasonBannerDismissed`,
-  so the next page view opens as it was left, and a collapsed one loads neither the tree
-  nor the other gifts. `NewYearScene` owns the move between the two forms: the box eases
+  and «Развернуть». It is the form a season starts with; opening the sign is kept per
+  season in `movieExtensionSeasonSceneOpen`, so the next page view opens as it was left, and
+  a collapsed one loads neither the tree nor the other gifts. `NewYearScene` owns the move between the two forms: the box eases
   between their heights while the sign rolls up or down, at once under reduced motion.
   The plain Halloween banner keeps its close button.
 
@@ -287,12 +301,12 @@ The corner of an element follows its role, not its page. The scale lives in
 
 | Token | Value | Role |
 | --- | --- | --- |
-| `--radius-xs` | 2px | Tiny marks: status dots, page dots, the player's progress knob |
+| `--radius-xs` | 2px | Only lines and dots under 6px: progress tracks, a tab's underline, status dots |
 | `--radius-sm` | 4px | Text labels: status, studio, genre, "new" and live badges; number badges (a place in a list, a count); slider and switch knobs; calendar cells |
 | `--radius-md` | 8px | Anything clickable: buttons, inputs, selects, tabs, filter choices, menu items (`--ui-control-radius`) |
-| `--radius-lg` | 12px | Cards, posters, photos of people, panels, banners, popovers |
-| `--radius-xl` | 16px | Page surfaces, modals, large sections |
-| `--radius-pill` | 999px | Thin bars and progress tracks only |
+| `--radius-lg` | 12px | Cards, posters, photos of people, banners, menus and popovers |
+| `--radius-xl` | 16px | Panels (sections of a page), modals, empty and error states |
+| `--radius-pill` | 999px | Do not use: the interface has no pills |
 | `--radius-circle` | 50% | The avatar of a user. Besides it, only spinners, which turn, and objects drawn inside games and seasonal art |
 
 **The shape of the product is a rounded square. The only circle is a user's avatar.**
@@ -329,8 +343,8 @@ calendar's header, a person's head, the download arrow).
 - An icon alone in a wrapper sits in a `span` whose class names an icon (`btn-icon`,
   `sidebar-icon`): `common.css` centres it there. In a bare `span` it stands above the
   text's centre.
-- Sizes are 20px, or 16px next to small text and 40px in empty states and poster
-  placeholders. Utility marks may be 14px; smaller ones blur.
+- Sizes are 20px, or 16px next to small text, 24px in the well of an empty state and 40px in
+  poster placeholders. Utility marks may be 14px; smaller ones blur.
 - Readability at the real size comes first. Judge a drawing at 20px and 100% display
   scaling (device pixel ratio 1), then at 125% and 150%, never only enlarged. Put the edges
   of straight lines on whole pixels. Keep the silhouette whole: a wave inside the shape and
@@ -390,27 +404,33 @@ pair), never the bare keyword; the keyword stays the fallback where
 the file is not loaded, such as inside provider frames. Each theme has its own ink:
 light arrow with a dark edge in `.dark-theme`, the reverse in `.light-theme`; player
 surfaces keep the dark-theme ink in both themes. Other system cursors (not-allowed,
-wait, resize, zoom) stay as they are. `npm run test:visual-design` checks the rule; a few
-pages still write a bare `grab` and are listed in its `BARE_GRAB_PENDING` until they move
-over.
+wait, resize, zoom) stay as they are. `npm run test:visual-design` checks the rule.
 
 ### Type scale
 
-Font sizes come from one scale in `common.css`; write the token, not a size.
+Two typefaces, both in the extension (`src/shared/styles/fonts.css`, linked on every page
+right before `common.css`): **Inter** for text and controls (`--font-family`) and
+**Onest** for headings (`--font-heading`, which h1–h6 take by themselves). Data in columns
+uses `--font-data` (Inter with tabular figures); a single changing number takes
+`font-variant-numeric: tabular-nums`. Nothing loads from Google Fonts. `ThemeService.js`
+starts loading them before the first paint, so text does not move when a weight arrives.
+
+Font sizes come from one scale in `common.css`; write the token, not a size. The smallest
+size is 12px; 11px is only for the sign of a rating's source (`.source-badge`).
 
 | Token | Size | Typical use |
 | --- | --- | --- |
-| `--font-size-3xs` | 10px | Micro labels on badges and counters |
-| `--font-size-2xs` | 11px | Captions, meta, uppercase eyebrows |
-| `--font-size-xs` | 12px | Small text, chips |
-| `--font-size-sm` | 13px | Secondary text, compact controls |
+| `--font-size-3xs` | 11px | Legacy name, do not use |
+| `--font-size-2xs` | 11px | The sign of a rating source only |
+| `--font-size-xs` | 12px | Labels of fields, tags, counts, hints |
+| `--font-size-sm` | 13px | Secondary text, chips, small buttons |
 | `--font-size-md` | 14px | Body text and controls (`--ui-control-font-size`) |
-| `--font-size-base` | 16px | Lead text |
-| `--font-size-lg` | 18px | Card and dialog titles |
-| `--font-size-xl` | 20px | Section titles |
-| `--font-size-2xl` | 24px | Large headings |
+| `--font-size-base` | 16px | Titles of panels, cards and empty states |
+| `--font-size-lg` | 18px | Off the scale, do not use: one game still has it |
+| `--font-size-xl` | 20px | Section and dialog titles |
+| `--font-size-2xl` | 24px | Page titles on phones |
 | `--font-size-3xl` | 32px | Page titles |
-| `--font-size-4xl` | 48px | Display numbers |
+| `--font-size-4xl` | 48px | Off the scale: games and seasonal art |
 
 `--font-size-sm` was 14px before this scale; it is 13px now and 14px is `md`.
 Fluid hero titles may use `clamp()`, and `em` sizes stay relative. Weights are
@@ -418,8 +438,9 @@ Fluid hero titles may use `clamp()`, and `em` sizes stay relative. Weights are
 
 ### Elevation
 
-Drop shadows use `--elevation-1` (resting surfaces), `--elevation-2` (raised
-cards, menus, popovers) or `--elevation-3` (dialogs, floating panels). They adapt
+Drop shadows use `--elevation-2` (menus, popovers) or `--elevation-3` (dialogs, floating
+panels). Cards and panels lie flat: a film card rises 2px and its line brightens on hover,
+without a shadow. `--elevation-1` remains for surfaces not moved over yet. They adapt
 to the theme: a hairline ring plus a deep shadow in dark, soft shadows in light.
 `--shadow-sm/md/lg/xl` are legacy aliases of them. Focus rings, inset shadows
 and coloured glows are separate effects and are written where they are used.
@@ -434,8 +455,12 @@ always covers the navigation bar. Numbers 1–10 stay local to one component.
 
 ### Breakpoints
 
-Media queries use 360, 480, 640, 768, 900, 1024 and 1280px (`max-width`), with
-the matching `min-width` one pixel above or `max-width` one pixel below (639,
+A page changes at 1024px (side columns narrow, the bar shows sections as icons), 768px
+(columns stack, `.page-header` becomes a column) and 640px (phone: the burger menu, 16px
+gutters). Other steps are for a component's own content.
+
+Media queries use 360, 480, 640, 768, 900, 1024 and 1280px (`max-width`; the
+catalogue alone adds 1100px, where its filters go to two columns), with the matching `min-width` one pixel above or `max-width` one pixel below (639,
 1023…) for a split at the same step. The popup, the player and seasonal decor
 keep their own widths. A new split where content stops fitting is written as a
 range, `(width < 640px)`: with display scaling a window can be 639.2px wide, which
@@ -451,7 +476,8 @@ literal values because `tokens.css` is not there.
 Sorting uses `src/shared/components/SortControl.js` and the `.sort-control`
 rules in `components.css`. Enhance a labelled native select; keep its option
 values, persistence and ordering logic in the owning page. Selected labels and
-options wrap without truncation. Use `setValue` for silent state restoration,
+options wrap without truncation; `data-size="sm"` on the select makes the 32px one for
+toolbars, whose value stays on one line. Use `setValue` for silent state restoration,
 `setOptions` for category-dependent choices, and `setDisabled` with a visible
 reason for range-filter locks. A committed selection emits one native change.
 Menus stay within the viewport and the owning modal dialog; keyboard navigation
@@ -467,7 +493,8 @@ preserve the native controls as the source of truth, and pass the page's existin
 step and minimum-gap rules. One committed range change calls the page callback
 once, while restore and localization updates remain silent.
 Discovery panels use `--radius-xl`; their header/body own padding once. Choices
-use 44px targets with `--radius-md` corners. Range inputs display one pair of integrated numeric bounds
+are 32px with `--radius-md` corners, like a `.chip`; the chosen one is the page's inverse,
+an excluded one is dashed and struck through. Fields and the sorting control are 40px. Range inputs display one pair of integrated numeric bounds
 before the slider rather than duplicate value rows. The inline range variant
 fits beside sorting on wide Rated layouts and stacks on narrow screens.
 Pass `compactLimit`, `moreLabel` and `lessLabel` to `FilterChoice.enhanceGroup`
@@ -664,7 +691,8 @@ Each generic visual primitive has one owner:
 | --- | --- |
 | Base tokens and theme roles | `src/shared/styles/tokens.css` and `theme.css` |
 | Seasonal decoration and Home season banner | `src/shared/styles/seasonal.css` and `SeasonalThemeService.js` |
-| Buttons, modals, dropdowns, menus, tooltips, popovers | `src/shared/styles/components.css` |
+| Typefaces | `src/shared/styles/fonts.css` |
+| Page frame, section lists, buttons, tabs, segments, chips, choice tiles, switches, sliders, fields, tags, banners, panels, modals, dropdowns, menus, tooltips, popovers, page states | `src/shared/styles/components.css` |
 | Filter choices, ranges and discovery panels | `src/shared/components/FilterControls.js` and `src/shared/styles/filter-controls.css` |
 | Movie cards | `src/shared/styles/movie-card.css` and `MovieCard.js` |
 | Rating dialog (Movie Details and Ratings) | `src/shared/styles/rating-dialog.css` and `RatingDialog.js` |
@@ -680,10 +708,146 @@ Each generic visual primitive has one owner:
 `--popover-bg`, `--popover-border`, `--popover-radius`, `--popover-shadow`, and
 `--popover-backdrop` must not be introduced or reused.
 
-Search styles must not become a shared catch-all. `search.css` is a temporary
-compatibility dependency for the Ratings filters and results and for the other
-list pages that still link it; do not add new consumers or selectors to it.
-Removing a link requires a verified runtime pass on that page.
+`search.css` belongs to the Search page alone. What other lists share with it is in
+`components.css`, `filter-controls.css` and `movie-card.css`.
+
+## Shared component classes
+
+Everything here lives in `components.css` and works on any page that links it. A page gives
+these classes a place (grid, margins) and does not repaint them: no page colours, heights
+or radii for a `.btn`, a tab or a chip. State is an ARIA attribute, not a class, so the look
+and the meaning cannot part.
+
+### Page frame
+
+```html
+<main class="page-shell">
+  <div class="page-header">
+    <div class="page-header__body">
+      <a class="page-back" href="…">…Закладки</a>            <!-- only on a nested page -->
+      <h1>Оценённые</h1>
+      <p class="page-header__sub">128 фильмов и сериалов</p>
+    </div>
+    <div class="page-header__actions"><button class="btn">…</button></div>
+  </div>
+  <section>
+    <div class="section-header">
+      <h2>Новинки</h2><span class="section-header__count">24</span>
+      <a class="section-header__link" href="…">Все</a>
+    </div>
+  </section>
+</main>
+```
+
+| Class | What it is |
+| --- | --- |
+| `.page-shell` | The column: 1280px with 24px gutters (16px at 640px and below), 32px above, 96px below, text 14/1.5. `--narrow` keeps its children within 960px for reading and forms, at the left edge of the same column, `--wide` 1440px for admin tables. The numbers are `--page-width*` and `--page-gutter`, for a full-bleed block that has to line up with the column |
+| `.page-header` | h1 32/700 (24px on phones), one muted line, actions on the right; a column from 768px down |
+| `.section-header` | h2 20/600, the count and `.section-header__link` on the right, an `<a>` or a `<button>` |
+| `.sidebar-nav` > `.sidebar-link` | The sections of a long page (Settings, the admin panel): a list beside the content with `.active` on the open one, `.icon` and `.sidebar-link-label` inside. From 768px down it is one row that scrolls sideways; the page scrolls it to the open section |
+| `.list-toolbar`, `.result-count` | The row of controls over a list; «Найдено **128**» |
+
+`.page-atmosphere` is a film's own frame, blurred, behind the top of its page (Home and Movie
+Details): an empty `<div class="page-atmosphere" aria-hidden="true">` before `.page-shell`,
+filled by `Utils.setPageAtmosphere(layer, url)`. A film without a frame has no layer. A page
+may lower `--page-atmosphere-opacity` and `--page-atmosphere-height`; text over it still lies
+on the page's own colour, so do not raise them. No other page decoration sits behind content.
+
+The navigation bar is `--nav-height` (56px) tall, and `body` leaves that room: write
+`top: var(--nav-height)` for anything sticky under it.
+
+### Buttons
+
+| Class | Use |
+| --- | --- |
+| `.btn` | The ordinary button: transparent with a line, 40px, 14/500. Works on `<button>` and `<a>` |
+| `.btn-primary` | The one main action of a block: the page's inverse colour |
+| `.btn-ghost` | A quiet action without a line (cancel, reset) |
+| `.btn-danger` | Deletes or signs out: a red line and text, never a red fill |
+| `.btn-sm` | 32px, in rows, cards and banners |
+| `.btn.on-media`, `.btn-primary.on-media` | On a poster or a film frame, the same in both themes. Replaces a page's own white buttons |
+| `.icon-btn` | An icon alone, 36px; `--lg` 40px beside fields, `--sm` 32px in dense rows, `--outline` with a line, `.on-media` on a picture, `aria-pressed="true"` when on. Always with an `aria-label` |
+
+`.btn-secondary` (a solid surface), `.btn-outline` (the same as `.btn`), `.btn-accent` and
+`.btn-lg` stay for pages not moved over yet; new markup does not use them. A running action
+takes `.btn--pending`.
+
+### Choices
+
+| Class | Use and markup |
+| --- | --- |
+| `.tabs` | Switches the view of a page: `<div class="tabs" role="tablist"><button role="tab" aria-selected="true">Серии <span class="tabs__count">16</span></button>…`, or `<nav class="tabs">` with links and `aria-current="page"`. 44px, an underline under the open one; a long row scrolls |
+| `.tabs.tabs--boxed` | The same inside a panel: 36px, the open one filled |
+| `.segmented` | One of two to five short options: `<div class="segmented" role="group" aria-label="…"><button aria-pressed="true">`, links with `aria-current`, or `<label><input type="radio" …>Текст</label>`. `--fill` shares the width equally, `--scroll` scrolls. A number inside is `.segmented__count` |
+| `.chips` > `.chip` | On/off choices and applied filters, 32px. `<button class="chip" aria-pressed="true">`; a removable one is `<span class="chip">Драма <button class="chip__remove" aria-label="Убрать: Драма">…</button></span>`; `--exclude` is dashed and struck through, pressed or not. A number inside is `.chip__count` |
+| `.option-tiles` > `.option-tile` | A choice that needs a line of explanation: `<button role="radio" aria-checked="true" class="option-tile"><span class="option-tile__title">…</span>…</button>` in a `role="radiogroup"`, or `<label class="option-tile"><input type="radio">…</label>` around a native radio, like `.segmented`. The chosen one has an outline and a tick |
+| `.toggle-switch` | On or off at once: `<label class="toggle-switch"><input type="checkbox" role="switch" aria-label="…"><span class="toggle-slider"></span></label>`, or the two spans without the input inside a `<button role="switch" aria-checked>`. Square, 40×24, on is the inverse |
+| `.range` | `<input type="range" class="range">` with one value. The page's code sets `--range-fill` ("40%") whenever the value changes. Two-ended ranges are `FilterControls.js` |
+| `.filter-choice` | The same look for the three-state choices of `FilterControls.js` |
+
+Tabs change what is shown, segments change how (a period, a sort, a layout), chips narrow a
+list. Chosen is always the inverse of the page, for tabs the underline.
+
+### Fields
+
+```html
+<div class="form-group">
+  <label class="form-label" for="name">Название</label>
+  <input class="form-input" id="name">
+  <p class="form-hint">Видно только вам</p>
+</div>
+<label class="field-box"><svg data-icon="SEARCH">…</svg><input type="search" aria-label="Поиск"></label>
+```
+
+`.form-input` (input, select, textarea) and `.field-box` (a frame with an icon, a unit or an
+`.icon-btn--sm` around a bare input) are 40px, `--sm` 32px, with the `--ui-color-border-field`
+line that reads at 3:1. `aria-invalid="true"` on the input turns the frame red.
+
+`.sr-only` is text for screen readers alone: a hidden label, a column's name, the page's h1. A
+box that scrolls sideways around it needs `position: relative`, or the text widens the page.
+
+### Surfaces and messages
+
+| Class | Use |
+| --- | --- |
+| `.panel`, `.panel-title` | A section on its own surface: radius 16, padding 24; its title is 16/600 |
+| `.card` | A smaller box: radius 12, padding 16 |
+| `.icon-well` | A 40px square behind an icon |
+| `.tag` | A word about the thing beside it, 22px, never clickable. `--success`, `--warning`, `--danger` for a state the word itself names, `--outline` for a quieter one, `--live` for what is on air now |
+| `.source-badge--kp`, `--imdb` | `<i class="source-badge source-badge--kp">КП</i> 8.4`. As plain text the source's colour is `--ui-source-kp-text` / `--ui-source-imdb-text` |
+| `.banner` | `.banner__icon`, `.banner__body` > `.banner__title` + `.banner__text`, `.banner__actions` with `.btn-sm`. `--danger` for a failure, `--warning` when something is off but nothing is lost (only the icon is coloured), `--promo` for an invitation with an `.icon-well` |
+| `.empty-state`, `.error-state` | Nothing here / it failed: a dashed frame, see "Component behavior"; `.empty-state--sm` inside a panel, buttons in `.empty-state-actions` |
+| `.modal-overlay` > `.modal` | `.modal-header` (`.modal-title`, `.modal-close`), `.modal-body`, `.modal-footer`. Up to 90% of the window (480px for a confirmation or an error), radius 16, the scrim does not blur |
+| `.popover-surface` with `.menu-item` | Menus: radius 12, padding 6, rows of 36px with an 18px icon; `.delete-item` is red |
+
+### A card that is one link
+
+```html
+<article class="…" style="position: relative">
+  <div class="card-media"><img …><button class="btn on-media btn-sm">Продолжить</button></div>
+  <a class="card-link" href="…">Название</a>
+</article>
+```
+
+`.card-link` is stretched over the whole card; `.card-media` lies above it and lets clicks
+through everywhere but on its buttons. Keep both: a poster that rises on hover becomes a
+layer of its own, and without `.card-media` its buttons end up under the link and open the
+film. `MovieCard` follows the same rule by itself; a row that scrolls sideways gives its
+cards `--mc-lift: 0px`.
+
+### What the classes replace
+
+| On a page | Use |
+| --- | --- |
+| White or glass buttons over the hero | `.btn.on-media`, `.btn-primary.on-media` |
+| Own tab rows | `.tabs` / `.tabs--boxed` |
+| Own segmented switches | `.segmented` |
+| Pills and filter tags | `.chip`, `.tag` |
+| Square icon buttons (36–44px) | `.icon-btn` |
+| Own switches, sliders, choice tiles, `…-visually-hidden` | `.toggle-switch`, `.range`, `.option-tile`, `.sr-only` |
+| Colours by `data-tone` or a status class on a tag | `.tag--success`, `--warning`, `--danger` |
+| Page wrappers with their own `max-width` and glass | `.page-shell`, `.panel` |
+| Own page titles | `.page-header`, `.section-header` |
 
 ## Component behavior
 
@@ -704,10 +868,12 @@ Removing a link requires a verified runtime pass on that page.
 - Page states have one look everywhere, owned by `components.css`. Empty results
   use `.empty-state` with `.empty-state-icon`, `-title`, `-text`; a failed load
   uses `.error-state` with the same parts (`.error-state-*`, or the older
-  `.error-icon` / `.error-title` / `.error-text` / `.error-message` names). Its
-  icon is the only red part, and a page-level error is a centred 560px card. A
+  `.error-icon` / `.error-title` / `.error-text` / `.error-message` names). Both
+  are a dashed frame with a 48px icon well, a 16px title and a line of up to 420px; the
+  error's icon is its only red part. A
   single action is `.btn.btn-primary` plus `.empty-state-btn` / `.error-state-btn`;
-  several go in `.error-actions`. Loading uses `.app-loader` (`common.css`) with a
+  several go in `.empty-state-actions` / `.error-actions`. Content that is loading shows
+  skeletons of its own shape; a page or a window with nothing to outline yet uses `.app-loader` (`common.css`) with a
   size modifier (`--page`, `--section`, `--compact`, `--inline`). Page stylesheets
   do not restyle these classes; only the popup has a compact variant under
   `.popup-page`.

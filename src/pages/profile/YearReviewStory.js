@@ -20,12 +20,13 @@ const STYLE_BASE = new URL('../../shared/styles/year-review/', import.meta.url);
 // Until stage.css is read the dialog already covers the window in the page's colour.
 const COVER = 'position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;overflow:hidden;background:var(--theme-bg-primary)';
 
-// The story's numerals and Latin are set in Outfit up to this weight. Only a few pages link the
-// family (the profile does, the ratings page stops at 700), so the stage brings it itself.
-const FONT_FAMILY = 'Outfit';
-const FONT_WEIGHT = 800;
-const FONT_HREF = 'https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap';
-/** The first page waits for the font no longer than this; later it swaps in and the lines refit. */
+// The story is set in the extension's own faces: Onest for the big words and numerals, Inter for
+// the running text. Pages with common.css already link their file; elsewhere the stage brings it.
+const FONT_FACES = ['800 1em Onest', '400 1em Inter', '600 1em Inter', '700 1em Inter'];
+const FONT_HREF = new URL('../../shared/styles/fonts.css', import.meta.url).href;
+/** Both scripts and the figures: Onest keeps Latin and Cyrillic in separate files. */
+const FONT_SAMPLE = 'Aa Яя 0123456789';
+/** The first page waits for the fonts no longer than this; later it swaps in and the lines refit. */
 const FONT_WAIT_MS = 900;
 /** The waiting line gets this long to fade before the countdown takes the leader over. */
 const WAIT_OUT_MS = 180;
@@ -34,33 +35,28 @@ const TURN_LIMIT_MS = 1800;
 
 let stylesReady = null;
 
-/** Whether the document already declares the story's family at its heaviest weight. */
-function hasStoryFont() {
-    return [...document.fonts].some(face => {
-        if (face.family.replace(/["']/g, '') !== FONT_FAMILY) return false;
-        const [from, to = from] = String(face.weight).split(/\s+/).map(Number);
-        return from <= FONT_WEIGHT && FONT_WEIGHT <= to;
-    });
+/** Whether the document already declares the story's faces. */
+function hasStoryFonts() {
+    const families = new Set([...document.fonts].map(face => face.family.replace(/["']/g, '')));
+    return families.has('Onest') && families.has('Inter');
 }
 
-/** Links the story's font where the page has none, and waits a moment for its heaviest face. */
-function loadFont() {
-    if (!document.fonts) return Promise.resolve();
-    const face = () => document.fonts.load(`${FONT_WEIGHT} 1em ${FONT_FAMILY}`).catch(() => {});
-    const linked = hasStoryFont() ? Promise.resolve() : new Promise(resolve => {
+/** Links the story's fonts where the page has none, and waits a moment for their faces. */
+function loadFonts() {
+    const faces = () => Promise.all(FONT_FACES.map(face => document.fonts.load(face, FONT_SAMPLE).catch(() => {})));
+    const linked = hasStoryFonts() ? Promise.resolve() : new Promise(resolve => {
         const link = document.createElement('link');
         link.rel = 'stylesheet';
         link.dataset.yearReview = 'font';
         link.href = FONT_HREF;
         link.addEventListener('load', resolve, { once: true });
-        // Offline the story plays in the page's fallback face.
         link.addEventListener('error', resolve, { once: true });
         document.head.append(link);
     });
-    return Promise.race([linked.then(face), new Promise(resolve => setTimeout(resolve, FONT_WAIT_MS))]);
+    return Promise.race([linked.then(faces), new Promise(resolve => setTimeout(resolve, FONT_WAIT_MS))]);
 }
 
-/** Links stage.css, one stylesheet per scene and the font, once per document. */
+/** Links stage.css, one stylesheet per scene and the fonts, once per document. */
 function loadStyles() {
     if (stylesReady) return stylesReady;
     const names = ['stage', ...SCENES.map(scene => scene.key)];
@@ -76,7 +72,7 @@ function loadStyles() {
         }, { once: true });
         document.head.append(link);
     }));
-    stylesReady = Promise.all([...sheets, loadFont()]);
+    stylesReady = Promise.all([...sheets, loadFonts()]);
     return stylesReady;
 }
 

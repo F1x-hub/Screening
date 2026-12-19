@@ -164,7 +164,7 @@
             else if (active && active !== document.body) this.pendingFocus = null;
             this.root.setAttribute('aria-busy', String(this.loading));
             this.ui.Seasons.replaceChildren(...this.seasons.map(season => {
-                const button = document.createElement('button'); button.type = 'button'; button.className = 'live-series__season';
+                const button = document.createElement('button'); button.type = 'button'; button.className = 'chip live-series__season';
                 button.dataset.seasonNumber = String(season.number);
                 button.textContent = season.number === 0 ? 'Спецвыпуски' : `Сезон ${season.number}`;
                 button.setAttribute('aria-pressed', String(season.number === this.seasonNumber));

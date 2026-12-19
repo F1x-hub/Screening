@@ -39,17 +39,11 @@ async function main() {
                 });
                 assert.equal(await page.locator('.home-card-animate').count(), 0, 'refresh never repeats initial stagger');
                 await page.setContent(`<html class="${theme}"><style>${pageStyles('src/pages/random/random.html')}</style><body>
-                    <div class="result-placeholder"><div class="placeholder-icon-animated">Random</div></div>
-                    <button class="btn-primary-gradient pulse-animation">Roll</button>
-                    <div class="skeleton-title"></div><img class="skeleton-poster-img spinning"></body></html>`);
-                const iterations = await page.evaluate(() => [
-                    getComputedStyle(document.querySelector('.result-placeholder'), '::before'),
-                    getComputedStyle(document.querySelector('.placeholder-icon-animated')),
-                    getComputedStyle(document.querySelector('.btn-primary-gradient'), '::after'),
-                    getComputedStyle(document.querySelector('.pulse-animation')),
-                    getComputedStyle(document.querySelector('.skeleton-title')),
-                    getComputedStyle(document.querySelector('.spinning'))
-                ].map(style => ({ name: style.animationName, iterations: style.animationIterationCount })));
+                    <div class="roll-ticker-title is-tense">Random</div><div class="roll-winner-card">Film</div></body></html>`);
+                const iterations = await page.evaluate(() => ['.roll-ticker-title', '.roll-winner-card']
+                    .map(selector => getComputedStyle(document.querySelector(selector)))
+                    .map(style => ({ name: style.animationName, iterations: style.animationIterationCount })));
+                if (reducedMotion !== 'reduce') assert(iterations.every(item => item.name !== 'none'), 'the roll is animated');
                 assert(iterations.every(item => item.iterations !== 'infinite'), 'decorative effects have bounded cycles');
                 if (reducedMotion === 'reduce') assert(iterations.every(item => item.name === 'none'));
                 await page.close();

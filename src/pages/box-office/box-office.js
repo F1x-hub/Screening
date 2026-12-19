@@ -249,7 +249,7 @@ function rank(value, top) {
 }
 
 function movement(film) {
-    if (film.isNew) return `<span class="bo-new">${escapeHtml(t('new_badge'))}</span>`;
+    if (film.isNew) return `<span class="tag tag--outline">${escapeHtml(t('new_badge'))}</span>`;
     if (!film.previousRank || !film.rank || film.previousRank === film.rank) return '';
     const up = film.previousRank > film.rank;
     const steps = Math.abs(film.previousRank - film.rank);
@@ -350,7 +350,7 @@ function renderNow() {
                 <th scope="col">${escapeHtml(t('col_theaters'))}</th><th scope="col">${escapeHtml(t('col_average'))}</th>
                 <th scope="col">${escapeHtml(t('col_total'))}</th><th scope="col">${escapeHtml(t('col_total_world'))}</th><th scope="col">${escapeHtml(t('col_days'))}</th>`,
         rows, shown.length)}
-        ${films.length > WEEKEND_ROWS ? `<div class="bo-card__foot"><button type="button" class="bo-more" data-action="toggle-weekend" aria-expanded="${state.showAllWeekend}">${escapeHtml(state.showAllWeekend ? t('show_less') : t('show_all_films', { count: films.length }))}</button></div>` : ''}
+        ${films.length > WEEKEND_ROWS ? `<div class="bo-card__foot"><button type="button" class="btn btn-sm" data-action="toggle-weekend" aria-expanded="${state.showAllWeekend}">${escapeHtml(state.showAllWeekend ? t('show_less') : t('show_all_films', { count: films.length }))}</button></div>` : ''}
     </div>`;
 }
 
@@ -435,7 +435,7 @@ function renderRecords() {
     const scope = state.recordsScope;
     const result = state.records[scope];
     const failed = state.recordsErrors[scope];
-    const tools = `<div class="bo-card__tools"><div class="bo-seg" role="group" aria-label="${escapeHtml(t('records_title'))}">
+    const tools = `<div class="bo-card__tools"><div class="segmented" role="group" aria-label="${escapeHtml(t('records_title'))}">
         <button type="button" data-action="records-scope" data-scope="world" aria-pressed="${scope === 'world'}">${escapeHtml(t('market_world'))}</button>
         <button type="button" data-action="records-scope" data-scope="domestic" aria-pressed="${scope === 'domestic'}">${escapeHtml(t('market_us'))}</button>
     </div></div>`;
@@ -464,7 +464,7 @@ function renderRecords() {
             <td class="bo-l">${escapeHtml(genreName(film.genre))}</td><td class="bo-l">${escapeHtml(formatDate(film.releaseDate))}</td></tr>`).join('');
     return `<div class="bo-card">${head}
         ${tableWrap('boCaptionRecords', `${t('records_title')}: ${t(scope === 'world' ? 'market_world' : 'market_us')}`, header, body, rows.length)}
-        ${result.data.length > state.recordsShown ? `<div class="bo-card__foot"><button type="button" class="bo-more" data-action="more-records">${escapeHtml(t('show_more'))}</button></div>` : ''}
+        ${result.data.length > state.recordsShown ? `<div class="bo-card__foot"><button type="button" class="btn btn-sm" data-action="more-records">${escapeHtml(t('show_more'))}</button></div>` : ''}
     </div>`;
 }
 
@@ -617,7 +617,7 @@ function genreShare(year, genre) {
 }
 
 function marketSwitch() {
-    return `<div class="bo-seg" role="group" aria-label="${escapeHtml(t('market_label'))}">
+    return `<div class="segmented" role="group" aria-label="${escapeHtml(t('market_label'))}">
         <button type="button" data-action="market" data-market="world" aria-pressed="${isWorld()}">${escapeHtml(t('market_world'))}</button>
         <button type="button" data-action="market" data-market="us" aria-pressed="${!isWorld()}">${escapeHtml(t('market_us'))}</button>
     </div>`;
@@ -625,9 +625,9 @@ function marketSwitch() {
 
 function yearNav(year, action) {
     return `<div class="bo-year-nav">
-        <button type="button" data-action="${action}" data-step="-1" ${year <= firstYear() ? 'disabled' : ''} aria-label="${escapeHtml(t('prev_year'))}" title="${escapeHtml(t('prev_year'))}">${icon('CHEVRON_LEFT')}</button>
+        <button type="button" class="icon-btn icon-btn--sm" data-action="${action}" data-step="-1" ${year <= firstYear() ? 'disabled' : ''} aria-label="${escapeHtml(t('prev_year'))}" title="${escapeHtml(t('prev_year'))}">${icon('CHEVRON_LEFT')}</button>
         <span class="bo-year-nav__value" aria-live="polite">${year}</span>
-        <button type="button" data-action="${action}" data-step="1" ${year >= CURRENT_YEAR ? 'disabled' : ''} aria-label="${escapeHtml(t('next_year'))}" title="${escapeHtml(t('next_year'))}">${icon('CHEVRON_RIGHT')}</button>
+        <button type="button" class="icon-btn icon-btn--sm" data-action="${action}" data-step="1" ${year >= CURRENT_YEAR ? 'disabled' : ''} aria-label="${escapeHtml(t('next_year'))}" title="${escapeHtml(t('next_year'))}">${icon('CHEVRON_RIGHT')}</button>
     </div>`;
 }
 
@@ -701,7 +701,7 @@ function yearTable(films, year, { showGenre = true, caption = '' } = {}) {
 
 function showMore(total, shown, action) {
     if (total <= shown.limit) return '';
-    return `<div class="bo-card__foot"><button type="button" class="bo-more" data-action="${action}" aria-expanded="${shown.all}">${escapeHtml(shown.all ? t('show_less') : t('show_all_films', { count: total }))}</button></div>`;
+    return `<div class="bo-card__foot"><button type="button" class="btn btn-sm" data-action="${action}" aria-expanded="${shown.all}">${escapeHtml(shown.all ? t('show_less') : t('show_all_films', { count: total }))}</button></div>`;
 }
 
 /**
@@ -904,7 +904,7 @@ function renderYears() {
     const limit = 20;
     const shownFilms = state.yearShowAll ? filtered : filtered.slice(0, limit);
     const filter = !world && state.yearDistributor
-        ? `<button type="button" class="bo-chip" data-action="year-distributor" data-key="${escapeHtml(state.yearDistributor)}" title="${escapeHtml(t('filter_clear'))}">${escapeHtml(t('filter_only', { name: state.yearDistributor }))}${icon('CLOSE')}</button>`
+        ? `<button type="button" class="chip bo-chip" data-action="year-distributor" data-key="${escapeHtml(state.yearDistributor)}" title="${escapeHtml(t('filter_clear'))}">${escapeHtml(t('filter_only', { name: state.yearDistributor }))}${icon('CLOSE')}</button>`
         : '';
     return `${chart}
     ${kpis}
@@ -1029,7 +1029,7 @@ function render() {
 
 function selectTab(tab, focus = false) {
     state.tab = tab;
-    document.querySelectorAll('.bo-tab').forEach(button => {
+    document.querySelectorAll('.bo-tabs [role="tab"]').forEach(button => {
         const selected = button.dataset.tab === tab;
         button.setAttribute('aria-selected', String(selected));
         button.tabIndex = selected ? 0 : -1;
@@ -1040,7 +1040,7 @@ function selectTab(tab, focus = false) {
 }
 
 function bindTabs() {
-    const tabs = [...document.querySelectorAll('.bo-tab')];
+    const tabs = [...document.querySelectorAll('.bo-tabs [role="tab"]')];
     tabs.forEach((button, index) => {
         button.addEventListener('click', () => selectTab(button.dataset.tab));
         button.addEventListener('keydown', event => {

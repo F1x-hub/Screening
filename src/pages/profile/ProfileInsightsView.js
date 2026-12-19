@@ -28,6 +28,9 @@ const LIKED_FILMS_SHOWN = 14;
 const OTHER_FILMS_SHOWN = 8;
 const MARATHON_FILMS_SHOWN = 6;
 
+const PIN_ICON = '<svg data-icon="PIN" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 3H14L13 5V8.4L15 11V12H5V11L7 8.4V5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 13V18"/></svg>';
+const PIN_FILLED_ICON = '<svg data-icon="PIN_FILLED" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 3H14L13 5V8.4L15 11V12H5V11L7 8.4V5Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M6 3H14L13 5V8.4L15 11V12H5V11L7 8.4V5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 13V18"/></svg>';
+
 function chunk(values, size) {
     const chunks = [];
     for (let index = 0; index < values.length; index += size) chunks.push(values.slice(index, index + size));
@@ -236,16 +239,17 @@ export class ProfileInsightsView {
 
     // ---- Statistics tab --------------------------------------------------------------
 
-    section(className, title, subtitle = '') {
+    /** A block of the tab: a page section, or a panel with a smaller heading (`panel`). */
+    section(className, title, subtitle = '', { panel = false } = {}) {
         const section = document.createElement('section');
-        section.className = `profile-section ${className}`;
+        section.className = `${panel ? 'panel ' : ''}${className}`;
         section.innerHTML = `
-            <div class="profile-section__header profile-section__header--text">
-                <h2 class="section-title">${this.escape(title)}</h2>
-                <p class="dashboard-section-subtitle">${this.escape(subtitle)}</p>
-            </div>
+            ${panel
+                ? `<h2 class="panel-title">${this.escape(title)}</h2>`
+                : `<div class="section-header"><h2>${this.escape(title)}</h2></div>`}
+            <p class="profile-note">${this.escape(subtitle)}</p>
             <div class="insight-body"></div>`;
-        return { section, subtitle: section.querySelector('.dashboard-section-subtitle'), body: section.querySelector('.insight-body') };
+        return { section, subtitle: section.querySelector('.profile-note'), body: section.querySelector('.insight-body') };
     }
 
     renderStatistics() {
@@ -254,16 +258,20 @@ export class ProfileInsightsView {
         if (!insights || !data) return;
         data.statisticsRendered = true;
         if (!data.ratings.length) {
-            insights.innerHTML = `<p class="taste-empty">${this.escape(this.t('stats_empty'))}</p>`;
+            insights.innerHTML = `
+                <div class="empty-state empty-state--sm">
+                    <span class="empty-state-icon"><svg data-icon="CHART_BARS" aria-hidden="true" width="24" height="24" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M4 10H6A1 1 0 0 1 7 11V16A1 1 0 0 1 6 17H4A1 1 0 0 1 3 16V11A1 1 0 0 1 4 10ZM9 3H11A1 1 0 0 1 12 4V16A1 1 0 0 1 11 17H9A1 1 0 0 1 8 16V4A1 1 0 0 1 9 3ZM14 7H16A1 1 0 0 1 17 8V16A1 1 0 0 1 16 17H14A1 1 0 0 1 13 16V8A1 1 0 0 1 14 7Z"/></svg></span>
+                    <h2 class="empty-state-title">${this.escape(this.t('stats_empty'))}</h2>
+                </div>`;
             return;
         }
         // The slots are in place before their data, so sections never swap or jump.
-        const marathon = this.section('insight-marathon', this.t('marathon_title'));
-        const reactions = this.section('insight-reactions-card', this.t('reactions_title'));
+        const marathon = this.section('insight-marathon', this.t('marathon_title'), '', { panel: true });
+        const reactions = this.section('insight-reactions-card', this.t('reactions_title'), '', { panel: true });
         marathon.body.innerHTML = this.loader();
         reactions.body.innerHTML = this.loader();
         const pair = document.createElement('div');
-        pair.className = 'insight-columns insight-columns--wide';
+        pair.className = 'insight-columns';
         pair.append(marathon.section, reactions.section);
         insights.replaceChildren(this.renderTaste(data), this.renderCountries(data), this.renderPeople(data), pair);
         const stale = () => data !== this.data;
@@ -329,11 +337,11 @@ export class ProfileInsightsView {
         };
         const group = (key, list) => list.length ? `
             <div class="insight-people__group insight-people__group--${key}">
-                <h3 class="insight-subtitle">${this.escape(this.t(key))}</h3>
+                <h3 class="panel-title">${this.escape(this.t(key))}</h3>
                 <ul class="insight-people">${list.map((entry, index) => person(entry, index, key)).join('')}</ul>
             </div>` : '';
         body.innerHTML = `
-            <div class="insight-people__groups">
+            <div class="panel insight-people__groups">
                 ${group('actors', actors)}${group('directors', directors)}
                 <div class="insight-films" id="insightFilms"></div>
             </div>`;
@@ -359,9 +367,8 @@ export class ProfileInsightsView {
             const opening = button.getAttribute('aria-expanded') !== 'true';
             buttons.forEach(item => item.setAttribute('aria-expanded', String(opening && item === button)));
             panel.classList.toggle('is-open', opening);
-            // A closing panel keeps its films and pointer until it has folded.
+            // A closing panel keeps its films until it has folded.
             if (!opening) return;
-            buttons.forEach(item => item.classList.toggle('is-current', item === button));
             const { group, index } = button.dataset;
             panel.dataset.group = group;
             panel.innerHTML = this.personFilms(people[group][Number(index)], group);
@@ -377,7 +384,7 @@ export class ProfileInsightsView {
         const info = film => this.titleOf(film);
         const list = (className, films, shown, item) => `
             <ul class="${className}">${films.map((film, index) => item(film, index < shown ? '' : ' hidden')).join('')}</ul>
-            ${films.length > shown ? `<button type="button" class="btn btn-sm btn-outline insight-films__more">${this.escape(this.t('people_more', { n: films.length - shown }))}</button>` : ''}`;
+            ${films.length > shown ? `<button type="button" class="btn btn-sm insight-films__more">${this.escape(this.t('people_more', { n: films.length - shown }))}</button>` : ''}`;
         const liked = (film, hidden) => this.filmPoster(film, { hidden: Boolean(hidden) });
         const other = (film, hidden) => `
             <li${hidden}>
@@ -394,7 +401,7 @@ export class ProfileInsightsView {
                 <div>
                     <h3 class="insight-films__name">${this.escape(entry.name)}</h3>
                     <p class="insight-films__note">${this.escape(note)}</p>
-                    <a class="insight-films__link" href="../person-details/person-details.html?personKey=kp:${encodeURIComponent(entry.id)}">${this.escape(group === 'directors' ? this.t('people_director_page') : this.t('people_actor_page'))}</a>
+                    <a class="profile-link insight-films__link" href="../person-details/person-details.html?personKey=kp:${encodeURIComponent(entry.id)}">${this.escape(group === 'directors' ? this.t('people_director_page') : this.t('people_actor_page'))}</a>
                 </div>
                 <div>
                     ${list('insight-films__grid', entry.liked, LIKED_FILMS_SHOWN, liked)}
@@ -494,10 +501,11 @@ export class ProfileInsightsView {
         }
         if (stale()) return;
         const match = computeTasteMatch(ownRatings, ratings);
-        const title = `<h2 class="section-title">${this.escape(this.t('match_title'))}</h2>`;
+        const title = `<h2 class="panel-title">${this.escape(this.t('match_title'))}</h2>`;
         container.hidden = false;
+        container.classList.toggle('profile-match--few', match.score === null);
         if (match.score === null) {
-            container.innerHTML = `<div>${title}<p class="taste-empty">${this.escape(match.common ? this.tn('match_few', match.common) : this.t('match_none'))}</p></div>`;
+            container.innerHTML = `${title}<p class="taste-empty">${this.escape(match.common ? this.tn('match_few', match.common) : this.t('match_none'))}</p>`;
             return;
         }
         const poster = pair => {
@@ -515,7 +523,7 @@ export class ProfileInsightsView {
             <div class="profile-match__score">
                 ${title}
                 <strong class="profile-match__value">${match.score}%</strong>
-                <p class="dashboard-section-subtitle">${this.escape(this.tn('match_common', match.common))}</p>
+                <p class="profile-note">${this.escape(this.tn('match_common', match.common))}</p>
             </div>
             <div>
                 <h3 class="insight-subtitle">${this.escape(this.t('both_liked'))}</h3>
@@ -580,8 +588,9 @@ export class ProfileInsightsView {
         const types = summary.byType.filter(item => meta[item.type]).slice(0, 6);
         subtitle.textContent = `${this.tn('reactions_count', summary.total)} ${this.tn('reactions_reviews', summary.reviews)}`;
         body.innerHTML = `
-            ${types.length ? `<div class="insight-reactions">${types.map(item => `<span class="insight-reaction">${icon(item.type)}<b>${item.count}</b></span>`).join('')}</div>` : ''}
-            <ul class="insight-list" aria-label="${this.escape(this.t('reactions_top'))}">${summary.top.map(item => {
+            ${types.length ? `<div class="insight-reactions">${types.map(item => `<span class="tag">${icon(item.type)}<b>${item.count}</b></span>`).join('')}</div>` : ''}
+            <h3 class="insight-subtitle">${this.escape(this.t('reactions_top'))}</h3>
+            <ul class="insight-list">${summary.top.map(item => {
                 const rating = byRating.get(item.ratingId);
                 const movieId = String(rating?.movieId ?? item.movieId ?? '');
                 const title = titles.get(movieId)?.title || this.i18n.get('profile.unknown_title');
@@ -631,7 +640,7 @@ export class ProfileInsightsView {
             ${summary.films.length
                 ? `<div class="insight-posters">${summary.films.slice(0, MARATHON_FILMS_SHOWN).map(film => this.marathonPoster(film, titles)).join('')}</div>`
                 : `<p class="taste-empty">${this.escape(this.t('marathon_watched_empty'))}</p>`}
-            <a class="insight-more" href="${this.escape(this.marathonUrl())}">${this.escape(this.t('marathon_all'))}</a>`;
+            <a class="profile-link insight-more" href="${this.escape(this.marathonUrl())}">${this.escape(this.t('marathon_all'))}</a>`;
         this.bindPosterFallbacks(body);
     }
 
@@ -688,19 +697,19 @@ export class ProfileInsightsView {
         this.closePicker();
         this.pickerReturnFocus = trigger || document.activeElement;
         const overlay = document.createElement('div');
-        overlay.className = 'favorite-picker-overlay';
+        overlay.className = 'modal-overlay';
         overlay.innerHTML = `
-            <div class="favorite-picker" role="dialog" aria-modal="true" aria-labelledby="favoritePickerTitle">
-                <div class="favorite-picker__header">
-                    <h2 id="favoritePickerTitle">${this.escape(this.t('picker_title'))}</h2>
-                    <button type="button" class="favorite-picker__close" data-picker-close aria-label="${this.escape(this.i18n.get('profile.ui.close'))}">×</button>
+            <div class="modal favorite-picker" role="dialog" aria-modal="true" aria-labelledby="favoritePickerTitle">
+                <div class="modal-header">
+                    <h2 class="modal-title" id="favoritePickerTitle">${this.escape(this.t('picker_title'))}</h2>
+                    <button type="button" class="modal-close" data-picker-close aria-label="${this.escape(this.i18n.get('profile.ui.close'))}"><svg data-icon="CLOSE" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg></button>
                 </div>
-                <input type="search" class="favorite-picker__search" placeholder="${this.escape(this.t('picker_search'))}" aria-label="${this.escape(this.t('picker_search'))}">
-                <div class="favorite-picker__list"></div>
+                <div class="favorite-picker__search"><input type="search" class="form-input" placeholder="${this.escape(this.t('picker_search'))}" aria-label="${this.escape(this.t('picker_search'))}"></div>
+                <div class="modal-body favorite-picker__list"></div>
             </div>`;
         document.body.append(overlay);
         this.picker = overlay;
-        const search = overlay.querySelector('.favorite-picker__search');
+        const search = overlay.querySelector('.favorite-picker__search input');
         const list = overlay.querySelector('.favorite-picker__list');
         const render = () => this.renderPickerList(list, search.value);
         render();
@@ -786,10 +795,10 @@ export class ProfileInsightsView {
                 <div class="favorite-slot${isOwn ? ' favorite-slot--movable' : ''}" data-index="${index}">
                     <a class="favorite-slot__link" href="${this.escape(this.movieUrl(entry.movieId))}" title="${this.escape(title)}" draggable="false"${isOwn ? ` aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"` : ''}>
                         <span class="favorite-slot__rank">${index + 1}</span>
-                        ${poster ? `<img src="${this.escape(poster)}" alt="${this.escape(title)}" loading="lazy" draggable="false">` : `<span class="insight-poster__fallback">${this.escape(title)}</span>`}
+                        <span class="favorite-slot__poster">${poster ? `<img src="${this.escape(poster)}" alt="" loading="lazy" draggable="false">` : ''}</span>
                         <span class="favorite-slot__title">${this.escape(title)}${entry.year ? ` <small>${entry.year}</small>` : ''}</span>
                     </a>
-                    ${isOwn ? `<button type="button" class="favorite-slot__remove" data-unpin="${this.escape(entry.movieId)}" aria-label="${unpin}: ${this.escape(title)}" title="${unpin}">×</button>` : ''}
+                    ${isOwn ? `<button type="button" class="icon-btn icon-btn--sm on-media favorite-slot__remove" data-unpin="${this.escape(entry.movieId)}" aria-label="${unpin}: ${this.escape(title)}" title="${unpin}"><svg data-icon="CLOSE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg></button>` : ''}
                 </div>`;
         });
         if (isOwn) {
@@ -797,7 +806,7 @@ export class ProfileInsightsView {
                 cards.push(`
                     <div class="favorite-slot">
                         <button type="button" class="favorite-slot--empty" data-add-slot>
-                            <span class="favorite-slot__plus" aria-hidden="true">+</span>
+                            <span class="icon-well"><svg data-icon="PLUS" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 4V16M4 10H16"/></svg></span>
                             <span>${this.escape(this.t('add_favorite'))}</span>
                         </button>
                     </div>`);
@@ -931,11 +940,11 @@ export class ProfileInsightsView {
     pinButtonHTML(movie) {
         const pinned = this.isPinned(movie.movieId);
         const label = this.t(pinned ? 'unpin' : 'pin');
-        return `<button type="button" class="recent-rating-pin${pinned ? ' is-pinned' : ''}" aria-pressed="${pinned}"
+        return `<button type="button" class="icon-btn icon-btn--sm recent-rating-pin" aria-pressed="${pinned}"
             aria-label="${this.escape(label)}" title="${this.escape(label)}"
             data-pin-movie="${this.escape(movie.movieId)}" data-pin-title="${this.escape(movie.title)}"
             data-pin-poster="${this.escape(movie.posterUrl)}" data-pin-year="${this.escape(movie.year || '')}">
-            ${pinned ? '<svg data-icon="PIN_FILLED" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 3H14L13 5V8.4L15 11V12H5V11L7 8.4V5Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M6 3H14L13 5V8.4L15 11V12H5V11L7 8.4V5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 13V18"/></svg>' : '<svg data-icon="PIN" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 3H14L13 5V8.4L15 11V12H5V11L7 8.4V5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 13V18"/></svg>'}
+            ${pinned ? PIN_FILLED_ICON : PIN_ICON}
         </button>`;
     }
 
@@ -960,11 +969,10 @@ export class ProfileInsightsView {
         document.querySelectorAll('[data-pin-movie]').forEach(button => {
             const pinned = this.isPinned(button.dataset.pinMovie);
             const label = this.t(pinned ? 'unpin' : 'pin');
-            button.classList.toggle('is-pinned', pinned);
             button.setAttribute('aria-pressed', String(pinned));
             button.setAttribute('aria-label', label);
             button.title = label;
-            button.querySelector('svg')?.setAttribute('fill', pinned ? 'currentColor' : 'none');
+            button.innerHTML = pinned ? PIN_FILLED_ICON : PIN_ICON;
         });
     }
 

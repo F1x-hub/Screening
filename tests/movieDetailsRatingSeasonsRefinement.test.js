@@ -7,6 +7,7 @@ import SeriesEpisodeRatingService from '../src/shared/services/SeriesEpisodeRati
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
+const { getReleasedSeasons } = require('../src/shared/services/player/PlaybackSelection.js');
 
 console.log('🧪 Running MovieDetails Rating + Seasons UX Refinement Tests...\n');
 
@@ -193,15 +194,10 @@ context.SeriesEpisodeRatingService = SeriesEpisodeRatingService;
 const manager = Object.create(MovieDetailsManager.prototype);
 manager.isAdmin = false;
 manager.escapeHtml = escapeHtmlHelper;
-manager.getPluralSeasons = MovieDetailsManager.prototype.getPluralSeasons;
 
 const css = fs.readFileSync('src/pages/movie-details/movie-details.css', 'utf8');
-assert(/\.episode-rating-control\s*\{[^}]*justify-content:\s*center;[^}]*text-align:\s*center;/s.test(css), 'the whole rating group is centered');
-assert(/\.episode-rating-value\s*\{[^}]*flex:\s*0 0 5ch;[^}]*width:\s*5ch;/s.test(css), 'the value has a permanent slot');
-assert(/\.episode-rating-remove-slot\s*\{[^}]*flex:\s*0 0 32px;/s.test(css), 'hidden removal does not shift the stars');
-assert(/\.episode-rating-message\s*\{[^}]*flex-basis:\s*100%;[^}]*text-align:\s*center;/s.test(css), 'access and future messages are centered');
-assert(source.includes('<span class="episode-rating-remove-slot"><button'), 'removal keeps its slot even when hidden');
-assert(/@media \(max-width: 480px\)[\s\S]*\.episode-rating-scale\s*\{[^}]*repeat\(5,/s.test(css), 'mobile stars retain the centered two-row layout');
+// The narrow list keeps every control: only the overview and the word «Смотреть» go.
+assert(/@container md-seasons \(width < 880px\)[\s\S]*?\.episode-row \.episode-overview,\s*\.episode-play-btn__label\s*\{\s*display: none/.test(css));
 
 // =========================================================================
 // PART 44: RATINGS TESTS (Tests 1 - 8)
@@ -418,14 +414,19 @@ const singleSeason = [eighteenSeasons[1]];
 manager.selectedMovie = { kinopoiskId: 777, tmdbId: 888, type: 'TV_SERIES', seasons: eighteenSeasons };
 const seasonsHtml18 = manager.renderSeasonsTab(eighteenSeasons, null, null, 888);
 const seasonsDom = new JSDOM(seasonsHtml18).window.document;
-const tabs = [...seasonsDom.querySelectorAll('[role="tablist"] [role="tab"]')];
-assert.equal(tabs.length, 19, 'every normal season plus specials gets a tab');
-assert.equal(tabs.at(-1).getAttribute('data-season-number'), '0', 'specials sort last');
-assert.equal(tabs.filter(tab => tab.getAttribute('aria-selected') === 'true').length, 1);
-assert(!seasonsHtml18.includes('season-expand-btn'), 'accordion actions are removed');
-assert(!seasonsHtml18.includes('season-card'), 'poster season cards are removed');
-assert(manager.renderSeasonsTab(singleSeason, null, null, 888).includes('role="tablist"'), 'one season still has a tab');
-assert(seasonsHtml18.includes('18 сезонов'));
+const menuItems = [...seasonsDom.querySelectorAll('#seasonMenu .menu-item')];
+assert.equal(seasonsDom.querySelector('[role="tab"]'), null, 'more than six seasons are a menu, not a row of tabs');
+assert.equal(menuItems.length, 19, 'every normal season plus specials is in the menu');
+assert.equal(menuItems.at(-1).dataset.seasonNumber, '0', 'specials sort last');
+assert.equal(seasonsDom.querySelectorAll('[aria-current="true"]').length, 1);
+assert(seasonsDom.querySelector('.season-picker__button').textContent.startsWith('Сезон 1'));
+assert(seasonsHtml18.includes('из 18'), 'specials are not counted as a season');
+assert(seasonsDom.querySelector('[data-direction="prev"]').disabled, 'nothing before the first season');
+assert(!seasonsDom.querySelector('[data-direction="next"]').disabled);
+const twoSeasonsDom = new JSDOM(Object.assign(Object.create(manager), { seasonsBrowserIdentity: null }).renderSeasonsTab(eighteenSeasons.slice(1, 3), null, null, 888)).window.document;
+assert.equal(twoSeasonsDom.querySelectorAll('[role="tablist"] [role="tab"]').length, 2, 'up to six seasons are tabs');
+assert.equal(twoSeasonsDom.querySelectorAll('[role="tab"][aria-selected="true"]').length, 1);
+assert(!/role="tab"|season-picker/.test(manager.renderSeasonsTab(singleSeason, null, null, 888)), 'one season needs no picker');
 const episodes = [
     { seasonNumber: 1, episodeNumber: 1, name: '<Pilot>', overview: '<script>bad()</script>', airDate: '2020-01-01', runtime: 24, voteAverage: 8, voteCount: 100 },
     { seasonNumber: 1, episodeNumber: 2, name: 'Second', airDate: '2020-01-02', voteAverage: 9, voteCount: 300 },
@@ -439,16 +440,12 @@ manager.publicEpisodeStats = { movieId: 777, episodes: {
 const stats = manager.getSeasonEpisodeChartStats(episodes, '2020-01-01');
 assert.equal(stats.average, 8.5, 'mean counts released episodes with votes equally');
 assert.equal(stats.votes, 400, 'future and zero-vote episodes do not contribute votes');
-assert.equal(manager.getEpisodeChartHeight(episodes[2], stats), 22);
-assert.equal(manager.getEpisodeChartHeight(episodes[3], stats), 22);
-assert(manager.getEpisodeChartHeight(episodes[1], stats) > manager.getEpisodeChartHeight(episodes[0], stats));
-assert.equal(manager.getEpisodeChartHeight(episodes[1], stats), 60);
 assert.equal(stats.minRating, 8);
 assert.equal(stats.maxRating, 9);
-assert(Math.abs(manager.getEpisodeChartHeight(episodes[0], stats) - (22 + 0.3 / 1.3 * 38)) < 1e-9);
-assert.equal(manager.getEpisodeChartRatingHeight(0, stats), 22, 'values below lo clamp to the minimum');
-const equalStats = { ...stats, minRating: 8, maxRating: 8, average: 8 };
-assert.equal(manager.getEpisodeChartHeight(episodes[0], equalStats), 41, 'equal scores have middle-height bars');
+assert.equal(manager.getEpisodeScoreShare(9, stats), 100, 'the best episode fills the bar');
+assert.equal(manager.getEpisodeScoreShare(8, stats), 23, 'the worst one keeps a visible part of it');
+assert.equal(manager.getEpisodeScoreShare(0, stats), 8, 'never an empty bar');
+assert.equal(manager.getEpisodeScoreShare(8, { ...stats, minRating: 8, maxRating: 8 }), 100, 'equal scores have equal bars');
 assert.equal(manager.getSeasonEpisodeChartStats([episodes[2]]).votes, 0);
 const resumed = manager.getDefaultSeasonEpisode(eighteenSeasons, { season: 2, episode: 3, timestamp: 20 }, null, {});
 assert.equal(resumed.seasonNumber, 2); assert.equal(resumed.episodeNumber, 3);
@@ -460,25 +457,23 @@ const historyDefault = manager.getDefaultSeasonEpisode(eighteenSeasons, null, nu
 assert.equal(historyDefault.seasonNumber, 2, 'last watched season is used without a resume target');
 assert.equal(historyDefault.episodeNumber, 4);
 manager.seasonsBrowserSeason = 1;
-manager.seasonsBrowserEpisode = 1;
-const chartHtml = manager.renderEpisodesList(episodes, null, null, null, { '1:2': { completed: true } }, null, '2020-01-01');
-const chartDoc = new JSDOM(chartHtml).window.document;
-const averageLine = chartDoc.querySelector('.episode-chart-average');
-assert.equal(averageLine.getAttribute('aria-hidden'), 'true');
-assert(Math.abs(Number(averageLine.style.getPropertyValue('--episode-bar-position')) - (8.5 - 7.7) / (9 - 7.7)) < 1e-6, 'mean uses exactly the bar-height scale');
-assert(!new JSDOM(manager.renderEpisodesList([episodes[2]], null, null, null, {}, null)).window.document.querySelector('.episode-chart-average'), 'no votes means no mean line');
-assert(!chartDoc.querySelector('.episode-column-bar .episode-column-markers'), 'markers never obscure scores');
-assert.equal(chartDoc.querySelectorAll('.episode-column-label .episode-column-markers').length, episodes.length);
-assert(/\.episode-column\s*\{[^}]*flex:\s*1 1 0;[^}]*min-width:\s*56px/s.test(css), 'columns fill available width with a fixed minimum');
-assert(/\.episode-chart-average\s*\{[^}]*bottom:\s*calc\(28px \+ 22px \+ var\(--episode-bar-position\) \* var\(--episode-height-range\)\)/s.test(css));
-assert(css.includes('--episode-graph-height: 64px') && css.includes('--episode-graph-height: 56px'));
-assert(!/\.episode-column\.is-selected \.episode-column-score\s*\{/.test(css), 'selected score has no inner plaque');
-assert.equal(chartDoc.querySelectorAll('.episode-detail').length, 1, 'only selected episode has a detail card');
-assert(chartHtml.includes('8.5'));
-assert(chartHtml.includes('&lt;Pilot&gt;'));
-assert(!chartDoc.querySelector('script'), 'TMDB descriptions are escaped');
-assert(!chartHtml.includes('TMDB'), 'season score UI never uses TMDB votes or labels');
-assert(chartDoc.querySelector('.episode-community-score').textContent.includes('8.0'));
+manager.seasonsBrowserView = null;
+const listHtml = manager.renderEpisodesList(episodes, '2020-01-01', { progress: null, watchTarget: null, history: { '1:2': { cAt: 1 } } });
+const listDoc = new JSDOM(listHtml).window.document;
+const listRow = number => listDoc.querySelector(`.episode-row[data-episode-number="${number}"]`);
+assert.equal(listDoc.querySelectorAll('[role="list"] > [role="listitem"].episode-row').length, 4, 'every episode is a row of the list');
+assert(listHtml.includes('&lt;Pilot&gt;'));
+assert(!listDoc.querySelector('script'), 'TMDB descriptions are escaped');
+assert(!listHtml.includes('TMDB'), 'the list never uses TMDB votes or labels');
+assert(listRow(1).querySelector('.episode-community-score').textContent.includes('8.0'));
+assert.equal(listRow(3).querySelector('.episode-community-score').textContent, 'Оценок нет');
+assert.equal(listRow(3).querySelector('.episode-score-meter'), null, 'no votes, no bar');
+assert.equal(listRow(2).querySelector('[data-action="toggle-episode-watched"]').getAttribute('aria-pressed'), 'true');
+assert.equal(listRow(1).querySelector('[data-action="toggle-episode-watched"]').getAttribute('aria-pressed'), 'false');
+assert(listRow(4).textContent.includes('Выйдет 1 января 2099'));
+assert.equal(listRow(4).querySelector('button'), null, 'an episode not out yet has nothing to press');
+assert(listRow(1).querySelector('.episode-row__frame').classList.contains('is-missing'), 'no still: the film icon');
+assert.equal(listRow(1).querySelector('[data-action="toggle-episode-rating"]'), null, 'no rating without access');
 const oldPublicStats = manager.publicEpisodeStats;
 for (const [count, form, episodeForm, seasonForm] of [
     [1, 'оценка', 'серия', 'сезон'], [2, 'оценки', 'серии', 'сезона'],
@@ -487,29 +482,18 @@ for (const [count, form, episodeForm, seasonForm] of [
     [25, 'оценок', 'серий', 'сезонов']
 ]) {
     assert.equal(manager.getPluralRatings(count), form);
-    assert(manager.getEpisodeSeasonSummary([], { average: 9, votes: count }, 1).endsWith(`${count} ${form}`));
-    manager.publicEpisodeStats = { movieId: 777, episodes: { '1:1': { sum: count * 9, count, avg: 9 } } };
-    assert(manager.getCommunityEpisodeLabel({ seasonNumber: 1, episodeNumber: 1 }).endsWith(`${count} ${form}`));
-    assert.equal(manager.getPluralEpisodes(count), episodeForm);
-    assert.equal(manager.getPluralSeasons(count), seasonForm);
+    assert(manager.getEpisodeSeasonSummary([], { average: 9, votes: count }, 1).includes(`${count} ${form}`));
+    assert.equal(manager.countLabel(count, 'episode'), `${count} ${episodeForm}`);
+    assert.equal(manager.countLabel(count, 'season'), `${count} ${seasonForm}`);
 }
 assert.equal(manager.getPluralRatings(1001), 'оценок', 'compact thousands use the genitive plural');
 manager.publicEpisodeStats = oldPublicStats;
 manager.publicEpisodeStats = { movieId: 777, episodes: {} };
-const absentStatsHtml = manager.renderEpisodesList(episodes);
-assert(absentStatsHtml.includes('оценок пока нет'));
-assert(!new JSDOM(absentStatsHtml).window.document.querySelector('.episode-chart-average'));
+assert(!manager.renderEpisodesList(episodes).includes('episode-score-meter'));
+assert.match(manager.getEpisodeSeasonSummary(episodes, manager.getSeasonEpisodeChartStats(episodes), 1), /^3 серии/, 'without ratings the summary counts the episodes that are out');
 manager.publicEpisodeStats = oldPublicStats;
-manager.selectedMovie.backdropUrl = 'https://example.com/backdrop.jpg';
-assert(manager.renderSelectedEpisode(episodes[0]).includes('episode-still-placeholder-label'));
-assert(manager.renderSelectedEpisode(episodes[0]).includes('https://example.com/backdrop.jpg'));
-delete manager.selectedMovie.backdropUrl;
-assert(manager.renderSelectedEpisode(episodes[0]).includes('Кадр отсутствует'));
-assert(/\.episode-column\s*\{[^}]*border:\s*0 !important;[^}]*box-shadow:\s*none !important;/s.test(css));
-assert(!chartHtml.includes('episode-rating-popover'), 'direct stars replace the old popover');
-assert(css.includes('overflow-x: auto'));
 assert(css.includes(':focus-visible'));
-console.log('  ✅ Season tabs, community mean, bar heights, defaults and safe single-card rendering');
+console.log('  ✅ Season picker, community mean, score bars, defaults and safe rows');
 
 // Real DOM tests exercise loading, keyboard selection and non-disruptive progress updates.
 context.isSeriesMedia = movie => movie?.type === 'TV_SERIES';
@@ -531,8 +515,9 @@ browser.tmdbService = { async getSeasonDetails(id, seasonNumber, options) {
 } };
 await browser.loadSelectedSeason();
 assert.equal(detailCalls.length, 1, 'first selected season lazily loads once');
-assert.equal(browser.seasonsBrowserEpisode, 1);
 const liveDoc = browserDom.window.document;
+const liveRow = number => liveDoc.querySelector(`.episode-row[data-episode-number="${number}"]`);
+assert.equal(liveDoc.querySelectorAll('.episode-row').length, 4);
 const publicBefore = browser.publicEpisodeStats;
 browser.adjustPublicEpisodeScore(1, 1, 8, 10);
 assert.equal(browser.publicEpisodeStats.episodes['1:1'].sum, 802);
@@ -565,70 +550,199 @@ await browser.loadPublicEpisodeStats(browser.selectedMovie);
 assert.equal(browser.getPublicEpisodeScore(episodes[0]), null, 'missing aggregate documents mean no ratings');
 browser.publicEpisodeStats = publicBefore;
 browser.refreshEpisodeCommunityUI();
-const chartRoot = liveDoc.querySelector('.episode-chart');
-Object.defineProperties(chartRoot, {
-    clientWidth: { configurable: true, value: 600 },
-    scrollWidth: { configurable: true, value: 600 }
-});
-chartRoot.scrollLeft = 15;
-browser.updateEpisodeChartScrollControls();
-assert([...liveDoc.querySelectorAll('.episode-chart-scroll')].every(button => button.hidden), 'fitting columns never show scroll arrows');
-Object.defineProperty(chartRoot, 'scrollWidth', { configurable: true, value: 900 });
-chartRoot.scrollLeft = 0;
-browser.updateEpisodeChartScrollControls();
-assert(liveDoc.querySelector('[data-action="scroll-episode-chart"][data-direction="prev"]').hidden);
-assert(!liveDoc.querySelector('[data-action="scroll-episode-chart"][data-direction="next"]').hidden);
-chartRoot.scrollLeft = 300;
-browser.updateEpisodeChartScrollControls();
-assert(!liveDoc.querySelector('[data-action="scroll-episode-chart"][data-direction="prev"]').hidden);
-assert(liveDoc.querySelector('[data-action="scroll-episode-chart"][data-direction="next"]').hidden);
-const cardRoot = liveDoc.querySelector('.episode-detail');
 browser.selectSeasonEpisode(2, { scroll: false });
-assert.equal(browser.seasonsBrowserEpisode, 2);
-assert.equal(liveDoc.querySelector('.episode-column.is-selected').dataset.episodeNumber, '2');
-assert.equal(liveDoc.querySelector('.episode-title').textContent, 'Second');
-assert.equal(liveDoc.querySelector('.episode-chart'), chartRoot, 'episode selection preserves chart DOM');
-let prevented = false;
-browser.handleSeasonsBrowserKeydown({ target: liveDoc.querySelector('.episode-column.is-selected'), key: 'End', preventDefault() { prevented = true; } });
-assert(prevented);
-assert.equal(browser.seasonsBrowserEpisode, 4, 'End selects final episode');
-browser.handleSeasonsBrowserKeydown({ target: liveDoc.querySelector('.episode-column.is-selected'), key: 'Home', preventDefault() {} });
-assert.equal(browser.seasonsBrowserEpisode, 1);
-await browser.navigateSeasonEpisode('next');
-assert.equal(browser.seasonsBrowserEpisode, 2);
-browser.selectSeasonEpisode(4, { scroll: false });
-await browser.navigateSeasonEpisode('next');
-assert.equal(browser.seasonsBrowserSeason, 2, 'next on final episode advances season');
-assert.equal(browser.seasonsBrowserEpisode, 1, 'next season starts with its first released episode');
-await browser.navigateSeasonEpisode('prev');
+assert(liveRow(2).classList.contains('is-hit'), 'an episode asked for by its number is marked');
+await browser.handleSeasonPillSelect(2);
+assert.equal(browser.seasonsBrowserSeason, 2);
+assert.equal(liveDoc.querySelectorAll('.is-hit').length, 0, 'a new season starts clean');
+browser.stepSeason('prev');
+await new Promise(resolve => setImmediate(resolve));
 assert.equal(browser.seasonsBrowserSeason, 1);
-assert.equal(browser.seasonsBrowserEpisode, 4, 'previous at start goes to prior season final episode');
 assert.equal(detailCalls.length, 2, 'returning to a loaded season uses in-memory cache');
 await browser.handleSeasonPillSelect(1);
-browser.selectSeasonEpisode(1, { scroll: false });
-const stableChart = liveDoc.querySelector('.episode-chart');
-const stableCard = liveDoc.querySelector('.episode-detail');
+const untouchedRow = liveRow(3);
 browser.currentProgressRecord = { season: 1, episode: 1, timestamp: 30, duration: 100, completed: false };
+browser.currentWatchTarget = { reason: 'RESUME_IN_PROGRESS' };
 browser.currentEpisodeHistory = { '1:1': { cAt: 100 } };
+liveRow(1).querySelector('[data-action="toggle-episode-watched"]').focus();
 browser.updateSeasonsBrowserState();
-assert.equal(liveDoc.querySelector('.episode-chart'), stableChart);
-assert.equal(liveDoc.querySelector('.episode-detail'), stableCard, 'progress patches existing detail card');
-assert.equal(liveDoc.querySelector('[data-marker="watched"]').hidden, false);
-assert.equal(liveDoc.querySelector('[data-marker="resume"]').hidden, false, 'rewatch supports watched and resume together');
-assert.equal(liveDoc.querySelector('[data-action="toggle-episode-watched"]').getAttribute('aria-pressed'), 'true');
-assert.equal(liveDoc.querySelector('[data-action="play-episode"]').dataset.timestamp, '30');
+assert.equal(liveRow(3), untouchedRow, 'rows without news stay in place');
+assert(liveRow(1).classList.contains('is-current'));
+assert.equal(liveDoc.activeElement, liveRow(1).querySelector('[data-action="toggle-episode-watched"]'), 'focus survives a redrawn row');
+assert.equal(liveDoc.activeElement.getAttribute('aria-pressed'), 'true', 'a rewatch is watched and in progress together');
+assert.equal(liveRow(1).querySelector('[data-action="play-episode"]').dataset.timestamp, '30');
+assert.equal(liveRow(1).querySelector('[role="progressbar"]').getAttribute('aria-valuenow'), '30.0');
 browser.progressService = { async getProgress() { return { season: 1, episode: 1, timestamp: 40, duration: 100 }; } };
 browser.episodeHistoryService = { async getHistory() { return { '1:1': { cAt: 100 } }; } };
+browser.resolveWatchTarget = () => ({ reason: 'RESUME_IN_PROGRESS' });
 await browser.refreshSeasonsProgress();
-assert.equal(liveDoc.querySelector('.episode-chart'), stableChart, 'refresh keeps the strip DOM and scroll state');
-assert.equal(liveDoc.querySelector('.episode-detail'), stableCard, 'refresh patches existing card');
-assert.equal(liveDoc.querySelector('[data-action="play-episode"]').dataset.timestamp, '40');
+assert.equal(liveRow(3), untouchedRow, 'refresh keeps the list');
+assert.equal(liveRow(1).querySelector('[data-action="play-episode"]').dataset.timestamp, '40');
 browser.playbackController.currentSelection = { kinopoiskId: 777, seasonNumber: 1, episodeNumber: 2 };
 browser.updateActiveEpisodePlayingState(browser.playbackController.currentSelection);
-assert.equal(browser.seasonsBrowserEpisode, 2, 'player switches select matching open-season episode');
-assert.equal(liveDoc.querySelector('.episode-chart'), stableChart);
+assert(liveRow(2).textContent.includes('Смотрю'), 'the episode in the player says so');
 browser.updateActiveEpisodePlayingState({ kinopoiskId: 777, seasonNumber: 2, episodeNumber: 3 });
 assert.equal(browser.seasonsBrowserSeason, 1, 'player switching another season does not replace browsing season');
+
+// Marking an episode offers the earlier unseen ones; one answer, one write.
+{
+    let history = {};
+    const writes = [];
+    browser.playbackController.currentSelection = null;
+    browser.updateActiveEpisodePlayingState(null);
+    browser.progressService = { async getProgress() { return null; } };
+    browser.episodeHistoryService = {
+        async getHistory() { return history; },
+        async markCompleted(id, season, episode, options) { return this.markManyCompleted(id, [{ seasonNumber: season, episodeNumber: episode }], options); },
+        async markManyCompleted(id, list, options) {
+            assert.equal(options.source, 'MANUAL');
+            writes.push(list.map(item => item.episodeNumber));
+            history = { ...history, ...Object.fromEntries(list.map(item => [`${item.seasonNumber}:${item.episodeNumber}`, { cAt: 1 }])) };
+            return history;
+        },
+        async unmarkCompleted(id, season, episode) { history = { ...history }; delete history[`${season}:${episode}`]; return history; }
+    };
+    browser.currentEpisodeHistory = {};
+    await browser.refreshSeasonsProgress();
+    await browser.handleToggleEpisodeWatched(1, 3);
+    const offer = () => liveDoc.querySelector('.episode-bulk');
+    assert.deepEqual(writes, [[3]], 'the pressed episode is marked before any answer');
+    assert.equal(offer().closest('.episode-row'), liveRow(3));
+    assert(offer().textContent.includes('Отметить просмотренными и предыдущие: 1–2 (2 серии)?'));
+    await browser.handleEarlierEpisodes(false);
+    assert.equal(offer(), null);
+    assert.equal(writes.length, 1, '«Только эту» writes nothing');
+    assert.equal(liveDoc.activeElement, liveRow(3).querySelector('[data-action="toggle-episode-watched"]'));
+    await browser.handleToggleEpisodeWatched(1, 3);
+    assert.equal(offer(), null, 'taking a mark off asks nothing');
+    await browser.handleToggleEpisodeWatched(1, 3);
+    await browser.handleEarlierEpisodes(true);
+    assert.deepEqual(writes.at(-1), [1, 2], 'the earlier ones go in one write');
+    assert.equal(offer(), null);
+    assert.equal(liveDoc.querySelectorAll('[data-action="toggle-episode-watched"][aria-pressed="true"]').length, 3);
+    await browser.handleToggleEpisodeWatched(1, 1);
+    await browser.handleToggleEpisodeWatched(1, 1);
+    assert.equal(offer(), null, 'nothing earlier, no offer');
+
+    // Two quick presses are one toggle.
+    const before = writes.length;
+    await browser.handleToggleEpisodeWatched(1, 2);
+    await Promise.all([browser.handleToggleEpisodeWatched(1, 2), browser.handleToggleEpisodeWatched(1, 2)]);
+    assert.equal(writes.length, before + 1);
+
+    // A failed write keeps the offer, so the answer can be repeated.
+    history = {};
+    browser.currentEpisodeHistory = {};
+    await browser.handleToggleEpisodeWatched(1, 2);
+    const toasts = [];
+    const showToast = context.Utils.showToast;
+    context.Utils.showToast = (message, kind) => toasts.push(kind);
+    const warn = console.warn;
+    console.warn = () => {};
+    browser.episodeHistoryService.markManyCompleted = async () => { throw new Error('storage offline'); };
+    await browser.handleEarlierEpisodes(true, offer().querySelector('[data-action="mark-earlier-episodes"]'));
+    console.warn = warn;
+    context.Utils.showToast = showToast;
+    assert.deepEqual(toasts, ['error']);
+    assert(offer() && !offer().querySelector('button').disabled);
+    history = {};
+    browser.currentEpisodeHistory = {};
+    browser.seasonsBrowserView.bulk = null;
+}
+
+// A long season: ranges of fifty, the rows around the next episode, and a jump by number.
+{
+    const long = Object.create(MovieDetailsManager.prototype);
+    Object.assign(long, { escapeHtml: escapeHtmlHelper, capturePageContext: () => ({}), isPageContextCurrent: () => true, playbackController: { currentSelection: null } });
+    long.selectedMovie = { kinopoiskId: 778, tmdbId: 889, type: 'TV_SERIES' };
+    long.currentEpisodeHistory = Object.fromEntries(Array.from({ length: 60 }, (_, index) => [`1:${index + 1}`, { cAt: 1 }]));
+    const longEpisodes = Array.from({ length: 120 }, (_, index) => ({ seasonNumber: 1, episodeNumber: index + 1, name: `E${index + 1}`, airDate: '2020-01-01' }));
+    const longDom = new JSDOM('<div id="tab"></div>');
+    context.document = longDom.window.document;
+    const longDoc = longDom.window.document;
+    longDoc.getElementById('tab').innerHTML = long.renderSeasonsTab([{ number: 1, episodeCount: 120, airDate: '2020-01-01', episodes: longEpisodes }], null, null, 889);
+    await long.loadSelectedSeason();
+    const numbers = () => [...longDoc.querySelectorAll('.episode-row')].map(row => Number(row.dataset.episodeNumber));
+    const gaps = () => [...longDoc.querySelectorAll('.episode-gap > span')].map(gap => gap.textContent);
+    const ranges = () => [...longDoc.querySelectorAll('[data-action="select-episode-range"]')];
+    assert.deepEqual(ranges().map(button => button.textContent), ['1–50✓', '51–10010/50', '101–120']);
+    assert.deepEqual(ranges().map(button => button.getAttribute('aria-pressed')), ['false', 'true', 'false']);
+    assert.deepEqual([numbers()[0], numbers().at(-1)], [59, 68], 'two watched episodes and the next eight');
+    assert.deepEqual(gaps(), ['Серии 51–58 просмотрены', 'Ещё 32 серии — до №100']);
+    long.expandEpisodes('after');
+    assert.equal(numbers().at(-1), 100);
+    assert.equal(longDoc.activeElement.closest('.episode-row').dataset.episodeNumber, '69', 'focus goes on from the opened rows');
+    long.expandEpisodes('before');
+    assert.equal(numbers().length, 50);
+    long.selectEpisodeRange(0);
+    assert.deepEqual([numbers().length, gaps()], [0, ['Серии 1–50 просмотрены']], 'a watched range is one line');
+    long.expandEpisodes('watched');
+    assert.equal(numbers().length, 50);
+    long.jumpToEpisode('117');
+    assert(longDoc.querySelector('.episode-row.is-hit').dataset.episodeNumber === '117');
+    assert.equal(ranges()[2].getAttribute('aria-pressed'), 'true');
+    long.jumpToEpisode('999');
+    assert.equal(longDoc.querySelector('.episode-row.is-hit').dataset.episodeNumber, '120', 'a number past the end goes to the last episode');
+    long.jumpToEpisode('');
+    assert.equal(longDoc.querySelector('.episode-row.is-hit').dataset.episodeNumber, '120');
+    context.document = liveDoc;
+}
+
+// Twenty episodes, fourteen of them out: one line for all that is left, then the announced ones.
+{
+    const half = Object.create(MovieDetailsManager.prototype);
+    Object.assign(half, { escapeHtml: escapeHtmlHelper, capturePageContext: () => ({}), isPageContextCurrent: () => true, playbackController: { currentSelection: null } });
+    half.selectedMovie = { kinopoiskId: 779, tmdbId: 890, type: 'TV_SERIES' };
+    half.currentEpisodeHistory = {};
+    const halfEpisodes = Array.from({ length: 20 }, (_, index) => ({ seasonNumber: 1, episodeNumber: index + 1, name: `E${index + 1}`,
+        airDate: index < 14 ? '2020-01-01' : `2099-01-${String(index - 12).padStart(2, '0')}` }));
+    const halfDom = new JSDOM('<div id="tab"></div>');
+    context.document = halfDom.window.document;
+    const doc = halfDom.window.document;
+    doc.getElementById('tab').innerHTML = half.renderSeasonsTab([{ number: 1, episodeCount: 20, airDate: '2020-01-01', episodes: halfEpisodes }], null, null, 890);
+    await half.loadSelectedSeason();
+    const gaps = () => [...doc.querySelectorAll('.episode-gap > span')].map(gap => gap.textContent);
+    const last = () => Number([...doc.querySelectorAll('.episode-row')].at(-1).dataset.episodeNumber);
+    assert.deepEqual([last(), gaps()], [8, ['Ещё 6 серий — до №14 · 6 серий выйдут до 7 января 2099']]);
+    half.expandEpisodes('after');
+    assert.deepEqual([last(), gaps()], [15, ['Ещё 5 серий выйдут до 7 января 2099']]);
+    half.expandEpisodes('future');
+    assert.deepEqual([last(), gaps()], [20, []]);
+    assert.equal(doc.activeElement.dataset.episodeNumber, '16', 'a row without buttons takes the focus itself');
+    // The season's own fields go with it.
+    doc.getElementById('season-browser-ranges').innerHTML = '<span>51–100</span>';
+    half.seasonsBrowserSeasons = [{ number: 1, episodes: halfEpisodes }, { number: 2, episodes: [] }];
+    await half.handleSeasonPillSelect(2);
+    assert.equal(doc.getElementById('season-browser-ranges').textContent, '');
+    context.document = liveDoc;
+}
+
+// The code drops the season only while one season is out; an announced one keeps its number.
+{
+    const code = Object.create(MovieDetailsManager.prototype);
+    code.getEpisodeReleaseHelpers = () => ({ getReleasedSeasons });
+    code.seasonsBrowserSeasons = [{ number: 1 }];
+    for (const [seasons, season, expected] of [
+        [[{ number: 1 }], 1, 'E5'], [[], 1, 'E5'], [undefined, 1, 'E5'],
+        [[{ number: 1, episodeCount: 8, airDate: '2020-01-01' }, { number: 2, episodeCount: 8, airDate: '2099-01-01' }], 1, 'E5'],
+        [[{ number: 1, episodeCount: 8, airDate: '2020-01-01' }, { number: 2, episodeCount: 8, airDate: '2099-01-01' }], 2, 'S2E5'],
+        [[{ number: 1 }, { number: 2 }], 1, 'S1E5']
+    ]) {
+        code.selectedMovie = { seasons };
+        assert.equal(code.getEpisodeCode(season, 5), expected, JSON.stringify(seasons));
+    }
+}
+
+// A series whose seasons came back empty keeps «Серии» hidden when the page is drawn again.
+{
+    const empty = Object.create(MovieDetailsManager.prototype);
+    const shown = [];
+    Object.assign(empty, { isPageContextCurrent: () => true, capturePageContext: () => ({}), resolvePrimaryTrailer: () => null,
+        selectedMovie: { kinopoiskId: 5 }, renderEnrichmentSnapshot: { movieId: '5' }, setSeasonsTabVisible: visible => shown.push(visible) });
+    empty.hideEmptySeasonsTab(5);
+    empty.rehydrateRenderEnrichments(empty.selectedMovie);
+    assert.deepEqual(shown, [false, false]);
+}
 
 // A failed load has a visible retry, with a forced fetch that can recover.
 browser.tmdbService.getSeasonDetails = async () => { throw new Error('offline'); };
@@ -641,7 +755,7 @@ browser.tmdbService.getSeasonDetails = async (id, seasonNumber, options) => {
 };
 await browser.loadSelectedSeason(1, { forceRefresh: true });
 assert(forced);
-assert(liveDoc.querySelector('.episode-detail'));
+assert.equal(liveDoc.querySelectorAll('.episode-row').length, 4);
 
 // A slower response for an old selection never paints over the current season.
 let releaseOld;
@@ -686,18 +800,26 @@ await superseded;
 assert.equal(liveDoc.querySelector('.episode-title').textContent, 'Replacement season');
 assert.equal(browser.seasonsBrowserCache.get(1).episodes[0].name, 'Replacement season');
 
-// Keyboard stars choose adjacent values and stop at the ends of the scale.
+// The scale opens inside one row; arrows only move along it, a press saves.
 browser.currentUser = { uid: 'user' };
-liveDoc.querySelector('.episode-rating-slot').innerHTML = browser.renderEpisodeRatingControl(episodes[0]);
+browser.refreshEpisodeRows();
+browser.toggleEpisodeRating(1);
+const control1 = liveRow(1).querySelector('.episode-rating-control');
+const radios = [...control1.querySelectorAll('[role="radio"]')];
+assert.equal(radios.length, 10);
+assert.equal(liveDoc.activeElement, radios[0]);
 const chosen = [];
 browser.changeEpisodeRating = async (button, score) => { chosen.push(score); };
-const radios = [...liveDoc.querySelectorAll('[role="radio"]')];
-assert.equal(radios.length, 10);
 browser.handleEpisodeRatingKeydown({ target: radios[0], key: 'ArrowRight', preventDefault() {} });
+assert.equal(liveDoc.activeElement, radios[1]);
 browser.handleEpisodeRatingKeydown({ target: radios[1], key: 'End', preventDefault() {} });
-assert.deepEqual(chosen, [2, 10]);
-browser.previewEpisodeStars(radios[0].closest('.episode-rating-control'), 4);
-assert.equal(radios.filter(star => star.classList.contains('is-filled')).length, 4, 'hover preview fills up to the hovered value');
+assert.equal(liveDoc.activeElement, radios[9]);
+assert.deepEqual(chosen, [], 'a pass over the scale saves nothing');
+browser.previewEpisodeRating(control1, 4);
+assert.equal(radios.filter(button => button.classList.contains('is-preview')).length, 4, 'hover preview goes up to the hovered value');
+browser.handleEpisodeRatingKeydown({ target: radios[9], key: 'Escape', preventDefault() {} });
+assert.equal(liveDoc.querySelector('.episode-rating-control'), null);
+assert.equal(liveDoc.activeElement.dataset.action, 'toggle-episode-rating', 'Escape returns to the button of the row');
 const seasonKeys = [];
 browser.handleSeasonPillSelect = async season => { seasonKeys.push(season); };
 const seasonTabs = [...liveDoc.querySelectorAll('.season-tab')];
@@ -741,23 +863,25 @@ assert(!manager.renderSeasonsTab(singleSeason, null, null, 888).includes('series
 assert(!manager.renderSeasonsTab(singleSeason, null, null, 888).includes('season-card__episode-average'));
 manager.episodeRatingsPermissionDeniedMovieId = null;
 manager.currentSeriesEpisodeRatings = { episodes: { '1:1': { r: 8 } }, exists: true };
+manager.seasonsBrowserView = { season: 1, size: 0, start: 0, end: 1, from: 0, to: 1, rating: 1, bulk: null };
 const ratedEpisodeHtml = manager.renderEpisodesList([{
     seasonNumber: 1, episodeNumber: 1, name: 'Pilot', airDate: '2020-01-01', runtime: 24
 }]);
 const ratedDoc = new JSDOM(ratedEpisodeHtml).window.document;
 assert.equal(ratedDoc.querySelectorAll('[role="radiogroup"]').length, 1);
 assert.equal(ratedDoc.querySelectorAll('[role="radio"]').length, 10);
-assert(ratedEpisodeHtml.includes('Вы ★ 8'));
+assert.equal(ratedDoc.querySelector('.episode-user-rating-badge').textContent, 'Вы: 8');
 assert.equal(ratedDoc.querySelector('[data-rating="8"]').getAttribute('aria-checked'), 'true');
 assert(ratedDoc.querySelector('[data-action="episode-rating-remove"]'));
+assert.equal(manager.getEpisodeRatingControlAccess(), 'ready');
 manager.currentUser = null;
-assert(manager.renderEpisodeRatingControl(episodes[0]).includes('Войдите'), 'guest gets sign-in guidance');
+assert.equal(manager.getEpisodeRatingControlAccess(), 'guest');
 manager.currentUser = { uid: 'user' };
 manager.selectedMovie.kinopoiskId = null;
-assert(!manager.renderEpisodeRatingControl(episodes[0]).includes('role="radio"'), 'TMDB-only series cannot be rated');
+assert.equal(manager.getEpisodeRatingControlAccess(), 'unlinked', 'TMDB-only series cannot be rated');
+assert(!manager.renderEpisodeRow({ seasonNumber: 1, episodeNumber: 1, airDate: '2020-01-01' }).includes('toggle-episode-rating'));
 manager.selectedMovie.kinopoiskId = 777;
-const futureRatingDoc = new JSDOM(manager.renderEpisodeRatingControl(episodes[3])).window.document;
-assert([...futureRatingDoc.querySelectorAll('[role="radio"]')].every(star => star.disabled), 'future episode stars are disabled');
+assert(!manager.renderEpisodeRow(episodes[3]).includes('toggle-episode-rating'), 'a future episode cannot be rated');
 
 // A denied private write rolls back only the episode state.
 const beforeDeniedWrite = manager.currentSeriesEpisodeRatings;
@@ -783,19 +907,6 @@ assert.equal(manager.publicEpisodeStats, publicBeforeDeniedWrite, 'failed writes
 assert.equal(manager.currentPersonalRating, beforeTitleRating);
 assert.equal(manager.isEpisodeRatingMutationPending, false);
 assert.equal(toastMessage, i18n.get('movie_details.series_episode_rules_error'));
-assert(/\.episode-detail-nav\s*\{[^}]*top:\s*50%;[^}]*translateY\(-50%\)/s.test(css));
-assert(!/\.episode-detail(?:\:hover|\:focus-within)[^{]*\.episode-detail-nav/.test(css), 'neither arrow relies on hover');
-assert(!/\.episode-detail-nav\[data-direction="prev"\]\s*\{[^}]*opacity:\s*0/s.test(css));
-const selectedStyle = css.match(/\.episode-column\.is-selected \.episode-column-bar\s*\{([^}]+)\}/)[1];
-assert(selectedStyle.includes('background: var(--ui-color-interactive)'));
-assert(selectedStyle.includes('color: var(--ui-color-page)'));
-assert(!selectedStyle.includes('warning') && !selectedStyle.includes('gradient'));
-assert(css.includes('.episode-column:focus-visible .episode-column-label'));
-const boundaryDoc = new JSDOM(manager.renderSelectedEpisode({ seasonNumber: 1, episodeNumber: 1, name: 'Only', airDate: '2020-01-01' })).window.document;
-const boundaryArrows = [...boundaryDoc.querySelectorAll('.episode-detail-nav')];
-assert.equal(boundaryArrows.length, 2);
-assert(boundaryArrows.every(button => !button.hidden && button.disabled && button.getAttribute('aria-disabled') === 'true'));
-
 // Saved ratings mark watched once, and removing/changing a rating never toggles it off.
 let markCalls = 0, ratingWrites = 0, refreshed = 0;
 manager.currentEpisodeHistory = {};
@@ -842,11 +953,9 @@ await manager.changeEpisodeRating({ closest: () => control }, 6);
 assert.equal(manager.currentSeriesEpisodeRatings.episodes['1:1'].r, 6, 'watched failure does not roll back a saved score');
 assert.equal(toastMessage, i18n.get('movie_details.series_episode_watched_error'));
 const marksBeforeFuture = markCalls;
-control.dataset.released = 'false';
-await manager.changeEpisodeRating({ closest: () => control }, 9);
+assert.equal((await manager.rateEpisodeByNumbers(1, 1, 9, { released: false })).error, 'unreleased');
 assert.equal(markCalls, marksBeforeFuture);
 assert.equal(manager.currentSeriesEpisodeRatings.episodes['1:1'].r, 6);
-control.dataset.released = 'true';
 console.log('  ✅ Independent title ratings, personal badges and inline episode rating controls passed');
 
 // The rating count-up never shows a number below zero. Chrome can hand the first frame a

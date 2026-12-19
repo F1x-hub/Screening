@@ -140,7 +140,7 @@ async function checkCatalogRequestSupersession() {
             const manager = loadManager(dom.window, 'catalog', 'CatalogPage');
             const document = dom.window.document;
             manager.elements = {};
-            for (const [key, id] of Object.entries({ grid: 'catalogGrid', empty: 'catalogEmpty', error: 'catalogError', errorMessage: 'catalogErrorMessage', loadMore: 'catalogLoadMore', count: 'catalogCount' })) {
+            for (const [key, id] of Object.entries({ grid: 'catalogGrid', empty: 'catalogEmpty', error: 'catalogError', errorMessage: 'catalogErrorMessage', loadMore: 'catalogLoadMore', toolbar: 'catalogToolbar', count: 'catalogCount' })) {
                 manager.elements[key] = document.getElementById(id);
             }
             manager.state = { category: 'films', sort: 'popularity.desc' };

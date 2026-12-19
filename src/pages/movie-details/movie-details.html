@@ -6,6 +6,7 @@
     <title data-i18n="app.titles.movie">Фильм — Сеанс</title>
     
     <!-- Shared Styles -->
+    <link rel="stylesheet" href="../../shared/styles/fonts.css">
     <link rel="stylesheet" href="../../shared/styles/common.css">
     <script defer src="../../shared/components/NumberStepper.js"></script>
     <link rel="stylesheet" href="../../shared/styles/theme.css">
@@ -46,8 +47,10 @@
 <body>
     <!-- Navigation will be inserted here by Navigation.js -->
     
+    <div class="page-atmosphere" id="movieAtmosphere" aria-hidden="true"></div>
+
     <!-- Movie Details Container -->
-    <div class="movie-details-page-container">
+    <main class="page-shell movie-details-page-container">
         <!-- Loader -->
         <div class="loading-state app-loader app-loader--page" id="loadingState" style="display: none;" role="status" aria-live="polite">
             <div class="app-loader__indicator" aria-hidden="true"></div>
@@ -66,7 +69,7 @@
         <div class="movie-details-content" id="movieDetailsContainer">
             <!-- Movie details will be loaded here dynamically -->
         </div>
-    </div>
+    </main>
 
     <!-- Full review reader -->
     <div id="reviewReaderModal" class="modal-overlay movie-details-modal-overlay review-reader-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="reviewReaderTitle" tabindex="-1">
@@ -298,7 +301,7 @@
                                 </div>
                                 <div class="torrent-source-controls__selects">
                                     <label class="torrent-source-controls__sort" for="torrentSourceLanguageFilter">
-                                        <span class="sort-control__label--sr-only">Язык</span>
+                                        <span class="sr-only">Язык</span>
                                         <select id="torrentSourceLanguageFilter">
                                             <option value="all">Все языки</option>
                                             <option value="ru">Русская озвучка</option>
@@ -308,7 +311,7 @@
                                         </select>
                                     </label>
                                     <label class="torrent-source-controls__sort">
-                                        <span class="sort-control__label--sr-only">Сортировка</span>
+                                        <span class="sr-only">Сортировка</span>
                                         <select id="torrentSourceSort" data-sort-control>
                                             <option value="recommended">Рекомендуемые</option>
                                             <option value="seeders">Сиды: больше</option>
@@ -399,7 +402,7 @@
     <!-- Announce Modal -->
     <div id="announceModal" class="modal-overlay movie-details-modal-overlay" style="display: none;" role="dialog" aria-modal="true" aria-label="Schedule announcement" tabindex="-1">
         <div class="modal announce-modal">
-            <div class="modal-header announce-modal-header">
+            <div class="modal-header">
                 <h2 class="modal-title">Запланировать анонс</h2>
                 <button class="modal-close" id="closeAnnounceBtn" aria-label="Close">
                     <svg data-icon="CLOSE" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg>
@@ -428,12 +431,12 @@
                     <div class="announce-form-group">
                         <label class="announce-label" for="announceDate">Дата отправки</label>
                         <div id="announceDateContainer" class="custom-picker-mount"></div>
-                        <input type="hidden" id="announceDate" class="announce-input">
+                        <input type="hidden" id="announceDate">
                     </div>
                     <div class="announce-form-group">
                         <label class="announce-label" for="announceTime">Время отправки</label>
                         <div id="announceTimeContainer" class="custom-picker-mount"></div>
-                        <input type="hidden" id="announceTime" class="announce-input">
+                        <input type="hidden" id="announceTime">
                     </div>
                 </div>
 
@@ -444,9 +447,9 @@
                 </div>
 
             </div>
-            <div class="announce-modal-footer">
+            <div class="modal-footer">
                 <button class="btn btn-secondary" id="cancelAnnounceBtn">Отмена</button>
-                <button class="btn btn-announce-send" id="sendAnnounceBtn">
+                <button class="btn btn-primary" id="sendAnnounceBtn">
                     <svg data-icon="SEND" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 3L11.4 17L9 11L3 8.6Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M17 3L11.4 17L9 11Z"/></svg>
                     Запланировать
                 </button>

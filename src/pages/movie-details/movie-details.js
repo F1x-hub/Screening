@@ -358,6 +358,7 @@ class MovieDetailsManager {
             movieDetailsContainer: document.getElementById('movieDetailsContainer'),
             loadingState: document.getElementById('loadingState'),
             errorState: document.getElementById('errorState'),
+            movieAtmosphere: document.getElementById('movieAtmosphere'),
             errorMessage: document.getElementById('errorMessage'),
             retryLoadBtn: document.getElementById('retryLoadBtn'),
             backToSearchBtn: document.getElementById('backToSearchBtn'),
@@ -503,11 +504,18 @@ class MovieDetailsManager {
         this.elements.movieDetailsContainer?.addEventListener('error', event => {
             const image = event.target;
             if (image?.matches?.('[data-episode-still]')) {
-                const still = image.closest('.episode-detail-still');
-                if (still) still.innerHTML = '<span aria-label="Кадр отсутствует">▶</span>';
+                image.closest('.episode-row__frame')?.classList.add('is-missing');
+                image.remove();
             }
         }, true);
-        window.addEventListener('resize', () => this.updateEpisodeChartScrollControls());
+        // «№ серии»: the picked number also goes when the field is left.
+        this.elements.movieDetailsContainer?.addEventListener('change', event => {
+            if (event.target?.id === 'episodeJump' && event.target.value) this.jumpToEpisode(event.target.value);
+        });
+        // A long menu of seasons opens on the season that is shown.
+        this.elements.movieDetailsContainer?.addEventListener('toggle', event => {
+            if (event.target?.id === 'seasonMenu' && event.newState === 'open') event.target.querySelector('[aria-current]')?.scrollIntoView({ block: 'center' });
+        }, true);
 
         // Video Player Modal
         if (this.elements.closeVideoBtn) {
@@ -842,22 +850,25 @@ class MovieDetailsManager {
                 void this.loadSelectedSeason(Number(actionBtn.dataset.seasonNumber), { forceRefresh: true });
             } else if (action === 'select-season-pill') {
                 void this.handleSeasonPillSelect(Number(actionBtn.dataset.seasonNumber));
-            } else if (action === 'select-browser-episode') {
-                this.selectSeasonEpisode(Number(actionBtn.dataset.episodeNumber));
-            } else if (action === 'navigate-browser-episode') {
-                void this.navigateSeasonEpisode(actionBtn.dataset.direction);
-            } else if (action === 'scroll-episode-chart') {
-                const chart = document.querySelector('.episode-chart');
-                chart?.scrollBy({ left: chart.clientWidth * (actionBtn.dataset.direction === 'prev' ? -0.8 : 0.8), behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+            } else if (action === 'step-season') {
+                this.stepSeason(actionBtn.dataset.direction);
+            } else if (action === 'select-episode-range') {
+                this.selectEpisodeRange(actionBtn.dataset.range);
+            } else if (action === 'expand-episodes') {
+                this.expandEpisodes(actionBtn.dataset.expand);
+            } else if (action === 'toggle-episode-rating') {
+                this.toggleEpisodeRating(Number(actionBtn.dataset.episodeNumber));
+            } else if (action === 'close-episode-rating') {
+                this.toggleEpisodeRating(null);
+            } else if (action === 'mark-earlier-episodes' || action === 'skip-earlier-episodes') {
+                void this.handleEarlierEpisodes(action === 'mark-earlier-episodes', actionBtn);
             } else if (action === 'play-episode') {
                 const seasonNumber = Number(actionBtn.getAttribute('data-season-number'));
                 const episodeNumber = Number(actionBtn.getAttribute('data-episode-number'));
                 const timestamp = Number(actionBtn.getAttribute('data-timestamp')) || 0;
-                const parentCard = actionBtn.closest('.episode-detail');
+                const parentCard = actionBtn.closest('.episode-row');
                 const episodeTitle = parentCard?.querySelector('.episode-title')?.textContent?.trim() || null;
                 this.handleEpisodePlay(seasonNumber, episodeNumber, episodeTitle, timestamp);
-            } else if (action === 'continue-watch-progress') {
-                this.handleContinueWatching();
             } else if (action === 'watch-from-start') {
                 this.handleWatchFromStart();
             } else if (action === 'player-resume-restart') {
@@ -871,7 +882,7 @@ class MovieDetailsManager {
             } else if (action === 'toggle-episode-watched') {
                 const seasonNumber = Number(actionBtn.getAttribute('data-season-number'));
                 const episodeNumber = Number(actionBtn.getAttribute('data-episode-number'));
-                this.handleToggleEpisodeWatched(seasonNumber, episodeNumber, actionBtn);
+                this.handleToggleEpisodeWatched(seasonNumber, episodeNumber);
             } else if (action === 'play-next-episode') {
                 if (this.selectedMovie?.nextEpisode) {
                     const nextEp = this.selectedMovie.nextEpisode;
@@ -2369,7 +2380,7 @@ class MovieDetailsManager {
     renderAnnounceButton(movieId) {
         const id = this.escapeHtml ? this.escapeHtml(String(movieId ?? '')) : String(movieId ?? '');
         // Admin-only, so a quiet square beside «Оценить»; the words live in its name and tooltip.
-        return `<button class="btn btn-secondary btn-lg announce-movie-btn" type="button" data-movie-id="${id}" aria-label="Анонсировать в Telegram" title="Анонсировать в Telegram"><span class="btn-icon"><svg data-icon="SEND" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 3L11.4 17L9 11L3 8.6Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M17 3L11.4 17L9 11Z"/></svg></span></button>`;
+        return `<button class="btn announce-movie-btn" type="button" data-movie-id="${id}" aria-label="Анонсировать в Telegram" title="Анонсировать в Telegram"><span class="btn-icon"><svg data-icon="SEND" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 3L11.4 17L9 11L3 8.6Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M17 3L11.4 17L9 11Z"/></svg></span></button>`;
     }
 
     patchAdminControl(isAdmin, pageContext) {
@@ -2493,6 +2504,7 @@ class MovieDetailsManager {
         this.disconnectActorsGridObserver();
         const previousView = previousMovieKey === nextMovieKey ? this.captureRenderedView() : null;
         this.elements.movieDetailsContainer.innerHTML = movieHTML;
+        this.updateAtmosphere(movie);
         this.bindMovieFrameInteractions();
         this.setupRelatedRails(this.elements.movieDetailsContainer);
         this.setupActorsGridVisibility();
@@ -2523,6 +2535,23 @@ class MovieDetailsManager {
         if (previousView) this.restoreRenderedView(previousView);
     }
 
+    /** The catalogue's own flags first, then the shared rule; used by the page's layout. */
+    isSeriesMovie(movie) {
+        if (!movie) return false;
+        if (movie.isSeries || ['tv-series', 'mini-series', 'animated-series', 'tv'].includes(movie.type)) return true;
+        return typeof isSeriesMedia === 'function' && isSeriesMedia(movie);
+    }
+
+    /** The film's frame, blurred, behind the top of the page; its poster when there is no frame. */
+    updateAtmosphere(movie) {
+        const layer = this.elements.movieAtmosphere;
+        if (!layer || typeof Utils?.setPageAtmosphere !== 'function') return;
+        const candidates = [movie?.backdropUrl, movie?.backdrop, movie?.backdropFallbackUrl, movie?.posterUrl, movie?.posterFallbackUrl]
+            .filter(url => typeof url === 'string' && /^https?:/.test(url))
+            .map(url => Utils.resolveTmdbImageUrl?.(url) || url);
+        Utils.setPageAtmosphere(layer, [...new Set(candidates)]);
+    }
+
     /**
      * What the viewer has on screen of this film, or null when nothing is painted yet.
      * Richer metadata of the same film replaces the markup, and the page must not look
@@ -2532,7 +2561,8 @@ class MovieDetailsManager {
         const container = this.elements.movieDetailsContainer;
         if (!container?.querySelector?.('.movie-detail-page')) return null;
         return {
-            tab: container.querySelector('.tab-btn.active[data-tab]')?.dataset?.tab || null,
+            // Null while the page still shows the tab it opened on: the rebuilt page picks its own.
+            tab: container.querySelector('.tab-btn.active[data-tab]:not([data-open-tab])')?.dataset?.tab || null,
             scrollY: window.scrollY
         };
     }
@@ -2540,7 +2570,7 @@ class MovieDetailsManager {
     /** Puts the open tab and the scroll position back, and skips the entry animations. */
     restoreRenderedView({ tab, scrollY }) {
         const container = this.elements.movieDetailsContainer;
-        const button = tab && tab !== 'about'
+        const button = tab
             ? container.querySelector(`.tab-btn[data-tab="${tab}"]:not(.disabled)`) : null;
         const pane = button && container.querySelector(`#tab-${tab}`);
         if (pane) {
@@ -2609,7 +2639,7 @@ class MovieDetailsManager {
         // is refreshed without delaying the MovieDetails critical path.
         this.loadTheNumbersInBackground(movie, pageContext);
         
-        const isSeries = Boolean(movie.isSeries || (movie.type && ['tv-series', 'mini-series', 'animated-series', 'tv'].includes(movie.type)));
+        const isSeries = this.isSeriesMovie(movie);
         if (!isSeries) {
             void this.loadFilmResumeState(movie, pageContext);
         }
@@ -2642,7 +2672,7 @@ class MovieDetailsManager {
     startMissedEnrichments(movie, pageContext = this.capturePageContext(movie)) {
         const snapshot = this.getRenderEnrichmentSnapshot(movie?.kinopoiskId);
         if (!snapshot || !this.isPageContextCurrent(pageContext)) return;
-        const isSeries = Boolean(movie.isSeries || ['tv-series', 'mini-series', 'animated-series', 'tv'].includes(movie.type));
+        const isSeries = this.isSeriesMovie(movie);
         if (isSeries && !snapshot.seasonsRequested) {
             snapshot.seasonsRequested = true;
             this.resolveAndRenderSeasons(this.selectedMovie || movie);
@@ -2691,26 +2721,33 @@ class MovieDetailsManager {
         const hasSeasons = (Array.isArray(this.selectedMovie.seasons) && this.selectedMovie.seasons.length > 0)
             || (Array.isArray(this.selectedMovie.seasonsInfo) && this.selectedMovie.seasonsInfo.length > 0);
         if (hasSeasons) this.resolveAndRenderSeasons(this.selectedMovie);
+        else if (snapshot.seasonsEmpty) this.setSeasonsTabVisible(false);
     }
 
     updateFinanceSection(movie, pageContext = this.capturePageContext(movie)) {
         if (!movie || !this.isPageContextCurrent(pageContext)) return;
-        const grid = this.elements.movieDetailsContainer?.querySelector('.movie-detail-meta-grid');
-        if (!grid) return;
+        const group = this.elements.movieDetailsContainer?.querySelector('[data-meta-group="release"]');
+        if (!group) return;
 
-        const current = grid.querySelector('.meta-item--finance');
+        const current = group.querySelector('.meta-item--finance');
         const html = this.renderFinanceMetaItem(movie);
-        if (current) {
-            if (!html) {
-                current.remove();
-                return;
-            }
+        if (!html) {
+            current?.remove();
+        } else {
             const temp = document.createElement('div');
             temp.innerHTML = html.trim();
-            current.replaceWith(temp.firstElementChild);
-            return;
+            const next = temp.firstElementChild;
+            if (current) {
+                // Richer numbers arrive late: what the viewer opened stays open.
+                next.querySelectorAll('details').forEach((details, index) => {
+                    details.open = Boolean(current.querySelectorAll('details')[index]?.open);
+                });
+                current.replaceWith(next);
+            } else {
+                group.append(next);
+            }
         }
-        if (html) grid.insertAdjacentHTML('beforeend', html);
+        group.hidden = !group.querySelector('.meta-item');
     }
 
     async loadTheNumbersInBackground(movie, pageContext = this.capturePageContext(movie)) {
@@ -3143,36 +3180,6 @@ class MovieDetailsManager {
         return parts.join(' ');
     }
 
-    /**
-     * Determine whether shortDescription should be rendered separately from full description.
-     * @param {string} shortDesc
-     * @param {string} fullDesc
-     * @returns {boolean}
-     */
-    shouldRenderShortDescription(shortDesc, fullDesc) {
-        if (!shortDesc || typeof shortDesc !== 'string') return false;
-        const cleanShort = shortDesc.trim();
-        if (!cleanShort || cleanShort.length < 10) return false;
-        if (!fullDesc || typeof fullDesc !== 'string') return true;
-
-        const cleanFull = fullDesc.trim();
-        const normShort = cleanShort.toLowerCase().replace(/\s+/g, ' ');
-        const normFull = cleanFull.toLowerCase().replace(/\s+/g, ' ');
-
-        if (normShort === normFull) return false;
-
-        const shorter = normShort.length <= normFull.length ? normShort : normFull;
-        const longer = normShort.length > normFull.length ? normShort : normFull;
-
-        const lengthRatio = shorter.length / longer.length;
-        const shorterStem = shorter.replace(/[.,!?;:]+$/, '').trim();
-        if (lengthRatio >= 0.85 && (longer.includes(shorter) || (shorterStem.length >= 10 && longer.includes(shorterStem)))) {
-            return false;
-        }
-
-        return true;
-    }
-
     createDetailedMovieCard(movie, userRating = null, bookmarkStatus = null) {
         const resolveImg = (url, tmdbOriginalSize = null) => {
             if (typeof url !== 'string' || !url) return '';
@@ -3188,7 +3195,6 @@ class MovieDetailsManager {
         const posterFallbackUrl = movie.posterFallbackUrl && movie.posterFallbackUrl !== movie.posterUrl
             ? movie.posterFallbackUrl
             : '';
-        const year = movie.year || '';
 
         const tmdbRating = (movie.rating?.tmdb !== undefined && movie.rating?.tmdb !== null && !isNaN(Number(movie.rating.tmdb)) && Number(movie.rating.tmdb) > 0)
             ? Number(movie.rating.tmdb)
@@ -3215,18 +3221,6 @@ class MovieDetailsManager {
                 ? Number(movie.voteCount)
                 : 0;
 
-        const rawBackdropUrl = movie.backdropUrl || movie.backdrop || '';
-        const backdropUrl = resolveImg(rawBackdropUrl, 'w1280');
-        const backdropFallbackUrl = movie.backdropFallbackUrl && movie.backdropFallbackUrl !== rawBackdropUrl
-            ? movie.backdropFallbackUrl
-            : '';
-        const hasBackdrop = Boolean(backdropUrl && typeof backdropUrl === 'string' && backdropUrl.startsWith('http'));
-        // Without a backdrop the poster itself tints the hero, so the page keeps the title's colour.
-        const ambientPosterUrl = !hasBackdrop && /^https?:/.test(String(posterUrl)) ? posterUrl : '';
-
-        const hasShortDesc = this.shouldRenderShortDescription(movie.shortDescription, description);
-        const shortDescToRender = hasShortDesc ? movie.shortDescription.trim() : '';
-        
         const isEnglish = i18n.currentLocale === 'en';
         const movieName = (isEnglish && movie.alternativeName) ? movie.alternativeName : (movie.name || i18n.get('movie_card.unknown_movie'));
         const movieAltName = (isEnglish && movie.alternativeName) ? movie.name : (movie.alternativeName || '');
@@ -3242,13 +3236,6 @@ class MovieDetailsManager {
             : new KinopoiskService();
         
         const allCrew = this.getMovieCrew(movie);
-        const directorsStr = this.formatCrewCategory(allCrew, 'DIRECTOR', 3);
-        const writersStr = this.formatCrewCategory(allCrew, 'WRITER', 5);
-        const producersStr = this.formatCrewCategory(allCrew, 'PRODUCER', 5);
-        const operatorsStr = this.formatCrewCategory(allCrew, 'CINEMATOGRAPHY', 3);
-        const composersStr = this.formatCrewCategory(allCrew, 'COMPOSER', 3);
-        const designersStr = this.formatCrewCategory(allCrew, 'DESIGNER', 3);
-        const editorsStr = this.formatCrewCategory(allCrew, 'EDITOR', 3);
         const cast = this.getMovieCast(movie);
         this.renderedCastSignature = MovieDetailsManager.castSignature(cast);
 
@@ -3332,26 +3319,19 @@ class MovieDetailsManager {
         const logoUrl = resolveImg(movie.logoUrl || '', 'w500');
         const hasLogo = Boolean(logoUrl && typeof logoUrl === 'string' && logoUrl.startsWith('http'));
 
-        const statusLabel = this.translateStatus(movie.status);
-        const statusBadgeClass = this.getStatusBadgeClass(movie.status);
-
-        const productionCompaniesHtml = this.renderProductionCompanies(movie.productionCompanies, {
-            isSeries: Boolean(movie.isSeries || ['tv-series', 'mini-series', 'animated-series', 'tv'].includes(movie.type))
-        });
-        const criticRatingsHtml = this.renderCriticRatings(movie.criticRatings);
-
         const facts = Array.isArray(movie.facts)
             ? movie.facts.filter(f => f && typeof f.value === 'string' && f.value.trim().length > 0)
             : [];
 
         const mediaTypeInfo = this.getMediaTypeBadge(movie);
-        const hasSecondaryCrew = Boolean(operatorsStr || composersStr || designersStr || editorsStr);
-        let isCrewExpanded = false;
-        try {
-            isCrewExpanded = localStorage.getItem('movie_details_crew_expanded') === 'true';
-        } catch {
-            // Safe fallback if localStorage is restricted
-        }
+        const isSeries = this.isSeriesMovie(movie);
+        const heroFactsHtml = isSeries ? this.renderHeroFacts(movie, { localizedCountries, localizedGenres, ageDisplayStr, duration }) : '';
+        // The series page opens on its episodes; a film on «О фильме».
+        const openTab = isSeries ? 'seasons' : 'about';
+        const tabButton = (id, label, { count = 0, disabled = false, hidden = false } = {}) => {
+            const active = id === openTab;
+            return `<button type="button" class="tab-btn${active ? ' active' : ''}${disabled ? ' disabled' : ''}" data-tab="${id}" ${active ? 'data-open-tab="true" ' : ''}role="tab" id="tab-btn-${id}" aria-controls="tab-${id}" aria-selected="${active}" tabindex="${active ? 0 : -1}"${disabled ? ' disabled' : ''}${hidden ? ' style="display: none;"' : ''}>${label}${count > 0 ? `<span class="tabs__count">${count}</span>` : ''}</button>`;
+        };
 
         const primaryTrailerResult = this.resolvePrimaryTrailer(movie);
         const primaryTrailerKey = (primaryTrailerResult?.trailer?.key && String(primaryTrailerResult.trailer.key).trim())
@@ -3360,21 +3340,13 @@ class MovieDetailsManager {
 
         return `
             <div class="movie-detail-page">
-                ${hasBackdrop ? `
-                <div class="movie-detail-hero-backdrop" aria-hidden="true">
-                    <img src="${this.escapeHtml(backdropUrl)}" alt="" class="movie-detail-hero-backdrop-img" data-fallback="backdrop"${backdropFallbackUrl ? ` data-fallback-src="${this.escapeHtml(backdropFallbackUrl)}"` : ''} loading="eager" decoding="async">
-                    <div class="movie-detail-hero-backdrop-overlay"></div>
-                </div>` : ambientPosterUrl ? `
-                <div class="movie-detail-hero-backdrop movie-detail-hero-backdrop--poster" aria-hidden="true">
-                    <img src="${this.escapeHtml(ambientPosterUrl)}" alt="" class="movie-detail-hero-backdrop-img" loading="eager" decoding="async">
-                    <div class="movie-detail-hero-backdrop-overlay"></div>
-                </div>` : ''}
                 <div class="movie-detail-header">
                     <div class="movie-detail-poster-container">
+                        <div class="movie-detail-poster-frame">
                         ${/^https?:/.test(String(posterUrl)) ? `<img src="${this.escapeHtml(posterUrl)}" alt="" class="movie-detail-poster-glow" data-fallback="poster-glow" aria-hidden="true" decoding="async">` : ''}
                         <img src="${this.escapeHtml(posterUrl)}" alt="${this.escapeHtml(movieName)}" class="movie-detail-page-poster" data-fallback="detail"${posterFallbackUrl ? ` data-fallback-src="${this.escapeHtml(posterFallbackUrl)}"` : ''} decoding="async" fetchpriority="high">
                         <div class="movie-poster-placeholder" style="display: none;"><svg data-icon="FILM" aria-hidden="true" width="40" height="40" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3H15A3 3 0 0 1 18 6V14A3 3 0 0 1 15 17H5A3 3 0 0 1 2 14V6A3 3 0 0 1 5 3ZM7.5 5H12.5A0.5 0.5 0 0 1 13 5.5V8.5A0.5 0.5 0 0 1 12.5 9H7.5A0.5 0.5 0 0 1 7 8.5V5.5A0.5 0.5 0 0 1 7.5 5ZM7.5 11H12.5A0.5 0.5 0 0 1 13 11.5V14.5A0.5 0.5 0 0 1 12.5 15H7.5A0.5 0.5 0 0 1 7 14.5V11.5A0.5 0.5 0 0 1 7.5 11ZM4 5H5A0.5 0.5 0 0 1 5.5 5.5V6.5A0.5 0.5 0 0 1 5 7H4A0.5 0.5 0 0 1 3.5 6.5V5.5A0.5 0.5 0 0 1 4 5ZM4 9H5A0.5 0.5 0 0 1 5.5 9.5V10.5A0.5 0.5 0 0 1 5 11H4A0.5 0.5 0 0 1 3.5 10.5V9.5A0.5 0.5 0 0 1 4 9ZM4 13H5A0.5 0.5 0 0 1 5.5 13.5V14.5A0.5 0.5 0 0 1 5 15H4A0.5 0.5 0 0 1 3.5 14.5V13.5A0.5 0.5 0 0 1 4 13ZM15 5H16A0.5 0.5 0 0 1 16.5 5.5V6.5A0.5 0.5 0 0 1 16 7H15A0.5 0.5 0 0 1 14.5 6.5V5.5A0.5 0.5 0 0 1 15 5ZM15 9H16A0.5 0.5 0 0 1 16.5 9.5V10.5A0.5 0.5 0 0 1 16 11H15A0.5 0.5 0 0 1 14.5 10.5V9.5A0.5 0.5 0 0 1 15 9ZM15 13H16A0.5 0.5 0 0 1 16.5 13.5V14.5A0.5 0.5 0 0 1 16 15H15A0.5 0.5 0 0 1 14.5 14.5V13.5A0.5 0.5 0 0 1 15 13Z"/></svg></div>
-                        
+                        </div>
 
                         <div class="movie-detail-ratings-container" data-rendered-ratings="${this.escapeHtml(this.providerRatingsRenderKey(movie, knownRatings, ratingsPending))}">
                             ${initialProviderRatingsMarkup}
@@ -3382,8 +3354,9 @@ class MovieDetailsManager {
                         
                         <div class="movie-actions-container">
                             ${this.renderHeroWatchButtons(movie)}
+                            ${isSeries ? '<div class="series-progress" id="seriesProgress" hidden><p class="series-progress__text"></p><span class="series-progress__bar" aria-hidden="true"><span></span></span></div>' : ''}
                             <div class="hero-secondary-actions">
-                            <button class="btn btn-secondary btn-lg rate-movie-btn" data-movie-id="${movie.kinopoiskId}"${typeof isSeriesMedia === 'function' && isSeriesMedia(movie) && !(Number(movie.kinopoiskId) > 0) ? ` disabled aria-disabled="true" title="${this.escapeHtml(i18n.get('movie_details.series_rating_disabled_hint'))}"` : ''}>
+                            <button class="btn rate-movie-btn" data-movie-id="${movie.kinopoiskId}"${typeof isSeriesMedia === 'function' && isSeriesMedia(movie) && !(Number(movie.kinopoiskId) > 0) ? ` disabled aria-disabled="true" title="${this.escapeHtml(i18n.get('movie_details.series_rating_disabled_hint'))}"` : ''}>
                                 <span class="btn-icon"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg></span>
                                 <span class="rate-movie-label">${i18n.get('movie_details.rate_title')}</span>
                             </button>
@@ -3393,18 +3366,21 @@ class MovieDetailsManager {
                     </div>
                     
                     <div class="movie-detail-info-container">
-                        <div class="movie-detail-title-wrapper">
+                        <header class="page-header movie-detail-title-wrapper">
+                            <div class="page-header__body movie-detail-title-body">
                             ${hasLogo ? `
                             <div class="movie-detail-logo-container">
                                 <img src="${this.escapeHtml(logoUrl)}" alt="${this.escapeHtml(movieName)}" class="movie-detail-title-logo" data-fallback="title-logo" loading="eager" decoding="async">
                             </div>` : ''}
-                            <div class="movie-detail-title-row">
-                                <span class="hero-media-type-badge hero-media-type-badge--${mediaTypeInfo.class}">${this.escapeHtml(mediaTypeInfo.label)}</span>
-                                <h1 class="movie-detail-page-title">${this.escapeHtml(movieName)}</h1>
+                            <span class="tag hero-media-type-badge">${this.escapeHtml(isSeries ? this.getSeriesTypeLabel(movie, mediaTypeInfo.label) : mediaTypeInfo.label)}</span>
+                            <h1 class="movie-detail-page-title">${this.escapeHtml(movieName)}</h1>
+                            ${movieAltName && movieAltName !== movieName ? `<p class="movie-detail-alt-title">${this.escapeHtml(movieAltName)}</p>` : ''}
+                            ${heroFactsHtml}
+                            ${this.renderHeroNextEpisode(movie)}
                             </div>
                             
-                            <div class="mc-menu-container" style="position: relative; z-index: 20;">
-                                <button type="button" class="mc-menu-btn" title="Действия" aria-label="Действия с фильмом" aria-haspopup="true" aria-expanded="false"><span class="mc-menu-icon" aria-hidden="true">⋮</span></button>
+                            <div class="page-header__actions mc-menu-container">
+                                <button type="button" class="mc-menu-btn icon-btn icon-btn--outline" title="${this.escapeHtml(i18n.get('movie_details.actions'))}" aria-label="${this.escapeHtml(i18n.get(`movie_details.actions_aria_${isSeries ? 'series' : 'movie'}`))}" aria-haspopup="true" aria-expanded="false"><span class="mc-menu-icon"><svg data-icon="MORE_VERTICAL" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 2.4A1.6 1.6 0 1 0 10 5.6A1.6 1.6 0 1 0 10 2.4ZM10 8.4A1.6 1.6 0 1 0 10 11.6A1.6 1.6 0 1 0 10 8.4ZM10 14.4A1.6 1.6 0 1 0 10 17.6A1.6 1.6 0 1 0 10 14.4Z"/></svg></span></button>
                                 <div class="mc-menu-dropdown">
                                     <button class="mc-menu-item ${isFavorite ? 'active' : ''}" data-action="toggle-favorite" 
                                             data-rating-id="${ratingId || 'null'}" 
@@ -3453,62 +3429,25 @@ class MovieDetailsManager {
                                     </button>
                                 </div>
                             </div>
-                        </div>
-                        ${movieAltName && movieAltName !== movieName ? `<h2 class="movie-detail-alt-title">${this.escapeHtml(movieAltName)}</h2>` : ''}
-                        ${this.renderHeroNextEpisode(movie)}
-                        ${shortDescToRender ? `<p class="movie-detail-short-description">${this.escapeHtml(shortDescToRender)}</p>` : ''}
+                        </header>
                         
                         <div class="movie-tabs tabs-container">
-                            <div class="tab-buttons" role="tablist" aria-label="Информация о фильме">
-                                <button type="button" class="tab-btn active" data-tab="about" role="tab" id="tab-btn-about" aria-controls="tab-about" aria-selected="true" tabindex="0">${i18n.get('movie_details.tabs.about')}</button>
-                                <button type="button" class="tab-btn ${cast.length === 0 ? 'disabled' : ''}" data-tab="actors" role="tab" id="tab-btn-actors" aria-controls="tab-actors" aria-selected="false" tabindex="-1" ${cast.length === 0 ? 'disabled' : ''}>${i18n.get('movie_details.tabs.actors')}</button>
-                                <button type="button" class="tab-btn ${!movie.awards || movie.awards.length === 0 ? 'disabled' : ''}" data-tab="awards" role="tab" id="tab-btn-awards" aria-controls="tab-awards" aria-selected="false" tabindex="-1" ${!movie.awards || movie.awards.length === 0 ? 'disabled' : ''}>${i18n.get('movie_details.tabs.awards')}</button>
-                                ${facts.length > 0 ? `<button type="button" class="tab-btn" data-tab="facts" role="tab" id="tab-btn-facts" aria-controls="tab-facts" aria-selected="false" tabindex="-1">${i18n.get('movie_details.tabs.facts')} <span class="tab-count-badge">${facts.length}</span></button>` : ''}
-                                <button type="button" class="tab-btn" data-tab="seasons" role="tab" id="tab-btn-seasons" aria-controls="tab-seasons" aria-selected="false" tabindex="-1" style="display: none;">${i18n.get('movie_details.tabs.seasons')}</button>
-                                <button type="button" class="tab-btn" data-tab="soundtrack" role="tab" id="tab-btn-soundtrack" aria-controls="tab-soundtrack" aria-selected="false" tabindex="-1">${i18n.get('movie_details.tabs.soundtrack')}</button>
+                            <div class="tabs" role="tablist" aria-label="${this.escapeHtml(i18n.get(`movie_details.tabs_aria_${isSeries ? 'series' : 'movie'}`))}">
+                                ${isSeries ? tabButton('seasons', i18n.get('movie_details.tabs.episodes')) : ''}
+                                ${tabButton('about', i18n.get(isSeries ? 'movie_details.tabs.about_series' : 'movie_details.tabs.about'))}
+                                ${tabButton('actors', i18n.get('movie_details.tabs.actors'), { disabled: cast.length === 0 })}
+                                ${tabButton('awards', i18n.get('movie_details.tabs.awards'), { disabled: !movie.awards || movie.awards.length === 0 })}
+                                ${facts.length > 0 ? tabButton('facts', i18n.get('movie_details.tabs.facts'), { count: facts.length }) : ''}
+                                ${isSeries ? '' : tabButton('seasons', i18n.get('movie_details.tabs.episodes'), { hidden: true })}
+                                ${tabButton('soundtrack', i18n.get('movie_details.tabs.soundtrack'))}
                             </div>
                             
                             <div class="tab-content">
-                                <div class="tab-pane active" id="tab-about" role="tabpanel" aria-labelledby="tab-btn-about" tabindex="0">
-                                    <div class="movie-detail-meta-grid">
-                                        <div class="meta-item"><span class="meta-label">${this.metaLabel('movie_details.meta.year')}</span><span class="meta-value">${this.escapeHtml(year)}</span></div>
-                                        ${statusLabel ? `<div class="meta-item meta-item-status"><span class="meta-label">${this.metaLabel('movie_details.meta.status')}</span><span class="meta-value status-badge status-badge--${statusBadgeClass}">${this.escapeHtml(statusLabel)}</span></div>` : ''}
-                                        ${tmdbRating > 0 ? `
-                                        <div class="meta-item meta-item--tmdb">
-                                            <span class="meta-label">${this.metaLabel('movie_details.meta.tmdb_rating')}</span>
-                                            <span class="meta-value meta-value--tmdb">
-                                                <strong class="meta-tmdb-score">${parseFloat(tmdbRating.toFixed(1))}</strong>
-                                                ${tmdbVotes > 0 ? `<span class="meta-tmdb-separator">·</span><span class="meta-tmdb-votes">${i18n.get('movie_details.votes_count').replace('{count}', this.formatVotes(tmdbVotes))}</span>` : ''}
-                                            </span>
-                                        </div>` : ''}
-                                        ${localizedCountries ? `<div class="meta-item"><span class="meta-label">${this.metaLabel('movie_details.meta.country')}</span><span class="meta-value">${this.escapeHtml(localizedCountries)}</span></div>` : ''}
-                                        ${productionCompaniesHtml ? `<div class="meta-item meta-item--companies"><span class="meta-label">${this.metaLabel('movie_details.meta.studios')}</span><span class="meta-value">${productionCompaniesHtml}</span></div>` : ''}
-                                        ${localizedGenres ? `<div class="meta-item"><span class="meta-label">${this.metaLabel('movie_details.meta.genre')}</span><span class="meta-value">${this.escapeHtml(localizedGenres)}</span></div>` : ''}
-                                        ${movie.slogan ? `<div class="meta-item"><span class="meta-label">${this.metaLabel('movie_details.meta.slogan')}</span><span class="meta-value">«${this.escapeHtml(movie.slogan)}»</span></div>` : ''}
-                                        ${directorsStr ? `<div class="meta-item"><span class="meta-label">${this.metaLabel('movie_details.meta.director')}</span><span class="meta-value">${directorsStr}</span></div>` : ''}
-                                        ${writersStr ? `<div class="meta-item"><span class="meta-label">${this.metaLabel('movie_details.meta.writer')}</span><span class="meta-value">${writersStr}</span></div>` : ''}
-                                        ${producersStr ? `<div class="meta-item"><span class="meta-label">${this.metaLabel('movie_details.meta.producer')}</span><span class="meta-value">${producersStr}</span></div>` : ''}
-                                        ${hasSecondaryCrew ? `
-                                        <div class="meta-item meta-item--secondary-crew">
-                                            <button type="button" class="meta-toggle-btn meta-crew-toggle" data-action="toggle-crew" aria-expanded="${isCrewExpanded}" aria-controls="metaSecondaryCrew">
-                                                <span class="meta-toggle-text">${this.metaLabel('movie_details.meta.crew')}</span>
-                                                <svg data-icon="CHEVRON_DOWN" class="meta-toggle-icon" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 7.5L10 12.5L15 7.5"/></svg>
-                                            </button>
-                                            <div class="meta-secondary-crew" id="metaSecondaryCrew" ${isCrewExpanded ? '' : 'hidden'}>
-                                                ${operatorsStr ? `<div class="meta-item meta-item--nested"><span class="meta-label">${this.metaLabel('movie_details.meta.operator')}</span><span class="meta-value">${operatorsStr}</span></div>` : ''}
-                                                ${composersStr ? `<div class="meta-item meta-item--nested"><span class="meta-label">${this.metaLabel('movie_details.meta.composer')}</span><span class="meta-value">${composersStr}</span></div>` : ''}
-                                                ${designersStr ? `<div class="meta-item meta-item--nested"><span class="meta-label">${this.metaLabel('movie_details.meta.designer')}</span><span class="meta-value">${designersStr}</span></div>` : ''}
-                                                ${editorsStr ? `<div class="meta-item meta-item--nested"><span class="meta-label">${this.metaLabel('movie_details.meta.editor')}</span><span class="meta-value">${editorsStr}</span></div>` : ''}
-                                            </div>
-                                        </div>` : ''}
-                                        ${this.renderFinanceMetaItem(movie, kinopoiskService)}
-                                        ${premiereRussiaStr ? `<div class="meta-item"><span class="meta-label">${this.metaLabel('movie_details.meta.premiere_russia')}</span><span class="meta-value">${this.escapeHtml(premiereRussiaStr)}</span></div>` : ''}
-                                        ${premiereWorldStr ? `<div class="meta-item"><span class="meta-label">${this.metaLabel('movie_details.meta.premiere_world')}</span><span class="meta-value">${premiereWorldStr}</span></div>` : ''}
-                                        ${premiereDigitalStr ? `<div class="meta-item"><span class="meta-label">${this.metaLabel('movie_details.meta.premiere_digital')}</span><span class="meta-value">${this.escapeHtml(premiereDigitalStr)}</span></div>` : ''}
-                                        ${criticRatingsHtml ? `<div class="meta-item meta-item--critics"><span class="meta-label">${this.metaLabel('movie_details.meta.critics')}</span><span class="meta-value">${criticRatingsHtml}</span></div>` : ''}
-                                        ${ageDisplayStr ? `<div class="meta-item"><span class="meta-label">${this.metaLabel('movie_details.meta.age_rating')}</span><span class="meta-value">${this.escapeHtml(ageDisplayStr)}</span></div>` : ''}
-                                        ${duration ? `<div class="meta-item"><span class="meta-label">${this.metaLabel('movie_details.meta.duration')}</span><span class="meta-value">${this.escapeHtml(this.formatDurationLabel(duration))}</span></div>` : ''}
-                                    </div>
+                                <div class="tab-pane${isSeries ? '' : ' active'}" id="tab-about" role="tabpanel" aria-labelledby="tab-btn-about" tabindex="0">
+                                    ${this.renderAboutTab(movie, {
+                                        isSeries, kinopoiskService, duration, localizedCountries, localizedGenres, ageDisplayStr,
+                                        tmdbRating, tmdbVotes, crew: allCrew, premiereRussiaStr, premiereWorldStr, premiereDigitalStr
+                                    })}
                                 </div>
                                 
                                 <div class="tab-pane" id="tab-actors" role="tabpanel" aria-labelledby="tab-btn-actors" tabindex="0">
@@ -3524,8 +3463,8 @@ class MovieDetailsManager {
                                     ${this.renderFactsTab(facts)}
                                 </div>` : ''}
                                 
-                                <div class="tab-pane" id="tab-seasons" role="tabpanel" aria-labelledby="tab-btn-seasons" tabindex="0">
-                                    <div class="no-data-placeholder">Загрузка...</div>
+                                <div class="tab-pane${isSeries ? ' active' : ''}" id="tab-seasons" role="tabpanel" aria-labelledby="tab-btn-seasons" tabindex="0">
+                                    ${isSeries ? this.renderEpisodeListSkeleton() : ''}
                                 </div>
 
                                 <div class="tab-pane" id="tab-soundtrack" role="tabpanel" aria-labelledby="tab-btn-soundtrack" tabindex="0">
@@ -3539,19 +3478,22 @@ class MovieDetailsManager {
                 </div>
                 
                 <div class="movie-detail-description">
-                    <h3>${i18n.get('movie_details.description')}</h3>
-                    <p>${this.escapeHtml(description)}</p>
+                    <section class="movie-description">
+                        <div class="section-header"><h2>${i18n.get('movie_details.description')}</h2></div>
+                        <p class="movie-description__text">${this.escapeHtml(description)}</p>
+                    </section>
                     ${this.renderMediaSection?.(movie, primaryTrailerKey) ?? ''}
                     ${this.renderHistorySection(movie)}
                     ${this.renderRecommendationsSectionPlaceholder(movie)}
                     <hr class="md-section-divider" aria-hidden="true">
-                    <div id="userRatingsSection" class="user-ratings-section" data-movie-id="${movie.kinopoiskId}">
+                    <section id="userRatingsSection" class="user-ratings-section" data-movie-id="${movie.kinopoiskId}" aria-labelledby="userRatingsTitle">
+                        <div class="section-header"><h2 class="user-ratings-title" id="userRatingsTitle">${i18n.get('movie_details.user_ratings_title')}</h2></div>
                         <div class="user-ratings-loading app-loader app-loader--inline app-loader--compact" style="display: none;" role="status" aria-live="polite">
                             <div class="app-loader__indicator" aria-hidden="true"></div>
                             <span class="app-loader__label">${i18n.get('movie_details.loading_reviews')}</span>
                         </div>
                         <div class="user-ratings-content"></div>
-                    </div>
+                    </section>
                 </div>
             </div>
         `;
@@ -4205,21 +4147,6 @@ class MovieDetailsManager {
                     img.style.display = 'none';
                     const placeholder = img.nextElementSibling;
                     if (placeholder?.classList.contains('movie-poster-placeholder')) placeholder.style.display = 'flex';
-                } else if (type === 'backdrop') {
-                    // Retry transient non-TMDB errors once; never re-hit blocked image.tmdb.org.
-                    const isBlockedTmdb = img.src.includes('image.tmdb.org')
-                        && typeof Utils !== 'undefined' && Utils.isTmdbImageDirectBlocked?.();
-                    if (!img.dataset.backdropRetried && !img.dataset.tmdbProxied && !isBlockedTmdb && /^https?:/.test(img.src)) {
-                        img.dataset.backdropRetried = 'true';
-                        const retryUrl = new URL(img.src);
-                        retryUrl.searchParams.set('mr_retry', '1');
-                        setTimeout(() => { if (img.isConnected) img.src = retryUrl.toString(); }, 1500);
-                        return;
-                    }
-                    const backdropContainer = img.closest('.movie-detail-hero-backdrop');
-                    if (backdropContainer) {
-                        backdropContainer.style.display = 'none';
-                    }
                 } else if (type === 'company-logo') {
                     img.style.display = 'none';
                 } else if (type === 'title-logo') {
@@ -4239,7 +4166,11 @@ class MovieDetailsManager {
                         img.src = this.selectedMovie?.backdropUrl || this.selectedMovie?.posterUrl || '/src/shared/assets/icons/app/icon48.png';
                     }
                 } else if (type === 'avatar') {
-                    img.src = '/src/shared/assets/icons/app/icon48.png';
+                    const letter = document.createElement('span');
+                    letter.className = img.className;
+                    letter.setAttribute('aria-hidden', 'true');
+                    letter.textContent = this.getAvatarLetter(img.alt);
+                    img.replaceWith(letter);
                 } else if (type === 'frame') {
                     img.closest('.movie-frame')?.style && (img.closest('.movie-frame').style.display = 'none');
                 }

@@ -39,7 +39,7 @@ async function fixture(page, baseUrl, surface, theme) {
         assert.equal(controls.length, expectedControls);
         for (const control of controls) {
             assert.ok(control.visible, `${control.id}: native fallback stays usable before startup`);
-            assert.ok(control.height >= 44, `${control.id}: initial control has full height`);
+            assert.ok(control.height >= 40, `${control.id}: initial control has full height`);
             assert.equal(control.radius, '8px');
             // Resolve tokens through CSS so hex/rgb notation does not affect comparison.
             const expected = await page.evaluate(({ surface, content }) => {
@@ -162,7 +162,7 @@ async function main() {
                     assert.equal(metrics.overflow, false, `${surface}/${theme}/${width}: no horizontal page overflow`);
                     assert.equal(metrics.duplicatedValues, false, `${surface}: range values are not displayed twice`);
                     for (const chip of metrics.chips) {
-                        assert.ok(chip.height >= 44 && chip.height <= 45, `${surface}: chips keep a compact 44px hit target (${chip.height})`);
+                        assert.ok(chip.height >= 32 && chip.height <= 33, `${surface}: choices keep the 32px height of a chip (${chip.height})`);
                         assert.equal(chip.radius, 8, `${surface}: discovery choices use the control radius, not a pill`);
                     }
                     if (surface === 'random') assert.equal(metrics.padding, 0, 'Random header/body own padding without an inset square header');
@@ -183,11 +183,13 @@ async function main() {
                             .map(group => ({ top: group.getBoundingClientRect().top,
                                 secondary: group.matches('.filter-group--sort, .filter-group--range') })));
                         const primary = rows.filter(row => !row.secondary), secondary = rows.filter(row => row.secondary);
-                        assert.ok(primary.every(row => Math.abs(row.top - primary[0].top) < 1), `Primary Ratings fields align in one row (${width})`);
+                        // The wide search leads the first row; «Моя оценка» opens the second, beside sorting and the average.
+                        const onRow = (row, other) => Math.abs(row.top - other.top) < 1;
+                        assert.ok(primary.every(row => onRow(row, primary[0]) || onRow(row, secondary[0])), `Ratings fields fill two rows (${width})`);
                         assert.equal(secondary.length, 2);
                         assert.ok(Math.abs(secondary[0].top - secondary[1].top) < 1, 'Sort and average rating align in the second row');
                         const trigger = await page.locator('.filter-group--sort .sort-control__trigger').boundingBox();
-                        assert.equal(Math.round(trigger.height), 44, 'Sorting label fits a single control line');
+                        assert.equal(Math.round(trigger.height), 40, 'Sorting label fits a single control line');
                     }
                     if (captureDir) await page.locator(panel).screenshot({ path: path.join(captureDir, `${surface}-${theme}-${width}.png`) });
                     const number = page.locator(`${panel} input[type="number"]`).last();

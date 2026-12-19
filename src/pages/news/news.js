@@ -394,7 +394,7 @@ function menu(item) {
     const type = itemType(item);
     const entry = (action, iconName, label, note) => `<button type="button" role="menuitem" data-action="${action}" data-id="${esc(item.id)}">${icon(iconName)}<span>${esc(label)}${note ? `<small>${esc(note)}</small>` : ''}</span></button>`;
     return `<span class="news-menu">
-        <button type="button" class="btn btn-ghost btn-sm btn-icon-only" data-action="menu" data-id="${esc(item.id)}" aria-expanded="${open}" aria-haspopup="menu" aria-label="${esc(t('menu'))}" title="${esc(t('menu'))}">${icon('MORE_VERTICAL')}</button>
+        <button type="button" class="icon-btn icon-btn--sm" data-action="menu" data-id="${esc(item.id)}" aria-expanded="${open}" aria-haspopup="menu" aria-label="${esc(t('menu'))}" title="${esc(t('menu'))}">${icon('MORE_VERTICAL')}</button>
         <span class="news-menu__list popover-surface" role="menu"${open ? '' : ' hidden'}>
             ${title?.tmdbId ? entry('open-title', 'FILM', t('menu_title', { title: titleName(title) }), t('menu_title_note')) : ''}
             ${title?.tmdbId ? entry('hide-title', 'EYE_OFF', t('menu_hide_title', { title: titleName(title) }), t('menu_hide_title_note')) : ''}
@@ -540,7 +540,7 @@ function expanded(item) {
                 ${canTranslate ? `<button type="button" class="btn btn-ghost btn-sm${busy ? ' btn--pending' : ''}" data-action="translate" data-id="${id}" aria-pressed="${isTranslated}"${busy ? ' disabled aria-busy="true"' : ''}>${icon('GLOBE')}<span>${isTranslated ? t('original') : t('translate')}</span></button>` : ''}
                 <a href="${esc(item.displayUrl)}" class="btn btn-ghost btn-sm" target="_blank" rel="noopener noreferrer">${icon('EXTERNAL')}<span>${esc(siteLabel(item))}</span></a>
                 ${menu(item)}
-                <button type="button" class="btn btn-secondary btn-sm" data-action="collapse" data-id="${id}" aria-expanded="true">${icon('CHEVRON_UP')}<span>${t('collapse_item')}</span></button>
+                <button type="button" class="btn btn-sm" data-action="collapse" data-id="${id}" aria-expanded="true">${icon('CHEVRON_UP')}<span>${t('collapse_item')}</span></button>
             </span>
         </div>
         <div class="news-open__sheet">
@@ -557,7 +557,7 @@ function expanded(item) {
                 ${also.map(entry => `<a href="${esc(entry.url)}" target="_blank" rel="noopener noreferrer">${sourceMark(entry.sourceId)}<span>${esc(sourceOf(entry.sourceId).name)}${langLabel(entryLang(entry))}</span><small>${esc(timeAgo(entry.publishedAt))}</small>${icon('EXTERNAL')}</a>`).join('')}
             </div>` : ''}
             <div class="news-open__end">
-                <button type="button" class="btn btn-secondary btn-sm" data-action="collapse" data-id="${id}">${icon('CHEVRON_UP')}${t('collapse_item')}</button>
+                <button type="button" class="btn btn-sm" data-action="collapse" data-id="${id}">${icon('CHEVRON_UP')}${t('collapse_item')}</button>
             </div>
         </div>
     </div>`;
@@ -600,14 +600,14 @@ function topHtml(visible) {
     if (!items.length) return '';
     const folded = state.topCollapsed;
     const name = item => shownTranslation(item)?.title || itemTitle(item);
-    return `<section class="news-top" data-collapsed="${folded}" aria-labelledby="newsTopTitle">
+    return `<section class="panel news-top" data-collapsed="${folded}" aria-labelledby="newsTopTitle">
         <div class="news-top__head">
-            <h2 class="news-top__title" id="newsTopTitle">${t('top_title')}</h2>
-            ${folded
-                ? `<span class="news-top__peek">${esc(name(items[0]))}${items.length > 1 ? `<span class="news-top__more"> ${esc(t('top_more', { n: items.length - 1 }))}</span>` : ''}</span>`
-                : `<span class="news-top__note">${t('top_note')}</span>`}
+            <h2 class="panel-title news-top__title" id="newsTopTitle">${t('top_title')}</h2>
             <button type="button" class="btn btn-ghost btn-sm news-top__fold" data-action="top-fold" aria-expanded="${!folded}" aria-controls="newsTopList">${icon(folded ? 'CHEVRON_DOWN' : 'CHEVRON_UP')}${folded ? t('expand') : t('collapse')}</button>
         </div>
+        ${folded
+            ? `<p class="news-top__peek">${esc(name(items[0]))}${items.length > 1 ? `<span class="news-top__more"> ${esc(t('top_more', { n: items.length - 1 }))}</span>` : ''}</p>`
+            : `<p class="news-top__note">${t('top_note')}</p>`}
         <ol class="news-top__list" id="newsTopList"${folded ? ' hidden' : ''}>${items.map(item => `<li><button type="button" class="news-top__link" data-action="goto" data-id="${esc(item.id)}">${esc(name(item))}</button>
             <span class="news-top__meta">${esc(plural('outlets', item.visibleOutletCount))} · ${esc(timeAgo(itemTime(item)))}</span></li>`).join('')}</ol>
     </section>`;
@@ -623,10 +623,10 @@ function loadMoreHtml() {
 
 function stateCard(kind, iconName, title, text, actions = '') {
     return `<div class="${kind === 'error' ? 'error-state' : 'empty-state'}"${kind === 'error' ? ' role="alert"' : ''}>
-        <div class="${kind === 'error' ? 'error-state-icon' : 'empty-state-icon'}">${icon(iconName, 40)}</div>
+        <div class="${kind === 'error' ? 'error-state-icon' : 'empty-state-icon'}">${icon(iconName, 24)}</div>
         <h2 class="${kind === 'error' ? 'error-state-title' : 'empty-state-title'}">${esc(title)}</h2>
         <p class="${kind === 'error' ? 'error-state-text' : 'empty-state-text'}">${esc(text)}</p>
-        ${actions ? `<div class="news-empty-actions">${actions}</div>` : ''}
+        ${actions ? `<div class="${kind === 'error' ? 'error-actions' : 'empty-state-actions'}">${actions}</div>` : ''}
     </div>`;
 }
 
@@ -647,17 +647,17 @@ function renderSubtitle(baseVisible) {
     subtitle.innerHTML = `${fresh ? `<strong>${esc(plural('new_count', fresh))}</strong> ${esc(t('new_since'))}` : esc(t('no_new'))}${updated ? ` · ${esc(t('updated', { time: clockTime(updated) }))}` : ''}`;
 }
 
-/** Sections with counts, then «Моё»: one row of tabs above the feed. */
+/** Sections with counts, then «Моё», a switch at the end of the same row. */
 function renderTabs(baseVisible) {
     const row = document.getElementById('newsCategories');
     const counts = { all: baseVisible.length, movie: 0, tv: 0, anime: 0 };
     for (const item of baseVisible) if (item.category in counts) counts[item.category] += 1;
     const mineCount = baseVisible.filter(item => item.isMine).length;
     keepFocus(row, () => {
-        row.innerHTML = `${['all', 'movie', 'tv', 'anime'].map(category => `<button type="button" class="news-tab" data-action="category" data-category="${category}" aria-pressed="${state.quick.category === category}">
-                <span>${esc(t(`cat_${category}`))}</span><span class="news-count">${counts[category]}</span></button>`).join('')}
-            <button type="button" class="news-tab news-tab--mine" data-action="mine" aria-pressed="${state.quick.mineOnly}" title="${esc(t('mine_hint'))}"${state.uid ? '' : ' disabled'}>
-                ${icon(state.quick.mineOnly ? 'BOOKMARK_FILLED' : 'BOOKMARK', 16)}<span>${esc(t('mine_only'))}</span><span class="news-count">${mineCount}</span>
+        row.innerHTML = `${['all', 'movie', 'tv', 'anime'].map(category => `<button type="button" data-action="category" data-category="${category}" aria-current="${state.quick.category === category}">
+                <span>${esc(t(`cat_${category}`))}</span><span class="tabs__count">${counts[category]}</span></button>`).join('')}
+            <button type="button" class="news-tab--mine" data-action="mine" aria-pressed="${state.quick.mineOnly}" title="${esc(t('mine_hint'))}"${state.uid ? '' : ' disabled'}>
+                ${icon(state.quick.mineOnly ? 'BOOKMARK_FILLED' : 'BOOKMARK', 16)}<span>${esc(t('mine_only'))}</span><span class="tabs__count">${mineCount}</span>
             </button>`;
     });
 }
@@ -668,8 +668,8 @@ function renderTypes(baseVisible) {
     const typeCounts = Object.fromEntries(QUICK_TYPES.map(type => [type, baseVisible.filter(item => (item.types || []).some(entry => entry === type || (type === 'renewal' && entry === 'cancellation'))).length]));
     const types = QUICK_TYPES.filter(type => typeCounts[type] > 0 || state.quick.types.has(type));
     keepFocus(row, () => {
-        row.innerHTML = types.length ? `<button type="button" class="news-type" data-action="types-clear" aria-pressed="${state.quick.types.size === 0}">${esc(t('types_all'))}</button>
-            ${types.map(type => `<button type="button" class="news-type" data-action="type" data-type="${type}" aria-pressed="${state.quick.types.has(type)}">${esc(t(`type_${type}`))}<span class="news-count">${typeCounts[type]}</span></button>`).join('')}` : '';
+        row.innerHTML = types.length ? `<button type="button" class="chip" data-action="types-clear" aria-pressed="${state.quick.types.size === 0}">${esc(t('types_all'))}</button>
+            ${types.map(type => `<button type="button" class="chip" data-action="type" data-type="${type}" aria-pressed="${state.quick.types.has(type)}">${esc(t(`type_${type}`))}<span class="chip__count">${typeCounts[type]}</span></button>`).join('')}` : '';
     });
 }
 
@@ -698,13 +698,14 @@ function applyView() {
 
 function render() {
     const feed = document.getElementById('newsFeed');
+    const side = document.getElementById('newsTopStories');
     const scrollY = window.scrollY;
     feed.setAttribute('aria-busy', String(state.phase === 'loading'));
     applyView();
     const stale = document.getElementById('newsStale');
     stale.hidden = !state.stale;
     if (state.stale) {
-        stale.innerHTML = `${icon('WARNING')}<span>${esc(t('stale', { time: clockTime(service.headReadAt || Number(state.head?.updatedAtMs) || Date.now()) }))}</span><button type="button" class="btn btn-secondary btn-sm" data-action="retry">${t('retry')}</button>`;
+        stale.innerHTML = `<span class="banner__icon">${icon('WARNING')}</span><span class="banner__body">${esc(t('stale', { time: clockTime(service.headReadAt || Number(state.head?.updatedAtMs) || Date.now()) }))}</span><button type="button" class="btn btn-sm" data-action="retry">${t('retry')}</button>`;
     }
 
     if (state.phase !== 'ready') {
@@ -712,6 +713,7 @@ function render() {
         renderTabs([]);
         renderTypes([]);
         document.getElementById('newsActive').textContent = '';
+        side.innerHTML = '';
     }
     if (state.phase === 'loading') {
         feed.innerHTML = `<div class="app-loader app-loader--skeleton" role="status">
@@ -727,7 +729,7 @@ function render() {
     }
     if (state.phase === 'collecting') {
         feed.innerHTML = stateCard('empty', 'CLOCK', t('collecting_title'), t('collecting_text'),
-            `<button type="button" class="btn btn-secondary" data-action="retry">${icon('REFRESH')}${t('retry')}</button>`);
+            `<button type="button" class="btn" data-action="retry">${icon('REFRESH')}${t('retry')}</button>`);
         return;
     }
     if (state.phase === 'error') {
@@ -743,6 +745,7 @@ function render() {
     renderTabs(base.items);
     renderTypes(base.items);
     renderQuietLine(base, result.items);
+    side.innerHTML = topHtml(base.items);
 
     if (!result.items.length) {
         const allHidden = !base.items.length && allItems().length > 0;
@@ -751,7 +754,7 @@ function render() {
         feed.innerHTML = (allHidden
             ? stateCard('empty', 'FILTER', t('hidden_all_title'), t('hidden_all_text'), `<button type="button" class="btn btn-primary" data-action="settings">${t('change')}</button>`)
             : stateCard('empty', searching ? 'SEARCH' : 'FILTER', searching ? t('search_empty_title') : t('empty_title'), searching ? t('search_empty_text') : t('empty_text'),
-                `<button type="button" class="btn btn-primary" data-action="reset">${t('reset_filters')}</button>${state.quick.mineOnly ? `<button type="button" class="btn btn-secondary" data-action="mine">${t('not_only_mine')}</button>` : ''}`))
+                `<button type="button" class="btn btn-primary" data-action="reset">${t('reset_filters')}</button>${state.quick.mineOnly ? `<button type="button" class="btn" data-action="mine">${t('not_only_mine')}</button>` : ''}`))
             + (done ? '' : loadMoreHtml());
         observeSentinel();
         return;
@@ -761,8 +764,8 @@ function render() {
     // «Вы остановились здесь»: before the first item the user could have seen on the last visit.
     const firstOld = state.previousVisit ? result.items.find(item => Date.parse(item.publishedAt) <= state.previousVisit) : null;
     const newer = firstOld ? result.items.filter(item => Date.parse(item.publishedAt) > state.previousVisit).length : 0;
-    feed.innerHTML = topHtml(base.items) + groups.map(group => `<section class="news-day">
-        <div class="news-day__head"><h2 class="news-day__title">${esc(dayTitle(group.day))}</h2><span class="news-day__count">${group.items.length}</span></div>
+    feed.innerHTML = groups.map(group => `<section class="news-day">
+        <div class="section-header"><h2>${esc(dayTitle(group.day))}</h2><span class="section-header__count">${group.items.length}</span></div>
         <div class="news-feed">${group.items.map(item => (newer && firstOld?.id === item.id ? resumeHtml(newer) : '') + itemHtml(item)).join('')}</div>
     </section>`).join('') + loadMoreHtml();
     window.scrollTo(0, scrollY);

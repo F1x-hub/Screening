@@ -58,7 +58,7 @@ const movie = { kinopoiskId: 101, name: 'Film', year: 2020, genres: ['Драма
         assert.deepEqual(pressed(), [7], 'with the rating the page already knows');
         assert.equal($('#ratingComment').value, 'Known comment');
         assert.equal($('#ratingMovieTitle').textContent, 'Film');
-        assert.equal($('#ratingMovieMeta').textContent, '2020 • Драма');
+        assert.equal($('#ratingMovieMeta').textContent, '2020 · Драма');
         assert.equal($('.rating-modal-body').inert, true, 'nothing can be chosen from unconfirmed data');
         assert.equal($('#saveRatingBtn').getAttribute('aria-disabled'), 'true');
         await new Promise(resolve => setTimeout(resolve, 180));

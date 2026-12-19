@@ -521,7 +521,9 @@
                 const button = document.createElement('button'); button.type = 'button'; button.className = 'live-planner__gap';
                 button.style.left = `${(start - day.startMs) / span * 100}%`; button.style.width = `${(end - start) / span * 100}%`;
                 button.setAttribute('aria-label', `Добавить показ с ${timeInput(new Date(start))} до ${end === day.endMs ? '24:00' : timeInput(new Date(end))}`);
-                if (end - start >= 40 * 60_000) button.textContent = '+ Добавить';
+                button.title = button.getAttribute('aria-label');
+                // A narrow gap keeps the plus alone (admin.css).
+                if (end - start >= 40 * 60_000) button.innerHTML = '+<span> Добавить</span>';
                 button.disabled = this.busy;
                 button.addEventListener('click', () => { this.beginDraft(start); this.onAdd?.(); }); track.append(button);
             };

@@ -465,9 +465,8 @@
         els.relayHost.hidden = !isAdmin || !relay.service || !channel || channel.mode === 'off';
         if (!els.relayHost.hidden) {
             const viewers = relay.host ? relay.host.viewerCount() : 0;
-            setText(els.relayHost, relay.host ? t('relay_stop', { count: viewers }) : t('relay_start'));
+            setText(els.relayHostText, relay.host ? t('relay_stop', { count: viewers }) : t('relay_start'));
             els.relayHost.classList.toggle('btn-primary', Boolean(relay.host));
-            els.relayHost.classList.toggle('btn-secondary', !relay.host);
         }
         els.relayWatch.hidden = isAdmin || !on;
         setText(els.relayWatch, relay.watching ? t('relay_back') : t('relay_watch'));
@@ -675,17 +674,18 @@
         setText(els.badgeText, position.state === 'paused' ? t('badge_paused') : t('badge_live'));
         els.badge.classList.toggle('is-paused', position.state === 'paused');
         els.clock.hidden = isLiveStream || (!playing && (Boolean(standby) || position.state !== 'upcoming'));
+        els.clock.classList.toggle('is-paused', position.state === 'paused');
         renderSound();
 
         if (position.state === 'paused') {
-            setText(els.clock, t('clock_paused', { time: CinemaChannel.formatClock(position.offsetSec) }));
+            setText(els.clockText, t('clock_paused', { time: CinemaChannel.formatClock(position.offsetSec) }));
         } else if (position.state === 'upcoming') {
-            setText(els.clock, t('clock_upcoming', { time: CinemaChannel.formatClock(position.offsetSec) }));
+            setText(els.clockText, t('clock_upcoming', { time: CinemaChannel.formatClock(position.offsetSec) }));
         } else if (position.state === 'live' && !isLiveStream) {
             // The file this page plays is the honest total: a catalogue runtime can be off by minutes.
             const playerSec = channel.mode === 'movie' && movieReport?.key === movieShowKey() ? Math.round(movieReport.sec) : 0;
             const total = playerSec || channel[channel.mode]?.durationSec || (channel.mode === 'youtube' && ytInfo.key === channelKey(channel) && ytInfo.duration > 0 ? Math.round(ytInfo.duration) : 0);
-            setText(els.clock, total
+            setText(els.clockText, total
                 ? `${CinemaChannel.formatClock(position.offsetSec)} / ${CinemaChannel.formatClock(total)}`
                 : t('clock_playing', { time: CinemaChannel.formatClock(position.offsetSec) }));
         }
@@ -870,8 +870,8 @@
     }
 
     async function start() {
-        ['liveBadge', 'liveBadgeText', 'liveTitle', 'liveSubtitle', 'liveClock', 'liveStage', 'liveScreen', 'liveEmpty',
-            'liveEmptyTitle', 'liveEmptyText', 'liveControls', 'liveMuteBtn', 'liveVolume', 'liveFullscreenBtn', 'liveNotice', 'liveRelayHostBtn', 'liveRelayWatchBtn']
+        ['liveBadge', 'liveBadgeText', 'liveTitle', 'liveSubtitle', 'liveClock', 'liveClockText', 'liveStage', 'liveScreen', 'liveEmpty',
+            'liveEmptyTitle', 'liveEmptyText', 'liveControls', 'liveMuteBtn', 'liveVolume', 'liveFullscreenBtn', 'liveNotice', 'liveRelayHostBtn', 'liveRelayHostText', 'liveRelayWatchBtn']
             .forEach(id => { els[id.replace(/^live/, '').replace(/^./, c => c.toLowerCase())] = document.getElementById(id); });
         els.mute = els.muteBtn;
         els.fullscreen = els.fullscreenBtn;

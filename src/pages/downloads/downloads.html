@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title data-i18n="downloads.page_title">Загрузки — Сеанс</title>
+    <link rel="stylesheet" href="../../shared/styles/fonts.css">
     <link rel="stylesheet" href="../../shared/styles/common.css">
     <script defer src="../../shared/components/NumberStepper.js"></script>
     <link rel="stylesheet" href="../../shared/styles/theme.css">
@@ -19,75 +20,80 @@
 </head>
 <body class="dark-theme">
     <main class="main-content downloads-page">
-        <div class="downloads-shell">
-            <header class="downloads-head">
-                <div class="downloads-head__text">
-                    <h1 id="downloadsTitle" data-i18n="downloads.heading">Загрузки</h1>
-                    <p class="downloads-summary" id="downloadsSummary" role="status" aria-live="polite" hidden></p>
-                </div>
-
-                <section class="downloads-storage" id="downloadsStorage" aria-labelledby="downloadsStorageTitle">
-                    <div class="downloads-storage__top">
-                        <h2 class="downloads-storage__title" id="downloadsStorageTitle" data-i18n="downloads.storage.title">Хранилище</h2>
-                        <span class="downloads-storage__used" id="downloadsUsed"></span>
-                    </div>
-                    <div class="downloads-storage__bar" id="downloadsDiskBar" role="img" hidden>
-                        <span class="downloads-storage__part" data-part="ready"></span>
-                        <span class="downloads-storage__part" data-part="partial"></span>
-                        <span class="downloads-storage__part" data-part="other" hidden></span>
-                        <span class="downloads-storage__part" data-part="left"></span>
-                        <span class="downloads-storage__part" data-part="free" hidden></span>
-                    </div>
-                    <p class="downloads-storage__line" id="downloadsRetention" hidden></p>
-                    <a class="downloads-storage__link" id="downloadsSettingsLink" href="../settings/settings.html?pane=mediaplayer" data-i18n="downloads.storage.settings_link">Папка и срок хранения</a>
-                </section>
+        <div class="page-shell">
+            <header class="page-header">
+                <h1 id="downloadsTitle" data-i18n="downloads.heading">Загрузки</h1>
             </header>
 
-            <div class="downloads-banner" id="downloadsBanner" role="alert" hidden>
-                <svg data-icon="WARNING" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3.2L17.4 16H2.6Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3.2L17.4 16H2.6ZM10 7H10A1 1 0 0 1 11 8V10.6A1 1 0 0 1 10 11.6H10A1 1 0 0 1 9 10.6V8A1 1 0 0 1 10 7ZM10 12.45A1.15 1.15 0 1 0 10 14.75A1.15 1.15 0 1 0 10 12.45Z"/></svg>
-                <p><span id="downloadsBannerTitle"></span><small id="downloadsBannerText"></small></p>
-                <button type="button" class="btn btn-secondary btn-sm" id="downloadsRetryBtn" data-i18n="downloads.banner.retry">Проверить сейчас</button>
+            <section class="card downloads-storage" id="downloadsStorage" aria-labelledby="downloadsStorageTitle" hidden>
+                <div class="downloads-storage__top">
+                    <h2 class="downloads-storage__title" id="downloadsStorageTitle" data-i18n="downloads.storage.title">Хранилище</h2>
+                    <span class="downloads-storage__used" id="downloadsUsed"></span>
+                </div>
+                <div class="downloads-storage__bar" id="downloadsDiskBar" role="img" hidden>
+                    <span class="downloads-storage__part" data-part="ready"></span>
+                    <span class="downloads-storage__part" data-part="partial"></span>
+                    <span class="downloads-storage__part" data-part="other" hidden></span>
+                    <span class="downloads-storage__part" data-part="left"></span>
+                    <span class="downloads-storage__part" data-part="free" hidden></span>
+                </div>
+                <p class="downloads-storage__line" id="downloadsRetention" hidden></p>
+                <a class="downloads-storage__link" id="downloadsSettingsLink" href="../settings/settings.html?pane=mediaplayer" data-i18n="downloads.storage.settings_link">Папка и срок хранения</a>
+            </section>
+
+            <div class="banner downloads-banner" id="downloadsBanner" role="alert" hidden>
+                <span class="banner__icon"><svg data-icon="WARNING" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3.2L17.4 16H2.6Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3.2L17.4 16H2.6ZM10 7H10A1 1 0 0 1 11 8V10.6A1 1 0 0 1 10 11.6H10A1 1 0 0 1 9 10.6V8A1 1 0 0 1 10 7ZM10 12.45A1.15 1.15 0 1 0 10 14.75A1.15 1.15 0 1 0 10 12.45Z"/></svg></span>
+                <div class="banner__body">
+                    <p class="banner__title" id="downloadsBannerTitle"></p>
+                    <p class="banner__text" id="downloadsBannerText"></p>
+                </div>
+                <button type="button" class="btn btn-sm" id="downloadsRetryBtn" data-i18n="downloads.banner.retry">Проверить сейчас</button>
             </div>
 
-            <div class="downloads-tools" id="downloadsControls" hidden>
-                <div class="downloads-filters" id="downloadsFilters" role="group" aria-label="Фильтр загрузок" data-i18n="[aria-label]downloads.controls.filters_label">
-                    <button type="button" class="downloads-filter is-active" data-filter="all" aria-pressed="true">
-                        <span class="downloads-filter__label" data-i18n="downloads.filters.all">Все</span>
-                        <span class="downloads-filter__count" data-count="all">0</span>
-                    </button>
-                    <button type="button" class="downloads-filter" data-filter="active" aria-pressed="false">
-                        <span class="downloads-filter__label" data-i18n="downloads.filters.active">Качаются</span>
-                        <span class="downloads-filter__count" data-count="active">0</span>
-                    </button>
-                    <button type="button" class="downloads-filter" data-filter="ready" aria-pressed="false">
-                        <span class="downloads-filter__label" data-i18n="downloads.filters.ready">Готовы</span>
-                        <span class="downloads-filter__count" data-count="ready">0</span>
-                    </button>
-                    <button type="button" class="downloads-filter" data-filter="paused" aria-pressed="false">
-                        <span class="downloads-filter__label" data-i18n="downloads.filters.paused">На паузе</span>
-                        <span class="downloads-filter__count" data-count="paused">0</span>
-                    </button>
-                    <button type="button" class="downloads-filter" data-filter="error" aria-pressed="false">
-                        <span class="downloads-filter__label" data-i18n="downloads.filters.error">Ошибки</span>
-                        <span class="downloads-filter__count" data-count="error">0</span>
-                    </button>
+            <div class="list-toolbar downloads-tools">
+                <p class="result-count" id="downloadsSummary" role="status" aria-live="polite" hidden></p>
+                <div class="downloads-controls" id="downloadsControls" hidden>
+                    <div class="segmented segmented--scroll" id="downloadsFilters" role="group" aria-label="Фильтр загрузок" data-i18n="[aria-label]downloads.controls.filters_label">
+                        <button type="button" class="downloads-filter" data-filter="all" aria-pressed="true">
+                            <span class="downloads-filter__label" data-i18n="downloads.filters.all">Все</span>
+                            <span class="sr-only" data-count="all">0</span>
+                        </button>
+                        <button type="button" class="downloads-filter" data-filter="active" aria-pressed="false">
+                            <span class="downloads-filter__label" data-i18n="downloads.filters.active">Качаются</span>
+                            <span class="sr-only" data-count="active">0</span>
+                        </button>
+                        <button type="button" class="downloads-filter" data-filter="ready" aria-pressed="false">
+                            <span class="downloads-filter__label" data-i18n="downloads.filters.ready">Готовы</span>
+                            <span class="sr-only" data-count="ready">0</span>
+                        </button>
+                        <button type="button" class="downloads-filter" data-filter="paused" aria-pressed="false">
+                            <span class="downloads-filter__label" data-i18n="downloads.filters.paused">На паузе</span>
+                            <span class="sr-only" data-count="paused">0</span>
+                        </button>
+                        <button type="button" class="downloads-filter" data-filter="error" aria-pressed="false">
+                            <span class="downloads-filter__label" data-i18n="downloads.filters.error">Ошибки</span>
+                            <span class="sr-only" data-count="error">0</span>
+                        </button>
+                    </div>
+                    <label class="field-box field-box--sm downloads-search">
+                        <svg data-icon="SEARCH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3A6 6 0 1 0 9 15A6 6 0 1 0 9 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 3L9 15C12.32 15 15 12.31 15 9C15 5.69 12.32 3 9 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13.6 13.6L17.6 17.6"/></svg>
+                        <input type="search" id="downloadsSearch" placeholder="Поиск в загрузках..." aria-label="Поиск в загрузках" autocomplete="off" data-i18n="downloads.controls.search_placeholder">
+                    </label>
+                    <div class="downloads-sort">
+                        <label class="sr-only" for="downloadsSort" data-i18n="downloads.controls.sort_label">Сортировка</label>
+                        <select id="downloadsSort" data-sort-control data-size="sm" class="custom-select">
+                            <option value="activity" data-i18n="downloads.controls.sort_activity">Сначала активные</option>
+                            <option value="created" data-i18n="downloads.controls.sort_created">Недавно добавленные</option>
+                            <option value="title" data-i18n="downloads.controls.sort_title">Название (А–Я)</option>
+                            <option value="size" data-i18n="downloads.controls.sort_size">Размер</option>
+                        </select>
+                    </div>
+                    <button type="button" class="btn btn-sm" id="downloadsSelectBtn" aria-pressed="false" data-i18n="downloads.controls.select">Выбрать</button>
                 </div>
-                <div class="downloads-search">
-                    <svg data-icon="SEARCH" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3A6 6 0 1 0 9 15A6 6 0 1 0 9 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 3L9 15C12.32 15 15 12.31 15 9C15 5.69 12.32 3 9 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13.6 13.6L17.6 17.6"/></svg>
-                    <input type="search" id="downloadsSearch" placeholder="Поиск в загрузках..." aria-label="Поиск в загрузках" autocomplete="off" data-i18n="downloads.controls.search_placeholder">
-                </div>
-                <label class="sort-control__label--sr-only" for="downloadsSort" data-i18n="downloads.controls.sort_label">Сортировка</label>
-                <select id="downloadsSort" data-sort-control class="custom-select">
-                    <option value="activity" data-i18n="downloads.controls.sort_activity">Сначала активные</option>
-                    <option value="created" data-i18n="downloads.controls.sort_created">Недавно добавленные</option>
-                    <option value="title" data-i18n="downloads.controls.sort_title">Название (А–Я)</option>
-                    <option value="size" data-i18n="downloads.controls.sort_size">Размер</option>
-                </select>
-                <button type="button" class="btn btn-secondary downloads-select-btn" id="downloadsSelectBtn" aria-pressed="false" data-i18n="downloads.controls.select">Выбрать</button>
             </div>
 
             <div class="downloads-toolbar" id="downloadsToolbar" hidden>
-                <label class="downloads-check downloads-check--all">
+                <label class="downloads-check">
                     <input type="checkbox" id="downloadsSelectAll">
                     <span data-i18n="downloads.controls.select_all">Выбрать все</span>
                 </label>
@@ -98,31 +104,31 @@
             </div>
 
             <section class="downloads-section" id="downloadsPendingSection" aria-labelledby="downloadsPendingTitle" hidden>
-                <h2 class="downloads-section__title" id="downloadsPendingTitle">
-                    <span data-i18n="downloads.sections.pending">Качаются и ждут</span>
-                    <small class="downloads-section__meta" id="downloadsPendingMeta"></small>
-                </h2>
+                <div class="section-header">
+                    <h2 id="downloadsPendingTitle" data-i18n="downloads.sections.pending">Качаются и ждут</h2>
+                    <span class="section-header__count" id="downloadsPendingMeta"></span>
+                </div>
                 <div class="downloads-rows" id="downloadsPending" role="list" aria-labelledby="downloadsPendingTitle"></div>
             </section>
 
             <section class="downloads-section" id="downloadsReadySection" aria-labelledby="downloadsReadyTitle" hidden>
-                <h2 class="downloads-section__title" id="downloadsReadyTitle">
-                    <span data-i18n="downloads.sections.ready">Готовы к просмотру</span>
-                    <small class="downloads-section__meta" id="downloadsReadyMeta"></small>
-                </h2>
+                <div class="section-header">
+                    <h2 id="downloadsReadyTitle" data-i18n="downloads.sections.ready">Готовы к просмотру</h2>
+                    <span class="section-header__count" id="downloadsReadyMeta"></span>
+                </div>
                 <div class="downloads-grid" id="downloadsReady" role="list" aria-labelledby="downloadsReadyTitle"></div>
             </section>
 
-            <div class="downloads-empty" id="downloadsEmpty" hidden></div>
+            <div id="downloadsEmpty" hidden></div>
         </div>
 
         <div class="downloads-bulkbar" id="downloadsBulkBar" role="region" aria-label="Действия с выбранными" data-i18n="[aria-label]downloads.bulk.label" hidden>
             <span class="downloads-bulkbar__count" id="downloadsBulkCount" aria-live="polite"></span>
             <div class="downloads-bulkbar__actions">
-                <button type="button" class="btn btn-secondary btn-sm" data-bulk="pause" id="downloadsBulkPause" data-i18n="downloads.bulk.pause">Пауза</button>
-                <button type="button" class="btn btn-secondary btn-sm" data-bulk="resume" id="downloadsBulkResume" data-i18n="downloads.bulk.resume">Продолжить</button>
+                <button type="button" class="btn btn-sm" data-bulk="pause" id="downloadsBulkPause" data-i18n="downloads.bulk.pause">Пауза</button>
+                <button type="button" class="btn btn-sm" data-bulk="resume" id="downloadsBulkResume" data-i18n="downloads.bulk.resume">Продолжить</button>
                 <button type="button" class="btn btn-danger btn-sm" data-bulk="delete" id="downloadsBulkDelete" data-i18n="downloads.bulk.delete">Удалить</button>
-                <button type="button" class="btn btn-secondary btn-sm" data-bulk="clear" data-i18n="downloads.bulk.clear">Снять выделение</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-bulk="clear" data-i18n="downloads.bulk.clear">Отменить</button>
             </div>
         </div>
     </main>

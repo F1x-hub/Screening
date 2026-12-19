@@ -228,10 +228,10 @@ export function reminderId(event) {
 function renderLabels(event) {
     const labels = [];
     const tag = tagLabel(event.tag);
-    if (tag) labels.push(`<span class="cal-label cal-label--outline">${escapeHtml(tag)}</span>`);
-    if (event.isMovie) labels.push(`<span class="cal-label cal-label--outline">${escapeHtml(releaseLabel(event))}</span>`);
+    if (tag) labels.push(`<span class="tag cal-tag--outline">${escapeHtml(tag)}</span>`);
+    if (event.isMovie) labels.push(`<span class="tag cal-tag--outline">${escapeHtml(releaseLabel(event))}</span>`);
     if (event.listStatus === 'watching' || event.listStatus === 'plan_to_watch') {
-        labels.push(`<span class="cal-label">${escapeHtml(t(`status_${event.listStatus}`))}</span>`);
+        labels.push(`<span class="tag">${escapeHtml(t(`status_${event.listStatus}`))}</span>`);
     }
     return labels.join('');
 }
@@ -275,7 +275,7 @@ function renderMissedRow(row, now) {
         </div>
         ${strip}
         <a class="btn btn-primary btn-sm cal-play" href="${escapeHtml(href)}">${icon('PLAY')}<span>${escapeHtml(play)}</span></a>
-        <button type="button" class="btn btn-ghost btn-sm cal-icon-btn" data-action="hide-missed" data-kino-id="${escapeHtml(row.kinoId)}" title="${escapeHtml(t('hide_title'))}" aria-label="${escapeHtml(t('hide_label', { title: sample.showName }))}">${icon('CLOSE')}</button>
+        <button type="button" class="icon-btn icon-btn--sm" data-action="hide-missed" data-kino-id="${escapeHtml(row.kinoId)}" title="${escapeHtml(t('hide_title'))}" aria-label="${escapeHtml(t('hide_label', { title: sample.showName }))}">${icon('CLOSE')}</button>
     </div>`;
 }
 
@@ -289,8 +289,8 @@ export function renderMissed(rows, { expanded = false, hiddenCount = 0, now = ne
             ${rows.length > MISSED_ROW_LIMIT ? `<button type="button" class="cal-link" data-action="toggle-missed" aria-expanded="${expanded}">${escapeHtml(expanded ? t('collapse') : t('show_more', { n: rows.length - MISSED_ROW_LIMIT }))}</button>` : ''}
         </div>`
         : '';
-    return `<section class="cal-missed" aria-labelledby="calMissedTitle">
-        <div class="cal-missed-head">
+    return `<section class="panel cal-missed" aria-labelledby="calMissedTitle">
+        <div class="section-header cal-section-head">
             <h2 id="calMissedTitle">${escapeHtml(t('missed_title'))}</h2>
             ${rows.length ? `<span class="cal-meta">${escapeHtml(tn('missed_meta', total, { days: 60 }))}</span>` : ''}
         </div>
@@ -303,12 +303,12 @@ export function renderWeek(days, { offset = 0, openDay = null } = {}) {
     const title = offset === 0 ? t('week_this') : offset === 1 ? t('week_next') : t('week_other');
     const range = `${formatDate(days[0].date, { day: 'numeric', month: 'long' })} — ${formatDate(days[6].date, { day: 'numeric', month: 'long' })}`;
     return `<section class="cal-section" aria-labelledby="calWeekTitle">
-        <div class="cal-section-head">
+        <div class="section-header cal-section-head">
             <h2 id="calWeekTitle">${escapeHtml(title)}</h2>
             <span class="cal-meta">${escapeHtml(range)}</span>
             <div class="cal-section-tools">
-                <button type="button" class="btn btn-secondary btn-sm cal-icon-btn" data-action="week-prev" aria-label="${escapeHtml(t('week_prev_label'))}"${offset <= 0 ? ' disabled' : ''}>${icon('CHEVRON_LEFT')}</button>
-                <button type="button" class="btn btn-secondary btn-sm cal-icon-btn" data-action="week-next" aria-label="${escapeHtml(t('week_next_label'))}">${icon('CHEVRON_RIGHT')}</button>
+                <button type="button" class="icon-btn icon-btn--sm icon-btn--outline" data-action="week-prev" aria-label="${escapeHtml(t('week_prev_label'))}"${offset <= 0 ? ' disabled' : ''}>${icon('CHEVRON_LEFT')}</button>
+                <button type="button" class="icon-btn icon-btn--sm icon-btn--outline" data-action="week-next" aria-label="${escapeHtml(t('week_next_label'))}">${icon('CHEVRON_RIGHT')}</button>
             </div>
         </div>
         <div class="cal-week">${days.map((day) => {
@@ -317,7 +317,7 @@ export function renderWeek(days, { offset = 0, openDay = null } = {}) {
             const hiddenCount = day.events.length - WEEK_EVENT_LIMIT;
             return `<div class="cal-wday${day.isToday ? ' is-today' : ''}${day.isPast ? ' is-past' : ''}"${day.isToday ? ' aria-current="date"' : ''}>
                 <div class="cal-wday-head"><b>${day.date.getDate()}</b><span>${escapeHtml(day.isToday ? t('today_short') : formatDate(day.date, { weekday: 'short' }))}</span></div>
-                ${day.events.length ? shown.map(event => `<a class="cal-wev" href="${escapeHtml(detailsHref(event))}" title="${escapeHtml(event.showName)}">${thumb(event, 'xs')}<span class="cal-wev-text"><b>${escapeHtml(event.showName)}</b><span>${escapeHtml(episodeShort(event))}</span></span></a>`).join('') : '<span class="cal-wday-empty" aria-hidden="true">—</span>'}
+                ${day.events.length ? shown.map(event => `<a class="cal-wev" href="${escapeHtml(detailsHref(event))}" title="${escapeHtml(event.showName)}">${thumb(event, 'xs')}<span class="cal-wev-text"><b>${escapeHtml(event.showName)}</b><span>${escapeHtml(episodeShort(event))}</span></span></a>`).join('') : ''}
                 ${hiddenCount > 0 ? `<button type="button" class="cal-wmore" data-action="week-open" data-day="${day.key}" aria-expanded="${open}">${escapeHtml(open ? t('collapse') : t('week_more', { n: hiddenCount }))}</button>` : ''}
             </div>`;
         }).join('')}</div>
@@ -336,7 +336,7 @@ function renderAgendaRow(event, days, reminders) {
             <div class="cal-labels">${renderLabels(event)}</div>
         </div>
         <span class="cal-when">${days > 1 ? escapeHtml(formatCountdown(days).text) : ''}</span>
-        <button type="button" class="btn btn-secondary btn-sm cal-icon-btn cal-remind" data-action="remind" data-reminder="${escapeHtml(id)}" aria-pressed="${on}" title="${escapeHtml(on ? t('remind_on') : t('remind_off'))}" aria-label="${escapeHtml(`${on ? t('remind_on') : t('remind_off')}: ${event.showName}`)}">${icon(on ? 'BELL_FILLED' : 'BELL')}</button>
+        <button type="button" class="icon-btn icon-btn--sm icon-btn--outline cal-remind" data-action="remind" data-reminder="${escapeHtml(id)}" aria-pressed="${on}" title="${escapeHtml(on ? t('remind_on') : t('remind_off'))}" aria-label="${escapeHtml(`${on ? t('remind_on') : t('remind_off')}: ${event.showName}`)}">${icon(on ? 'BELL_FILLED' : 'BELL')}</button>
     </div>`;
 }
 
@@ -349,20 +349,20 @@ export function renderAgenda(agenda, { days = AGENDA_STEP_DAYS, now = new Date()
         const monthHead = monthKey !== lastMonth ? `<h3 class="cal-month-head">${escapeHtml(formatMonthTitle(monthKey))}</h3>` : '';
         lastMonth = monthKey;
         return `${monthHead}<div class="cal-aday">
-            <div class="cal-aday-date"><b>${date.getDate()}</b><span>${escapeHtml(formatDate(date, { weekday: 'long' }))}</span>${left <= 1 ? `<span class="cal-label cal-label--strong">${escapeHtml(formatCountdown(left).text)}</span>` : ''}</div>
+            <div class="cal-aday-date"><b>${date.getDate()}</b><span>${escapeHtml(formatDate(date, { weekday: 'long' }))}</span>${left <= 1 ? `<span class="tag">${escapeHtml(formatCountdown(left).text)}</span>` : ''}</div>
             <div class="cal-aday-list">${group.events.map(event => renderAgendaRow(event, left, reminders)).join('')}</div>
         </div>`;
     }).join('');
     const tba = agenda.tba.length
         ? `<div class="cal-tba-block">
-            <div class="cal-section-head"><h3>${escapeHtml(t('tba_title'))}</h3><span class="cal-meta">${agenda.tba.length}</span></div>
+            <div class="section-header cal-section-head"><h3>${escapeHtml(t('tba_title'))}</h3><span class="cal-meta">${agenda.tba.length}</span></div>
             <div class="cal-tba">${agenda.tba.map(event => `<a class="cal-tba-item" href="${escapeHtml(detailsHref(event))}">${thumb(event, 'xs')}<b>${escapeHtml(event.showName)}</b><span>${escapeHtml(event.isMovie ? t('movie_lower') : t('season_only', { season: event.season }))}</span></a>`).join('')}</div>
         </div>`
         : '';
     return `<section class="cal-section" aria-labelledby="calAgendaTitle">
-        <div class="cal-section-head"><h2 id="calAgendaTitle">${escapeHtml(t('agenda_title'))}</h2><span class="cal-meta">${escapeHtml(t('agenda_meta', { n: days }))}</span></div>
-        <div class="cal-agenda">${groups || `<div class="cal-empty-msg">${escapeHtml(t('agenda_empty'))}</div>`}</div>
-        ${agenda.rest ? `<div class="cal-loadmore"><span>${escapeHtml(tn('agenda_rest', agenda.rest))}</span><button type="button" class="btn btn-secondary btn-sm" data-action="agenda-more">${escapeHtml(t('agenda_more'))}</button></div>` : ''}
+        <div class="section-header cal-section-head"><h2 id="calAgendaTitle">${escapeHtml(t('agenda_title'))}</h2><span class="cal-meta">${escapeHtml(t('agenda_meta', { n: days }))}</span></div>
+        <div class="cal-agenda">${groups || `<div class="empty-state empty-state--sm"><p class="empty-state-text">${escapeHtml(t('agenda_empty'))}</p></div>`}</div>
+        ${agenda.rest ? `<div class="cal-loadmore"><span>${escapeHtml(tn('agenda_rest', agenda.rest))}</span><button type="button" class="btn btn-sm" data-action="agenda-more">${escapeHtml(t('agenda_more'))}</button></div>` : ''}
         ${tba}
     </section>`;
 }
@@ -373,11 +373,11 @@ export function renderMonthView(month, { offset = 0, selectedDay, events = [], n
     const selectedDate = parseLocalDate(selectedDay);
     const left = getDaysUntil(selectedDay, now);
     return `<section class="cal-section" aria-labelledby="calMonthTitle">
-        <div class="cal-section-head">
+        <div class="section-header cal-section-head">
             <h2 id="calMonthTitle">${escapeHtml(formatMonthTitle(month.monthKey))}</h2>
             <div class="cal-section-tools">
-                <button type="button" class="btn btn-secondary btn-sm cal-icon-btn" data-action="month-prev" aria-label="${escapeHtml(t('month_prev_label'))}"${offset <= 0 ? ' disabled' : ''}>${icon('CHEVRON_LEFT')}</button>
-                <button type="button" class="btn btn-secondary btn-sm cal-icon-btn" data-action="month-next" aria-label="${escapeHtml(t('month_next_label'))}"${offset >= MONTHS_AHEAD ? ' disabled' : ''}>${icon('CHEVRON_RIGHT')}</button>
+                <button type="button" class="icon-btn icon-btn--sm icon-btn--outline" data-action="month-prev" aria-label="${escapeHtml(t('month_prev_label'))}"${offset <= 0 ? ' disabled' : ''}>${icon('CHEVRON_LEFT')}</button>
+                <button type="button" class="icon-btn icon-btn--sm icon-btn--outline" data-action="month-next" aria-label="${escapeHtml(t('month_next_label'))}"${offset >= MONTHS_AHEAD ? ' disabled' : ''}>${icon('CHEVRON_RIGHT')}</button>
             </div>
         </div>
         <div class="cal-month">
@@ -391,7 +391,7 @@ export function renderMonthView(month, { offset = 0, selectedDay, events = [], n
                     </button>`;
                 }).join('')}
             </div>
-            <aside class="cal-dayside" aria-live="polite">
+            <aside class="panel cal-dayside" aria-live="polite">
                 <h3>${escapeHtml(capitalize(formatDate(selectedDate, { weekday: 'long', day: 'numeric', month: 'long' })))}</h3>
                 ${dayEvents.length
                     ? dayEvents.map(event => `<a class="cal-sev" href="${escapeHtml(detailsHref(event))}">${thumb(event, 'sm')}<span><b>${escapeHtml(event.showName)}</b><span>${escapeHtml(episodeText(event, { withName: false }))}${tagLabel(event.tag) ? ` · ${escapeHtml(tagLabel(event.tag).toLocaleLowerCase(dateLocale()))}` : ''}</span></span></a>`).join('')

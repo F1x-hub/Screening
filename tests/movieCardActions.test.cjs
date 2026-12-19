@@ -86,11 +86,10 @@ const movie = { kinopoiskId: 101, name: 'Film' };
     {
         const card = makeCard('watching');
         assert.equal(MovieCard.statusFromCard(card), 'watching');
-        assert.match(button(card, 'toggle-watching').getAttribute('style') || '', /background-color/);
+        assert.deepEqual(activeStates(card), ['false', 'true', 'false', 'false']);
+        assert.equal(button(card, 'toggle-watching').getAttribute('style'), null, 'the look of a chosen item is in movie-card.css');
         MovieCard.setStatusButtons(card, 'watched');
         assert.deepEqual(activeStates(card), ['false', 'false', 'true', 'false'], 'one status at a time');
-        assert.equal(button(card, 'toggle-watching').style.backgroundColor, '', 'old highlight cleared');
-        assert.ok(button(card, 'toggle-watched').style.backgroundColor, 'new highlight painted');
         // The heart is a mark on top of the status: painting one leaves the other alone.
         MovieCard.setFavoriteButton(card, true);
         assert.deepEqual(activeStates(card), ['true', 'false', 'true', 'false'], 'the heart joins the status');
@@ -360,6 +359,100 @@ const movie = { kinopoiskId: 101, name: 'Film' };
         assert.equal(MovieCardActions.handles('toggle-collection'), true);
     }
 
+    // Home and the catalogue draw cards without bookmarks and Kinopoisk IDs: both are read when a menu opens.
+    {
+        const { HomeRenderer } = (() => {
+            window.MovieCardActions = MovieCardActions;
+            new Function('window', 'document', 'Utils', `${read('src/pages/home/HomeRenderer.js')}`)(window, document, global.Utils);
+            return window;
+        })();
+        const draw = (options = {}) => {
+            const service = { ...makeService(), reads: [], stored: options.stored || null };
+            service.getBookmark = async (uid, id) => {
+                service.reads.push(id);
+                if (options.offline) throw new Error('offline');
+                return service.stored;
+            };
+            window.firebaseManager = { getCurrentUser: () => (options.guest ? null : user) };
+            const resolved = [];
+            const renderer = new HomeRenderer({ resolveMovie: async item => { resolved.push(item.tmdbId); return options.unknown ? null : { kinopoiskId: 101 }; } });
+            renderer.getCardActions().options.favoriteService = service;
+            document.body.innerHTML = '<div id="grid"></div>';
+            const grid = document.getElementById('grid');
+            const card = renderer.createMovieCard({ tmdbId: 7, isTmdbOnly: true, name: 'Film', year: 2020, mediaType: 'tv', type: 'tv', kpRating: 7.1, imdbRating: 8.2 });
+            grid.append(card);
+            renderer.bindMovieCardNavigation(grid);
+            return { card, service, resolved };
+        };
+        const settle = async () => { for (let i = 0; i < 5; i += 1) await flush(); };
+        const open = card => card.querySelector('.mc-menu-btn').click();
+
+        const fresh = draw();
+        assert.equal(fresh.card.querySelectorAll('.mc-badge').length, 1, 'one score in the corner');
+        assert.ok(fresh.card.querySelector('.mc-badge-kp'), 'Kinopoisk comes first');
+        assert.deepEqual(fresh.service.reads, [], 'nothing is read for a closed menu');
+        open(fresh.card);
+        assert.equal(fresh.card.querySelector('.mc-menu-btn').getAttribute('aria-busy'), 'true');
+        await settle();
+        assert.equal(fresh.card.querySelector('.mc-menu-btn').hasAttribute('aria-busy'), false);
+        assert.deepEqual([fresh.resolved, fresh.service.reads, fresh.card.dataset.movieId], [[7], [101], '101']);
+        button(fresh.card, 'toggle-watchlist').click();
+        await settle();
+        const [name, uid, saved, status] = fresh.service.calls[0];
+        assert.deepEqual([name, uid, saved.movieId, saved.name, saved.type, saved.kpRating, status], ['add', 'user-a', 101, 'Film', 'tv-series', 7.1, 'plan_to_watch']);
+        assert.equal(fresh.service.reads.length, 1, 'the action uses what the open menu read');
+
+        const known = draw({ stored: { status: 'watching', isFavorite: true } });
+        open(known.card);
+        await settle();
+        assert.deepEqual(activeStates(known.card), ['true', 'true', 'false', 'false'], 'the menu shows the stored bookmark');
+
+        // Pressed before the bookmark arrived: the film is in the list already, so it stays there.
+        const early = draw({ stored: { status: 'plan_to_watch' } });
+        open(early.card);
+        toasts.length = 0;
+        button(early.card, 'toggle-watchlist').click();
+        await settle();
+        assert.deepEqual(early.service.calls, [], 'what was asked for is already there');
+        assert.deepEqual(toasts, [['movie_card.toast.watchlist_added', 'success']]);
+
+        for (const [options, toast] of [
+            [{ guest: true }, ['movie_card.toast.sign_in', 'warning']],
+            [{ unknown: true }, ['movie_card.toast.not_found', 'error']],
+            [{ offline: true }, ['movie_card.toast.status_error', 'error']]
+        ]) {
+            const { card, service } = draw(options);
+            const { error, warn } = console;
+            console.error = console.warn = () => {};
+            open(card);
+            await settle();
+            toasts.length = 0;
+            button(card, 'toggle-watched').click();
+            await settle();
+            Object.assign(console, { error, warn });
+            assert.deepEqual([toasts, service.calls], [[toast], []]);
+        }
+
+        // One score: IMDb stands in only when Kinopoisk has none, and nothing when neither has one.
+        const badges = ratings => {
+            const { card } = draw();
+            delete card.dataset.kpRating;
+            delete card.dataset.imdbRating;
+            MovieCard.updateCompactRatings(card, ratings);
+            return [...card.querySelectorAll('.mc-badge')].map(badge => badge.className.replace('mc-badge ', ''));
+        };
+        assert.deepEqual(badges({ imdbRating: 8, kpState: 'unavailable' }), ['mc-badge-imdb']);
+        assert.deepEqual(badges({ kpState: 'pending', imdbState: 'pending', showUnavailable: false }), ['mc-badge-loading']);
+        assert.deepEqual(badges({ status: 'no-ratings', kpState: 'unavailable', imdbState: 'unavailable' }), []);
+
+        for (const page of ['home', 'catalog']) {
+            const html = read(`src/pages/${page}/${page}.html`);
+            const actions = html.indexOf('shared/components/MovieCardActions.js');
+            assert.ok(actions > html.indexOf('shared/components/MovieCard.js') && actions < html.indexOf('HomeRenderer.js'), `${page}.html loads the handler before the renderer`);
+            assert.ok(html.includes('shared/services/FavoriteService.js'), `${page}.html loads the bookmarks`);
+        }
+    }
+
     // Search, Ratings and Bookmarks use this handler and keep no copies of it.
     {
         for (const page of ['search', 'ratings', 'bookmarks']) {
@@ -383,7 +476,7 @@ const movie = { kinopoiskId: 101, name: 'Film' };
         const { locales } = await import('../src/shared/i18n/locales.js');
         const keys = Object.keys(locales.en.movie_card.toast).sort();
         assert.deepEqual(Object.keys(locales.ru.movie_card.toast).sort(), keys);
-        const used = new Set(['sign_in', 'favorites_limit', 'status_error', 'collection_added', 'collection_removed', 'collection_error']);
+        const used = new Set(['sign_in', 'favorites_limit', 'status_error', 'not_found', 'collection_added', 'collection_removed', 'collection_error']);
         for (const prefix of Object.values(MovieCardActions.TOAST_PREFIX)) {
             used.add(`${prefix}_added`);
             used.add(`${prefix}_removed`);

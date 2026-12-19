@@ -16,6 +16,7 @@
     --step: clamp(0px, (100cqh - 1.02em) / var(--trail, 6), 0.78em);
     display: grid;
     min-width: 0;
+    font-family: var(--font-heading);
     font-size: min(40dvh, 30vw);
     font-weight: 800;
     line-height: 0.86;
@@ -40,7 +41,7 @@
 /* ---------- The evidence ---------- */
 .yr-genre__proof { flex: none; }
 .yr-genre__share { display: flex; align-items: flex-end; gap: clamp(12px, 1.6vw, 32px); min-width: 0; }
-.yr-genre__pct { flex: none; margin-left: -0.04em; font-size: calc(var(--yr-figure) * 2.4); font-weight: 800; line-height: 0.8; letter-spacing: -0.05em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.yr-genre__pct { flex: none; margin-left: -0.04em; font-family: var(--font-heading); font-size: calc(var(--yr-figure) * 2.4); font-weight: 800; line-height: 0.8; letter-spacing: -0.05em; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .yr-genre__text { display: grid; gap: clamp(6px, 1dvh, 12px); min-width: 0; }
 
 .yr-genre__others { display: grid; gap: clamp(8px, 1.5dvh, 18px); min-width: 0; font-size: var(--yr-lead); line-height: 1.2; }

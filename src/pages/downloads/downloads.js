@@ -34,22 +34,22 @@ import { i18n } from '../../shared/i18n/I18n.js';
     const ICONS = Object.freeze({
         play: '<svg data-icon="PLAY" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3.9C5 2.9 5.9 2.3 6.7 2.9L16.2 8.9C17 9.5 17 10.5 16.2 11.1L6.7 17.1C5.9 17.7 5 17.1 5 16.1Z"/></svg>',
         pause: '<svg data-icon="PAUSE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5.2 3H6.8A1.2 1.2 0 0 1 8 4.2V15.8A1.2 1.2 0 0 1 6.8 17H5.2A1.2 1.2 0 0 1 4 15.8V4.2A1.2 1.2 0 0 1 5.2 3ZM13.2 3H14.8A1.2 1.2 0 0 1 16 4.2V15.8A1.2 1.2 0 0 1 14.8 17H13.2A1.2 1.2 0 0 1 12 15.8V4.2A1.2 1.2 0 0 1 13.2 3Z"/></svg>',
-        resume: '<svg data-icon="ARROW_DOWN" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 4V16M5 11L10 16L15 11"/></svg>',
+        resume: '<svg data-icon="PLAY" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3.9C5 2.9 5.9 2.3 6.7 2.9L16.2 8.9C17 9.5 17 10.5 16.2 11.1L6.7 17.1C5.9 17.7 5 17.1 5 16.1Z"/></svg>',
         retry: '<svg data-icon="REFRESH" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg>',
         delete: '<svg data-icon="TRASH" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M7 4V3A1 1 0 0 1 8 2H12A1 1 0 0 1 13 3V4H16A1 1 0 0 1 17 5V6A1 1 0 0 1 16 7H4A1 1 0 0 1 3 6V5A1 1 0 0 1 4 4Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 8V15A2 2 0 0 0 7 17H13A2 2 0 0 0 15 15V8M10 10V13"/></svg>',
-        page: '<svg data-icon="EXTERNAL" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6A2 2 0 0 0 4 7V14A2 2 0 0 0 6 16H13A2 2 0 0 0 15 14V12M9 11L14 6"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M11.4 2H17A1 1 0 0 1 18 3V8.6A.6 .6 0 0 1 17 9L11 3A.6 .6 0 0 1 11.4 2Z"/></svg>',
         chevron: '<svg data-icon="CHEVRON_DOWN" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 7.5L10 12.5L15 7.5"/></svg>',
         film: '<svg data-icon="FILM" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3H15A3 3 0 0 1 18 6V14A3 3 0 0 1 15 17H5A3 3 0 0 1 2 14V6A3 3 0 0 1 5 3ZM7.5 5H12.5A0.5 0.5 0 0 1 13 5.5V8.5A0.5 0.5 0 0 1 12.5 9H7.5A0.5 0.5 0 0 1 7 8.5V5.5A0.5 0.5 0 0 1 7.5 5ZM7.5 11H12.5A0.5 0.5 0 0 1 13 11.5V14.5A0.5 0.5 0 0 1 12.5 15H7.5A0.5 0.5 0 0 1 7 14.5V11.5A0.5 0.5 0 0 1 7.5 11ZM4 5H5A0.5 0.5 0 0 1 5.5 5.5V6.5A0.5 0.5 0 0 1 5 7H4A0.5 0.5 0 0 1 3.5 6.5V5.5A0.5 0.5 0 0 1 4 5ZM4 9H5A0.5 0.5 0 0 1 5.5 9.5V10.5A0.5 0.5 0 0 1 5 11H4A0.5 0.5 0 0 1 3.5 10.5V9.5A0.5 0.5 0 0 1 4 9ZM4 13H5A0.5 0.5 0 0 1 5.5 13.5V14.5A0.5 0.5 0 0 1 5 15H4A0.5 0.5 0 0 1 3.5 14.5V13.5A0.5 0.5 0 0 1 4 13ZM15 5H16A0.5 0.5 0 0 1 16.5 5.5V6.5A0.5 0.5 0 0 1 16 7H15A0.5 0.5 0 0 1 14.5 6.5V5.5A0.5 0.5 0 0 1 15 5ZM15 9H16A0.5 0.5 0 0 1 16.5 9.5V10.5A0.5 0.5 0 0 1 16 11H15A0.5 0.5 0 0 1 14.5 10.5V9.5A0.5 0.5 0 0 1 15 9ZM15 13H16A0.5 0.5 0 0 1 16.5 13.5V14.5A0.5 0.5 0 0 1 16 15H15A0.5 0.5 0 0 1 14.5 14.5V13.5A0.5 0.5 0 0 1 15 13Z"/></svg>',
         more: '<svg data-icon="MORE" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M4 8.4A1.6 1.6 0 1 0 4 11.6A1.6 1.6 0 1 0 4 8.4ZM10 8.4A1.6 1.6 0 1 0 10 11.6A1.6 1.6 0 1 0 10 8.4ZM16 8.4A1.6 1.6 0 1 0 16 11.6A1.6 1.6 0 1 0 16 8.4Z"/></svg>',
-        check: '<svg data-icon="CHECK" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10.6L8 14.6L16 5.4"/></svg>',
+        moreOver: '<svg data-icon="MORE_VERTICAL" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 2.4A1.6 1.6 0 1 0 10 5.6A1.6 1.6 0 1 0 10 2.4ZM10 8.4A1.6 1.6 0 1 0 10 11.6A1.6 1.6 0 1 0 10 8.4ZM10 14.4A1.6 1.6 0 1 0 10 17.6A1.6 1.6 0 1 0 10 14.4Z"/></svg>',
         downloads: '<svg data-icon="DOWNLOADS" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 13V15A2 2 0 0 0 5 17H15A2 2 0 0 0 17 15V13"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 2H11V7H13.6C14.4 7 14.8 7.9 14.2 8.5L10.7 12.2C10.3 12.6 9.7 12.6 9.3 12.2L5.8 8.5C5.2 7.9 5.6 7 6.4 7H9Z"/></svg>',
         link: '<svg data-icon="LINK" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.4 11.6L11.6 8.4M9.6 5.9L11.2 4.3A3.18 3.18 0 0 1 15.7 8.8L14.1 10.4M10.4 14.1L8.8 15.7A3.18 3.18 0 0 1 4.3 11.2L5.9 9.6"/></svg>',
         plug: '<svg data-icon="PLUG" aria-hidden="true" width="30" height="30" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 2.6V6M13 2.6V6M10 14V17.4"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M4 6H16A1 1 0 0 1 17 7V8A7 7 0 0 1 3 8V7A1 1 0 0 1 4 6Z"/></svg>',
         state: Object.freeze({
-            downloading: '<svg data-icon="ARROW_DOWN" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 4V16M5 11L10 16L15 11"/></svg>',
-            starting: '<svg data-icon="CLOCK" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3A7 7 0 1 0 10 17A7 7 0 1 0 10 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6V10L12.6 12"/></svg>',
-            paused: '<svg data-icon="PAUSE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5.2 3H6.8A1.2 1.2 0 0 1 8 4.2V15.8A1.2 1.2 0 0 1 6.8 17H5.2A1.2 1.2 0 0 1 4 15.8V4.2A1.2 1.2 0 0 1 5.2 3ZM13.2 3H14.8A1.2 1.2 0 0 1 16 4.2V15.8A1.2 1.2 0 0 1 14.8 17H13.2A1.2 1.2 0 0 1 12 15.8V4.2A1.2 1.2 0 0 1 13.2 3Z"/></svg>',
+            downloading: '<svg data-icon="DOWNLOADING" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 3H14A3 3 0 0 1 17 6V14A3 3 0 0 1 14 17H6A3 3 0 0 1 3 14V6A3 3 0 0 1 6 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6.6V13M7.2 10.2L10 13L12.8 10.2"/></svg>',
+            starting: '<svg data-icon="LOADING" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3A7 7 0 1 1 3 10"/></svg>',
+            paused: '<svg data-icon="PAUSED" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 3H14A3 3 0 0 1 17 6V14A3 3 0 0 1 14 17H6A3 3 0 0 1 3 14V6A3 3 0 0 1 6 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M7.6 7H8.4A0.6 0.6 0 0 1 9 7.6V12.4A0.6 0.6 0 0 1 8.4 13H7.6A0.6 0.6 0 0 1 7 12.4V7.6A0.6 0.6 0 0 1 7.6 7ZM11.6 7H12.4A0.6 0.6 0 0 1 13 7.6V12.4A0.6 0.6 0 0 1 12.4 13H11.6A0.6 0.6 0 0 1 11 12.4V7.6A0.6 0.6 0 0 1 11.6 7Z"/></svg>',
             error: '<svg data-icon="WARNING" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3.2L17.4 16H2.6Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3.2L17.4 16H2.6ZM10 7H10A1 1 0 0 1 11 8V10.6A1 1 0 0 1 10 11.6H10A1 1 0 0 1 9 10.6V8A1 1 0 0 1 10 7ZM10 12.45A1.15 1.15 0 1 0 10 14.75A1.15 1.15 0 1 0 10 12.45Z"/></svg>',
+            unknown: '<svg data-icon="QUESTION" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 3H14A3 3 0 0 1 17 6V14A3 3 0 0 1 14 17H6A3 3 0 0 1 3 14V6A3 3 0 0 1 6 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7.8 7.9A2.2 2.2 0 1 1 10.9 9.9C10.3 10.2 10 10.5 10 11.2"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 12.6A1.2 1.2 0 1 0 10 15A1.2 1.2 0 1 0 10 12.6Z"/></svg>',
             complete: '<svg data-icon="CHECK" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10.6L8 14.6L16 5.4"/></svg>'
         })
     });
@@ -792,12 +792,11 @@ import { i18n } from '../../shared/i18n/I18n.js';
             const what = this.describeRecords(records, seriesTitle);
             const message = t('confirm.message', { size: formatBytes(bytes) })
                 + (unfinished ? t('confirm.unfinished') : '') + t('confirm.keep');
-            // As in the mockup: the size and the way back are said; the button is the page's main one.
             const confirmed = await window.ConfirmDialog?.confirm({
                 title: t('confirm.title', { what }),
                 message,
                 confirmLabel: t('confirm.confirm'),
-                danger: false
+                danger: true
             });
             if (!confirmed) return false;
 
@@ -923,7 +922,6 @@ import { i18n } from '../../shared/i18n/I18n.js';
             this.elements.filters?.querySelectorAll('[data-filter]').forEach((button) => {
                 const filter = button.dataset.filter;
                 const active = filter === this.view.filter;
-                button.classList.toggle('is-active', active);
                 button.setAttribute('aria-pressed', String(active));
                 // Empty sections stay out of the way, unless one is the current view.
                 button.hidden = filter !== 'all' && !active && !counts[filter];
@@ -937,7 +935,6 @@ import { i18n } from '../../shared/i18n/I18n.js';
             if (!button) return;
             button.textContent = this.selecting ? t('controls.select_done') : t('controls.select');
             button.setAttribute('aria-pressed', String(this.selecting));
-            button.classList.toggle('is-active', this.selecting);
         }
 
         renderSummary(visible, hasAny) {
@@ -952,13 +949,15 @@ import { i18n } from '../../shared/i18n/I18n.js';
             const summary = Model.summarize(this.items);
             const stale = this.health !== 'healthy';
             const parts = [
-                `${summary.cards} ${plural(summary.cards, 'download')}`,
                 t('summary.on_disk_line', { size: formatBytes(summary.onDiskBytes) })
             ];
             if (summary.activeCount && !stale) {
                 parts.push(t('summary.active_line', { count: summary.activeCount }), formatRate(summary.downloadSpeed));
             }
-            node.textContent = parts.join(' · ');
+            node.replaceChildren(
+                el('b', '', `${summary.cards} ${plural(summary.cards, 'download')}`),
+                document.createTextNode(` · ${parts.join(' · ')}`)
+            );
         }
 
         renderBanner(visible) {
@@ -967,6 +966,8 @@ import { i18n } from '../../shared/i18n/I18n.js';
             const show = visible && this.health !== 'healthy' && this.health !== 'unknown';
             banner.hidden = !show;
             if (!show) return;
+            banner.classList.toggle('banner--danger', this.health !== 'unavailable');
+            banner.classList.toggle('banner--warning', this.health === 'unavailable');
             const seconds = Math.max(1, Math.round(this.pollDelay / 1000));
             if (this.health === 'unavailable') {
                 bannerTitle.textContent = t('banner.unavailable_title');
@@ -994,7 +995,10 @@ import { i18n } from '../../shared/i18n/I18n.js';
             const parts = known ? Model.storageBreakdown(this.items) : null;
             const have = parts ? parts.readyBytes + parts.partialBytes : 0;
             const total = parts ? have + parts.leftBytes : 0;
-            if (storage) storage.dataset.empty = String(!this.items.length);
+            if (storage) {
+                storage.hidden = this.gate !== 'open';
+                storage.dataset.empty = String(!this.items.length);
+            }
             if (storageTitle) {
                 const letter = /^([a-z]):/i.exec(String(info?.folder || ''))?.[1];
                 storageTitle.textContent = letter ? t('storage.disk', { letter: letter.toUpperCase() }) : t('storage.title');
@@ -1055,7 +1059,7 @@ import { i18n } from '../../shared/i18n/I18n.js';
             }
             if (node.dataset.kind === kind && !node.hidden) return;
             const showAll = (label) => {
-                const button = el('button', 'btn btn-secondary empty-state-btn', label);
+                const button = el('button', 'btn empty-state-btn', label);
                 button.type = 'button';
                 button.dataset.action = 'show-all';
                 return button;
@@ -1066,7 +1070,7 @@ import { i18n } from '../../shared/i18n/I18n.js';
                     title: t('empty.off_title'),
                     text: t('empty.off_text'),
                     action: () => {
-                        const link = el('a', 'btn btn-primary empty-state-btn', t('empty.off_action'));
+                        const link = el('a', 'btn empty-state-btn', t('empty.off_action'));
                         link.href = this.settingsUrl();
                         return link;
                     }
@@ -1077,7 +1081,7 @@ import { i18n } from '../../shared/i18n/I18n.js';
                     text: t('empty.none_text'),
                     steps: [t('empty.none_step_film'), t('empty.none_step_player')],
                     action: () => {
-                        const link = el('a', 'btn btn-primary empty-state-btn', t('empty.none_action'));
+                        const link = el('a', 'btn empty-state-btn', t('empty.none_action'));
                         link.href = chrome.runtime.getURL('src/pages/catalog/catalog.html');
                         return link;
                     }
@@ -1085,7 +1089,7 @@ import { i18n } from '../../shared/i18n/I18n.js';
                 filter: { icon: ICONS.film, title: t('empty.filter_title'), text: t('empty.filter_text'), action: () => showAll(t('empty.filter_action')) },
                 search: { icon: ICONS.film, title: t('empty.search_title'), text: t('empty.search_text'), action: () => showAll(t('empty.search_action')) }
             }[kind];
-            const state = el('div', 'empty-state');
+            const state = el('div', `empty-state${kind === 'filter' || kind === 'search' ? ' empty-state--sm' : ''}`);
             const badge = el('div', 'empty-state-icon');
             badge.append(icon(content.icon));
             state.append(badge, el('h3', 'empty-state-title', content.title), el('p', 'empty-state-text', content.text));
@@ -1144,10 +1148,7 @@ import { i18n } from '../../shared/i18n/I18n.js';
             const meta = this.elements[`${name}Meta`];
             if (!list) return;
             if (section) section.hidden = !entries.length;
-            if (meta && entries.length) {
-                const bytes = entries.reduce((sum, entry) => sum + entry.records.reduce((total, record) => total + Model.totalBytes(record), 0), 0);
-                meta.textContent = name === 'ready' ? `${entries.length} · ${formatBytes(bytes)}` : String(entries.length);
-            }
+            if (meta) meta.textContent = String(entries.length);
             const focusKey = list.contains(document.activeElement) ? document.activeElement?.dataset?.focusKey : null;
             const keep = new Set();
             entries.forEach((entry, index) => {
@@ -1240,12 +1241,13 @@ import { i18n } from '../../shared/i18n/I18n.js';
             return poster;
         }
 
-        buildTitle(item, sub) {
+        /** `stretched` draws the title's link over the whole tile (.card-link). */
+        buildTitle(item, sub, { stretched = false } = {}) {
             const head = el('div', 'dl-title');
             const title = el('h3', 'dl-title__name');
             const text = this.displayTitle(item);
             if (item.linked) {
-                const link = el('a', '', text);
+                const link = el('a', stretched ? 'card-link' : '', text);
                 link.href = this.movieUrl(item);
                 link.dataset.action = 'page';
                 link.dataset.focusKey = `title:${item.key}`;
@@ -1268,12 +1270,14 @@ import { i18n } from '../../shared/i18n/I18n.js';
             if (item.kind === 'series') {
                 const all = item.records;
                 const ready = all.filter(record => record.status === 'complete').length;
+                const active = this.health === 'healthy' ? all.filter(Model.isActive).length : 0;
                 return [year || '', t('card.kind_series'),
                     t('card.episodes', { count: all.length, episodes: plural(all.length, 'episode') }),
-                    t('card.ready', { ready, total: all.length })].filter(Boolean).join(' · ');
+                    t('card.ready', { ready, total: all.length }),
+                    active ? t('card.downloading', { count: active }) : ''].filter(Boolean).join(' · ');
             }
             const record = records[0];
-            const kind = item.linked ? '' : t('card.unlinked');
+            const kind = item.linked ? t('card.kind_movie') : t('card.unlinked');
             return [year || '', kind, record.quality || t('card.quality_unknown'), record.provider].filter(Boolean).join(' · ');
         }
 
@@ -1290,29 +1294,29 @@ import { i18n } from '../../shared/i18n/I18n.js';
             const anchor = `--dl-menu-${index}`;
             const offline = this.health !== 'healthy';
             const busy = this.bulkBusy || (record && this.pending.has(record.id));
-            const button = el('button', `dl-icon-btn dl-more${dark ? ' dl-more--over' : ''}`);
+            const button = el('button', `icon-btn icon-btn--sm dl-more${dark ? ' on-media dl-more--over' : ''}`);
             button.type = 'button';
             button.setAttribute('popovertarget', id);
             button.setAttribute('aria-label', t('menu.more', { title: label }));
             button.title = t('menu.more_short');
             button.dataset.focusKey = `menu:${item.key}:${record?.id || ''}`;
             button.style.setProperty('anchor-name', anchor);
-            button.append(icon(ICONS.more));
+            button.append(icon(dark ? ICONS.moreOver : ICONS.more));
 
-            const menu = el('div', 'dl-menu');
+            const menu = el('div', 'popover-surface dl-menu');
             menu.id = id;
             menu.setAttribute('popover', '');
             menu.setAttribute('role', 'menu');
             menu.style.setProperty('position-anchor', anchor);
             if (item.linked) {
-                const link = el('a', 'dl-menu__item');
+                const link = el('a', 'menu-item');
                 link.setAttribute('role', 'menuitem');
                 link.href = this.movieUrl(item);
                 link.dataset.action = 'page';
-                link.append(icon(ICONS.page), document.createTextNode(t(item.kind === 'series' ? 'card.series_page' : 'card.movie_page')));
-                menu.append(link);
+                link.append(icon(ICONS.film), document.createTextNode(t(item.kind === 'series' ? 'card.series_page' : 'card.movie_page')));
+                menu.append(link, el('hr', 'dl-menu__rule'));
             }
-            const remove = el('button', 'dl-menu__item dl-menu__item--danger');
+            const remove = el('button', 'menu-item delete-item');
             remove.type = 'button';
             remove.setAttribute('role', 'menuitem');
             const records = record ? [record] : item.records;
@@ -1331,8 +1335,8 @@ import { i18n } from '../../shared/i18n/I18n.js';
             return [button, menu];
         }
 
-        iconButton(action, id, label, markup, { danger = false, disabled = false, reason = '', key = '' } = {}) {
-            const button = el('button', `dl-icon-btn${danger ? ' dl-icon-btn--danger' : ''}`);
+        iconButton(action, id, label, markup, { disabled = false, reason = '', key = '' } = {}) {
+            const button = el('button', 'icon-btn icon-btn--sm');
             button.type = 'button';
             button.dataset.action = action;
             if (id) button.dataset.id = id;
@@ -1346,8 +1350,8 @@ import { i18n } from '../../shared/i18n/I18n.js';
             return button;
         }
 
-        textButton(action, id, label, markup, { primary = false, disabled = false, reason = '', aria = '' } = {}) {
-            const button = el('button', `btn btn-sm ${primary ? 'btn-primary' : 'btn-secondary'}`);
+        textButton(action, id, label, markup, { primary = false, media = false, disabled = false, reason = '', aria = '' } = {}) {
+            const button = el('button', `btn btn-sm${primary ? ' btn-primary' : ''}${media ? ' on-media' : ''}`);
             button.type = 'button';
             button.dataset.action = action;
             button.dataset.id = id;
@@ -1360,21 +1364,21 @@ import { i18n } from '../../shared/i18n/I18n.js';
         }
 
         /** «Смотреть», or the same button saying why it cannot open a player from here. */
-        watchButton(item, record, { compact, title, label = '' }) {
+        watchButton(item, record, { compact, title, label = '', media = false }) {
             const offline = this.health !== 'healthy';
             const episodeKnown = item.mediaType !== 'tv' || Model.hasEpisode(record);
             if (!item.linked || !episodeKnown) {
                 const reason = !item.linked ? t('actions.not_linked') : t('actions.episode_unknown');
                 const play = compact
                     ? this.iconButton('play-blocked', record.id, t('actions.watch_blocked', { title, reason }), ICONS.play)
-                    : this.textButton('play-blocked', record.id, t('actions.watch'), ICONS.play);
+                    : this.textButton('play-blocked', record.id, t('actions.watch'), ICONS.play, { media });
                 play.setAttribute('aria-disabled', 'true');
                 play.title = reason;
                 return play;
             }
             return compact
                 ? this.iconButton('play', record.id, t('actions.watch_title', { title }), ICONS.play, { disabled: offline, reason: t('actions.offline') })
-                : this.textButton('play', record.id, label || t('actions.watch'), ICONS.play, { primary: true, disabled: offline, reason: t('actions.offline'), aria: t('actions.watch_title', { title }) });
+                : this.textButton('play', record.id, label || t('actions.watch'), ICONS.play, { primary: true, media, disabled: offline, reason: t('actions.offline'), aria: t('actions.watch_title', { title }) });
         }
 
         /** «Смотреть с 45:00» when the film was left part way through. */
@@ -1386,24 +1390,24 @@ import { i18n } from '../../shared/i18n/I18n.js';
         /** Watch, pause or resume, as a row's buttons (or the icons of an episode line). */
         recordActions(item, record, { compact, title }) {
             const actions = [];
-            const offline = this.health !== 'healthy';
             const busy = this.pending.has(record.id) || this.bulkBusy;
-            const reason = offline ? t('actions.offline') : (busy ? t('actions.busy') : '');
-            const blocked = offline || busy;
+            const state = { disabled: busy, reason: busy ? t('actions.busy') : '' };
             if (Model.canPlay(record)) actions.push(this.watchButton(item, record, { compact, title, label: compact ? '' : this.movieWatchLabel(item) }));
+            // With the service down nothing can be paused, resumed or deleted.
+            if (this.health !== 'healthy') return actions;
             if (Model.canPause(record)) {
                 actions.push(compact
-                    ? this.iconButton('pause', record.id, t('actions.pause_title', { title }), ICONS.pause, { disabled: blocked, reason })
-                    : this.textButton('pause', record.id, t('actions.pause'), ICONS.pause, { disabled: blocked, reason, aria: t('actions.pause_title', { title }) }));
+                    ? this.iconButton('pause', record.id, t('actions.pause_title', { title }), ICONS.pause, state)
+                    : this.textButton('pause', record.id, t('actions.pause'), ICONS.pause, { ...state, aria: t('actions.pause_title', { title }) }));
             } else if (Model.canResume(record)) {
                 const label = record.status === 'error' ? t('actions.retry') : t('actions.resume');
                 const markup = record.status === 'error' ? ICONS.retry : ICONS.resume;
                 actions.push(compact
-                    ? this.iconButton('resume', record.id, t('actions.action_title', { label, title }), markup, { disabled: blocked, reason })
-                    : this.textButton('resume', record.id, label, markup, { primary: true, disabled: blocked, reason, aria: t('actions.action_title', { label, title }) }));
+                    ? this.iconButton('resume', record.id, t('actions.action_title', { label, title }), markup, state)
+                    : this.textButton('resume', record.id, label, markup, { primary: true, ...state, aria: t('actions.action_title', { label, title }) }));
             }
             if (compact) {
-                actions.push(this.iconButton('delete', record.id, t('actions.delete_title', { title }), ICONS.delete, { danger: true, disabled: blocked, reason }));
+                actions.push(this.iconButton('delete', record.id, t('actions.delete_title', { title }), ICONS.delete, state));
             }
             return actions;
         }
@@ -1457,31 +1461,34 @@ import { i18n } from '../../shared/i18n/I18n.js';
             row.append(body);
 
             const actions = el('div', 'dl-actions');
+            const menu = this.health === 'healthy'
+                ? this.buildMenu(item, { record: series ? null : records[0], label: title })
+                : [];
             if (series) {
                 const collapsed = this.collapsed.has(item.key);
-                const toggle = el('button', 'btn btn-sm btn-secondary dl-toggle');
+                const toggle = el('button', 'btn btn-sm dl-toggle');
                 toggle.type = 'button';
                 toggle.dataset.action = 'toggle';
                 toggle.dataset.key = item.key;
                 toggle.dataset.focusKey = `toggle:${item.key}`;
                 toggle.setAttribute('aria-expanded', String(!collapsed));
-                toggle.append(icon(ICONS.chevron), document.createTextNode(collapsed
-                    ? t('card.show_episodes', { count: records.length })
-                    : t('card.hide_episodes')));
+                const text = collapsed ? t('card.show_episodes', { count: records.length }) : t('card.hide_episodes');
+                toggle.title = text;
+                toggle.append(icon(ICONS.chevron), el('span', 'dl-toggle__text', text));
                 const target = this.seriesWatchRecord(item, records);
                 if (target) {
                     const code = `S${target.seasonNumber}E${target.episodeNumber}`;
                     actions.append(this.watchButton(item, target, { compact: false, title: `${title}, ${code}`, label: t('actions.watch_episode', { code }) }));
                 }
-                actions.append(toggle, ...this.buildMenu(item, { label: title }));
+                actions.append(toggle, ...menu);
                 row.append(actions);
                 const episodes = this.buildEpisodes(item, records, title);
                 episodes.hidden = collapsed;
                 toggle.setAttribute('aria-controls', episodes.id);
                 row.append(episodes);
             } else {
-                actions.append(...this.recordActions(item, records[0], { compact: false, title }), ...this.buildMenu(item, { record: records[0], label: title }));
-                row.append(actions);
+                actions.append(...this.recordActions(item, records[0], { compact: false, title }), ...menu);
+                if (actions.childElementCount) row.append(actions);
             }
             return row;
         }
@@ -1498,7 +1505,7 @@ import { i18n } from '../../shared/i18n/I18n.js';
             tile.dataset.key = item.key;
             tile.dataset.selected = String(selection !== 'none');
 
-            const cover = el('div', 'dl-tile__cover');
+            const cover = el('div', 'card-media dl-tile__cover');
             cover.append(this.buildPoster(item));
             if (this.selecting) {
                 cover.append(series
@@ -1515,7 +1522,7 @@ import { i18n } from '../../shared/i18n/I18n.js';
             const action = el('div', 'dl-tile__action');
             if (series) {
                 const open = this.drawers.has(item.key);
-                const toggle = el('button', 'btn btn-sm btn-primary dl-drawer-toggle');
+                const toggle = el('button', 'btn btn-sm btn-primary on-media dl-drawer-toggle');
                 toggle.type = 'button';
                 toggle.dataset.action = 'drawer';
                 toggle.dataset.key = item.key;
@@ -1525,9 +1532,8 @@ import { i18n } from '../../shared/i18n/I18n.js';
                     ? t('card.hide_episodes')
                     : t('card.show_episodes', { count: records.length })));
                 action.append(toggle);
-                if (open) action.dataset.open = 'true';
             } else {
-                action.append(this.watchButton(item, records[0], { compact: false, title, label: this.positionFor(item)?.resumable ? t('actions.continue_watching') : '' }));
+                action.append(this.watchButton(item, records[0], { compact: false, media: true, title, label: this.positionFor(item)?.resumable ? t('actions.continue_watching') : '' }));
                 const position = this.positionFor(item);
                 if (position?.resumable && position.duration > 0) {
                     const seen = el('span', 'dl-tile__seen');
@@ -1545,7 +1551,7 @@ import { i18n } from '../../shared/i18n/I18n.js';
             const sub = series
                 ? [year || '', formatBytes(sizeBytes)].filter(Boolean).join(' · ')
                 : [year || '', item.linked ? '' : t('card.unlinked'), records[0].quality, formatBytes(sizeBytes)].filter(Boolean).join(' · ');
-            tile.append(this.buildTitle(item, sub));
+            tile.append(this.buildTitle(item, sub, { stretched: !this.selecting }));
             const latest = records.map(record => record.completedAt).filter(Boolean).sort().pop();
             const ago = formatAgo(latest);
             // «хранится ещё N дней»: retention counts from the last completion or playback
@@ -1559,10 +1565,11 @@ import { i18n } from '../../shared/i18n/I18n.js';
             const line = el('span', 'dl-tile__line', [seenText, keptText || (ago ? t('live.downloaded_ago', { ago }) : '')]
                 .filter(Boolean).join(' · '));
             if (line.textContent) tile.append(line);
+            if (!item.linked) tile.append(el('span', 'dl-note', t('card.unlinked_note')));
             cell.append(tile);
 
             if (series && this.drawers.has(item.key)) {
-                const drawer = el('div', 'dl-drawer');
+                const drawer = el('div', 'card dl-drawer');
                 drawer.append(el('h3', 'dl-drawer__title', title), this.buildEpisodes(item, records, title));
                 cell.append(drawer);
                 action.querySelector('[data-action="drawer"]')?.setAttribute('aria-controls', drawer.lastElementChild.id);
@@ -1605,10 +1612,14 @@ import { i18n } from '../../shared/i18n/I18n.js';
             return bar;
         }
 
-        stateLabel(status, text) {
-            const state = el('span', 'dl-status__state');
-            state.append(icon(ICONS.state[status] || ICONS.state.error), document.createTextNode(text));
-            return state;
+        /** The tag beside the title; with the service down nobody knows the state. */
+        stateTag(status) {
+            const stale = this.health !== 'healthy';
+            const known = !stale && STATUSES.includes(status);
+            const tone = !known ? '' : status === 'paused' ? ' tag--warning' : status === 'error' ? ' tag--danger' : '';
+            const tag = el('span', `tag dl-state${tone}`);
+            tag.append(icon(known ? ICONS.state[status] : ICONS.state.unknown), document.createTextNode(t(known ? `status.${status}` : 'status.unknown')));
+            return tag;
         }
 
         /** The per-poll part of a record: state, sizes, speed, progress. Holds nothing focusable. */
@@ -1624,10 +1635,13 @@ import { i18n } from '../../shared/i18n/I18n.js';
             live.dataset.state = status;
             live.dataset.stale = String(stale);
 
+            // An episode line has no tag: what its numbers and buttons do not say stands in words.
+            const compact = live.classList.contains('dl-live--compact');
             const line = el('div', 'dl-status');
-            const label = t(STATUSES.includes(status) ? `status.${status}` : 'status.unknown');
-            line.append(this.stateLabel(status, label));
             const details = [];
+            if (compact && !stale && !['complete', 'downloading'].includes(status)) {
+                details.push(t(STATUSES.includes(status) ? `status.${status}` : 'status.unknown'));
+            }
             if (status === 'complete') {
                 details.push(formatBytes(total));
             } else {
@@ -1643,18 +1657,18 @@ import { i18n } from '../../shared/i18n/I18n.js';
             if (stale) details.push(t('live.stale'));
             details.forEach(text => line.append(el('span', 'dl-status__part', text)));
             if (Model.isActive(record) && !stale && record.playable) {
-                line.append(el('span', 'dl-tag', t('live.playable')));
+                line.append(el('span', 'tag dl-tag', t('live.playable')));
             }
-            if (status === 'error') {
+            if (status === 'error' && !stale) {
                 line.append(el('span', 'dl-status__error', record.errorMessage || t('live.error_default')));
             }
-            const parts = [];
+            const parts = compact ? [] : [this.stateTag(status)];
             if (status !== 'complete') parts.push(this.progressBar(live, value, t('live.progress_label', { percent })));
             parts.push(line);
             live.replaceChildren(...parts);
         }
 
-        /** A series row's own line: how many episodes are ready, and what is moving now. */
+        /** A series row's own line: how much of it is here, and how fast the rest comes. */
         fillSeriesLive(live, item) {
             const stale = this.health !== 'healthy';
             const records = item.records;
@@ -1668,16 +1682,17 @@ import { i18n } from '../../shared/i18n/I18n.js';
             live.dataset.state = status;
             live.dataset.stale = String(stale);
             const line = el('div', 'dl-status');
-            line.append(this.stateLabel(status, t(`status.${status}`)));
-            const ready = records.filter(record => record.status === 'complete').length;
-            const details = [t('card.ready', { ready, total: records.length }), t('live.percent_of', { percent: Math.round(value), total: formatBytes(total) })];
+            const details = [t('live.progress', { have: formatBytes(have), total: formatBytes(total) })];
             if (active.length && !stale) {
-                details.push(t('card.downloading', { count: active.length }));
-                details.push(formatRate(active.reduce((sum, record) => sum + Math.max(0, Number(record.downloadSpeedBytesPerSecond) || 0), 0)));
+                const speed = active.reduce((sum, record) => sum + Math.max(0, Number(record.downloadSpeedBytesPerSecond) || 0), 0);
+                const left = active.reduce((sum, record) => sum + Math.max(0, Model.totalBytes(record) - Model.downloadedBytes(record)), 0);
+                details.push(formatRate(speed));
+                const eta = speed ? formatEta(left / speed) : '';
+                if (eta) details.push(t('live.remaining', { eta }));
             }
             if (stale) details.push(t('live.stale'));
             details.forEach(text => line.append(el('span', 'dl-status__part', text)));
-            live.replaceChildren(this.progressBar(live, value, t('live.progress_label', { percent: Math.round(value) })), line);
+            live.replaceChildren(this.stateTag(status), this.progressBar(live, value, t('live.progress_label', { percent: Math.round(value) })), line);
         }
     }
 

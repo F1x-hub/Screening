@@ -4,6 +4,8 @@ import { buildProviderRatingCache, mergeProviderRatingsIntoMovies } from '../../
 import { getRatingTheme } from '../../shared/config/franchiseRatingThemes.js';
 import { getRatingIconMarkup } from '../../shared/components/RatingIcons.js';
 
+const REMOVE_ICON = globalThis.Icons?.CLOSE || '×';
+
 /**
  * Ratings Page Manager
  * Handles the Rated page functionality
@@ -324,7 +326,7 @@ class RatingsPageManager {
         
         // Active Filter Tags Click (Event Delegation)
         this.elements.activeFiltersList?.addEventListener('click', (e) => {
-            const removeBtn = e.target.closest('.remove-filter');
+            const removeBtn = e.target.closest('.chip__remove');
             if (removeBtn) {
                 const filterType = removeBtn.dataset.filterType;
                 this.removeFilter(filterType);
@@ -1877,16 +1879,16 @@ class RatingsPageManager {
         if (tags.length > 0) {
             tags.forEach(tag => {
                 // Built with textContent: labels contain user input (the search text)
-                const tagEl = document.createElement('div');
-                tagEl.className = 'filter-tag';
+                const tagEl = document.createElement('span');
+                tagEl.className = 'chip';
                 const labelEl = document.createElement('span');
                 labelEl.textContent = tag.label;
                 const removeEl = document.createElement('button');
                 removeEl.type = 'button';
-                removeEl.className = 'remove-filter';
+                removeEl.className = 'chip__remove';
                 removeEl.dataset.filterType = tag.type;
                 removeEl.setAttribute('aria-label', `${this.text('active_filters.remove')}: ${tag.label}`);
-                removeEl.textContent = '×';
+                removeEl.innerHTML = REMOVE_ICON;
                 tagEl.append(labelEl, removeEl);
                 this.elements.activeFiltersList.appendChild(tagEl);
             });
@@ -2011,6 +2013,24 @@ class RatingsPageManager {
 
             return direction === 'desc' ? (valueB - valueA) : (valueA - valueB);
         });
+    }
+
+    /** Redraws who rated the film; an open list of raters stays open and keeps the focus. */
+    updateUserInfo(current, fresh) {
+        const button = root => root.querySelector('.mc-raters-count');
+        const isOpen = button(current)?.getAttribute('aria-expanded') === 'true';
+        if (isOpen) button(fresh)?.setAttribute('aria-expanded', 'true');
+        if (current.innerHTML === fresh.innerHTML) return;
+
+        const focused = current.contains(document.activeElement) ? document.activeElement : null;
+        const raterId = focused?.closest('.mc-rater-row')?.dataset.userId;
+        current.innerHTML = fresh.innerHTML;
+        if (focused) {
+            const row = raterId && [...current.querySelectorAll('.mc-rater-row')].find(item => item.dataset.userId === raterId);
+            (row || button(current))?.focus({ preventScroll: true });
+        }
+        // The focus leaving the old markup closes the list.
+        if (isOpen) button(current)?.setAttribute('aria-expanded', 'true');
     }
 
     renderMovies() {
@@ -2182,9 +2202,7 @@ class RatingsPageManager {
                     const oldUserInfo = card.querySelector('.mc-user-info');
                     const newUserInfo = newCardHTML.querySelector('.mc-user-info');
                     if (oldUserInfo && newUserInfo) {
-                        if (oldUserInfo.innerHTML !== newUserInfo.innerHTML) {
-                            oldUserInfo.innerHTML = newUserInfo.innerHTML;
-                        }
+                        this.updateUserInfo(oldUserInfo, newUserInfo);
                     } else if (!oldUserInfo && newUserInfo) {
                         const contentEl = card.querySelector('.mc-content');
                         if (contentEl) {
@@ -2315,7 +2333,6 @@ class RatingsPageManager {
             isInWatchlist: movieData.isInWatchlist || movieData.status === 'plan_to_watch' || false,
             isWatched: movieData.status === 'watched',
             userInfoLoading: this.isUserInfoLoading(movieData),
-            animeStyle: false,
             
             // Collections
             availableCollections: this.availableCollections || [],
@@ -2324,6 +2341,8 @@ class RatingsPageManager {
                 .map(c => c.id)
         });
 
+        this.markRatingSources(card);
+
         // Make entire card clickable
         card.style.cursor = 'var(--cursor-pointer, pointer)';
         card.setAttribute('data-action', 'view-details');
@@ -2331,6 +2350,19 @@ class RatingsPageManager {
 
         return card;
     }
+
+    /** Each score is named by its source's short sign; the full name stays in the tooltip. */
+    markRatingSources(card) {
+        for (const [source, sign] of [['kp', 'КП'], ['imdb', 'IMDb'], ['avg', i18n.get('ratings.average_sign')]]) {
+            const item = card.querySelector?.(`.mc-rating-${source}`)?.closest('.mc-rating-item');
+            const label = item?.querySelector('.mc-rating-label');
+            if (!label) continue;
+            item.title = label.textContent.trim();
+            label.className = `source-badge source-badge--${source}`;
+            label.textContent = sign;
+        }
+    }
+
     /** Card menu quick actions; this page keeps its own film list in step. */
     createCardActions() {
         return new MovieCardActions({

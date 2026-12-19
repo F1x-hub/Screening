@@ -3,7 +3,9 @@
 > Part of the subsystem reference. The index, the project layout and the cross-cutting rules
 > are in `.agents/rules/agent.md`.
 
-- Popup: a 400×520 action frame plus a side-panel variant. The feed's observer root is
+- Popup: a 400×520 action frame plus a side-panel variant. It uses the shared buttons, fields, menus,
+  dialogs and empty states; `popup.css` holds only the layout and the rating card. One bar at the bottom
+  (`showStatus`: error, notice, success) carries every message. The feed's observer root is
   `#feedContent`; cache reads use `throwOnError` so an outage is not an empty feed, and
   `RatingsCacheService` results marked `isSuperseded` are ignored. At most two automatic page
   loads happen in a row until the user scrolls, and failed pagination waits for a retry.
@@ -15,6 +17,12 @@
   field, show its picture only from `https`, link its page only for `chrome-extension:` or
   `https:`. `firebaseManager.deleteReport` deletes a Storage file only at
   `reports/<id>/photo.<ext>`, whatever `photoPath` says: the admin's token can delete elsewhere.
+- Profile layout: header, tabs, panels, fields, chips, modals and empty states are the shared
+  classes; `profile.css` holds the cover, the avatar with its frame, charts, calendar, map, film
+  panel and cropper. State is read from ARIA (`aria-expanded`, `aria-pressed`, `aria-selected`),
+  not from `is-active` classes. The rank frame is wider than the photo, so the identity row keeps
+  room for it on its left; it is centred by offsets, so an animation of it never uses `translate`.
+  The picker in «Достижения» shows a copy of the header's photo (`AchievementsView.copyPhoto`).
 - Profile: viewer-only data such as continue watching never shows on another user's profile.
   `ProfileInsightsView` renders the overview calendar (`ProfileActivityCalendar`) and taste match
   from the ratings snapshot and one movie batch; reactions and marathons are read only when

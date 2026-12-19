@@ -39,8 +39,8 @@ details[open] > .disclosure-summary::after { transform: translateY(2px) rotate(2
 :root {
     /* Color Palette - Dark Theme (Obsidian-Zinc fallback) */
     --primary-bg: #09090b;
-    --secondary-bg: #121214;
-    --accent-bg: #18181b;
+    --secondary-bg: #141417;
+    --accent-bg: #1c1c20;
     --accent-color: #fafafa;
     --accent-hover: #e4e4e7;
     --accent-light: #27272a;
@@ -57,11 +57,7 @@ details[open] > .disclosure-summary::after { transform: translateY(2px) rotate(2
     --danger: #dc3545;
     --info: #17a2b8;
     
-    /* Gradients - Obsidian-Zinc Design System */
-    --gradient-primary: linear-gradient(135deg, #ffffff 0%, #e4e4e7 100%);
-    --gradient-accent: linear-gradient(135deg, #27272a 0%, #18181b 100%);
-    --gradient-dark: linear-gradient(135deg, #18181b 0%, #09090b 100%);
-    --gradient-card: linear-gradient(135deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.03) 100%);
+    --gradient-card: var(--theme-bg-card); /* legacy name: cards are solid now */
     
     /* Shadows */
     /* Legacy aliases: drop shadows use --elevation-1/2/3 (theme-aware, defined below). */
@@ -69,16 +65,15 @@ details[open] > .disclosure-summary::after { transform: translateY(2px) rotate(2
     --shadow-md: var(--elevation-2);
     --shadow-lg: var(--elevation-2);
     --shadow-xl: var(--elevation-3);
-    --shadow-glow: 0 0 20px rgba(255, 255, 255, 0.08);
     
     /* Border Radius — shape follows role (see docs/design-system.md, "Corner radius") */
-    --radius-xs: 2px;      /* tiny marks: status dots, page dots, small knobs */
-    --radius-sm: 4px;      /* text labels: status, studio, genre chips */
-    --radius-md: 8px;      /* anything clickable: buttons, inputs, tabs, menu items */
-    --radius-lg: 12px;     /* cards, posters, panels, banners, popovers */
-    --radius-xl: 16px;     /* page surfaces, modals, large sections */
-    --radius-pill: 999px;  /* non-interactive counters and tracks only */
-    --radius-circle: 50%;  /* square elements: avatars, dots, icon-only round buttons */
+    --radius-xs: 2px;      /* lines under 6px only: progress, slider track, tab underline */
+    --radius-sm: 4px;      /* labels, source badges, items inside a segmented control */
+    --radius-md: 8px;      /* anything clickable: buttons, fields, tabs, chips, menu items */
+    --radius-lg: 12px;     /* cards, menus, popovers, banners */
+    --radius-xl: 16px;     /* panels, page sections, modals */
+    --radius-pill: 999px;  /* not used: no pills in the interface */
+    --radius-circle: 50%;  /* a user's avatar, and spinners */
     --radius-full: var(--radius-pill); /* legacy alias */
     
     /* Spacing */
@@ -93,20 +88,22 @@ details[open] > .disclosure-summary::after { transform: translateY(2px) rotate(2
     --space-2xl: 48px;
     
     /* Typography */
-    --font-family: 'Outfit', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    --font-data: 'Geist Mono', 'JetBrains Mono', monospace;
+    --font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;      /* text and controls */
+    --font-heading: 'Onest', 'Inter', 'Segoe UI', sans-serif;       /* h1-h6, display numbers */
+    --font-data: 'Inter Data', 'Inter', 'Segoe UI', sans-serif;     /* numbers with equal digit widths */
+    --font-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace; /* codes, logs and ids only */
     /* One type scale (docs/design-system.md, "Type scale"). Write the token, never a size. */
-    --font-size-3xs: 10px;  /* micro labels on badges and counters */
-    --font-size-2xs: 11px;  /* captions, meta, uppercase eyebrows */
-    --font-size-xs: 12px;
+    --font-size-3xs: 11px;  /* legacy name: 10px left the interface */
+    --font-size-2xs: 11px;  /* Kinopoisk and IMDb badges only; new text starts at 12px */
+    --font-size-xs: 12px;   /* field labels, counters, captions */
     --font-size-sm: 13px;   /* secondary text, compact controls */
     --font-size-md: 14px;   /* body text and controls */
     --font-size-base: 16px;
-    --font-size-lg: 18px;
+    --font-size-lg: 18px;   /* off the scale: no new uses */
     --font-size-xl: 20px;   /* section titles */
     --font-size-2xl: 24px;
     --font-size-3xl: 32px;  /* page titles */
-    --font-size-4xl: 48px;  /* display numbers */
+    --font-size-4xl: 48px;  /* off the scale: games and seasonal art only */
     
     /* Legacy transition aliases (duration + easing) onto the motion scale in tokens.css. */
     --transition-fast: var(--motion-duration-fast) var(--motion-ease-out);
@@ -127,10 +124,18 @@ details[open] > .disclosure-summary::after { transform: translateY(2px) rotate(2
 span[class*="icon"] > svg[data-icon]:only-child,
 .modal-close > svg[data-icon]:only-child { display: block; }
 
-/* Prevent horizontal overflow */
+/* Prevent horizontal overflow. `clip` on body: `hidden` would make it a scroll container of
+   its own, and nothing inside could stick to the window. */
 body, html {
-    overflow-x: hidden;
     max-width: 100%;
+}
+
+html {
+    overflow-x: hidden;
+}
+
+body {
+    overflow-x: clip;
 }
 
 body {
@@ -141,7 +146,7 @@ body {
     background: var(--theme-bg-primary);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    padding-top: 60px;
+    padding-top: var(--nav-height, 56px);
 }
 
 /* Keep text selection aligned with the active neutral theme. */
@@ -157,15 +162,17 @@ body {
 
 /* Typography */
 h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-heading);
     font-weight: 600;
     line-height: 1.2;
+    letter-spacing: -0.01em;
     margin-bottom: var(--space-md);
 }
 
-h1 { font-size: var(--font-size-3xl); }
+h1 { font-size: var(--font-size-3xl); font-weight: 700; letter-spacing: -0.02em; }
 h2 { font-size: var(--font-size-2xl); }
 h3 { font-size: var(--font-size-xl); }
-h4 { font-size: var(--font-size-lg); }
+h4 { font-size: var(--font-size-base); }
 h5 { font-size: var(--font-size-base); }
 h6 { font-size: var(--font-size-md); }
 

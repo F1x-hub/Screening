@@ -1,207 +1,75 @@
 /**
- * Ratings Page Styles
- * Premium visual overhaul inspired by newtab-extension and novelmanager
+ * Rated page (src/pages/ratings). The frame, the panel, buttons, chips and the segments come
+ * from components.css, the fields and the filter grid from filter-controls.css, the card from
+ * movie-card.css. Here are only the filter panel's folding, the rating range, the card as a
+ * record of one film («Сетка» and «Список»), and the live updates.
  */
 
-/* Main Layout */
-.ratings-main {
-    min-height: 100vh;
-    background: var(--theme-bg-primary);
-    padding-top: 24px;
-    color: var(--theme-text-primary);
-}
-.ratings-container {
-    max-width: 1240px;
-    margin: 0 auto;
-    padding: 0 24px 60px;
-}
-/* Filters Section (Glassmorphic) */
+/* ===== Filter panel ===== */
 .filters-section {
-    background: var(--theme-bg-card);
-    border-radius: var(--radius-xl);
-    padding: 24px;
-    margin-bottom: 24px;
-    box-shadow: var(--elevation-2);
-    backdrop-filter: blur(20px);
-    border: 1px solid var(--theme-border);
-    position: relative;
-    z-index: 5;
-    transition: background-color var(--motion-duration-slow) var(--ease-out), border-color var(--motion-duration-slow) var(--ease-out), color var(--motion-duration-slow) var(--ease-out), opacity var(--motion-duration-slow) var(--ease-out), transform var(--motion-duration-slow) var(--ease-out), box-shadow var(--motion-duration-slow) var(--ease-out), filter var(--motion-duration-slow) var(--ease-out);
-}
-
-.filters-section:hover {
-    box-shadow: var(--elevation-3);
-    border-color: var(--theme-border-hover);
+    margin-bottom: var(--space-lg);
 }
 
 .filters-header {
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    margin-bottom: 20px;
-    transition: margin-bottom var(--motion-duration-slow) var(--ease-out);
+    gap: var(--space-sm);
+    margin-bottom: var(--space-md);
+}
+
+.filters-header .panel-title {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+}
+
+.filters-controls {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+}
+
+.filters-toggle svg {
+    transition: transform var(--motion-duration-base) var(--motion-ease-out);
 }
 
 .filters-section.collapsed .filters-header {
     margin-bottom: 0;
 }
 
-.filters-title {
-    font-family: var(--font-family);
-    font-size: var(--font-size-xl);
-    font-weight: 600;
-    color: var(--theme-stat-color);
-    margin: 0;
-    letter-spacing: -0.01em;
-}
-
-.filters-controls {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-
-/* Toggle and Clear Buttons */
-.clear-filters-btn {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 8px 14px;
-    background: var(--theme-bg-tertiary);
-    border: 1px solid var(--theme-border);
-    border-radius: var(--radius-lg);
-    color: var(--theme-text-secondary);
-    font-size: var(--font-size-sm);
-    font-weight: 500;
-    cursor: var(--cursor-pointer, pointer);
-    transition: var(--transition);
-}
-
-.clear-filters-btn:hover {
-    background: rgba(244, 63, 94, 0.1);
-    color: #f43f5e;
-    border-color: rgba(244, 63, 94, 0.2);
-}
-
-.clear-filters-btn svg {
-    transition: transform var(--motion-duration-slow) var(--motion-ease-out);
-}
-
-.clear-filters-btn:hover svg {
-    transform: rotate(90deg);
-}
-
-.toggle-filters-btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 34px;
-    height: 34px;
-    background: var(--theme-bg-tertiary);
-    border: 1px solid var(--theme-border);
-    border-radius: var(--radius-lg);
-    color: var(--theme-text-secondary);
-    cursor: var(--cursor-pointer, pointer);
-    transition: var(--transition);
-}
-
-.toggle-filters-btn:hover {
-    background: var(--theme-hover-bg);
-    color: var(--theme-stat-color);
-    border-color: var(--theme-border-hover);
-}
-
-.toggle-filters-btn svg {
-    transition: transform var(--motion-duration-slow) var(--ease-out);
-}
-
-.filters-section.collapsed .toggle-filters-btn svg {
+.filters-section.collapsed .filters-toggle svg {
     transform: rotate(180deg);
 }
 
-/* Filters Grid */
-.filters-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 20px;
-    align-items: flex-end;
-    transition: background-color var(--motion-duration-slow) var(--ease-out), border-color var(--motion-duration-slow) var(--ease-out), color var(--motion-duration-slow) var(--ease-out), opacity var(--motion-duration-slow) var(--ease-out), transform var(--motion-duration-slow) var(--ease-out), box-shadow var(--motion-duration-slow) var(--ease-out), filter var(--motion-duration-slow) var(--ease-out);
-    opacity: 1;
+.filters-section.collapsed :is(.filters-grid, .active-filters-container) {
+    /* The container carries an inline display while a filter is on. */
+    display: none !important;
 }
 
-.filters-section.collapsed .filters-grid {
-    max-height: 0;
-    opacity: 0;
-    pointer-events: none;
-    margin-bottom: 0;
-    overflow: hidden;
+.filters-grid {
+    display: grid;
 }
 
 .filter-group {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+    min-width: 0;
 }
 
-.filter-label {
-    font-weight: 600;
-    color: var(--theme-text-muted);
-    font-size: var(--font-size-2xs);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    margin-left: 2px;
-}
-
-/* Search Bar */
-.search-input-wrapper {
-    position: relative;
-    width: 100%;
-}
-
-.search-input {
-    width: 100%;
-    padding: 10px 14px 10px 38px;
-    border: 1px solid var(--theme-input-border);
-    border-radius: var(--radius-lg);
-    font-size: var(--font-size-md);
-    background: var(--theme-input-bg);
-    color: var(--theme-input-text);
-    transition: var(--transition);
-}
-
-.search-input:focus {
-    outline: none;
-    border-color: rgba(255, 255, 255, 0.25);
-    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.05);
-}
-
-.search-icon {
-    position: absolute;
-    left: 12px;
-    top: 50%;
-    transform: translateY(-50%);
-    color: var(--theme-text-muted);
-    font-size: var(--font-size-base);
-    pointer-events: none;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
-.search-icon svg {
-    width: 20px;
-    height: 20px;
+/* With «Моя оценка» on screen the search takes two columns, so the rows come out full. */
+@media (min-width: 641px) {
+    .filters-grid:has(> #myRatingFilterGroup:not([hidden])) > .filter-group--search {
+        grid-column: span 2;
+    }
 }
 
 /* Keep native controls themed while localization and SortControl initialize. */
-.ratings-main select:is([data-filter-control], [data-sort-control]):not([hidden]) {
+.ratings-page select:is([data-filter-control], [data-sort-control]):not([hidden]) {
     box-sizing: border-box;
     width: 100%;
     min-width: 0;
-    min-height: 44px;
-    padding: 10px 34px 10px 14px;
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-md);
+    min-height: var(--ui-control-height);
+    padding: 8px 34px 8px 12px;
+    border: 1px solid var(--ui-color-border-field);
+    border-radius: var(--ui-control-radius);
     background-color: var(--ui-color-surface);
     color: var(--ui-color-content);
     font: inherit;
@@ -210,337 +78,38 @@
     cursor: var(--cursor-pointer, pointer);
 }
 
-.ratings-main select:is([data-filter-control], [data-sort-control]):not([hidden]):focus-visible {
-    outline: 2px solid var(--ui-color-interactive);
-    outline-offset: 2px;
-}
-
-/* Active Filter Tags */
 .active-filters-container {
-    margin-top: 16px;
-    padding-top: 16px;
-    border-top: 1px solid var(--theme-border);
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
-    animation: filterFadeIn 200ms ease;
-}
-
-.filters-section.collapsed .active-filters-container {
-    max-height: 0;
-    opacity: 0;
-    margin-top: 0;
-    padding-top: 0;
-    border-top-color: transparent;
-    pointer-events: none;
-}
-
-@keyframes filterFadeIn {
-    from { opacity: 0; transform: translateY(-4px); }
-    to { opacity: 1; transform: translateY(0); }
-}
-
-.active-filters-label {
-    font-size: var(--font-size-xs);
-    font-weight: 500;
-    color: var(--theme-text-muted);
-}
-
-.active-filters-list {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-}
-
-.filter-tag {
-    display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 4px 10px;
-    background: var(--theme-bg-tertiary);
-    color: var(--theme-text-primary);
-    border-radius: var(--radius-md);
-    font-size: var(--font-size-xs);
-    font-weight: 500;
-    border: 1px solid var(--theme-border);
-    transition: var(--transition);
+    gap: var(--space-sm);
+    margin-top: var(--space-md);
+    padding-top: var(--space-md);
+    border-top: 1px solid var(--ui-color-border);
 }
 
-.filter-tag:hover {
-    border-color: var(--theme-border-hover);
+.active-filters-container .form-label {
+    margin: 0;
 }
 
-.remove-filter {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 14px;
-    height: 14px;
-    border-radius: var(--radius-sm);
-    background: rgba(255, 255, 255, 0.06);
-    color: var(--theme-text-secondary);
-    cursor: var(--cursor-pointer, pointer);
-    transition: var(--transition);
-    font-size: var(--font-size-2xs);
-    /* Now a <button>: drop the native button chrome */
-    border: none;
-    padding: 0;
-    font-family: inherit;
-    line-height: 1;
-}
-
-.remove-filter:hover {
-    background: rgba(255, 255, 255, 0.15);
-    color: var(--theme-stat-color);
-}
-
-/* Keyboard focus for the active-filter remove button */
-.remove-filter:focus-visible {
-    outline: 2px solid var(--ui-color-interactive, currentColor);
-    outline-offset: 2px;
-}
-
-/* Results Info Row */
-.results-info {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 10px;
-    margin: 24px 2px 16px;
-    /* A full-width bar under the filter panel, not the search page's small pill. */
-    padding: 6px 8px 6px 16px;
-    border-radius: var(--radius-lg);
-    font-size: var(--font-size-sm);
-    color: var(--theme-text-secondary);
-}
-
-.results-count {
-    font-weight: 500;
-    color: var(--theme-text-primary);
-}
-
-.results-mode {
-    opacity: 0.8;
-}
-
-/* Movies Grid Layout (Redesigned) */
-.movies-grid {
-    display: grid !important;
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)) !important;
-    gap: 24px !important;
-    padding: 8px 0 40px !important;
-    width: 100%;
-}
-
-/* Movie Card Components Overrides */
-.movies-grid .movie-card-component {
-    background: rgba(18, 18, 20, 0.45);
-    backdrop-filter: blur(16px);
-    border: 1px solid rgba(255, 255, 255, 0.04);
-    border-radius: var(--radius-xl);
-    overflow: hidden;
-    box-shadow: var(--elevation-2);
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    min-height: 400px;
-    position: relative;
-    z-index: 1;
-}
-
-.movies-grid .movie-card-component:hover {
-    transform: translateY(-4px);
-    border-color: rgba(255, 255, 255, 0.12);
-    box-shadow: var(--elevation-3);
-}
-
-/* Card Poster */
-.movies-grid .mc-poster-container {
-    height: 220px;
-    background-color: #0c0c0e;
-    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.03);
-}
-
-.movies-grid .mc-poster {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    transition: transform var(--motion-duration-slow) var(--ease-out);
-}
-
-.movies-grid .movie-card-component:hover .mc-poster {
-    transform: scale(1.03);
-}
-
-/* Menu Trigger Button */
-.movies-grid .mc-menu-btn {
-    background: rgba(18, 18, 20, 0.7);
-    border: 1px solid rgba(255, 255, 255, 0.05);
-    border-radius: var(--radius-md);
-    width: 32px;
-    height: 32px;
-    backdrop-filter: blur(8px);
-}
-
-.movies-grid .mc-menu-btn:hover {
-    background: rgba(255, 255, 255, 0.08);
-}
-
-.movies-grid .mc-menu-icon {
-    color: var(--theme-text-primary);
-}
-
-/* Menu Dropdown Panel */
-.movies-grid .mc-menu-dropdown {
-    background: #18181b;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--elevation-2);
-    backdrop-filter: blur(15px);
-}
-
-.movies-grid .mc-menu-item {
-    color: var(--theme-text-secondary);
-}
-
-.movies-grid .mc-menu-item:hover {
-    background: var(--theme-hover-bg);
-    color: var(--theme-stat-color);
-}
-
-/* Card Content Section */
-.movies-grid .mc-content {
-    padding: 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    flex: 1;
-}
-
-.movies-grid .mc-title {
-    font-family: var(--font-family);
-    font-size: var(--font-size-base);
-    font-weight: 600;
-    color: var(--theme-text-primary);
-    line-height: 1.3;
-}
-
-.movies-grid .mc-year {
-    font-family: var(--font-data);
-    font-size: var(--font-size-md);
-    color: var(--theme-text-muted);
-}
-
-.movies-grid .mc-genre-tag {
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.03);
-    color: var(--theme-text-secondary);
-    padding: 3px 6px;
-    font-size: var(--font-size-2xs);
-}
-
-.movies-grid .mc-description {
-    font-size: var(--font-size-xs);
-    line-height: 1.5;
-    color: var(--theme-text-secondary);
-}
-
-/* Ratings inside Cards */
-.movies-grid .mc-ratings-row {
-    border-top: 1px solid rgba(255, 255, 255, 0.04);
-    padding-top: 12px;
-    margin-top: auto;
-}
-
-.movies-grid .mc-rating-label {
-    font-size: 8.5px !important;
-    letter-spacing: 0.3px !important;
-    white-space: nowrap !important;
-    text-align: center;
-}
-
-.movies-grid .mc-rating-value {
-    font-family: var(--font-data);
-    font-size: var(--font-size-sm);
-}
-
-.movies-grid .mc-rating-kp {
-    background: linear-gradient(185deg, #ff5c00, #ff8a00);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-    font-weight: 700;
-}
-
-.movies-grid .mc-rating-imdb {
-    color: #f5c518;
-    font-weight: 700;
-}
-
-.movies-grid .mc-rating-avg {
-    color: var(--ui-color-content);
-    font-weight: 700;
-}
-
-/* User Info on Cards */
-.movies-grid .mc-user-info {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba(255, 255, 255, 0.04);
-    border-radius: var(--radius-lg);
-    padding: 6px 10px;
-    box-shadow: none;
-    margin-top: 8px;
-    width: 100%;
-    box-sizing: border-box;
-}
-
-.movies-grid .mc-user-avatar {
-    width: 24px;
-    height: 24px;
-    border: 1.5px solid rgba(255, 255, 255, 0.1);
-}
-
-.movies-grid .mc-user-name {
-    font-size: var(--font-size-xs);
-    color: var(--theme-text-primary);
-    flex: 1;
-    min-width: 0;
-    white-space: nowrap;
+.active-filters-container .chip > span {
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
-.movies-grid span.mc-user-name.mc-skeleton {
-    min-width: 50px !important;
-    width: 60px !important;
-    flex: none !important;
-}
-
-.movies-grid .mc-user-rating {
-    font-family: var(--font-data);
-    font-weight: 600;
-    color: var(--ui-color-interactive);
-}
-
-/* Range Sliders for Filters */
+/* The double range of the average rating: FilterControls.js adds the number fields and the
+   lane, filter-controls.css sizes them. */
 .range-slider-container {
     width: 100%;
-    padding: 0 0 4px 0;
 }
 
 .slider-values {
     display: flex;
     justify-content: space-between;
-    margin-bottom: 8px;
-    font-weight: 500;
-    color: var(--theme-text-primary);
+    margin-bottom: var(--space-sm);
+    color: var(--ui-color-content);
     font-size: var(--font-size-sm);
-    font-family: var(--font-data);
+    font-variant-numeric: tabular-nums;
 }
 
 .slider-track-wrapper {
@@ -549,367 +118,368 @@
     height: 6px;
 }
 
-.slider-track {
-    position: absolute;
-    width: 100%;
-    height: 100%;
-    background: rgba(255, 255, 255, 0.1);
-    border-radius: var(--radius-sm);
-    z-index: 1;
-}
-
+.slider-track,
 .slider-range {
     position: absolute;
     height: 100%;
-    background: #ffffff;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-xs);
+}
+
+.slider-track {
+    z-index: 1;
+    width: 100%;
+    background: var(--ui-color-border-field);
+}
+
+.slider-range {
     z-index: 2;
+    background: var(--ui-color-inverse);
 }
 
 .range-input {
     position: absolute;
+    top: 0;
+    z-index: 3;
     width: 100%;
     height: 6px;
+    margin: 0;
+    appearance: none;
     background: none;
     pointer-events: none;
-    -webkit-appearance: none;
-    appearance: none;
-    z-index: 3;
-    top: 0;
-    margin: 0;
 }
 
 .range-input::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    pointer-events: auto;
     width: 16px;
     height: 16px;
     border-radius: var(--radius-sm);
-    background: #ffffff;
-    border: 1px solid rgba(0, 0, 0, 0.15);
-    cursor: grab;
-    margin-top: -4px;
-    box-shadow: var(--elevation-1);
-    transition: transform var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.range-input::-webkit-slider-thumb:hover {
-    transform: scale(1.2);
-    background: #ffffff;
+    appearance: none;
+    background: var(--ui-color-surface);
+    pointer-events: auto;
+    cursor: var(--cursor-grab, grab);
 }
 
 .range-input:active::-webkit-slider-thumb {
-    cursor: grabbing;
+    cursor: var(--cursor-grabbing, grabbing);
 }
 
-.range-input::-moz-range-thumb {
-    pointer-events: auto;
+/* ===== Over the list ===== */
+.ratings-toolbar .segmented {
+    margin-inline-start: auto;
+}
+
+.ratings-toolbar .segmented svg {
     width: 16px;
     height: 16px;
-    border-radius: var(--radius-sm);
-    background: #ffffff;
-    border: 1px solid rgba(0, 0, 0, 0.15);
-    cursor: grab;
-    box-shadow: var(--elevation-1);
-    transition: transform var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.range-input::-moz-range-track {
+.ratings-mode:not(:empty)::before {
+    content: ' · ';
+    white-space: pre;
+}
+
+/* ===== The card: a record of one film ===== */
+.movies-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(212px, 1fr));
+    gap: 20px var(--space-md);
+    width: 100%;
+}
+
+.movies-grid .movie-card-component {
+    min-height: 0;
+}
+
+.movies-grid .mc-poster-container {
+    height: auto;
+    aspect-ratio: 2 / 3;
+}
+
+.movies-grid .mc-content {
+    gap: 6px;
+    padding: 12px 14px 0;
+}
+
+.movies-grid .mc-title-row {
+    align-items: center;
+    gap: var(--space-sm);
+}
+
+.movies-grid .mc-title {
+    font-family: var(--font-heading);
+    font-size: var(--font-size-base);
+}
+
+/* One muted line: «фантастика · приключения · драма». */
+.movies-grid .mc-genres:not(.mc-skeleton) {
+    display: block;
+    overflow: hidden;
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-sm);
+    line-height: 1.5;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.movies-grid .mc-genre-tag {
+    padding: 0;
+    background: none;
+    font-size: inherit;
+    font-weight: 400;
+}
+
+.movies-grid .mc-genre-tag + .mc-genre-tag::before {
+    content: ' · ';
+    white-space: pre;
+}
+
+.movies-grid .mc-description {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+}
+
+/* The scores: the sign of the source beside its number (ratings.js, markRatingSources). */
+.movies-grid .mc-ratings-row {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    padding: 2px 0 0;
+    border-top: 0;
+}
+
+.movies-grid .mc-rating-item {
+    flex: none;
+    flex-direction: row;
+    gap: 5px;
+    min-width: 0; /* the 80px columns of narrow windows would break the line */
+}
+
+.movies-grid .mc-rating-value {
+    color: var(--ui-color-content);
+    font-size: var(--font-size-sm);
+    font-weight: 500;
+}
+
+.movies-grid .mc-rating-value.mc-rating-none {
+    color: var(--ui-color-content-subtle);
+}
+
+.movies-grid .mc-ratings-unreleased {
+    justify-content: flex-start;
+}
+
+/* Who rated it: the foot of the card. */
+.movies-grid .mc-user-info {
+    margin: 6px -14px 0;
+    padding: 10px 14px;
+    border-top: 1px solid var(--ui-color-border);
+    border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px);
     background: none;
 }
 
-/* Light Theme Adjustments (Overriding generic rules) */
-.light-theme .filters-section {
-    background: var(--theme-bg-card);
-    border-color: rgba(9, 9, 11, 0.08);
-    box-shadow: var(--elevation-1);
+.movies-grid .mc-user-info.clickable-username:hover {
+    background: var(--ui-color-surface-muted);
 }
 
-.light-theme .filters-section:hover {
-    border-color: rgba(9, 9, 11, 0.15);
-    box-shadow: var(--elevation-1);
+.movies-grid .mc-user-name {
+    color: var(--ui-color-content-muted);
+    font-weight: 400;
 }
 
-.light-theme .movies-grid .movie-card-component {
-    background: rgba(255, 255, 255, 0.8);
-    border-color: rgba(9, 9, 11, 0.06);
-    box-shadow: var(--elevation-1);
+.movies-grid .mc-user-rating svg {
+    width: 14px;
+    height: 14px;
 }
 
-.light-theme .movies-grid .movie-card-component:hover {
-    border-color: rgba(9, 9, 11, 0.15);
-    box-shadow: var(--elevation-1);
-}
-
-.light-theme .movies-grid .mc-poster-container {
-    background-color: #f4f4f5;
-    border-bottom: 1px solid rgba(9, 9, 11, 0.03);
-}
-
-.light-theme .movies-grid .mc-genre-tag {
-    background: rgba(9, 9, 11, 0.03);
-    border-color: rgba(9, 9, 11, 0.02);
-}
-
-.light-theme .movies-grid .mc-ratings-row {
-    border-top-color: rgba(9, 9, 11, 0.05);
-}
-
-/* IMDb yellow is 1.6:1 on the light card. The deep gold the film page uses for
-   IMDb stays recognisable and reads at 6.5:1. */
-.light-theme .movies-grid .mc-rating-imdb {
-    color: #7e5400;
-}
-
-/* The Kinopoisk gradient runs from 3.0:1 down to 2.3:1 on the light card; the film
-   page's deep orange reads at 6.6:1. The text clip above paints this colour. */
-.light-theme .movies-grid .mc-rating-kp {
-    background-image: none;
-    background-color: #a03b02;
-}
-
-.light-theme .movies-grid .mc-user-info {
-    background: rgba(9, 9, 11, 0.03);
-    border-color: rgba(9, 9, 11, 0.04);
-}
-
-.light-theme .slider-track {
-    background: rgba(9, 9, 11, 0.08);
-}
-
-.light-theme .slider-range {
-    background: #09090b;
-}
-
-.light-theme .range-input::-webkit-slider-thumb {
-    background: #ffffff;
-    border: 1px solid rgba(9, 9, 11, 0.15);
-}
-
-.light-theme .range-input::-moz-range-thumb {
-    background: #ffffff;
-    border: 1px solid rgba(9, 9, 11, 0.15);
-}
-
-/* Raters Popup inside User Info */
 .movies-grid .mc-raters-count {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-family: var(--font-data);
-    font-size: var(--font-size-2xs);
-    font-weight: 600;
-    color: var(--theme-text-primary);
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    padding: 3px 8px;
-    border-radius: var(--radius-sm);
-    margin-left: auto;
-    cursor: var(--cursor-pointer, pointer);
-    transition: var(--transition);
-}
-
-.light-theme .movies-grid .mc-raters-count {
-    background: rgba(9, 9, 11, 0.05);
-    border-color: rgba(9, 9, 11, 0.08);
-    color: var(--theme-text-primary);
-}
-
-.movies-grid .mc-raters-count:hover {
-    background: rgba(255, 255, 255, 0.12);
-    border-color: rgba(255, 255, 255, 0.15);
-}
-
-.light-theme .movies-grid .mc-raters-count:hover {
-    background: rgba(9, 9, 11, 0.08);
-    border-color: rgba(9, 9, 11, 0.12);
+    height: 24px;
+    margin-left: 0;
+    padding: 0 6px;
+    box-sizing: border-box;
 }
 
 .movies-grid .mc-raters-popup {
-    position: absolute;
-    bottom: calc(100% + 8px);
-    left: 50%;
-    transform: translateX(-50%) translateY(8px);
-    width: 260px;
-    background: rgba(18, 18, 20, 0.85);
-    backdrop-filter: blur(20px);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: var(--radius-xl);
-    padding: 10px 0;
-    box-shadow: var(--elevation-3);
-    opacity: 0;
-    visibility: hidden;
-    transition: opacity var(--motion-duration-menu) var(--ease-out), transform var(--motion-duration-menu) var(--ease-out), visibility var(--motion-duration-menu);
-    z-index: var(--z-dropdown);
-    overflow: visible;
+    right: 8px;
+    left: 8px;
+    width: auto;
+    min-width: 0;
 }
 
-/* Inner scrollable container for rater rows */
-.movies-grid .mc-raters-popup-inner {
-    max-height: 250px;
-    overflow-y: auto;
+/* ===== «Список»: one surface, rows divided by lines ===== */
+.movies-grid.movies-grid--list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    box-sizing: border-box;
+    border: 1px solid var(--ui-color-border);
+    border-radius: var(--radius-lg);
+    background: var(--ui-color-surface-card);
 }
 
-/* Invisible bridge to cover the gap between popup and trigger,
-   so the cursor can travel from .mc-user-info into the popup
-   without losing :hover state */
-.movies-grid .mc-raters-popup::before {
-    content: '';
-    position: absolute;
-    bottom: -12px;   /* extend 12px below popup (covers 8px gap + margin) */
-    left: 0;
-    right: 0;
-    height: 12px;
-    background: transparent;
+.movies-grid.movies-grid--list:empty {
+    display: none;
 }
 
-.light-theme .movies-grid .mc-raters-popup {
-    background: rgba(255, 255, 255, 0.9);
-    border-color: rgba(9, 9, 11, 0.08);
-    box-shadow: var(--elevation-1);
-}
-
-.movies-grid .mc-user-info:hover .mc-raters-popup {
-    opacity: 1;
-    visibility: visible;
-    transform: translateX(-50%) translateY(0);
-}
-
-.movies-grid .mc-rater-row {
-    display: flex;
+.movies-grid--list .movie-card-component {
+    --mc-lift: 0px;
+    flex-direction: row;
     align-items: center;
-    gap: 12px;
+    gap: var(--space-md);
+    height: auto;
     padding: 10px 16px;
-    transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
+    border: 0;
+    border-radius: 0;
+    background: none;
 }
 
-.movies-grid .mc-rater-row:not(:last-child) {
-    border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+.movies-grid--list .movie-card-component + .movie-card-component {
+    border-top: 1px solid var(--ui-color-border);
 }
 
-.light-theme .movies-grid .mc-rater-row:not(:last-child) {
-    border-bottom-color: rgba(9, 9, 11, 0.03);
+.movies-grid--list .movie-card-component:first-child {
+    border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
 }
 
-.movies-grid .mc-rater-avatar {
-    width: 26px;
-    height: 26px;
-    border-radius: var(--radius-circle);
-    object-fit: cover;
-    border: 1px solid rgba(255, 255, 255, 0.1);
+.movies-grid--list .movie-card-component:last-child {
+    border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px);
 }
 
-.light-theme .movies-grid .mc-rater-avatar {
-    border-color: rgba(9, 9, 11, 0.1);
+.movies-grid--list .movie-card-component:only-child {
+    border-radius: calc(var(--radius-lg) - 1px);
 }
 
-.movies-grid .mc-rater-details {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    overflow: hidden;
-    text-align: left;
+.movies-grid--list .movie-card-component:hover {
+    background: var(--ui-color-surface-muted);
 }
 
-.movies-grid .mc-rater-name {
-    font-family: var(--font-family);
-    font-size: var(--font-size-sm);
-    font-weight: 500;
-    color: var(--theme-text-primary);
-    line-height: 1.25;
+.movies-grid--list .mc-poster-container {
+    width: 44px;
+    border-radius: var(--radius-sm);
 }
 
-.movies-grid .mc-rater-date {
-    font-family: var(--font-data);
-    font-size: var(--font-size-2xs);
-    color: var(--theme-text-muted);
-    margin-top: 2px;
+/* The menu closes the row, on the page's own surface rather than on a picture. */
+.movies-grid--list .mc-menu-btn {
+    position: relative;
+    top: auto;
+    right: auto;
+    order: 9;
+    flex: none;
+    z-index: 2;
+    background: none;
+    color: var(--ui-color-content-muted);
 }
 
-.movies-grid .mc-rater-score {
-    display: inline-flex;
+.movies-grid--list .mc-menu-btn:is(:hover, [aria-expanded="true"]) {
+    background: var(--ui-color-surface-strong);
+    color: var(--ui-color-content);
+}
+
+.movies-grid--list .mc-menu-btn:focus-visible {
+    outline-color: var(--ui-color-interactive);
+    box-shadow: none;
+}
+
+.movies-grid--list .mc-menu-dropdown {
+    top: calc(50% + 20px);
+    right: 16px;
+}
+
+.movies-grid--list .mc-content {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 230px 200px;
+    grid-template-areas:
+        "title  ratings user"
+        "genres ratings user";
     align-items: center;
-    gap: 4px;
-    font-family: var(--font-data);
-    font-size: var(--font-size-sm);
-    font-weight: 700;
-    color: var(--ui-color-interactive);
+    gap: 2px var(--space-md);
+    padding: 0;
 }
 
-.movies-grid .mc-rater-score svg {
-    color: var(--ui-color-interactive);
-    fill: var(--ui-color-interactive);
+.movies-grid--list .mc-title-row {
+    grid-area: title;
+    justify-content: flex-start;
 }
 
-/* Skeleton loader for listings */
-.skeleton {
-    background: linear-gradient(90deg, var(--theme-bg-tertiary) 25%, var(--theme-hover-bg) 50%, var(--theme-bg-tertiary) 75%);
-    background-size: 200% 100%;
-    animation: loading 1.5s infinite;
+.movies-grid--list .mc-title {
+    flex: 0 1 auto;
 }
 
-@keyframes loading {
-    0% { background-position: 200% 0; }
-    100% { background-position: -200% 0; }
+.movies-grid--list .mc-genres {
+    grid-area: genres;
 }
 
-/* Breakpoints */
-@media (max-width: 768px) {
-    .ratings-container {
-        padding: 0 16px 40px;
+.movies-grid--list .mc-description {
+    display: none;
+}
+
+.movies-grid--list .mc-ratings-row {
+    grid-area: ratings;
+    flex-wrap: nowrap;
+    margin: 0;
+    padding: 0;
+}
+
+.movies-grid--list .mc-user-info {
+    grid-area: user;
+    margin: 0;
+    padding: 6px 8px;
+    border-top: 0;
+    border-radius: var(--radius-md);
+}
+
+.movies-grid--list .mc-user-info.clickable-username:hover {
+    background: var(--ui-color-surface-strong);
+}
+
+.movies-grid--list .mc-raters-popup {
+    right: 0;
+    left: auto;
+    width: 250px;
+}
+
+@media (max-width: 1024px) {
+    .movies-grid--list .mc-content {
+        grid-template-columns: minmax(0, 1fr) 200px;
+        grid-template-areas:
+            "title   user"
+            "genres  user"
+            "ratings user";
     }
-    .filters-grid {
-        grid-template-columns: 1fr;
-        gap: 16px;
+}
+
+@media (max-width: 640px) {
+    .movies-grid:not(.movies-grid--list) {
+        grid-template-columns: repeat(auto-fill, minmax(min(212px, 100%), 1fr));
     }
-    .movies-grid {
-        grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)) !important;
-        gap: 16px !important;
+
+    .movies-grid--list .mc-content {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas:
+            "title"
+            "genres"
+            "ratings"
+            "user";
     }
-    .results-info {
-        flex-direction: column;
-        gap: 10px;
-        align-items: flex-start;
+
+    .movies-grid--list .mc-user-info {
+        padding-inline: 0;
     }
 }
 
-/* Live updates: "new ratings" pill and the temporary "new" card mark.
-   Neutral tokens only; the state is carried by a text label, not by color. */
+/* ===== Live updates ===== */
+/* New ratings came while the list is scrolled down: a button under the navigation, and a
+   label on the new cards. The state is carried by words, not by colour. */
 .ratings-live-pill {
     position: fixed;
-    top: 76px;
+    top: calc(var(--nav-height) + 16px);
     left: 50%;
-    transform: translateX(-50%);
     z-index: var(--z-floating);
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
     max-width: calc(100vw - 32px);
-    padding: 8px 16px;
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-md);
-    background: var(--ui-color-surface-card);
-    color: var(--ui-color-content);
-    font: inherit;
-    font-size: var(--font-size-md);
-    font-weight: 600;
-    white-space: nowrap;
-    cursor: var(--cursor-pointer, pointer);
+    translate: -50%; /* `transform` belongs to the shared press rules */
+    background: var(--ui-color-surface);
     box-shadow: var(--elevation-2);
-    transition: border-color var(--ui-control-transition, 150ms ease), background-color var(--ui-control-transition, 150ms ease);
 }
 
 .ratings-live-pill[hidden] {
     display: none;
-}
-
-.ratings-live-pill:hover {
-    border-color: var(--ui-color-border-hover);
-}
-
-.ratings-live-pill:focus-visible {
-    outline: 2px solid var(--ui-color-content);
-    outline-offset: 2px;
 }
 
 .movies-grid .movie-card-component.ratings-card--new {
@@ -919,18 +489,24 @@
 
 .ratings-new-badge {
     position: absolute;
-    top: 10px;
-    left: 10px;
+    top: 8px;
+    left: 8px;
     z-index: 3;
-    padding: 3px 8px;
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 var(--space-sm);
     border-radius: var(--radius-sm);
-    background: var(--ui-color-content);
-    color: var(--ui-color-page);
-    font-size: var(--font-size-2xs);
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+    background: var(--ui-media-inverse);
+    color: var(--ui-media-on-inverse);
+    font-size: var(--font-size-xs);
+    font-weight: 600;
     pointer-events: none;
+}
+
+.movies-grid--list .ratings-card--new .ratings-new-badge {
+    top: 4px;
+    left: 4px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -944,178 +520,11 @@
 }
 
 @keyframes ratings-live-pill-in {
-    from { opacity: 0; transform: translate(-50%, -6px); }
-    to { opacity: 1; transform: translate(-50%, 0); }
+    from { opacity: 0; transform: translateY(-6px); }
+    to { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes ratings-card-new-in {
     from { opacity: 0; transform: translateY(-8px); }
     to { opacity: 1; transform: translateY(0); }
-}
-
-/* Grid / list switch beside the results count */
-.results-view-toggle {
-    display: inline-flex;
-    gap: 4px;
-    margin-left: auto;
-}
-
-.results-view-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    border: 1px solid var(--theme-border);
-    border-radius: var(--radius-md);
-    background: transparent;
-    color: var(--theme-text-secondary);
-    cursor: var(--cursor-pointer, pointer);
-}
-
-.results-view-btn[aria-pressed="true"] {
-    background: var(--theme-text-primary);
-    border-color: var(--theme-text-primary);
-    color: var(--theme-bg-primary);
-}
-
-.results-view-btn:focus-visible {
-    outline: 2px solid var(--theme-text-primary);
-    outline-offset: 2px;
-}
-
-/* List view: compact rows for fast scanning. Title, genres and a one-line
-   description on the left, ratings and the rater on the right; the right
-   padding keeps everything clear of the card menu button. */
-.movies-grid.movies-grid--list {
-    grid-template-columns: 1fr !important;
-    gap: 8px !important;
-}
-
-.movies-grid--list .movie-card-component {
-    flex-direction: row;
-    min-height: 0;
-    /* The raters popup must leave the row; the poster clips its own corners. */
-    overflow: visible;
-}
-
-/* Every row is its own layer: lift the one in use so its raters popup and menu
-   sit above the neighbouring rows (and their menu buttons). */
-.movies-grid--list .movie-card-component:hover,
-.movies-grid--list .movie-card-component:focus-within {
-    z-index: 30;
-}
-
-.movies-grid--list .mc-poster-container {
-    overflow: hidden;
-    width: 76px;
-    height: auto;
-    min-height: 114px;
-    flex: 0 0 76px;
-    border-bottom: 0;
-    border-radius: var(--radius-xl) 0 0 var(--radius-xl);
-}
-
-.movies-grid--list .mc-content {
-    display: grid;
-    /* Fixed right column: ratings and raters line up on every row. */
-    grid-template-columns: minmax(0, 1fr) 224px;
-    grid-template-areas:
-        "title   ratings"
-        "genres  user"
-        "desc    user";
-    align-items: center;
-    column-gap: 20px;
-    row-gap: 4px;
-    min-width: 0;
-    padding: 10px 56px 10px 14px;
-}
-
-.movies-grid--list .mc-title-row {
-    grid-area: title;
-    justify-content: flex-start;
-    align-items: baseline;
-    gap: 10px;
-    min-width: 0;
-}
-
-.movies-grid--list .mc-title {
-    flex: 0 1 auto;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.movies-grid--list .mc-year {
-    flex-shrink: 0;
-}
-
-.movies-grid--list .mc-genres {
-    grid-area: genres;
-    flex-wrap: nowrap;
-    overflow: hidden;
-}
-
-.movies-grid--list .mc-description {
-    grid-area: desc;
-    -webkit-line-clamp: 1;
-    line-height: 1.5;
-}
-
-.movies-grid--list .mc-ratings-row {
-    grid-area: ratings;
-    justify-self: stretch;
-    justify-content: space-between;
-    gap: 18px;
-    margin: 0;
-    padding: 0;
-    border-top: 0;
-}
-
-.movies-grid--list .mc-rating-item {
-    flex: 0 0 auto;
-    min-width: 0;
-}
-
-.movies-grid--list .mc-user-info {
-    grid-area: user;
-    justify-self: stretch;
-    box-sizing: border-box;
-    align-self: end;
-    margin: 0;
-    padding: 6px 10px;
-}
-
-/* Over other rows the translucent popup would show their text through it. */
-.movies-grid--list .mc-raters-popup {
-    background: #121214;
-}
-
-.light-theme .movies-grid--list .mc-raters-popup {
-    background: #ffffff;
-}
-
-@media (max-width: 640px) {
-    .movies-grid--list .mc-content {
-        grid-template-columns: minmax(0, 1fr);
-        grid-template-areas:
-            "title"
-            "ratings"
-            "user";
-        padding-right: 48px;
-    }
-
-    .movies-grid--list .mc-genres,
-    .movies-grid--list .mc-description {
-        display: none;
-    }
-
-    .movies-grid--list .mc-ratings-row {
-        flex-wrap: nowrap;
-        gap: 14px;
-    }
-
-    .movies-grid--list .mc-ratings-row {
-        justify-content: flex-start;
-    }
 }

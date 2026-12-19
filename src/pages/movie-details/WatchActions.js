@@ -701,14 +701,15 @@ class MovieDetailsWatchActionsMethods {
     }
 
     /**
-     * What the hero's main button starts, from the stored progress: «Смотреть», or
-     * «Продолжить · S2E3» for a series (the episode in progress, or the one after a
-     * finished episode), or «Продолжить с 1:12:30» for a film. `restart` offers the
+     * What the hero's main button starts, from the stored progress: «Смотреть»,
+     * «Продолжить» or «Пересмотреть». `note` is the line under it: «S2E5 «Лист» ·
+     * осталось 20 мин» for a series (the episode in progress, or the one after a finished
+     * episode), «Остановились на 1:12:30» for a film. `restart` offers the
      * quieter «С начала» beside it when there is a position worth leaving
      * (MovieDetailsManager.HERO_RESUME_MIN_S); a series restarts that episode.
      */
     getHeroWatchState(movie = this.selectedMovie, progress = this.currentProgressRecord) {
-        const watch = { kind: 'watch', label: i18n.get('movie_details.watch_movie'), restart: false, timestamp: 0 };
+        const watch = { kind: 'watch', label: i18n.get('movie_details.watch_movie'), note: '', restart: false, timestamp: 0 };
         if (!movie || !progress) return watch;
         const minimum = MovieDetailsManager.HERO_RESUME_MIN_S;
         const isSeries = typeof isSeriesMedia === 'function'
@@ -718,9 +719,16 @@ class MovieDetailsWatchActionsMethods {
             const action = this.getContinueWatchingAction(movie, progress);
             if (!action) return watch;
             const verb = action.kind === 'rewatch' ? 'rewatch_action' : 'continue_action';
+            const timestamp = action.kind === 'resume' ? action.timestamp : 0;
+            const left = Math.round((Number(progress.duration) - timestamp) / 60);
+            const place = timestamp <= 0 ? '' : Number(progress.duration) > 0 && left > 0
+                ? i18n.get('movie_details.episode_left').replace('{time}', this.formatDurationLabel(left))
+                : timestamp >= minimum ? i18n.get('movie_details.stopped_at').replace('{time}', this.formatResumeTime(timestamp)).toLowerCase() : '';
+            const title = action.episodeTitle ? ` «${action.episodeTitle}»` : '';
             return {
+                note: `${this.getEpisodeCode(action.seasonNumber, action.episodeNumber)}${title}${place ? ` · ${place}` : ''}`,
                 kind: action.kind === 'resume' ? 'resume-episode' : action.kind === 'rewatch' ? 'rewatch-episode' : 'next-episode',
-                label: `${i18n.get(`movie_details.${verb}`)} · S${action.seasonNumber}E${action.episodeNumber}`,
+                label: i18n.get(`movie_details.${verb}`),
                 restart: action.kind === 'resume' && action.timestamp >= minimum,
                 seasonNumber: action.seasonNumber,
                 episodeNumber: action.episodeNumber,
@@ -738,7 +746,8 @@ class MovieDetailsWatchActionsMethods {
         if (timestamp < minimum || (duration > 0 && timestamp >= duration - minimum)) return watch;
         return {
             kind: 'resume-film',
-            label: i18n.get('movie_details.continue_from').replace('{time}', this.formatResumeTime(timestamp)),
+            label: i18n.get('movie_details.continue_action'),
+            note: i18n.get('movie_details.stopped_at').replace('{time}', this.formatResumeTime(timestamp)),
             restart: true,
             timestamp,
             fraction: duration > 0 ? Math.min(1, timestamp / duration) : 0
@@ -747,7 +756,8 @@ class MovieDetailsWatchActionsMethods {
 
     /**
      * The hero's main watch button with «Скачать» joined to its right edge (one split control,
-     * the square names the best quality: «4K»), and, with a position to leave, «С начала» under it.
+     * the square names the best quality: «4K»), the line with the place it starts from, and, with
+     * a position to leave, «С начала».
      * A started title shows how far it got as a thin line along the button's bottom.
      */
     renderHeroWatchButtons(movie) {
@@ -756,22 +766,23 @@ class MovieDetailsWatchActionsMethods {
         const mainAria = state.kind === 'resume-film'
             ? i18n.get('movie_details.continue_from_aria').replace('{title}', title).replace('{time}', this.formatResumeTime(state.timestamp))
             : state.kind === 'watch' ? ''
-                : i18n.get(state.kind === 'rewatch-episode' ? 'movie_details.rewatch_episode_aria' : 'movie_details.continue_episode_aria').replace('{episode}', `S${state.seasonNumber}E${state.episodeNumber}`);
+                : i18n.get(state.kind === 'rewatch-episode' ? 'movie_details.rewatch_episode_aria' : 'movie_details.continue_episode_aria').replace('{episode}', this.getEpisodeCode(state.seasonNumber, state.episodeNumber));
         const restartLabel = state.kind === 'resume-episode'
             ? i18n.get('movie_details.episode_from_start')
             : i18n.get('movie_details.watch_from_start');
         const percent = Math.round((state.fraction || 0) * 1000) / 10;
         return `<div class="hero-watch-split">
-                            <button class="btn btn-primary btn-lg watch-movie-btn" data-movie-id="${movie?.kinopoiskId ?? ''}" data-watch-kind="${state.kind}"${mainAria ? ` aria-label="${this.escapeHtml(mainAria)}"` : ''}>
+                            <button class="btn btn-primary watch-movie-btn" data-movie-id="${movie?.kinopoiskId ?? ''}" data-watch-kind="${state.kind}"${mainAria ? ` aria-label="${this.escapeHtml(mainAria)}"` : ''}>
                                 <span class="btn-icon"><svg data-icon="PLAY" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3.9C5 2.9 5.9 2.3 6.7 2.9L16.2 8.9C17 9.5 17 10.5 16.2 11.1L6.7 17.1C5.9 17.7 5 17.1 5 16.1Z"/></svg></span>
                                 <span class="watch-movie-label">${this.escapeHtml(state.label)}</span>
                                 <span class="watch-movie-progress" style="--watch-progress: ${percent}%" aria-hidden="true"${percent > 0 ? '' : ' hidden'}></span>
                             </button>
-                            <button type="button" class="btn btn-primary btn-lg hero-download-btn" data-action="hero-torrent" aria-label="Скачать: выбрать торрент-раздачу" title="Скачать" hidden>
+                            <button type="button" class="btn btn-primary hero-download-btn" data-action="hero-torrent" aria-label="Скачать: выбрать торрент-раздачу" title="Скачать" hidden>
                                 <span class="btn-icon"><svg data-icon="DOWNLOADS" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 13V15A2 2 0 0 0 5 17H15A2 2 0 0 0 17 15V13"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 2H11V7H13.6C14.4 7 14.8 7.9 14.2 8.5L10.7 12.2C10.3 12.6 9.7 12.6 9.3 12.2L5.8 8.5C5.2 7.9 5.6 7 6.4 7H9Z"/></svg></span>
                                 <span class="hero-download-label"></span>
                             </button>
                         </div>
+                            <p class="hero-watch-note"${state.note ? '' : ' hidden'}>${this.escapeHtml(state.note)}</p>
                             <button type="button" class="btn btn-ghost watch-restart-btn" data-action="watch-from-start" aria-label="${this.escapeHtml(i18n.get('movie_details.watch_from_start_aria').replace('{title}', title))}"${state.restart ? '' : ' hidden'}>
                                 <span class="btn-icon"><svg data-icon="RESET" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.2 11.6A7 7 0 1 0 5 5.1L3 7M3 3V7H7"/></svg></span>
                                 <span class="watch-restart-label">${this.escapeHtml(restartLabel)}</span>
@@ -797,6 +808,12 @@ class MovieDetailsWatchActionsMethods {
         if (bar && nextBar) {
             bar.hidden = nextBar.hidden;
             bar.style.setProperty('--watch-progress', nextBar.style.getPropertyValue('--watch-progress'));
+        }
+        const note = root.querySelector?.('.hero-watch-note');
+        if (note) {
+            const nextNote = template.querySelector('.hero-watch-note');
+            note.textContent = nextNote.textContent;
+            note.hidden = nextNote.hidden;
         }
         const restart = root.querySelector?.('.watch-restart-btn');
         if (restart) {
@@ -923,7 +940,8 @@ class MovieDetailsWatchActionsMethods {
     }
 
     /**
-     * Render compact Hero Next Episode block for TV series.
+     * The line under a series' title about the announced episode: «Следующая серия S2E7
+     * «Клятва» · 24 декабря», with «Смотреть» once it is out.
      * @param {Object} movie 
      * @returns {string}
      */
@@ -931,8 +949,6 @@ class MovieDetailsWatchActionsMethods {
         if (!movie) return '';
         // Resuming is the main watch button's job (renderHeroWatchButtons): this card
         // only announces an upcoming episode.
-        const continueRow = '';
-        const continueOnly = '';
         const isSeries = Boolean(movie.isSeries || (movie.type && ['tv-series', 'mini-series', 'animated-series', 'tv'].includes(movie.type)));
         if (!isSeries) return '';
 
@@ -944,42 +960,38 @@ class MovieDetailsWatchActionsMethods {
             if (movie.nextEpisode) {
                 console.warn(`[MovieDetails] Next episode contradiction for ended/canceled series ${movie.kinopoiskId}: omitting Hero next-episode block`);
             }
-            return continueOnly;
+            return '';
         }
 
         if (!movie.nextEpisode || typeof movie.nextEpisode !== 'object') {
-            return continueOnly;
+            return '';
         }
 
         const seasonNum = movie.nextEpisode.seasonNumber;
         const episodeNum = movie.nextEpisode.episodeNumber;
-        if (seasonNum == null || episodeNum == null) return continueOnly;
+        if (seasonNum == null || episodeNum == null) return '';
 
-        const airDateStr = movie.nextEpisode.airDate ? this.formatDate(movie.nextEpisode.airDate) : '';
+        const airDateStr = movie.nextEpisode.airDate ? this.formatEpisodeDate(movie.nextEpisode.airDate) : '';
         const title = movie.nextEpisode.name ? String(movie.nextEpisode.name).trim() : '';
         const runtime = movie.nextEpisode.runtime ? i18n.get('movie_details.episode_runtime').replace('{minutes}', movie.nextEpisode.runtime) : '';
         const isPlayable = this.isEpisodePlayableByDate(movie.nextEpisode);
+        const code = this.getEpisodeCode(seasonNum, episodeNum);
 
         return `
-            <div class="hero-next-episode-card" id="heroNextEpisode">
-                <div class="hero-next-episode-header">
-                    <span class="hero-next-episode-badge">${this.escapeHtml(i18n.get('movie_details.next_episode'))}</span>
+            <div class="hero-next-episode" id="heroNextEpisode">
+                <svg data-icon="CALENDAR" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3H15A3 3 0 0 1 18 6V8H2V6A3 3 0 0 1 5 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 1H7V4H5ZM13 1H15V4H13Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8V15A2 2 0 0 0 5 17H15A2 2 0 0 0 17 15V8"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M11.75 11H13.25A0.75 0.75 0 0 1 14 11.75V13.25A0.75 0.75 0 0 1 13.25 14H11.75A0.75 0.75 0 0 1 11 13.25V11.75A0.75 0.75 0 0 1 11.75 11Z"/></svg>
+                <span class="hero-next-episode-badge">${this.escapeHtml(i18n.get('movie_details.next_episode'))}</span>
+                <span class="hero-next-episode-content">
+                    <b class="hero-next-episode-code">${code}</b>
+                    ${title ? `<span class="hero-next-episode-title">«${this.escapeHtml(title)}»</span>` : ''}
                     ${airDateStr ? `<span class="hero-next-episode-date">${this.escapeHtml(airDateStr)}</span>` : ''}
-                </div>
-                <div class="hero-next-episode-content">
-                    <span class="hero-next-episode-code">S${seasonNum}E${episodeNum}</span>
-                    ${title ? `<span class="hero-next-episode-title">${this.escapeHtml(title)}</span>` : ''}
-                    ${runtime ? `<span class="hero-next-episode-runtime">· ${this.escapeHtml(runtime)}</span>` : ''}
-                    ${isPlayable ? `
-                        <button type="button" 
-                                class="hero-next-episode__play-btn" 
-                                data-action="play-next-episode" 
-                                aria-label="${this.escapeHtml(i18n.get('movie_details.watch_episode_aria').replace('{episode}', `S${seasonNum}E${episodeNum}`))}${title ? ` — ${this.escapeHtml(title)}` : ''}">
-                            <span class="play-icon" aria-hidden="true">▶</span> ${this.escapeHtml(i18n.get('movie_details.watch_action'))}
-                        </button>
-                    ` : ''}
-                </div>
-                ${continueRow}
+                    ${runtime ? `<span class="hero-next-episode-runtime">${this.escapeHtml(runtime)}</span>` : ''}
+                </span>
+                ${isPlayable ? `
+                    <button type="button" class="btn btn-sm hero-next-episode__play-btn" data-action="play-next-episode"
+                            aria-label="${this.escapeHtml(i18n.get('movie_details.watch_episode_aria').replace('{episode}', code))}${title ? ` — ${this.escapeHtml(title)}` : ''}">
+                        <svg data-icon="PLAY" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3.9C5 2.9 5.9 2.3 6.7 2.9L16.2 8.9C17 9.5 17 10.5 16.2 11.1L6.7 17.1C5.9 17.7 5 17.1 5 16.1Z"/></svg>${this.escapeHtml(i18n.get('movie_details.watch_action'))}
+                    </button>` : ''}
             </div>
         `;
     }
@@ -1034,8 +1046,38 @@ class MovieDetailsWatchActionsMethods {
                 statusValEl.className = `meta-value status-badge status-badge--${this.getStatusBadgeClass(freshMovie.status)}`;
             }
         }
-        const isSeries = Boolean(freshMovie.isSeries || (freshMovie.type && ['tv-series', 'mini-series', 'animated-series', 'tv'].includes(freshMovie.type)));
-        if (isSeries) this.resolveAndRenderSeasons(freshMovie);
+        const isSeries = this.isSeriesMovie(freshMovie);
+        if (isSeries) {
+            this.patchSeriesFacts(freshMovie);
+            this.resolveAndRenderSeasons(freshMovie);
+        }
+    }
+
+    /** Season counts and episode dates of a series that arrived after the first paint. */
+    patchSeriesFacts(movie) {
+        const root = this.elements?.movieDetailsContainer;
+        if (!root?.querySelector) return;
+        const set = (selector, value) => {
+            const node = root.querySelector(selector);
+            if (node && value) node.textContent = value;
+        };
+        set('.hero-media-type-badge', this.getSeriesTypeLabel(movie, this.getMediaTypeBadge(movie).label));
+        set('.meta-item--seasons .meta-value', this.getSeriesCountLabel(movie));
+        const release = root.querySelector('[data-meta-group="release"]');
+        if (!release) return;
+        for (const [kind, key, episode] of [['last-episode', 'last_episode', movie.lastEpisode], ['next-episode', 'next_episode', movie.nextEpisode]]) {
+            const value = this.renderEpisodeDateValue(episode, movie);
+            const row = release.querySelector(`.meta-item--${kind}`);
+            if (!value) row?.remove();
+            else if (row) row.querySelector('.meta-value').innerHTML = value;
+            else {
+                const html = `<div class="meta-item meta-item--${kind}"><span class="meta-label">${this.metaLabel(`movie_details.meta.${key}`)}</span><span class="meta-value">${value}</span></div>`;
+                const finance = release.querySelector('.meta-item--finance');
+                if (finance) finance.insertAdjacentHTML('beforebegin', html);
+                else release.insertAdjacentHTML('beforeend', html);
+                release.hidden = false;
+            }
+        }
     }
 
     patchHeroEpisodeCard(movie = this.selectedMovie) {
@@ -1046,9 +1088,6 @@ class MovieDetailsWatchActionsMethods {
         const temp = document.createElement('div');
         temp.innerHTML = newHeroHTML.trim();
         const next = temp.firstElementChild;
-        const timestamp = next?.querySelector('[data-action="continue-watch-progress"]')?.dataset.timestamp;
-        const currentButton = currentHeroEl?.querySelector('[data-action="continue-watch-progress"]');
-        if (currentButton && timestamp != null) currentButton.dataset.timestamp = timestamp;
         if (currentHeroEl && next && typeof currentHeroEl.outerHTML === 'string' && currentHeroEl.outerHTML === next.outerHTML) return;
         const focusedAction = currentHeroEl?.contains?.(document.activeElement) ? document.activeElement?.dataset.action : null;
 
@@ -1068,19 +1107,12 @@ class MovieDetailsWatchActionsMethods {
                 currentHeroEl.remove();
             }
         } else if (newHeroHTML) {
-            const infoContainer = document.querySelector('.movie-detail-info-container');
+            const infoContainer = document.querySelector('.movie-detail-title-body');
             if (infoContainer) {
-                const shortDesc = infoContainer.querySelector('.movie-detail-short-description');
-                const tabs = infoContainer.querySelector('.movie-tabs');
-                const target = shortDesc || tabs;
                 const temp = document.createElement('div');
                 temp.innerHTML = newHeroHTML.trim();
                 const newEl = temp.firstElementChild || temp;
-                if (target && typeof target.before === 'function') {
-                    target.before(newEl);
-                } else if (typeof infoContainer.appendChild === 'function') {
-                    infoContainer.appendChild(newEl);
-                }
+                infoContainer.appendChild(newEl);
             }
         }
         if (focusedAction) document.getElementById('heroNextEpisode')?.querySelector(`[data-action="${focusedAction}"]`)?.focus({ preventScroll: true });

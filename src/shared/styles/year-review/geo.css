@@ -43,7 +43,7 @@
     line-height: 1.1;
 }
 
-.yr-geo__name { min-width: 0; overflow: hidden; font-weight: 800; letter-spacing: -0.03em; text-overflow: ellipsis; white-space: nowrap; }
+.yr-geo__name { min-width: 0; overflow: hidden; font-family: var(--font-heading); font-weight: 800; letter-spacing: -0.03em; text-overflow: ellipsis; white-space: nowrap; }
 .yr-geo__n { flex: none; margin-left: auto; padding-left: 0.4em; color: var(--muted); font-size: max(12px, min(0.52em, 5.4cqw)); font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* Seen for the first time: a stamp beside the name. */
 .yr-geo__new { flex: none; align-self: center; padding: 0.22em 0.5em; border: 1.5px dashed currentColor; border-radius: var(--radius-sm); font-size: max(12px, 0.34em); font-style: normal; font-weight: 700; letter-spacing: 0.06em; line-height: 1; text-transform: uppercase; white-space: nowrap; transform: rotate(-4deg); }
@@ -73,7 +73,7 @@
 }
 
 .yr-geo__decades div:nth-child(n+3) { color: var(--fg); }
-.yr-geo__decades b { font-size: var(--yr-figure); font-weight: 800; line-height: 0.95; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.yr-geo__decades b { font-family: var(--font-heading); font-size: var(--yr-figure); font-weight: 800; line-height: 0.95; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .yr-geo__decades span { font-size: var(--yr-note); font-weight: 600; line-height: 1.2; }
 .yr-slide.is-active .yr-geo__decades div { transform-origin: bottom; animation: yr-grow-y 800ms cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--yr-in, 0ms) + 700ms + var(--i, 0) * 80ms); }
 

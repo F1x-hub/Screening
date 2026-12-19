@@ -47,7 +47,7 @@
 .yr-people__second { display: flex; align-items: center; gap: clamp(12px, 1.2vw, 22px); margin-top: auto; padding-top: clamp(12px, 2dvh, 22px); border-top: 1px solid var(--line); }
 .yr-people__face { flex: none; width: clamp(52px, 9dvh, 104px); aspect-ratio: 1; border-radius: var(--radius-md); object-fit: cover; object-position: center 20%; }
 .yr-people__second > div { display: grid; gap: clamp(2px, 0.5dvh, 6px); min-width: 0; }
-.yr-people__second b { font-size: var(--yr-figure); font-weight: 800; line-height: 1.05; letter-spacing: -0.025em; text-wrap: balance; }
+.yr-people__second b { font-family: var(--font-heading); font-size: var(--yr-figure); font-weight: 800; line-height: 1.05; letter-spacing: -0.025em; text-wrap: balance; }
 
 /* ---------- Without a photo: the name across the stage ---------- */
 .yr-people--plain .yr-people__name { font-size: min(21dvh, 12.5vw); }

@@ -6,8 +6,13 @@
 - The bar's «Мини-игры» links to the page `src/pages/games/games.html`: `GamesModal` in page mode
   (`new GamesModal({ mount })`) draws a catalogue there and one screen per game, routed by the hash
   (`games.html#tetris`); leaving a game returns to the catalogue, Tab is not trapped and keys typed
-  in the bar never reach a game. The board's box comes from `games.css` and the flat canvas is sized
-  to it in `setupCanvases`. The dialog mode stays in the class but nothing opens it now.
+  in the bar never reach a game. The game screen is one card in the 1280px column (`.games-play-view`, a size
+  container): the rail, the head, then the board with a 240px panel beside it. The board's height is
+  `--games-board-h` and its column `--games-stage-w` (a game with another shape sets only the
+  latter); the 3D games' stage keeps the page colour their scenes are lit for. The flat canvas is
+  sized to that box in `setupCanvases`. `games.css` drops the container's transform so the fixed
+  exit confirmation covers the site's bar too. Buttons, fields and headings around a board are the shared classes
+  (`.btn`, `.icon-btn`, `.form-input`, `.modal`); a button over a board adds `.on-media`. The dialog mode stays in the class but nothing opens it now.
 - The 3D arcade games keep distinct angles (Tetris straight front view of the well, Snake high
   map view, 2048 straight on from front and above, all through long lenses). The owner rejected
   sideways turns (azimuth/spin) on Tetris and 2048 as a "weird tilt": keep them square to the screen. `cameraFit.js` frames
@@ -57,6 +62,10 @@
   geometry and one material per part. Blasts light the water from a fixed pool of two
   `PointLight`s that stay in the scene at zero intensity: adding or removing a light would
   recompile every lit material mid-game.
+- Numbers on the WebGL boards (2048 tiles, Snake scores) are drawn once into textures with
+  Onest, so the game loads that font before it builds its renderer.
+- The lobbies of chess and Battleship share one layout: starting a game on the left, the lists
+  of games in a 400px column on the right, one column up to 1024px.
 - Battleship, chess and Salvo («Залп») are full pages. Online play has one writer each, the
   server-owned `battleship`, `chess` and `zalp` functions (Bearer ID token, extension-origin
   CORS, approved profile), and clients never write their collections. Each pure UMD rules file is

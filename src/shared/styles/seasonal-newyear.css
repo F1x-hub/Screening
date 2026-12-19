@@ -309,21 +309,15 @@ html.season-newyear .popup-logo-img {
     --theme-bg-card: var(--theme-bg-secondary);
 }
 
-:root.season-newyear .movie-card-component:not(.anime-style),
+:root.season-newyear .movie-card-component:not(.mc-variant-search),
 :root.season-newyear body:not(.popup-page) :is(.empty-state, .error-state),
 :root.season-newyear .home-cta-card,
-:root.season-newyear .catalog-tabs,
 :root.season-newyear .results-info,
 :root.season-newyear .initial-loading-content,
 :root.season-newyear .infinite-scroll-trigger .app-loader--compact,
 :root.season-newyear .search-section :is(.search-input, .filters) {
     background-color: var(--theme-bg-secondary);
     background-image: none;
-}
-
-/* Home's rows show posters without a frame, and the season adds none under them. */
-:root.season-newyear .home-row .movie-card-component.mc-variant-search {
-    background-color: transparent;
 }
 
 /*
@@ -450,7 +444,7 @@ html.season-newyear .popup-logo-img {
     --ny-tree-h: 476px;
     position: relative;
     z-index: 2;
-    margin: 0 0 56px;
+    margin: 0 0 24px;
     font-family: var(--font-family, Inter, sans-serif);
 }
 
@@ -1193,7 +1187,7 @@ body.player-modal-open .ny-strip *::after {
     display: block;
     width: 100%;
     height: 78px;
-    margin: 0 0 44px;
+    margin: 0;
     padding: 0;
     color: var(--ny-message);
     background: none;

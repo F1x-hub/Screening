@@ -58,6 +58,7 @@
 
 .yr-open__year {
     margin: clamp(6px, 1.4dvh, 18px) 0 clamp(12px, 2.6dvh, 32px) -0.045em;
+    font-family: var(--font-heading);
     font-size: min(62dvh, 34vw);
     font-weight: 800;
     line-height: 0.78;

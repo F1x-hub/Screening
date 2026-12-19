@@ -108,12 +108,50 @@ assert.equal(document.activeElement, menuButtonOne);
     carousel.remove();
 }
 
-assert.doesNotMatch(
-    cardOne.innerHTML,
-    /V4a2 2 0 0 1 2 2v2/,
-    'Removal icon must include the complete lid path'
-);
-assert.match(cardOne.innerHTML, /V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2/);
+const removalIcon = cardOne.querySelector('svg[data-icon="TRASH"]');
+assert.ok(removalIcon, 'the removal item has the bin icon');
+assert.equal(removalIcon.querySelectorAll('path').length, 2, 'the bin is drawn whole: its lid and its body');
+
+// «+N ещё» is a button: it opens the list of raters and does not act as the row around it.
+{
+    const raters = ['u1', 'u2', 'u3'].map(userId => ({ userId, userDisplayName: userId, rating: 8, createdAt: '2026-01-02' }));
+    const card = MovieCard.create({
+        movie: { kinopoiskId: 104, name: 'Rated movie' }, userId: 'u1', userDisplayName: 'u1', rating: 8, review: 'Long text', allRaters: raters
+    }, { showUserInfo: true, showFavorite: true });
+    document.body.append(card);
+    let reachedPage = 0;
+    const onClick = () => { reachedPage += 1; };
+    document.body.addEventListener('click', onClick);
+
+    const button = card.querySelector('button.mc-raters-count');
+    const state = () => button.getAttribute('aria-expanded');
+    assert.match(button.getAttribute('aria-label'), /^Everyone who rated it, \+2/);
+    assert.equal(state(), 'false');
+    button.focus();
+    button.click();
+    assert.equal(state(), 'true');
+    card.querySelector('.mc-raters-popup').click();
+    assert.equal(reachedPage, 0, 'the button and the empty part of the list never open the profile of the row');
+
+    const row = card.querySelector('button.mc-rater-row');
+    row.focus();
+    assert.equal(state(), 'true', 'focus moves into the list');
+    row.click();
+    assert.equal(reachedPage, 1, 'a rater is left to the page, which opens the profile');
+    row.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    assert.equal(state(), 'false');
+    assert.equal(document.activeElement, button, 'Escape gives focus back to the button');
+
+    button.click();
+    card.querySelector('.mc-menu-btn').focus();
+    assert.equal(state(), 'false', 'leaving the list closes it');
+
+    const review = card.querySelector('[data-action="open-review"]');
+    assert.ok(review.querySelector('svg[data-icon="DOCUMENT"]'));
+    assert.doesNotMatch(card.innerHTML, /▤/);
+    document.body.removeEventListener('click', onClick);
+    card.remove();
+}
 
 document.addEventListener = originalAddEventListener;
 console.log('✅ MovieCard menu accessibility and lifecycle passed');

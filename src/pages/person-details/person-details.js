@@ -496,7 +496,7 @@ class PersonDetailsPageController {
         if (person.birthplace) facts.push([this.i18n.get('person_details.birthplace'), person.birthplace]);
 
         return `
-            <header class="person-hero" aria-label="${this.escapeHtml(primaryName)}">
+            <header class="page-header person-hero" aria-label="${this.escapeHtml(primaryName)}">
                 <div class="person-hero__portrait-wrapper">
                     ${person.photoUrl ? `
                     <img src="${this.escapeHtml(person.photoUrl)}" alt="${this.escapeHtml(primaryName)}" class="person-hero__portrait" decoding="async">
@@ -508,8 +508,8 @@ class PersonDetailsPageController {
                 </div>
                 <div class="person-hero__info">
                     <div class="person-hero__names">
-                        <h1 class="person-hero__name">${this.escapeHtml(primaryName)}</h1>
-                        ${secondaryName ? `<p class="person-hero__original-name">${this.escapeHtml(secondaryName)}</p>` : ''}
+                        <h1>${this.escapeHtml(primaryName)}</h1>
+                        ${secondaryName ? `<p class="page-header__sub person-hero__original-name">${this.escapeHtml(secondaryName)}</p>` : ''}
                     </div>
 
                     ${professions.length > 0 ? `
@@ -522,18 +522,18 @@ class PersonDetailsPageController {
                     </dl>
                     ` : ''}
 
-                    <a class="person-hero__awards" id="personHeroAwards" href="#personAwardsSection" hidden></a>
+                    <a class="btn btn-sm person-hero__awards" id="personHeroAwards" href="#personAwardsSection" hidden></a>
 
                     ${aliases.length > 0 ? `
                     <div class="person-hero__aliases">
                         <span class="person-hero__aliases-label">${this.escapeHtml(this.i18n.get('person_details.aliases'))}</span>
                         <div class="person-aliases-list" id="personAliasesList">
-                            ${aliases.slice(0, 3).map(a => `<span class="person-alias-tag">${this.escapeHtml(a)}</span>`).join('')}
+                            ${aliases.slice(0, 3).map(a => `<span class="tag person-alias-tag">${this.escapeHtml(a)}</span>`).join('')}
                             ${aliases.length > 3 ? `
                             <span class="person-aliases-remaining" id="personAliasesRemaining" hidden>
-                                ${aliases.slice(3).map(a => `<span class="person-alias-tag">${this.escapeHtml(a)}</span>`).join('')}
+                                ${aliases.slice(3).map(a => `<span class="tag person-alias-tag">${this.escapeHtml(a)}</span>`).join('')}
                             </span>
-                            <button type="button" class="btn-toggle-aliases" data-action="toggle-aliases" aria-expanded="false" aria-controls="personAliasesRemaining">
+                            <button type="button" class="btn btn-ghost btn-sm btn-toggle-aliases" data-action="toggle-aliases" aria-expanded="false" aria-controls="personAliasesRemaining">
                                 +${aliases.length - 3} ${this.escapeHtml(this.i18n.get('person_details.show_more_aliases'))}
                             </button>
                             ` : ''}
@@ -558,15 +558,15 @@ class PersonDetailsPageController {
 
         return `
             <section class="person-section" id="biographySection" aria-labelledby="biographyHeading">
-                <div class="person-section__header">
-                    <h2 class="person-section__title" id="biographyHeading">${this.escapeHtml(this.i18n.get('person_details.biography'))}</h2>
+                <div class="section-header">
+                    <h2 id="biographyHeading">${this.escapeHtml(this.i18n.get('person_details.biography'))}</h2>
                 </div>
                 <div class="person-bio__card">
                     <div class="person-bio__text ${isLong ? 'person-bio__text--clamped' : ''}" id="personBioText">
                         ${bio.split(/\n+/).map(p => `<p>${this.renderBiographyParagraph(p)}</p>`).join('')}
                     </div>
                     ${isLong ? `
-                    <button type="button" class="btn-toggle-bio" data-action="toggle-bio" aria-expanded="false" aria-controls="personBioText">
+                    <button type="button" class="btn btn-sm btn-toggle-bio" data-action="toggle-bio" aria-expanded="false" aria-controls="personBioText">
                         <span>${this.escapeHtml(this.i18n.get('person_details.show_all_bio'))}</span>
                     </button>
                     ` : ''}
@@ -632,12 +632,11 @@ class PersonDetailsPageController {
 
         return `
             <section class="person-section" id="factsSection" aria-labelledby="factsHeading">
-                <div class="person-section__header">
-                    <h2 class="person-section__title" id="factsHeading">
-                        <span>${this.escapeHtml(this.i18n.get('person_details.facts'))}</span>
-                        <span class="person-section__count">${facts.length}</span>
-                    </h2>
+                <div class="section-header">
+                    <h2 id="factsHeading">${this.escapeHtml(this.i18n.get('person_details.facts'))}</h2>
+                    <span class="section-header__count">${facts.length}</span>
                 </div>
+                <div class="person-facts">
                 <ul class="person-facts__list" id="personFactsList">
                     ${initialFacts.map(fact => `
                     <li class="person-fact-item">
@@ -653,7 +652,10 @@ class PersonDetailsPageController {
                     </li>
                     `).join('')}
                 </ul>
-                <button type="button" class="btn-toggle-facts" data-action="toggle-facts" aria-expanded="false" aria-controls="personFactsRemaining">
+                ` : ''}
+                </div>
+                ${remainingFacts.length > 0 ? `
+                <button type="button" class="btn btn-toggle-facts" data-action="toggle-facts" aria-expanded="false" aria-controls="personFactsRemaining">
                     <span>${this.escapeHtml(this.i18n.get('person_details.show_more_facts'))} (${remainingFacts.length})</span>
                 </button>
                 ` : ''}
@@ -680,23 +682,21 @@ class PersonDetailsPageController {
 
         return `
             <section class="person-section" id="knownForSection" aria-labelledby="knownForHeading">
-                <div class="person-section__header">
-                    <h2 class="person-section__title" id="knownForHeading">
-                        <span>${this.escapeHtml(this.i18n.get('person_details.known_for'))}</span>
-                        <span class="person-section__count">${knownFor.length}</span>
-                    </h2>
+                <div class="section-header">
+                    <h2 id="knownForHeading">${this.escapeHtml(this.i18n.get('person_details.known_for'))}</h2>
+                    <span class="section-header__count">${knownFor.length}</span>
+                    <div class="known-for-nav">
+                        <button type="button" class="icon-btn icon-btn--outline carousel-nav-btn--prev" data-action="scroll-known-for-prev" aria-controls="knownForCarousel" aria-label="${this.escapeHtml(this.i18n.get('person_details.previous_movies'))}">
+                            ${previousIcon}
+                        </button>
+                        <button type="button" class="icon-btn icon-btn--outline carousel-nav-btn--next" data-action="scroll-known-for-next" aria-controls="knownForCarousel" aria-label="${this.escapeHtml(this.i18n.get('person_details.next_movies'))}">
+                            ${nextIcon}
+                        </button>
+                    </div>
                 </div>
-                <div class="known-for-carousel-wrapper">
-                    <button type="button" class="carousel-nav-btn carousel-nav-btn--prev" data-action="scroll-known-for-prev" aria-label="${this.escapeHtml(this.i18n.get('person_details.previous_movies'))}">
-                        ${previousIcon}
-                    </button>
                     <div class="known-for-carousel" id="knownForCarousel" tabindex="0" role="region" aria-label="${this.escapeHtml(this.i18n.get('person_details.known_for'))}">
                         <!-- MovieCards mounted dynamically in mountMovieCards -->
                     </div>
-                    <button type="button" class="carousel-nav-btn carousel-nav-btn--next" data-action="scroll-known-for-next" aria-label="${this.escapeHtml(this.i18n.get('person_details.next_movies'))}">
-                        ${nextIcon}
-                    </button>
-                </div>
             </section>
         `;
     }
@@ -766,11 +766,9 @@ class PersonDetailsPageController {
     renderAwardsContent(awards) {
         if (!Array.isArray(awards) || awards.length === 0 || typeof window.AwardsList === 'undefined') return '';
         return `
-            <div class="person-section__header">
-                <h2 class="person-section__title" id="personAwardsHeading">
-                    <span>${this.escapeHtml(this.i18n.get('person_details.awards'))}</span>
-                    <span class="person-section__count">${awards.length}</span>
-                </h2>
+            <div class="section-header">
+                <h2 id="personAwardsHeading">${this.escapeHtml(this.i18n.get('person_details.awards'))}</h2>
+                <span class="section-header__count">${awards.length}</span>
             </div>
             ${window.AwardsList.render(awards, { mode: 'person', i18n: this.i18n, idPrefix: 'personAwards' })}
         `;
@@ -823,28 +821,26 @@ class PersonDetailsPageController {
         if (state.roles.length === 0) {
             return `
                 <section class="person-section" id="filmographySection" aria-labelledby="filmographyHeading">
-                    <div class="person-section__header">
-                        <h2 class="person-section__title" id="filmographyHeading">${this.escapeHtml(this.i18n.get('person_details.filmography'))}</h2>
+                    <div class="section-header">
+                        <h2 id="filmographyHeading">${this.escapeHtml(this.i18n.get('person_details.filmography'))}</h2>
                     </div>
-                    <div class="filmography-empty-message">
-                        <p>${this.escapeHtml(this.i18n.get('person_details.filmography_empty'))}</p>
-                    </div>
+                    ${this.renderFilmographyEmpty()}
                 </section>
             `;
         }
 
-        const count = value => `<span class="filmography-choice__count" data-count>${value}</span>`;
+        const count = value => `<span class="segmented__count" data-count>${value}</span>`;
         const roleChoices = state.roles.length > 1 ? `
-            <div class="filmography-roles filter-choices" role="group" aria-label="${this.escapeHtml(this.i18n.get('person_details.role_filter'))}">
+            <div class="filmography-roles segmented segmented--scroll" role="group" aria-label="${this.escapeHtml(this.i18n.get('person_details.role_filter'))}">
                 ${state.roles.map(role => `
-                <button type="button" class="filmography-role-choice filter-choice ${role.category === state.role ? 'is-active' : ''}" aria-pressed="${role.category === state.role}" data-action="filter-filmography-role" data-role="${role.category}">
+                <button type="button" class="filmography-role-choice" aria-pressed="${role.category === state.role}" data-action="filter-filmography-role" data-role="${role.category}">
                     <span>${this.escapeHtml(this.getFilmographyRoleLabel(role.category))}</span>${count(role.items.length)}
                 </button>
                 `).join('')}
             </div>
         ` : '';
         const mediaChoice = (filter, labelKey) => `
-                    <button type="button" class="filmography-filter-pill filter-choice ${state.mediaFilter === filter ? 'active is-active' : ''}" aria-pressed="${state.mediaFilter === filter}" data-action="filter-filmography" data-filter="${filter}"${filter !== 'all' && state.mediaCounts[filter] === 0 ? ' disabled' : ''}>
+                    <button type="button" class="filmography-filter-pill" aria-pressed="${state.mediaFilter === filter}" data-action="filter-filmography" data-filter="${filter}"${filter !== 'all' && state.mediaCounts[filter] === 0 ? ' disabled' : ''}>
                         <span>${this.escapeHtml(this.i18n.get(labelKey))}</span>${count(state.mediaCounts[filter])}
                     </button>`;
         const sortOptions = PersonDetailsPageController.FILMOGRAPHY_SORTS
@@ -853,16 +849,14 @@ class PersonDetailsPageController {
 
         return `
             <section class="person-section person-filmography" id="filmographySection" aria-labelledby="filmographyHeading">
-                <div class="person-section__header">
-                    <h2 class="person-section__title" id="filmographyHeading">
-                        <span>${this.escapeHtml(this.i18n.get('person_details.filmography'))}</span>
-                        <span class="person-section__count" id="filmographyTotal">${state.total}</span>
-                    </h2>
+                <div class="section-header">
+                    <h2 id="filmographyHeading">${this.escapeHtml(this.i18n.get('person_details.filmography'))}</h2>
+                    <span class="section-header__count" id="filmographyTotal">${state.total}</span>
                 </div>
                 <div class="filmography-toolbar">
                     ${roleChoices}
                     <div class="filmography-toolbar__row">
-                        <div class="filmography-controls filter-choices" role="group" aria-label="${this.escapeHtml(this.i18n.get('person_details.media_filter'))}">
+                        <div class="filmography-controls segmented" role="group" aria-label="${this.escapeHtml(this.i18n.get('person_details.media_filter'))}">
                             ${mediaChoice('all', 'person_details.all_media')}
                             ${mediaChoice('movie', 'person_details.movies_media')}
                             ${mediaChoice('tv', 'person_details.series_media')}
@@ -880,6 +874,15 @@ class PersonDetailsPageController {
         `;
     }
 
+    /** @returns {string} the shared empty state, inside the section */
+    renderFilmographyEmpty() {
+        return `
+                <div class="empty-state empty-state--sm">
+                    <div class="empty-state-icon">${typeof Icons !== 'undefined' ? Icons.FILM || '' : ''}</div>
+                    <h3 class="empty-state-title">${this.escapeHtml(this.i18n.get('person_details.filmography_empty'))}</h3>
+                </div>`;
+    }
+
     /**
      * The grid of the role tab in view, with its «show more» button. Cards are
      * mounted into it by syncFilmographyGrid.
@@ -890,9 +893,7 @@ class PersonDetailsPageController {
         const state = this.getFilmographyState(person);
         if (!state.role || state.items.length === 0) {
             return `
-                <div class="filmography-empty-message">
-                    <p>${this.escapeHtml(this.i18n.get('person_details.filmography_empty'))}</p>
-                </div>
+                ${this.renderFilmographyEmpty()}
             `;
         }
 
@@ -903,7 +904,7 @@ class PersonDetailsPageController {
                 <div class="filmography-grid" id="filmographyGrid_${state.role}">
                     <!-- MovieCards mounted dynamically in syncFilmographyGrid -->
                 </div>
-                <button type="button" class="btn btn-secondary btn-show-more-filmography" data-action="show-more-category" data-category="${state.role}"${remaining > 0 ? '' : ' hidden'}>
+                <button type="button" class="btn btn-show-more-filmography" data-action="show-more-category" data-category="${state.role}"${remaining > 0 ? '' : ' hidden'}>
                     ${this.escapeHtml(this.formatShowMore(Math.min(remaining, this.getFilmographyPageStep())))}
                 </button>
             </div>
@@ -1276,7 +1277,6 @@ class PersonDetailsPageController {
         for (const button of section.querySelectorAll('[data-action="filter-filmography-role"]')) {
             const role = state.roles.find(entry => entry.category === button.getAttribute('data-role'));
             const active = role?.category === state.role;
-            button.classList.toggle('is-active', active);
             button.setAttribute('aria-pressed', String(active));
             const count = button.querySelector('[data-count]');
             if (count && role) count.textContent = String(role.items.length);
@@ -1284,8 +1284,6 @@ class PersonDetailsPageController {
         for (const button of section.querySelectorAll('[data-action="filter-filmography"]')) {
             const filter = button.getAttribute('data-filter');
             const active = filter === state.mediaFilter;
-            button.classList.toggle('active', active);
-            button.classList.toggle('is-active', active);
             button.setAttribute('aria-pressed', String(active));
             button.disabled = filter !== 'all' && !state.mediaCounts[filter];
             const count = button.querySelector('[data-count]');

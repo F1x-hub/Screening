@@ -1,14 +1,12 @@
 /* Rating dialog (RatingDialog.js), the same on Movie Details and Ratings.
-   Moved from movie-details.css; its literal greys are migration debt like that file's.
+   A .modal with a still of the film over its title; surfaces are solid.
    Franchise rating icons are a documented colour exception (docs/design-system.md). */
 
-/* Overlay (Obsidian-Zinc). JS flips display synchronously; allow-discrete keeps the
+/* JS flips display synchronously; allow-discrete keeps the
    box rendered for the fade-out. */
 .rating-dialog-overlay {
     position: fixed; inset: 0;
-    background: rgba(9, 9, 11, 0.65);
-    backdrop-filter: blur(15px);
-    -webkit-backdrop-filter: blur(15px);
+    background: var(--ui-color-scrim);
     z-index: calc(var(--z-modal) + 10);
     display: flex; align-items: center; justify-content: center;
     opacity: 1;
@@ -39,44 +37,19 @@
 }
 
 .rating-modal-redesign {
-    width: 480px;
-    max-width: 90vw;
-    background: rgba(18, 18, 20, 0.85);
-    backdrop-filter: blur(20px);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: var(--radius-xl);
+    width: min(480px, calc(100vw - 32px));
+    max-width: none;
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    box-shadow: var(--elevation-3);
-}
-
-.light-theme .rating-modal-redesign {
-    background: rgba(255, 255, 255, 0.9);
-    border-color: rgba(9, 9, 11, 0.08);
-    box-shadow: var(--elevation-1);
 }
 
 .rating-modal-header {
     padding: 16px 20px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
     display: flex;
     justify-content: space-between;
     align-items: center;
-    background: transparent;
-}
-
-.light-theme .rating-modal-header {
-    border-bottom-color: rgba(9, 9, 11, 0.04);
-}
-
-.rating-modal-header .modal-title {
-    font-family: var(--font-family);
-    font-size: var(--font-size-md);
-    font-weight: 700;
-    letter-spacing: .5px;
-    text-transform: uppercase;
-    color: var(--theme-text-muted);
+    gap: 12px;
 }
 
 .rating-modal-body {
@@ -124,18 +97,17 @@
 }
 
 .rating-movie-title {
-    font-family: var(--font-family);
+    font-family: var(--font-heading);
     font-size: var(--font-size-xl);
-    font-weight: 700;
-    color: var(--theme-text-primary);
+    font-weight: 600;
+    line-height: 1.25;
+    color: var(--ui-color-content);
     margin: 0 0 4px 0;
-    text-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
 }
 
-.rating-movie-meta {
-    font-family: var(--font-family);
+.rating-movie-info-overlay .rating-movie-meta {
     font-size: var(--font-size-sm);
-    color: var(--theme-text-secondary);
+    color: var(--ui-color-content-muted);
     margin: 0;
 }
 
@@ -158,11 +130,9 @@
     min-height: 18px;
     margin: 0;
     color: var(--ui-color-content-subtle);
-    font-family: var(--font-family);
     font-size: var(--font-size-sm);
     font-weight: 600;
     line-height: 18px;
-    letter-spacing: 0.01em;
     text-align: center;
 }
 
@@ -332,30 +302,7 @@
 }
 
 .rating-review-section .review-write-btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
     width: 100%;
-    padding: 10px;
-    border: 1px dashed var(--theme-border);
-    border-radius: var(--radius-md);
-    color: var(--theme-text-secondary);
-    background: transparent;
-    cursor: var(--cursor-pointer, pointer);
-    transition: var(--transition);
-    font-size: var(--font-size-sm);
-    font-family: var(--font-family);
-}
-
-.rating-review-section .review-write-btn:hover {
-    background: rgba(255, 255, 255, 0.04);
-    border-color: var(--theme-border-hover);
-    color: var(--theme-text-primary);
-}
-
-.light-theme .rating-review-section .review-write-btn:hover {
-    background: rgba(9, 9, 11, 0.02);
 }
 
 .review-container {
@@ -368,48 +315,41 @@
 @starting-style { .review-container.is-open { grid-template-rows: 0fr; } }
 
 .review-textarea {
+    display: block;
     width: 100%;
+    min-height: 96px;
     padding: 10px 12px;
-    background: var(--theme-input-bg);
-    border: 1px solid var(--theme-input-border);
-    border-radius: var(--radius-md);
-    color: var(--theme-input-text);
-    font-family: inherit;
-    resize: vertical;
-    min-height: 88px;
-    font-size: var(--font-size-sm);
     box-sizing: border-box;
+    background: var(--ui-color-surface);
+    border: 1px solid var(--ui-color-border-field);
+    border-radius: var(--ui-control-radius);
+    color: var(--ui-color-content);
+    font-family: inherit;
+    font-size: var(--font-size-md);
+    line-height: 1.5;
+    resize: vertical;
 }
 
-.review-textarea:focus {
-    outline: none;
-    border-color: rgba(255, 255, 255, 0.25);
+.review-textarea:focus-visible {
+    outline: 2px solid var(--ui-color-interactive);
+    outline-offset: -1px;
 }
 
 .rating-dialog-overlay .char-counter {
     text-align: right;
-    font-size: var(--font-size-2xs);
-    color: var(--theme-text-muted);
-    margin-top: 6px;
+    font-size: var(--font-size-xs);
+    color: var(--ui-color-content-subtle);
     font-family: var(--font-data);
 }
 
-/* Rating Modal Footer */
 .rating-modal-footer {
-    padding: 14px 20px 20px;
-    border-top: 1px solid rgba(255, 255, 255, 0.04);
+    padding: 16px 20px;
+    border-top: 1px solid var(--ui-color-border);
     display: flex;
     justify-content: flex-end;
     gap: 8px;
     flex-wrap: wrap;
-    background: transparent;
 }
-
-.light-theme .rating-modal-footer {
-    border-top-color: rgba(9, 9, 11, 0.04);
-}
-
-
 
 .rating-text-field {
     display: grid;
@@ -421,16 +361,15 @@
 }
 
 .rating-text-label {
-    color: var(--theme-text-primary);
+    color: var(--ui-color-content-muted);
     font-size: var(--font-size-xs);
-    font-weight: 600;
-    letter-spacing: 0.01em;
+    font-weight: 500;
 }
 
-.rating-review-visibility {
+.rating-text-field .rating-review-visibility {
     margin: 0;
-    color: var(--theme-text-muted);
-    font-size: var(--font-size-2xs);
+    color: var(--ui-color-content-subtle);
+    font-size: var(--font-size-xs);
     line-height: 1.45;
 }
 
@@ -440,12 +379,10 @@
 }
 
 .rating-review-error {
-    color: #fca5a5;
+    color: var(--ui-color-danger-text);
     font-size: var(--font-size-xs);
     line-height: 1.4;
 }
-
-
 
 .selection-popup {
     position: fixed;
@@ -460,24 +397,22 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    min-height: 36px;
+    min-height: var(--ui-control-height-icon);
     padding: 0 12px;
-    border: 1px solid rgba(255, 255, 255, 0.17);
+    border: 1px solid var(--ui-color-border-hover);
     border-radius: var(--radius-md);
-    background: #25262b;
+    background: var(--ui-color-surface);
     box-shadow: var(--elevation-2);
-    color: #f4f4f5;
+    color: var(--ui-color-content);
     cursor: var(--cursor-pointer, pointer);
+    font-family: inherit;
     font-size: var(--font-size-sm);
     font-weight: 600;
     line-height: 1;
 }
 
-.selection-popup-btn:hover,
-.selection-popup-btn:focus-visible {
-    border-color: rgba(255, 255, 255, 0.38);
-    background: #33353c;
-    outline: none;
+.selection-popup-btn:hover {
+    background: var(--ui-color-surface-muted);
 }
 
 .selection-popup-btn svg {

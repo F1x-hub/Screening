@@ -8,7 +8,7 @@ const root = path.resolve(__dirname, '..');
 const read = rel => fs.readFileSync(path.join(root, rel), 'utf8');
 
 const liveHtml = read('src/pages/live/live.html');
-const mainMarkup = liveHtml.match(/<main class="live-root">[\s\S]*?<\/main>/)[0];
+const mainMarkup = liveHtml.match(/<main class="page-shell live-root">[\s\S]*?<\/main>/)[0];
 const utilsCode = read('src/shared/utils/Utils.js');
 const playerConfigCode = read('src/shared/config/player.config.js');
 const cinemaChannelCode = read('src/shared/services/CinemaChannelService.js');

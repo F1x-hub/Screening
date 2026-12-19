@@ -205,7 +205,6 @@ const manager = Object.create(MovieDetailsManager.prototype);
 manager.isAdmin = false;
 manager.escapeHtml = escapeHtmlHelper;
 manager.formatVotes = MovieDetailsManager.prototype.formatVotes;
-manager.shouldRenderShortDescription = MovieDetailsManager.prototype.shouldRenderShortDescription;
 manager.translateVideoType = MovieDetailsManager.prototype.translateVideoType;
 manager.rankVideos = MovieDetailsManager.prototype.rankVideos;
 manager.selectPrimaryTrailer = MovieDetailsManager.prototype.selectPrimaryTrailer;
@@ -218,7 +217,6 @@ manager.closeTrailerModal = MovieDetailsManager.prototype.closeTrailerModal;
 manager.loadTrailerFallback = MovieDetailsManager.prototype.loadTrailerFallback;
 manager.resolveAndRenderSeasons = MovieDetailsManager.prototype.resolveAndRenderSeasons;
 manager.loadSeasonsFallback = MovieDetailsManager.prototype.loadSeasonsFallback;
-manager.getPluralEpisodes = MovieDetailsManager.prototype.getPluralEpisodes;
 manager.renderSeasonsTab = MovieDetailsManager.prototype.renderSeasonsTab;
 manager.formatDate = MovieDetailsManager.prototype.formatDate;
 manager.toggleSeasonEpisodes = MovieDetailsManager.prototype.toggleSeasonEpisodes;
@@ -239,6 +237,9 @@ manager.renderMediaSection = MovieDetailsManager.prototype.renderMediaSection;
 const mediaFeatureKey = html => (html.match(/class="md-media-feature" data-media-video data-video-key="([^"]+)"/) || [])[1] || null;
 const mediaListKeys = html => [...html.matchAll(/class="md-media-video" data-media-video data-video-key="([^"]+)"/g)].map(match => match[1]);
 
+// Without a photo the avatar is the name's first letter, never the app's icon.
+assert.deepEqual([manager.getAvatarLetter(' ирина'), manager.getAvatarLetter('')], ['И', '?']);
+
 // =========================================================================
 // 1. CSP & Backdrop Hardening Tests
 // =========================================================================
@@ -253,13 +254,14 @@ const movieWithBackdrop = {
     votes: { kp: 1200000, imdb: 2000000, tmdb: 35000 }
 };
 const htmlWithBackdrop = manager.createDetailedMovieCard(movieWithBackdrop);
-assert(htmlWithBackdrop.includes('class="movie-detail-hero-backdrop"'), 'Must render hero backdrop container when backdropUrl is present');
-assert(htmlWithBackdrop.includes('class="movie-detail-hero-backdrop-img"'), 'Must render hero backdrop image tag');
-assert(htmlWithBackdrop.includes('class="movie-detail-hero-backdrop-overlay"'), 'Must render hero backdrop gradient overlay');
-assert(htmlWithBackdrop.includes('xJHokMbljvjADYdit5fK5VQsXEG.jpg'), 'Must inject correct backdrop image URL');
+assert(!htmlWithBackdrop.includes('hero-backdrop'), 'The card draws no backdrop of its own');
+const atmosphere = [];
+context.Utils.setPageAtmosphere = (layer, urls) => atmosphere.push([...urls]);
+manager.elements = { ...(manager.elements || {}), movieAtmosphere: {} };
+manager.updateAtmosphere(movieWithBackdrop);
+assert.deepEqual(atmosphere, [[movieWithBackdrop.backdropUrl]], 'The frame goes to the shared atmosphere behind the page');
 assert(!htmlWithBackdrop.includes('onerror='), 'Must NOT contain inline onerror attribute (CSP violation)');
-assert(htmlWithBackdrop.includes('data-fallback="backdrop"'), 'Must have data-fallback="backdrop" attribute for delegated error handling');
-console.log('  ✅ 1.1 Backdrop renders correctly without inline onerror (CSP compliant)');
+console.log('  ✅ 1.1 The frame becomes the page atmosphere, with no inline handlers (CSP compliant)');
 
 // 1.2 User ratings templates contain NO inline handlers
 const cardUserRating = manager._buildRatingCard({
@@ -280,9 +282,11 @@ const movieWithoutBackdrop = {
     backdropUrl: null,
     rating: { kp: 7.0 }
 };
-const htmlWithoutBackdrop = manager.createDetailedMovieCard(movieWithoutBackdrop);
-assert(!htmlWithoutBackdrop.includes('movie-detail-hero-backdrop'), 'Must NOT render hero backdrop when backdropUrl is missing or null');
-console.log('  ✅ 1.3 Missing backdrop gracefully omitted without empty containers');
+manager.updateAtmosphere({ ...movieWithoutBackdrop, posterUrl: 'https://image.tmdb.org/t/p/w500/poster.jpg' });
+assert.deepEqual(atmosphere.at(-1), ['https://image.tmdb.org/t/p/w500/poster.jpg'], 'Without a frame the poster colours the page');
+manager.updateAtmosphere(movieWithoutBackdrop);
+assert.deepEqual(atmosphere.at(-1), [], 'Nothing to show: the layer is cleared');
+console.log('  ✅ 1.3 A missing frame falls back to the poster, then to nothing');
 
 // =========================================================================
 // 2. Strict Rating Isolation & TMDB Legacy Compatibility Tests
@@ -348,54 +352,6 @@ const htmlZeroTmdb = manager.createDetailedMovieCard(movieZeroTmdb);
 assert(!htmlZeroTmdb.includes('rating-item-large tmdb'), 'TMDB rating 0 must be suppressed in left rail');
 assert(!htmlZeroTmdb.includes('meta-item--tmdb'), 'TMDB rating 0 must be suppressed in About tab');
 console.log('  ✅ 2.4 TMDB rating 0/null suppressed (no fake 0.0 rating card)');
-
-// =========================================================================
-// 3. Short Description Synopsis Teaser & Deduplication Tests
-// =========================================================================
-console.log('--- 3. Testing Short Description Heuristics ---');
-
-// 3.1 Invalid / stub cases
-assert.strictEqual(manager.shouldRenderShortDescription(null, 'Полное описание'), false, 'Null shortDesc -> false');
-assert.strictEqual(manager.shouldRenderShortDescription('', 'Полное описание'), false, 'Empty shortDesc -> false');
-assert.strictEqual(manager.shouldRenderShortDescription('Кратко', 'Полное описание'), false, '<10 chars -> false');
-
-// 3.2 Exact duplicate
-assert.strictEqual(
-    manager.shouldRenderShortDescription('Один в один описание фильма', 'Один в один описание фильма'),
-    false,
-    'Exact duplicate -> false'
-);
-
-// 3.3 90% near-duplicate (shorter / longer >= 0.85 and longer contains shorter)
-assert.strictEqual(
-    manager.shouldRenderShortDescription(
-        'После исчезновения дочери отец начинает собственное расследование и ищет зацепки.',
-        'После исчезновения дочери отец начинает собственное расследование и ищет зацепки везде.'
-    ),
-    false,
-    '90% near-duplicate -> false (hidden)'
-);
-
-// 3.4 Useful short prefix (< 85% of full length) MUST remain visible
-assert.strictEqual(
-    manager.shouldRenderShortDescription(
-        'После исчезновения дочери отец начинает собственное расследование.',
-        'После исчезновения дочери отец начинает собственное расследование, которое приводит его в самые темные уголки города, раскрывая тайны прошлого и заставляя столкнуться с опасными врагами.'
-    ),
-    true,
-    'Useful short prefix teaser MUST remain visible (true)'
-);
-
-// 3.5 Completely distinct synopsis teaser
-assert.strictEqual(
-    manager.shouldRenderShortDescription(
-        'Группа исследователей отправляется сквозь червоточину в поисках нового дома для человечества.',
-        'Когда засуха, пыльные бури и вымирание растений приводят человечество к продовольственному кризису, коллектив ученых отправляется сквозь пространственно-временной тоннель...'
-    ),
-    true,
-    'Distinct synopsis teaser -> true'
-);
-console.log('  ✅ 3.1 Short description heuristic preserves useful prefixes and suppresses exact/near duplicates');
 
 // =========================================================================
 // 4. Digital Premiere Timestamp Deduplication Tests
@@ -500,9 +456,6 @@ assert(htmlLegacy.includes('Матрица'), 'Legacy DTO renders title');
 assert(htmlLegacy.includes('rating-item-large kp'), 'Legacy DTO renders KP rating');
 assert(htmlLegacy.includes('rating-item-large imdb'), 'Legacy DTO renders IMDb rating');
 assert(!htmlLegacy.includes('rating-item-large tmdb'), 'Legacy DTO safely omits TMDB rating');
-assert(!htmlLegacy.includes('class="movie-detail-hero-backdrop"'), 'Legacy DTO safely omits backdrop');
-assert.equal(htmlLegacy.includes('movie-detail-hero-backdrop--poster'), /^https?:/.test(String(legacyCachedDTO.posterUrl || '')), 'Legacy DTO falls back to a poster-tinted hero only when it has a remote poster');
-assert(!htmlLegacy.includes('movie-detail-short-description'), 'Legacy DTO safely omits short description');
 assert(!htmlLegacy.includes('>Цифровой релиз<'), 'Legacy DTO safely omits digital premiere');
 assert(htmlLegacy.includes('16+'), 'Legacy DTO renders 16+ age');
 console.log('  ✅ 6.1 Legacy cached DTO renders flawlessly with 0 errors');
@@ -550,8 +503,8 @@ const backroomsUnifiedDTO = {
 const htmlBackrooms = manager.createDetailedMovieCard(backroomsUnifiedDTO);
 
 // Backdrop check
-assert(htmlBackrooms.includes('backrooms_hero.jpg'), 'Backrooms must render TMDB backdrop');
-assert(htmlBackrooms.includes('class="movie-detail-hero-backdrop"'), 'Backrooms must have backdrop DOM');
+manager.updateAtmosphere(backroomsUnifiedDTO);
+assert(atmosphere.at(-1)[0].includes('backrooms_hero.jpg'), 'Backrooms takes the TMDB frame for its atmosphere');
 assert(!htmlBackrooms.includes('onerror='), 'Backrooms backdrop must not have inline onerror');
 
 // Rating check
@@ -560,10 +513,6 @@ assert(htmlBackrooms.includes('meta-item--tmdb'), 'Backrooms must render TMDB in
 assert(htmlBackrooms.includes('7.9'), 'Backrooms must render TMDB rating 7.9');
 assert(htmlBackrooms.includes('rating-item-large kp rating-item-large--loading'), 'Backrooms KP tile waits behind a skeleton (was 0)');
 assert(htmlBackrooms.includes('rating-item-large imdb rating-item-large--loading'), 'Backrooms IMDb tile waits behind a skeleton (was 0)');
-
-// Short description & title check
-assert(htmlBackrooms.includes('class="movie-detail-short-description"'), 'Backrooms must render short description');
-assert(htmlBackrooms.includes('A young filmmaker enters an anomalous liminal space.'), 'Backrooms short description content');
 
 // Age rating check
 assert(htmlBackrooms.includes('16+ • PG-13'), 'Backrooms must render combined 16+ • PG-13');
@@ -632,7 +581,7 @@ const movieWithStatus = {
     status: 'In Production'
 };
 const htmlWithStatus = manager.createDetailedMovieCard(movieWithStatus);
-assert(htmlWithStatus.includes('class="meta-item"'), 'Must render meta-item for status');
+assert(htmlWithStatus.includes('class="meta-item meta-item-status"'), 'Must render meta-item for status');
 assert(htmlWithStatus.includes('Статус</span>'), 'Must render label for status');
 assert(htmlWithStatus.includes('В производстве</span>'), 'Must render translated status');
 assert(htmlWithStatus.includes('status-badge--upcoming'), 'Must assign proper status badge class');
@@ -670,7 +619,7 @@ assert(htmlWithCompanies.includes('Warner Bros. Pictures'), 'Must render company
 assert(htmlWithCompanies.includes('Syncopy'), 'Must render company without logo');
 assert(htmlWithCompanies.includes('data-fallback="company-logo"'), 'Company logo must use data-fallback="company-logo"');
 assert(!htmlWithCompanies.includes('onerror='), 'Must NOT have inline onerror on company logos');
-assert(/<button type="button" class="production-company-more" data-action="toggle-production-companies" data-more-count="2" aria-expanded="false"[^>]*>\+2<\/button>/.test(htmlWithCompanies), 'Must display a +2 button for >6 companies');
+assert(/<button type="button" class="btn btn-ghost btn-sm production-company-more" data-action="toggle-production-companies" data-more-count="2" aria-expanded="false"[^>]*>\+2<\/button>/.test(htmlWithCompanies), 'Must display a +2 button for >6 companies');
 assert.equal((htmlWithCompanies.match(/data-extra="true"/g) || []).length, 2, 'Studios past the first six are rendered hidden, ready to show in place');
 assert(htmlWithCompanies.includes('href="../studio/studio.html?id=1"'), 'A studio with a TMDB ID links to its studio page');
 
@@ -818,7 +767,7 @@ const movieWithFacts = {
     ]
 };
 const htmlWithFacts = manager.createDetailedMovieCard(movieWithFacts);
-assert(htmlWithFacts.includes('data-tab="facts" role="tab" id="tab-btn-facts" aria-controls="tab-facts" aria-selected="false" tabindex="-1">Факты <span class="tab-count-badge">7</span></button>'), 'Must render Facts tab button with count badge');
+assert(htmlWithFacts.includes('data-tab="facts" role="tab" id="tab-btn-facts" aria-controls="tab-facts" aria-selected="false" tabindex="-1">Факты<span class="tabs__count">7</span></button>'), 'Must render Facts tab button with count badge');
 assert(htmlWithFacts.includes('id="tab-facts" role="tabpanel" aria-labelledby="tab-btn-facts"'), 'Facts tab pane must be a labelled tabpanel');
 assert(htmlWithFacts.includes('id="tab-facts"'), 'Must render Facts tab pane container');
 assert(htmlWithFacts.includes('Первый интересный факт о съемках.'), 'Must render non-spoiler fact');
@@ -826,7 +775,7 @@ assert(htmlWithFacts.includes('class="fact-item fact-item--spoiler"'), 'Must wra
 assert(htmlWithFacts.includes('class="btn-reveal-spoiler"'), 'Must render spoiler reveal button');
 assert(htmlWithFacts.includes('class="fact-text fact-text--concealed"'), 'Spoiler text must have concealed class');
 assert(htmlWithFacts.includes('class="facts-list facts-list-hidden"'), 'Overflow facts (>5) must be hidden initially');
-assert(htmlWithFacts.includes('class="btn-show-all-facts"'), 'Must render show more facts button');
+assert(htmlWithFacts.includes('class="btn btn-show-all-facts"'), 'Must render show more facts button');
 assert(!htmlWithFacts.includes('<script>'), 'Facts must be HTML-escaped to prevent XSS');
 
 const movieWithoutFacts = {
@@ -1214,7 +1163,7 @@ console.log('  ✅ 21.1 Unified player modal handles YouTube keys, direct URLs, 
 // =========================================================================
 console.log('\n--- 22. Testing Phase 1E: Seasons Source Hierarchy & Scraper Suppression ---');
 
-const tabBtnStub = { style: { display: 'none' } };
+const tabBtnStub = { classList: { contains: () => false }, style: { display: 'none' } };
 const tabPaneStub = { innerHTML: '' };
 documentStub.querySelector = (sel) => {
     if (sel.includes('[data-tab="seasons"]')) return tabBtnStub;
@@ -1250,13 +1199,12 @@ const seriesWithTmdbSeasons = {
 
 manager.resolveAndRenderSeasons(seriesWithTmdbSeasons);
 assert.strictEqual(scraperCalledCount, 0, 'Scraper must NOT be called when TMDB structured seasons exist');
-assert.strictEqual(tabBtnStub.style.display, 'inline-block', 'Seasons tab button displayed');
+assert.strictEqual(tabBtnStub.style.display, '', 'Seasons tab button displayed');
 assert(tabPaneStub.innerHTML.includes('data-season-number="1"'), 'Rendered season 1 tab');
 assert(tabPaneStub.innerHTML.includes('data-season-number="2"'), 'Rendered season 2 tab');
 assert(tabPaneStub.innerHTML.includes('role="tablist"'), 'Season navigation exposes tab semantics');
 assert(!tabPaneStub.innerHTML.includes('season-expand-btn'), 'Accordion controls are removed');
-assert(tabPaneStub.innerHTML.includes('Сезоны'), 'Rendered seasons tab header');
-assert(tabPaneStub.innerHTML.includes('2 сезона'), 'Rendered total season count');
+assert(tabPaneStub.innerHTML.includes('Сезон 2'), 'Rendered season names');
 console.log('  ✅ 22.1 TMDB structured seasons render synchronously with 0 scraper calls');
 
 // 22.2 KP structured seasonsInfo available -> Renders with 0 scraper calls
@@ -1276,7 +1224,7 @@ const seriesWithKpSeasonsInfo = {
 
 manager.resolveAndRenderSeasons(seriesWithKpSeasonsInfo);
 assert.strictEqual(scraperCalledCount, 0, 'Scraper must NOT be called when KP structured seasonsInfo exists');
-assert.strictEqual(tabBtnStub.style.display, 'inline-block', 'Seasons tab button displayed');
+assert.strictEqual(tabBtnStub.style.display, '', 'Seasons tab button displayed');
 assert(tabPaneStub.innerHTML.includes('data-season-number="1"'), 'Rendered season 1 from KP');
 assert(tabPaneStub.innerHTML.includes('role="tablist"'), 'KP metadata retains season navigation');
 console.log('  ✅ 22.2 KP structured seasonsInfo renders with 0 scraper calls');
@@ -1326,7 +1274,7 @@ manager.seasonsService.getSeasons = async () => {
     throw new Error('Kinopoisk scraper 403 Forbidden / Anti-bot error');
 };
 
-tabBtnStub.style.display = 'inline-block';
+tabBtnStub.style.display = '';
 assert.doesNotThrow(() => {
     manager.loadSeasonsFallback(999999);
 }, 'Scraper fallback failure must be caught gracefully without throwing');
@@ -1644,7 +1592,7 @@ console.log('  ✅ 32.1 Primary trailer is cleanly excluded from secondary video
 console.log('--- New seasons navigation contract ---');
 assert.equal(typeof MovieDetailsManager.prototype.loadSelectedSeason, 'function');
 assert.equal(typeof MovieDetailsManager.prototype.selectSeasonEpisode, 'function');
-assert.equal(typeof MovieDetailsManager.prototype.navigateSeasonEpisode, 'function');
+assert.equal(typeof MovieDetailsManager.prototype.stepSeason, 'function');
 assert.equal(typeof MovieDetailsManager.prototype.handleSeasonsBrowserKeydown, 'function');
 
 // =========================================================================

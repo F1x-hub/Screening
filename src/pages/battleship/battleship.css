@@ -7,9 +7,9 @@
  */
 
 .battleship-page {
-    --bs-surface: var(--ui-color-surface-card);
-    --bs-overlay: rgba(var(--theme-ink-rgb), 0.045);
-    --bs-overlay-strong: rgba(var(--theme-ink-rgb), 0.09);
+    --bs-surface: var(--ui-color-surface);
+    --bs-overlay: var(--ui-color-surface-muted);
+    --bs-overlay-strong: var(--ui-color-surface-strong);
     --bs-label: 22px;
     --bs-cell: clamp(24px, 2.9vw, 40px);
     --bs-water: rgba(var(--theme-ink-rgb), 0.03);
@@ -21,12 +21,11 @@
     --bs-miss: rgba(var(--theme-ink-rgb), 0.5);
     --bs-clear: rgba(var(--theme-ink-rgb), 0.18);
     --bs-board3d: clamp(300px, calc((100vw - 140px) / 2), 540px);
-    min-height: calc(100vh - 60px);
+    min-height: calc(100vh - var(--nav-height));
     color: var(--ui-color-content);
 }
 
 .light-theme .battleship-page {
-    --bs-surface: var(--ui-color-surface);
     --bs-water: rgba(var(--theme-ink-rgb), 0.025);
 }
 
@@ -46,67 +45,20 @@
     border: 0;
 }
 
-.bs-shell {
-    box-sizing: border-box;
-    max-width: 1180px;
-    margin: 0 auto;
-    padding: 28px 24px 96px;
-}
-
 /* ---------- Header ---------- */
 
-.bs-header {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 16px;
-    margin-bottom: 22px;
+/* One small button: the header stays a row at every width. */
+.page-header.bs-header {
+    flex-direction: row;
+    align-items: flex-end;
 }
 
-.bs-title {
-    margin: 0;
-    color: var(--ui-color-content);
-    font-size: clamp(1.6rem, 2.6vw, 2.1rem);
-    font-weight: 700;
-    letter-spacing: -0.02em;
-}
-
-.bs-subtitle {
-    margin: 6px 0 0;
-    color: var(--ui-color-content-muted);
-    font-size: var(--font-size-base);
-}
-
-.bs-icon-btn {
-    display: inline-grid;
-    flex: 0 0 auto;
-    place-items: center;
-    width: 40px;
-    height: 40px;
-    padding: 0;
-    color: var(--ui-color-content-muted);
-    background: var(--bs-surface);
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-md);
-    cursor: var(--cursor-pointer, pointer);
-    transition: color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), background-color var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.bs-icon-btn:hover {
-    color: var(--ui-color-content);
-    border-color: var(--ui-color-border-hover);
-}
-
-.bs-icon-btn svg {
-    display: block;
-}
-
-.bs-icon-btn .bs-icon-sound-off,
-.bs-icon-btn.is-muted .bs-icon-sound-on {
+.bs-mute .bs-icon-sound-off,
+.bs-mute.is-muted .bs-icon-sound-on {
     display: none;
 }
 
-.bs-icon-btn.is-muted .bs-icon-sound-off {
+.bs-mute.is-muted .bs-icon-sound-off {
     display: block;
 }
 
@@ -149,7 +101,7 @@
     height: 20px;
     color: #ffffff;
     font-size: var(--font-size-xs);
-    font-weight: 800;
+    font-weight: 700;
     background: var(--bs-hit);
     border-radius: var(--radius-sm);
 }
@@ -169,19 +121,21 @@
     min-height: 320px;
 }
 
-.bs-panel {
-    box-sizing: border-box;
-    padding: 20px;
-    background: var(--bs-surface);
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-xl);
-}
-
 .bs-panel__title {
-    margin: 0 0 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 12px;
     color: var(--ui-color-content);
+    font-family: var(--font-heading);
     font-size: var(--font-size-base);
     font-weight: 600;
+    line-height: 1.3;
+}
+
+.bs-panel__title svg {
+    flex: 0 0 auto;
+    color: var(--ui-color-content-muted);
 }
 
 .bs-panel--message {
@@ -193,8 +147,9 @@
 .bs-panel--message h2,
 .bs-panel--waiting h2 {
     margin: 0 0 8px;
+    font-family: var(--font-heading);
     font-size: var(--font-size-xl);
-    font-weight: 700;
+    font-weight: 600;
 }
 
 .bs-panel--message p,
@@ -223,40 +178,29 @@
 
 .bs-lobby {
     display: grid;
-    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-    gap: 20px;
+    grid-template-columns: minmax(0, 1fr) 400px;
+    gap: 24px;
     align-items: start;
 }
 
 .bs-lobby__main,
 .bs-lobby__side {
     display: grid;
-    gap: 20px;
+    gap: 16px;
     min-width: 0;
 }
 
 /* A guest sees only the computer and the sign-in note, in one column. */
 .bs-lobby.is-guest {
-    grid-template-columns: minmax(0, 720px);
+    grid-template-columns: minmax(0, 820px);
     justify-content: center;
 }
 
-.bs-panel__title--icon {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.bs-panel__title--icon svg {
-    flex: 0 0 auto;
-    color: var(--ui-color-content-muted);
-}
-
 .bs-panel__lead {
-    margin: -6px 0 14px;
+    margin: -8px 0 16px;
     color: var(--ui-color-content-muted);
-    font-size: var(--font-size-md);
-    line-height: 1.45;
+    font-size: var(--font-size-sm);
+    line-height: 1.5;
 }
 
 /* ---------- Against the computer ---------- */
@@ -268,15 +212,16 @@
 }
 
 .bs-level {
+    position: relative;
     display: grid;
     align-content: start;
     gap: 4px;
-    padding: 12px 14px;
+    padding: 12px;
     color: var(--ui-color-content);
     font: inherit;
     text-align: left;
-    background: var(--bs-overlay);
-    border: 1px solid var(--ui-color-border);
+    background: var(--bs-surface);
+    border: 1px solid var(--ui-color-border-hover);
     border-radius: var(--radius-lg);
     cursor: var(--cursor-pointer, pointer);
     transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), box-shadow var(--motion-duration-fast) var(--motion-ease-out);
@@ -284,13 +229,29 @@
 
 @media (hover: hover) and (pointer: fine) {
     .bs-level:hover {
-        background: var(--bs-overlay-strong);
-        border-color: var(--ui-color-border-hover);
+        background: var(--bs-overlay);
     }
 }
 
+/* The tick of the chosen level: the choice is not told by the outline alone. */
+.bs-tick {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: none;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    color: var(--ui-color-on-inverse);
+    background: var(--ui-color-inverse);
+    border-radius: var(--radius-sm);
+}
+
+[aria-checked="true"] > .bs-tick {
+    display: grid;
+}
+
 .bs-level[aria-checked="true"] {
-    background: var(--bs-overlay-strong);
     border-color: var(--ui-color-content);
     box-shadow: inset 0 0 0 1px var(--ui-color-content);
 }
@@ -301,7 +262,8 @@
 }
 
 .bs-level__name {
-    font-size: var(--font-size-base);
+    padding-right: 18px;
+    font-size: var(--font-size-md);
     font-weight: 600;
 }
 
@@ -333,7 +295,7 @@
     margin-top: 14px;
     padding: 12px 14px;
     background: var(--bs-overlay);
-    border: 1px dashed var(--ui-color-border-hover);
+    border: 1px solid var(--ui-color-border);
     border-radius: var(--radius-lg);
 }
 
@@ -360,8 +322,8 @@
 .bs-start-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-    margin-bottom: 20px;
+    gap: 8px;
+    margin-bottom: 16px;
 }
 
 .bs-start-card {
@@ -369,11 +331,11 @@
     grid-template-columns: 22px minmax(0, 1fr);
     align-items: start;
     gap: 12px;
-    padding: 14px;
+    padding: 12px;
     color: var(--ui-color-content);
     font: inherit;
     text-align: left;
-    background: var(--bs-overlay);
+    background: var(--bs-surface);
     border: 1px solid var(--ui-color-border);
     border-radius: var(--radius-lg);
     cursor: var(--cursor-pointer, pointer);
@@ -387,9 +349,8 @@
 
 @media (hover: hover) and (pointer: fine) {
     .bs-start-card:hover:not(:disabled) {
-        background: var(--bs-overlay-strong);
+        background: var(--bs-overlay);
         border-color: var(--ui-color-border-hover);
-        transform: translateY(-1px);
     }
 }
 
@@ -403,7 +364,7 @@
 
 .bs-start-card__copy strong {
     display: block;
-    font-size: var(--font-size-base);
+    font-size: var(--font-size-md);
     font-weight: 600;
 }
 
@@ -419,12 +380,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
-    gap: 10px;
-    margin-bottom: 20px;
-}
-
-.bs-field-row .btn {
-    min-height: 40px;
+    gap: 8px;
+    margin-bottom: 16px;
 }
 
 .bs-field {
@@ -436,40 +393,18 @@
 
 .bs-field__label {
     color: var(--ui-color-content-muted);
-    font-size: var(--font-size-sm);
+    font-size: var(--font-size-xs);
+    font-weight: 500;
+}
+
+/* The code is a code: capitals with spaces between the signs. */
+.bs-input--code:not(:placeholder-shown) {
     font-weight: 600;
-}
-
-.bs-input {
-    box-sizing: border-box;
-    width: 100%;
-    height: 40px;
-    padding: 0 12px;
-    color: var(--theme-input-text);
-    font: inherit;
-    font-size: var(--font-size-base);
-    background: var(--theme-input-bg);
-    border: 1px solid var(--theme-input-border);
-    border-radius: var(--radius-md);
-}
-
-.bs-input:focus-visible {
-    outline: 2px solid var(--ui-color-interactive);
-    outline-offset: 1px;
-}
-
-.bs-input--code {
-    font-variant-numeric: tabular-nums;
     letter-spacing: 0.12em;
     text-transform: uppercase;
 }
 
-.bs-input--code::placeholder {
-    letter-spacing: normal;
-    text-transform: none;
-}
-
-.bs-input[aria-invalid="true"] {
+.form-input.bs-input--code[aria-invalid="true"] {
     border-color: var(--bs-hit);
 }
 
@@ -479,8 +414,8 @@
     align-items: center;
     gap: 8px;
     margin: 0;
-    color: var(--ui-color-content);
-    font-size: var(--font-size-md);
+    color: var(--ui-color-danger-text);
+    font-size: var(--font-size-sm);
 }
 
 .bs-field-error::before {
@@ -492,7 +427,7 @@
     height: 18px;
     color: #ffffff;
     font-size: var(--font-size-xs);
-    font-weight: 800;
+    font-weight: 700;
     background: var(--bs-hit);
     border-radius: var(--radius-sm);
 }
@@ -504,7 +439,6 @@
 .bs-list,
 .bs-player-list {
     display: grid;
-    gap: 8px;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -515,19 +449,17 @@
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     gap: 12px;
-    padding: 10px 12px;
-    background: var(--bs-overlay);
-    border: 1px solid transparent;
-    border-radius: var(--radius-lg);
+    padding: 10px 0;
+    border-bottom: 1px solid var(--ui-color-border);
 }
 
-.bs-row--compact {
-    padding: 8px 10px;
+.bs-row:first-child {
+    padding-top: 0;
 }
 
-.bs-row.is-attention {
-    background: var(--bs-overlay-strong);
-    border-color: var(--ui-color-border-hover);
+.bs-row:last-child {
+    padding-bottom: 0;
+    border-bottom: 0;
 }
 
 .bs-row__copy {
@@ -559,19 +491,10 @@
     gap: 6px;
 }
 
-.bs-row__actions .btn-sm {
-    min-height: 32px;
-    padding: 6px 12px;
-}
-
 .bs-empty {
-    padding: 14px;
-    color: var(--ui-color-content-subtle);
-    font-size: var(--font-size-md);
-    line-height: 1.45;
-    text-align: center;
-    border: 1px dashed var(--ui-color-border-hover);
-    border-radius: var(--radius-lg);
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-sm);
+    line-height: 1.5;
 }
 
 .bs-avatar {
@@ -582,8 +505,8 @@
     height: 36px;
     overflow: hidden;
     color: var(--ui-color-content);
-    font-size: var(--font-size-md);
-    font-weight: 700;
+    font-size: var(--font-size-sm);
+    font-weight: 600;
     background: var(--bs-overlay-strong);
     border-radius: var(--radius-circle);
 }
@@ -610,26 +533,21 @@
     border-color: var(--ui-color-content);
 }
 
+/* One width, so the names beside the results start in one line. */
 .bs-result {
-    min-width: 76px;
-    padding: 4px 8px;
+    justify-content: center;
+    min-width: 84px;
     box-sizing: border-box;
-    font-size: var(--font-size-xs);
-    font-weight: 700;
-    text-align: center;
-    border: 1px solid var(--ui-color-border-hover);
-    border-radius: var(--radius-md);
 }
 
 .bs-result.is-win {
-    color: var(--ui-color-page);
-    background: var(--ui-color-content);
-    border-color: var(--ui-color-content);
+    color: color-mix(in srgb, var(--ui-color-status-success) 62%, var(--ui-color-content));
+    background: color-mix(in srgb, var(--ui-color-status-success) 16%, transparent);
 }
 
 .bs-result.is-loss {
-    color: var(--ui-color-content-muted);
-    border-style: dashed;
+    color: var(--ui-color-danger-text);
+    background: color-mix(in srgb, var(--ui-color-danger-text) 14%, transparent);
 }
 
 .bs-stats {
@@ -640,9 +558,12 @@
 }
 
 .bs-stats div {
+    display: flex;
+    flex-direction: column-reverse;
     padding: 10px 12px;
     background: var(--bs-overlay);
-    border-radius: var(--radius-lg);
+    border: 1px solid var(--ui-color-border);
+    border-radius: var(--radius-md);
 }
 
 .bs-stats dt {
@@ -651,7 +572,8 @@
 }
 
 .bs-stats dd {
-    margin: 2px 0 0;
+    margin: 0;
+    font-family: var(--font-heading);
     font-size: var(--font-size-xl);
     font-weight: 700;
     font-variant-numeric: tabular-nums;
@@ -705,7 +627,7 @@
     margin: 18px auto 0;
     padding: 14px 22px;
     background: var(--bs-overlay);
-    border: 1px dashed var(--ui-color-border-hover);
+    border: 1px solid var(--ui-color-border);
     border-radius: var(--radius-lg);
 }
 
@@ -716,10 +638,11 @@
 
 .bs-code__value {
     color: var(--ui-color-content);
-    font-size: clamp(1.6rem, 5vw, 2.1rem);
+    font-family: var(--font-heading);
+    font-size: var(--font-size-3xl);
     font-weight: 700;
     font-variant-numeric: tabular-nums;
-    letter-spacing: 0.18em;
+    letter-spacing: 0.12em;
     user-select: all;
 }
 
@@ -747,26 +670,7 @@
 }
 
 .bs-back {
-    display: inline-flex;
-    align-items: center;
-    justify-self: start;
-    gap: 6px;
-    padding: 6px 10px 6px 6px;
-    color: var(--ui-color-content-muted);
-    font: inherit;
-    font-size: var(--font-size-md);
-    font-weight: 600;
-    line-height: 1.2;
-    background: transparent;
-    border: none;
-    border-radius: var(--radius-md);
-    cursor: var(--cursor-pointer, pointer);
-    transition: color var(--motion-duration-fast) var(--motion-ease-out), background-color var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.bs-back:hover {
-    color: var(--ui-color-content);
-    background: var(--bs-overlay);
+    margin-bottom: 0;
 }
 
 .bs-versus {
@@ -810,8 +714,6 @@
 .bs-versus__vs {
     color: var(--ui-color-content-subtle);
     font-size: var(--font-size-sm);
-    font-weight: 700;
-    text-transform: uppercase;
 }
 
 .bs-code-chip {
@@ -824,102 +726,17 @@
     letter-spacing: 0.08em;
 }
 
-.bs-banner {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 14px;
-    padding: 14px 18px;
-    background: var(--bs-surface);
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-lg);
-    transition: background-color var(--motion-duration-slow, 240ms) var(--motion-ease-out), color var(--motion-duration-slow, 240ms) var(--motion-ease-out),
-        border-color var(--motion-duration-slow, 240ms) var(--motion-ease-out);
-}
-
-.bs-banner__icon {
-    display: grid;
-    place-items: center;
-    width: 38px;
-    height: 38px;
-    background: var(--bs-overlay-strong);
-    border-radius: var(--radius-lg);
-}
-
-.bs-banner__icon svg {
-    display: block;
-}
-
-.bs-banner__copy {
-    min-width: 0;
-}
-
-.bs-banner__title {
-    display: block;
-    font-size: var(--font-size-base);
-    font-weight: 700;
-}
-
-.bs-banner__text {
-    display: block;
-    margin-top: 2px;
-    color: var(--ui-color-content-muted);
-    font-size: var(--font-size-md);
-    line-height: 1.4;
+/* The shared .banner. The player's own moment darkens the icon, nothing else. */
+.bs-banner:is([data-tone="turn"], [data-tone="win"]) .banner__icon {
+    color: var(--ui-color-content);
 }
 
 .bs-banner__timer {
-    display: block;
-    margin-top: 2px;
-    color: var(--ui-color-content-muted);
-    font-size: var(--font-size-md);
     font-variant-numeric: tabular-nums;
 }
 
-.bs-banner__timer:empty {
+.bs-banner .banner__actions:empty {
     display: none;
-}
-
-.bs-banner__actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 8px;
-}
-
-.bs-banner__actions:empty {
-    display: none;
-}
-
-/* The two moments that need the player stand out by inverting the pole. */
-.bs-banner[data-tone="turn"],
-.bs-banner[data-tone="win"] {
-    color: var(--ui-color-page);
-    background: var(--ui-color-content);
-    border-color: var(--ui-color-content);
-}
-
-.bs-banner[data-tone="turn"] .bs-banner__text,
-.bs-banner[data-tone="win"] .bs-banner__text,
-.bs-banner[data-tone="turn"] .bs-banner__timer {
-    color: color-mix(in srgb, var(--ui-color-page) 78%, transparent);
-}
-
-.bs-banner[data-tone="turn"] .bs-banner__icon,
-.bs-banner[data-tone="win"] .bs-banner__icon {
-    background: color-mix(in srgb, var(--ui-color-page) 14%, transparent);
-}
-
-.bs-banner[data-tone="turn"] .btn,
-.bs-banner[data-tone="win"] .btn {
-    color: var(--ui-color-content);
-    background: var(--ui-color-page);
-    border-color: transparent;
-}
-
-.bs-banner[data-tone="loss"] {
-    border-style: dashed;
-    border-color: var(--ui-color-border-hover);
 }
 
 /* Every column has a definite width (a board, or the tools panel), so long text
@@ -953,6 +770,7 @@
 .bs-side__head h2 {
     margin: 0;
     overflow: hidden;
+    font-family: var(--font-heading);
     font-size: var(--font-size-base);
     font-weight: 600;
     text-overflow: ellipsis;
@@ -1224,11 +1042,11 @@
 
 .bs-board.is-dragging,
 .bs-board.is-dragging .bs-cell {
-    cursor: grabbing;
+    cursor: var(--cursor-grabbing, grabbing);
 }
 
 .bs-arena[data-phase="placing"] .bs-cell[data-ship] {
-    cursor: grab;
+    cursor: var(--cursor-grab, grab);
 }
 
 /* ---------- 3D board (WebGL) ----------
@@ -1297,17 +1115,6 @@
     gap: 10px;
 }
 
-.bs-game__tools .bs-icon-btn {
-    width: 36px;
-    height: 36px;
-}
-
-.bs-view-btn[aria-pressed="true"] {
-    color: var(--ui-color-content);
-    background: var(--bs-overlay-strong);
-    border-color: var(--ui-color-border-hover);
-}
-
 /* ---------- Fleet status ---------- */
 
 .bs-fleet {
@@ -1346,7 +1153,7 @@
     width: 9px;
     height: 9px;
     background: var(--ui-color-content);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-xs);
 }
 
 .bs-fleet__ship.is-sunk .bs-ship-blocks__deck {
@@ -1358,8 +1165,8 @@
 
 .bs-tools {
     box-sizing: border-box;
-    width: 340px;
-    padding: 18px;
+    width: 360px;
+    padding: 16px;
     background: var(--bs-surface);
     border: 1px solid var(--ui-color-border);
     border-radius: var(--radius-xl);
@@ -1367,12 +1174,12 @@
 
 .bs-tools .bs-side__head .btn {
     flex: 0 0 auto;
-    min-height: 30px;
-    padding: 4px 10px;
 }
 
+/* Ten ships in two columns: the panel ends before the board does. */
 .bs-dock {
     display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
     margin: 0;
     padding: 0;
@@ -1381,28 +1188,23 @@
 
 .bs-dock__ship {
     display: grid;
-    grid-template-columns: 64px minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     box-sizing: border-box;
     width: 100%;
-    min-height: 38px;
+    min-height: 40px;
     padding: 7px 10px;
     color: var(--ui-color-content);
     font: inherit;
-    font-size: var(--font-size-md);
+    font-size: var(--font-size-sm);
     text-align: left;
     background: var(--bs-overlay);
     border: 1px solid var(--ui-color-border);
     border-radius: var(--radius-lg);
-    cursor: grab;
+    cursor: var(--cursor-grab, grab);
     touch-action: none;
     transition: background-color var(--motion-duration-fast) var(--motion-ease-out), border-color var(--motion-duration-fast) var(--motion-ease-out), box-shadow var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.bs-dock__ship .bs-ship-blocks__deck {
-    width: 13px;
-    height: 13px;
 }
 
 .bs-dock__ship .bs-ship-blocks.is-vertical {
@@ -1465,26 +1267,30 @@
     height: 18px;
     color: #ffffff;
     font-size: var(--font-size-xs);
-    font-weight: 800;
+    font-weight: 700;
     background: var(--bs-hit);
     border-radius: var(--radius-sm);
 }
 
 .bs-ready-btn {
     width: 100%;
-    min-height: 44px;
-    font-size: var(--font-size-base);
 }
 
 /* ---------- Narrow screens ---------- */
 
 @media (max-width: 1024px) {
-    .bs-lobby {
+    .bs-lobby,
+    .bs-dock {
         grid-template-columns: minmax(0, 1fr);
+    }
+
+    /* One column: the names line up after the longest ship. */
+    .bs-dock__ship {
+        grid-template-columns: 42px minmax(0, 1fr) auto;
     }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 768px) {
     .battleship-page {
         --bs-cell: clamp(24px, calc((100vw - 64px - var(--bs-label)) / 10), 40px);
         --bs-board3d: min(540px, calc(100vw - 64px));
@@ -1506,10 +1312,6 @@
 }
 
 @media (max-width: 640px) {
-    .bs-shell {
-        padding: 20px 14px 80px;
-    }
-
     .bs-toast {
         right: 16px;
         bottom: 16px;
@@ -1520,20 +1322,6 @@
     .bs-start-grid,
     .bs-levels {
         grid-template-columns: minmax(0, 1fr);
-    }
-
-    .bs-banner {
-        grid-template-columns: auto minmax(0, 1fr);
-        padding: 12px 14px;
-    }
-
-    .bs-banner__actions {
-        grid-column: 1 / -1;
-        justify-content: stretch;
-    }
-
-    .bs-banner__actions .btn {
-        flex: 1 1 auto;
     }
 
     .bs-row {
@@ -1559,7 +1347,6 @@
     }
 
     .bs-start-card,
-    .bs-banner,
     .bs-cell {
         transition: none;
     }

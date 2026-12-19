@@ -26,6 +26,7 @@ const adminService = fs.readFileSync(path.join(root, "src/shared/services/AdminS
   "renderFirestoreUsageMetric",
   "formatFirestoreBytes",
   "refreshFirestoreUsageBtn",
+  "warning: ' tag--warning'",
 ].forEach((requiredMethod) => {
   assert.ok(adminJs.includes(requiredMethod), `Missing admin usage behavior: ${requiredMethod}`);
 });
@@ -33,7 +34,6 @@ const adminService = fs.readFileSync(path.join(root, "src/shared/services/AdminS
 [
   "firestore-usage-grid",
   "firestore-usage-card",
-  "usage-status--warning",
   "prefers-reduced-motion",
 ].forEach((requiredSelector) => {
   assert.ok(adminCss.includes(requiredSelector), `Missing admin usage style: ${requiredSelector}`);

@@ -18,6 +18,7 @@ function homeContext() {
         setTimeout, clearTimeout, console: { log() {}, warn() {}, error() {} }
     });
     // The page bootstrap (DOMContentLoaded) is not part of the behaviour under test.
+    vm.runInContext(read('src/shared/components/MovieCard.js'), context);
     const code = read('src/pages/home/home.js').split("document.addEventListener('DOMContentLoaded'")[0];
     vm.runInContext(`${code}\nglobalThis.HomePage = HomePage;`, context);
     return { dom, window, document: window.document, HomePage: context.HomePage };
@@ -27,6 +28,8 @@ function card(document, grid, movieId = null) {
     const element = document.createElement('div');
     element.className = 'movie-card-component';
     if (movieId) element.dataset.movieId = String(movieId);
+    element.dataset.ratingBadges = 'single';
+    element.innerHTML = '<div class="mc-badges-overlay"></div>';
     grid.append(element);
     return element;
 }
@@ -54,15 +57,14 @@ function card(document, grid, movieId = null) {
         const known = card(document, page.categoryElements.seriesGrid, 20);
         await page.markRatedCards('alice');
         assert.deepEqual(queries, [[20]], 'Only cards with a Kinopoisk ID are looked up');
-        assert.equal(known.querySelector('.home-rated-badge').textContent, '★ 6');
-        assert.equal(tmdbOnly.querySelector('.home-rated-badge'), null);
+        assert.equal(known.querySelector('.mc-badge-user').textContent.trim(), '6');
+        assert.equal(tmdbOnly.querySelector('.mc-badge-user'), null);
 
         // The enrichment service identifies the TMDB-only card later.
         tmdbOnly.dataset.movieId = '10';
         await wait(320);
         assert.deepEqual(queries, [[20], [10]], 'A late ID triggers one query for that ID only');
-        assert.equal(tmdbOnly.querySelector('.home-rated-badge').textContent, '★ 9');
-        assert.equal(tmdbOnly.classList.contains('home-rated'), true);
+        assert.equal(tmdbOnly.querySelector('.mc-badge-user').textContent.trim(), '9');
 
         // Writing badges must not schedule more passes or queries.
         await wait(320);
@@ -73,10 +75,10 @@ function card(document, grid, movieId = null) {
         const again = card(document, page.categoryElements.filmsGrid, 10);
         await wait(320);
         assert.equal(queries.length, 2);
-        assert.equal(again.querySelector('.home-rated-badge').textContent, '★ 9');
+        assert.equal(again.querySelector('.mc-badge-user').textContent.trim(), '9');
 
         await page.markRatedCards(null);
-        assert.equal(document.querySelectorAll('.home-rated-badge').length, 0, 'Sign-out removes every mark');
+        assert.equal(document.querySelectorAll('.mc-badge-user').length, 0, 'Sign-out removes every mark');
         page.ratedObserver.disconnect();
         dom.window.close();
     }
@@ -166,11 +168,10 @@ function card(document, grid, movieId = null) {
         assert.match(read('src/pages/home/home.css'), /\.grid-container\.home-row \{[^}]*grid-auto-flow: column;[^}]*overflow-x: auto;/);
     }
 
-    // Styles: the mark stays clear of the Kinopoisk/IMDb badges; hidden wins over .btn.
+    // Styles: the mark stays clear of the source's score and the menu button; hidden wins over .btn.
     const css = read('src/pages/home/home.css');
-    const badgeRule = css.match(/\.home-rated-badge \{[^}]*\}/)[0];
-    assert.match(badgeRule, /right:\s*8px/);
-    assert.doesNotMatch(badgeRule, /left:/);
+    assert.match(read('src/shared/styles/movie-card.css'),
+        /\[data-rating-badges="single"\] \.mc-badge-user \{[^}]*position: absolute;[^}]*top: 36px;[^}]*right: 0;/);
     assert.match(css, /\.season-banner__cta\[hidden\]\s*\{\s*display:\s*none;/);
 
     console.log('Home rated marks and because-you-rated row passed.');
