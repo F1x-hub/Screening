@@ -21,7 +21,13 @@
   throws. Snow piles are cut at the sides by the card's nearest ancestor whose `overflow-x` is
   not `visible` (`sideClipOf` in `newyear/fx.js`), never by a page's class. A pile is rebuilt
   only when the card's `offsetWidth` changes, never on its rect: a pressed card is scaled, and a
-  rect width that never matches rebuilt the pile endlessly in one frame (frozen page). The frame
+  rect width that never matches rebuilt the pile endlessly in one frame (frozen page). A
+  frameless card (`.mc-variant-search`) is measured by its `.mc-poster-container`; rows of
+  `.movies-grid--list` are not surfaces, the list is, and a card that stops matching
+  `SURFACE_SELECTOR` is let go. `#seasonalDecor` is at z-index 8: over the card parts
+  (1 to 5), under a hovered card (10), card menus and dropdowns (20 and up), `--z-floating`
+  and the bar; never raise it back above menus. In the dark theme the aurora's mask keeps
+  the 1280px column calm from the first frame (headings stand on the page without cards). The frame
   loops over a copy of `active`, since a rebuilt pile is added to it. The New Year aurora is painted in a worker (`newyear/aurora.js`, both the page's
   script and the worker's) on a canvas given away with `transferControlToOffscreen`: such a
   canvas takes no 2D context on the page again, so `NyAurora.create` puts a copy in its place

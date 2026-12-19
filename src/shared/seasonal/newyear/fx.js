@@ -76,7 +76,8 @@
     /* ---------- Surfaces: the top edges snow can lie on ---------- */
 
     const COL = 3;
-    const SURFACE_SELECTOR = '.featured-card:not(.featured-card--skeleton), .movie-card-component:not(.mc-is-loading), [data-snow-surface]';
+    /* Rows of a list (Ratings' «Список») share one surface: the list itself. */
+    const SURFACE_SELECTOR = '.featured-card:not(.featured-card--skeleton), .movie-card-component:not(.mc-is-loading):not(.movies-grid--list > *), .movies-grid--list, [data-snow-surface]';
 
     /* Where snow may slip off a fir in the margins, in wing coordinates (272 x 1124). */
     const WING_DUMPS = {
@@ -200,9 +201,11 @@
         const active = new Set();
 
         function buildSurface(el) {
-            const width = el.offsetWidth;
+            /* A frameless card's top edge is its poster's: the poster has the corners and lifts on hover. */
+            const edge = (el.matches('.mc-variant-search') && el.querySelector('.mc-poster-container')) || el;
+            const width = edge.offsetWidth;
             const declared = el.dataset.snowSurface;
-            const radius = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
+            const radius = parseFloat(getComputedStyle(edge).borderTopLeftRadius) || 0;
             const inset = declared ? +declared : Math.max(1, radius - 3);
             const n = Math.ceil((width - inset * 2) / COL) + 1;
             if (n < 8) return null;
@@ -229,7 +232,7 @@
             const drips = [];
             for (let i = 0; i < n / 22; i++) drips.push({ c: 3 + r() * (n - 6) | 0, len: 2 + r() * 5, w: 3 + r() * 5 });
             return {
-                el, width, inset, n, h, cap, drips, x: 0, y: 0, w: 0, lastY: null, on: false, near: false,
+                el, edge, width, inset, n, h, cap, drips, x: 0, y: 0, w: 0, lastY: null, on: false, near: false,
                 grip: R() * 0.8, clip: sideClipOf(el)
             };
         }
@@ -269,10 +272,13 @@
 
         function observeSurfaces() {
             if (dead || !io) return;
+            /* A card that left the page, or stopped being a surface (its grid became a list), is let go. */
             watched.forEach(el => {
-                if (el.isConnected) return;
+                if (el.isConnected && el.matches(SURFACE_SELECTOR)) return;
                 io.unobserve(el);
                 watched.delete(el);
+                const s = surfaceOf.get(el);
+                if (s) active.delete(s);
             });
             const list = document.querySelectorAll(SURFACE_SELECTOR);
             for (let i = 0; i < list.length && watched.size < WATCH_LIMIT; i++) {
@@ -429,8 +435,11 @@
                     later(() => {
                         const r = mark.getBoundingClientRect();
                         const x = r.left + r.width / 2;
+                        /* The bar is solid and above this layer: the snow shows from its lower edge. */
+                        const bar = logo.closest('.nav-header');
+                        const y = bar ? Math.max(r.bottom, bar.getBoundingClientRect().bottom) : r.bottom;
                         const count = Math.min(70, 26 * r.width / 30);
-                        for (let i = 0; i < count; i++) emit(x + (R() - 0.5) * r.width * 0.85, r.bottom + R() * 3, (R() - 0.5) * 90, 10 + R() * 70, 0.9 + R() * 0.9, 1.1 + R() * 1.9);
+                        for (let i = 0; i < count; i++) emit(x + (R() - 0.5) * r.width * 0.85, y + R() * 3, (R() - 0.5) * 90, 10 + R() * 70, 0.9 + R() * 0.9, 1.1 + R() * 1.9);
                     }, 170);
                     later(() => logo.classList.remove('is-clap'), 950);
                 });
@@ -462,6 +471,8 @@
         /* ---------- The frame ---------- */
 
         let t = 0, last = performance.now(), wasPaused = false;
+        /* Reduced motion: set once the still frame is drawn. Later frames only follow the scroll. */
+        let stillDone = false;
         let auroraT = 0, scrollLast = g.scrollY || 0, scrollV = 0, scrollEase = scrollLast, flingCalm = true, slowFrames = 0;
         let pilesHeldUntil = 0;
         const px = { x: 0, y: 0 };
@@ -667,7 +678,8 @@
             last = now;
             if (dt > 0.05) dt = 0.05;
             if (dt <= 0) dt = 1 / 240;
-            t += dt;
+            const frozen = reduced && stillDone;
+            if (!frozen) t += dt;
 
             P.vx *= Math.exp(-dt * 7);
             P.vy *= Math.exp(-dt * 7);
@@ -683,6 +695,7 @@
             /* Parallax eases toward the pointer and drifts a little with scrolling. It writes
                styles, so it runs after every layout read of the frame. */
             const moveParallax = () => {
+                if (frozen) return;
                 const k = 1 - Math.exp(-dt * 3.2);
                 px.x += ((P.seen ? P.x / W - 0.5 : 0) - px.x) * k;
                 px.y += ((P.seen ? P.y / H - 0.5 : 0) - px.y) * k;
@@ -698,7 +711,7 @@
             };
 
             auroraT += dt;
-            if (auroraT > (lite ? 1 / 12 : 1 / 24)) {
+            if (!frozen && (reduced || auroraT > (lite ? 1 / 12 : 1 / 24))) {
                 if (!quiet) skyAurora(t);
                 extraAuroras.forEach(fn => fn(t));
                 auroraT = 0;
@@ -707,7 +720,7 @@
             /* A ticker that throws is dropped: one broken piece must not stop the snow on every frame. */
             tickers.forEach(fn => {
                 try {
-                    fn(t, dt, P);
+                    fn(t, frozen ? 0 : dt, P);
                 } catch (error) {
                     tickers.delete(fn);
                     console.warn('NewYearDecor: a ticker failed and was removed', error);
@@ -732,10 +745,10 @@
             /* A copy: a rebuilt pile joins `active`, and a Set's loop would visit it again. */
             for (const known of [...active]) {
                 let s = known;
-                const r = s.el.getBoundingClientRect();
+                const r = s.edge.getBoundingClientRect();
                 /* The layout width, not the rect's: a pressed card is scaled by a transform, and
                    a width that never matches the pile's would rebuild it again and again. */
-                if (Math.abs(s.el.offsetWidth - s.width) > 1) {
+                if (Math.abs(s.edge.offsetWidth - s.width) > 1) {
                     /* The window changed size: the pile is rebuilt for the new width. */
                     const rebuilt = buildSurface(s.el);
                     active.delete(s);
@@ -932,6 +945,7 @@
         function stillFrame() {
             last = performance.now() - 16;
             frame(performance.now());
+            stillDone = true;
         }
         let queued = false;
         const onReducedScroll = () => {

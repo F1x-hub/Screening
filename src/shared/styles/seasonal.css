@@ -18,7 +18,6 @@
     --season-stem: #5b6b2c;
     --season-window: #ffb04a;
     --season-candle: #ffe9a8;
-    --season-nav-tint: linear-gradient(90deg, rgba(255, 118, 20, 0.07), rgba(124, 72, 230, 0.06) 50%, rgba(255, 118, 20, 0.07));
     --season-nav-line: linear-gradient(90deg, transparent, #ff8a2a 18%, #8b5cf6 50%, #ff8a2a 82%, transparent);
     --season-night: linear-gradient(115deg, #140b22 0%, #2a1242 52%, #4a1d0c 100%);
     --season-banner-border: rgba(255, 138, 42, 0.35);
@@ -72,7 +71,6 @@
     --season-ember: #d9620f;
     --season-ember-deep: #a3470a;
     --season-ember-glow: rgba(217, 98, 15, 0.45);
-    --season-nav-tint: linear-gradient(90deg, rgba(234, 110, 20, 0.06), rgba(124, 72, 230, 0.05) 50%, rgba(234, 110, 20, 0.06));
     --season-nav-line: linear-gradient(90deg, transparent, #d9620f 18%, #7c3aed 50%, #d9620f 82%, transparent);
     --season-decor-ink-strong: rgba(var(--theme-ink-rgb, 9, 9, 11), 0.3);
     --season-side-ink: rgba(var(--theme-ink-rgb, 9, 9, 11), 0.15);
@@ -182,10 +180,9 @@ html[data-season] .placeholder-icon-animated {
     70% { opacity: 1; }
 }
 
-/* ---------- Navigation: decorative tint and glowing edge ---------- */
+/* ---------- Navigation: a coloured lower edge on the solid bar ---------- */
 
 .season-halloween .nav-header {
-    background-image: var(--season-nav-tint);
     border-bottom-color: transparent;
 }
 
@@ -197,7 +194,6 @@ html[data-season] .placeholder-icon-animated {
     left: 0;
     height: 2px;
     background: var(--season-nav-line);
-    box-shadow: 0 0 10px 0 var(--season-ember-glow);
     opacity: 0.7;
     pointer-events: none;
 }
@@ -237,7 +233,7 @@ html[data-season] .placeholder-icon-animated {
 }
 
 .seasonal-side__branch {
-    top: calc(var(--season-nav-bottom, 53px) + 64px);
+    top: calc(var(--nav-height) + 64px);
     left: 0;
     width: var(--season-side-art);
     height: auto;
@@ -414,7 +410,7 @@ html[data-season] .placeholder-icon-animated {
 }
 
 .seasonal-side__spider {
-    top: var(--season-nav-bottom, 53px);
+    top: var(--nav-height);
     right: calc(var(--season-side-art) * 0.66);
     display: flex;
     flex-direction: column;
@@ -548,10 +544,13 @@ html[data-season] .placeholder-icon-animated {
 
 /* ---------- Decorative layer above content ---------- */
 
+/* Above posters and text (their parts stack at 1 to 5), under everything that opens over the
+   page: a hovered card (10), card menus and page dropdowns (20 and up), floating controls,
+   the navigation and dialogs. */
 .seasonal-decor {
     position: fixed;
     inset: 0;
-    z-index: calc(var(--z-dropdown) - 100);
+    z-index: 8;
     overflow: hidden;
     pointer-events: none;
     contain: strict;
@@ -560,7 +559,7 @@ html[data-season] .placeholder-icon-animated {
 /* Garland hanging from the navigation; it tucks away once the page scrolls. */
 .seasonal-decor__garland {
     position: absolute;
-    top: var(--season-nav-bottom, 53px);
+    top: var(--nav-height);
     right: 0;
     left: 0;
     height: 52px;
@@ -693,10 +692,6 @@ html[data-season] .placeholder-icon-animated {
 }
 
 @media (max-width: 768px) {
-    .seasonal-decor__garland {
-        top: var(--season-nav-bottom, 58px);
-    }
-
     /* Narrow screens keep every other lantern. */
     .seasonal-decor__ornament:nth-of-type(even) {
         display: none;

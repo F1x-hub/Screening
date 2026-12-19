@@ -65,7 +65,10 @@
             this.signRequest += 1;
             this.sign?.destroy();
             this.sign = null;
-            if (this.signHost) this.signHost.hidden = true;
+            if (this.signHost) {
+                this.signHost.hidden = true;
+                this.signHost.dataset.off = '';
+            }
         }
 
         /* The New Year sign is a scene of its own, loaded only while the season is on.
@@ -74,6 +77,7 @@
             if (this.root) this.root.hidden = true;
             if (!this.signHost) return;
             this.signHost.hidden = false;
+            delete this.signHost.dataset.off;
             if (this.sign) {
                 this.sign.update();
                 return;

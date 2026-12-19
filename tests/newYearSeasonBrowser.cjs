@@ -606,7 +606,6 @@ async function main() {
             for (const [target, selectors] of [
                 ['search/search.html', ['.search-input', '.empty-state']],
                 ['bookmarks/bookmarks.html', ['.bm-search input']],
-                ['profile/profile.html', ['.profile-content']],
                 // In the light theme the guest card is an opaque gradient of its own.
                 ['home/home.html', theme === 'dark' ? ['.home-cta-card'] : []],
                 ['catalog/catalog.html', []]
@@ -629,6 +628,9 @@ async function main() {
         const auroraOpacity = () => page.evaluate(() => Number(getComputedStyle(document.querySelector('.ny-sky__aurora')).opacity));
         await page.waitForFunction(() => document.documentElement.scrollHeight > innerHeight + 400);
         assert.equal(await auroraOpacity(), 1, 'the aurora is bright at the top of a page');
+        // The theme left by the loop above is dark: there the column is calm from the first frame.
+        assert.match(await page.evaluate(() => getComputedStyle(document.querySelector('.ny-sky__aurora')).maskComposite), /^intersect, add/,
+            'in the dark theme the aurora is calm under the content column');
         await page.evaluate(() => scrollTo({ top: 400, behavior: 'instant' }));
         await page.waitForTimeout(300);
         assert.equal(await auroraOpacity(), 0.25, 'the aurora calms down past the first screen');

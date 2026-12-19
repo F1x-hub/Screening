@@ -172,9 +172,10 @@ night-sky gradient) exists only as tokens on the season root; every other
 seasonal rule consumes those tokens or neutral values. The set is intentionally
 small, so the season is obvious without crowding content:
 
-- the navigation's faint orange-violet tint, glowing lower edge and the carved
+- an orange-violet lower edge on the solid navigation bar and the carved
   pumpkin logo wearing a left-tilted witch hat (also in the popup);
-- in `#seasonalDecor` (above content, below navigation and dialogs,
+- in `#seasonalDecor` (over posters and text, under menus, floating controls, the
+  navigation and dialogs,
   `pointer-events: none`): seven pumpkin lanterns hanging from the navigation,
   hidden once the page scrolls (every other one on narrow screens), and three
   bats crossing on page load at most every three minutes;
@@ -283,11 +284,17 @@ forest and a still sky, but no falling snow or moving aurora, because the video 
 part of that page. A page root that paints the theme background hides the sky, so such
 a root goes on the transparent list in `seasonal-newyear.css`. Text never lies on the
 bright aurora: surfaces with a translucent tint go on the solid list there (Home's rows
-are the exception: their posters have no frame, and the season adds none), the profile
-lies on one sheet, and in the dark theme the aurora dims to a quarter over the first
-320px of scrolling, because the sky stays in place while the page moves over it. Side art
-is sized from the page content: 1440px, and 1552px on Bookmarks and Downloads, where it is
-hidden below 1752px.
+are the exception: their posters have no frame, and the season adds none). In the dark
+theme the aurora keeps its full light only above the page's head and in the margins and
+is calm under the 1280px column from the first frame, since headings, labels and lists
+stand on the page without cards; it also dims to a quarter over the first 320px of
+scrolling, because the sky stays in place while the page moves over it. Falling snow
+(`#seasonalDecor`, z-index 8) is drawn over posters and text but under a hovered card,
+card menus, page dropdowns, floating controls, the navigation and dialogs. Snow lies on
+a frameless card's poster, not on the card, and a list of rows (Ratings' «Список») holds
+one pile on the list, not one per row. The sign's buttons are solid controls; the sign
+around them is art. Side art is sized from 1440px of page content on every page and
+hidden below 1640px.
 `npm run test:new-year-browser` runs the built extension with a pinned clock. To look
 at a season out of its dates, run `localStorage.setItem('movieExtensionSeasonPreviewDate', '2026-12-20')`
 on any extension page and reload; `removeItem` returns to the real date.

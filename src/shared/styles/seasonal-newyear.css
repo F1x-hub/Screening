@@ -85,8 +85,6 @@
     --ny-cta-ink: #1b1205;
     --ny-cta-a: #ffe7ac;
     --ny-cta-b: #f6c15a;
-    --ny-cta-c: #e0a032;
-    --ny-cta-glow: rgba(255, 180, 80, 0.75);
     --ny-cta-glow-strong: rgba(255, 180, 80, 0.95);
     --ny-close-ink: rgba(250, 250, 250, 0.72);
     --ny-lamp: #ffe9bd;
@@ -104,7 +102,6 @@
     --ny-reveal-bg-a: #2d1d5c;
     --ny-reveal-bg-b: #1a1136;
     --ny-tag-ink: #1b1205;
-    --ny-tag-a: #ffe7ac;
     --ny-tag-b: #f0bd5c;
     --ny-round-ink: #fff3d2;
     --ny-round-bg: #2a1c0a;
@@ -287,13 +284,25 @@ html.season-newyear .popup-logo-img {
 }
 
 /*
+ * Headings, labels and lists stand on the page itself, without cards, so in the dark theme
+ * the aurora keeps its full light only above the page's head and in the margins. Under the
+ * 1280px column it is calm from the first frame. The first layer is the fade at the bottom,
+ * cut out of the margins and the column's top added together.
+ */
+.season-newyear:not(.light-theme) .ny-sky__aurora {
+    mask-image:
+        linear-gradient(to bottom, #000000 56%, transparent 96%),
+        linear-gradient(to right, #000000 calc(50% - 720px), transparent calc(50% - 640px), transparent calc(50% + 640px), #000000 calc(50% + 720px)),
+        linear-gradient(to bottom, #000000 0, #000000 96px, rgba(0, 0, 0, 0.3) 220px);
+    mask-composite: intersect, add, add;
+}
+
+/*
  * Some pages paint the theme background on their root: the sky has to show through.
  * `:root` outranks a page's own `.light-theme` rule for the same root.
  */
 :root.season-newyear .catalog-page,
 :root.season-newyear .movie-details-page-container,
-:root.season-newyear .search-container,
-:root.season-newyear .ratings-main,
 :root.season-newyear .main-content,
 :root.season-newyear .profile-main {
     background: transparent;
@@ -312,8 +321,6 @@ html.season-newyear .popup-logo-img {
 :root.season-newyear .movie-card-component:not(.mc-variant-search),
 :root.season-newyear body:not(.popup-page) :is(.empty-state, .error-state),
 :root.season-newyear .home-cta-card,
-:root.season-newyear .results-info,
-:root.season-newyear .initial-loading-content,
 :root.season-newyear .infinite-scroll-trigger .app-loader--compact,
 :root.season-newyear .search-section :is(.search-input, .filters) {
     background-color: var(--theme-bg-secondary);
@@ -333,11 +340,9 @@ html.season-newyear .popup-logo-img {
     background-repeat: var(--ny-frost-repeat);
 }
 
-/* The profile's header, tabs and statistics are text without cards: one sheet under all of it. */
-:root.season-newyear .profile-content {
+/* Past days of the calendar's week are see-through on a flat page; over the sky they stay solid. */
+:root.season-newyear .cal-wday.is-past {
     background: var(--theme-bg-primary);
-    border-radius: var(--radius-sm);
-    box-shadow: 0 0 0 20px var(--theme-bg-primary);
 }
 
 /* ---------- Forest in the page margins; it fades toward the content ---------- */
@@ -428,6 +433,13 @@ html.season-newyear .popup-logo-img {
 .season-newyear #season-marquee:not([hidden]) {
     position: relative;
     display: flow-root;
+}
+
+/* From the first paint until the sign is built, its place is held at the strip's height, so
+   Home's rows do not jump down when it arrives. `data-off` marks a sign that will not come. */
+.season-newyear #season-marquee:empty:not([data-off]) {
+    display: block;
+    min-height: 78px;
 }
 
 .ny-view--leaving {
@@ -679,9 +691,9 @@ html.season-newyear .popup-logo-img {
     left: 10px;
     padding: 4px 8px;
     color: var(--ny-tag-ink);
-    background: linear-gradient(180deg, var(--ny-tag-a), var(--ny-tag-b));
+    background: var(--ny-tag-b);
     border-radius: var(--radius-sm);
-    font-size: var(--font-size-2xs);
+    font-size: var(--font-size-xs);
     font-weight: 700;
 }
 
@@ -744,7 +756,7 @@ html.season-newyear .popup-logo-img {
     margin: 0;
     color: var(--ny-title);
     font-family: "Poiret One", var(--font-family, Inter), sans-serif;
-    font-size: 58px;
+    font-size: var(--font-size-4xl);
     font-weight: 400;
     line-height: 1.02;
     letter-spacing: 0.005em;
@@ -778,31 +790,18 @@ html.season-newyear .popup-logo-img {
     padding: 0 20px;
     overflow: hidden;
     color: var(--ny-cta-ink);
-    background: linear-gradient(180deg, var(--ny-cta-a) 0%, var(--ny-cta-b) 55%, var(--ny-cta-c) 100%);
-    border-radius: var(--radius-lg);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 8px 26px -6px var(--ny-cta-glow);
+    background: var(--ny-cta-b);
+    border-radius: var(--ui-control-radius);
     font-size: var(--font-size-md);
     font-weight: 600;
     text-decoration: none;
-    transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.18s ease;
+    transition: background-color 0.18s ease;
 }
 
+/* The sign around it is art; the button itself is a solid control like any other. */
 .ny-marquee__cta:hover {
     color: var(--ny-cta-ink);
-    transform: translateY(-2px);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 14px 34px -6px var(--ny-cta-glow-strong);
-}
-
-.ny-marquee__cta::after {
-    content: "";
-    position: absolute;
-    top: -40%;
-    left: -40%;
-    width: 34%;
-    height: 180%;
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.75), transparent);
-    transform: rotate(18deg);
-    animation: ny-shine 5.5s ease-in-out infinite;
+    background: var(--ny-cta-a);
 }
 
 .ny-marquee__collapse {
@@ -846,10 +845,6 @@ html.season-newyear .popup-logo-img {
 .ny-marquee[data-layout="compact"] .ny-marquee__row { gap: 16px; }
 
 /* Stacked: the tree and gifts take the lower half of the sign. */
-.ny-marquee[data-layout="stacked"] {
-    margin-bottom: 48px;
-}
-
 .ny-marquee[data-layout="stacked"] .ny-marquee__burst { top: 420px; }
 
 .ny-marquee[data-layout="stacked"] .ny-marquee__content {
@@ -930,7 +925,7 @@ html.season-newyear .popup-logo-img {
 .ny-leader__unit {
     margin-top: 3px;
     color: var(--ny-leader-unit);
-    font-size: var(--font-size-3xs);
+    font-size: var(--font-size-xs);
     font-weight: 500;
     letter-spacing: 0.02em;
 }
@@ -955,7 +950,7 @@ html.season-newyear .popup-logo-img {
 
 .ny-clock__label {
     color: var(--ny-clock-label);
-    font-size: var(--font-size-3xs);
+    font-size: var(--font-size-xs);
     font-weight: 500;
 }
 
@@ -1110,7 +1105,7 @@ html.season-newyear .popup-logo-img {
 .ny-marquee[data-layout="compact"] .ny-leader__unit,
 .ny-marquee[data-layout="stacked"] .ny-leader__unit {
     margin-top: 1px;
-    font-size: var(--font-size-3xs);
+    font-size: var(--font-size-xs);
 }
 
 .ny-marquee[data-layout="compact"] .ny-clock,
@@ -1149,11 +1144,6 @@ html.season-newyear .popup-logo-img {
 
 @keyframes ny-rotate {
     to { transform: rotate(360deg); }
-}
-
-@keyframes ny-shine {
-    0%, 66% { left: -45%; }
-    88%, 100% { left: 125%; }
 }
 
 @keyframes ny-neon {
@@ -1338,15 +1328,13 @@ body.player-modal-open .ny-strip *::after {
 
 .ny-strip:hover .ny-strip__action {
     color: var(--ny-cta-ink);
-    background: linear-gradient(180deg, var(--ny-cta-a), var(--ny-cta-b) 55%, var(--ny-cta-c));
+    background: var(--ny-cta-b);
     border-color: transparent;
 }
 
 .ny-strip:hover .ny-strip__action svg { transform: translateY(2px); }
 
 @media (max-width: 860px) {
-    .ny-strip { margin-bottom: 36px; }
-
     .ny-strip__text {
         flex-direction: column;
         align-items: flex-start;
@@ -1381,7 +1369,6 @@ body.player-modal-open .ny-strip *::after {
     /* Each selector at least as specific as the rule that starts the animation. */
     .ny-marquee__burst,
     .season-newyear .ny-marquee__title,
-    .ny-marquee__cta::after,
     .ny-strip__lamps::before,
     .ny-strip__lamps::after,
     .ny-strip:hover .ny-strip__gift,
