@@ -83,7 +83,10 @@
             const m = event.data;
             if (m.canvas) painters.set(m.id, painter(m.canvas, m.o, m.table));
             else if (m.drop) painters.delete(m.id);
-            else painters.get(m.id)?.(m.t);
+            else {
+                painters.get(m.id)?.(m.t);
+                g.postMessage({ done: m.id });
+            }
         };
         return;
     }
@@ -94,6 +97,8 @@
     let worker = null, failed = false, nextId = 0;
     /* id → switch that aurora to painting on the page. */
     const remote = new Map();
+    /* id → notified when the worker finishes painting a frame (backpressure). */
+    const onDone = new Map();
     /* A canvas given to the worker cannot be drawn on again: its place is taken by a copy. */
     const spent = new WeakSet(), replaced = new WeakMap();
 
@@ -101,10 +106,15 @@
         if (worker || failed) return worker;
         try {
             worker = new Worker(g.chrome?.runtime?.getURL ? g.chrome.runtime.getURL(PATH) : '/' + PATH);
+            worker.onmessage = event => {
+                const id = event.data?.done;
+                if (id) onDone.get(id)?.();
+            };
             worker.onerror = () => {
                 failed = true;
                 worker.terminate();
                 worker = null;
+                onDone.clear();
                 remote.forEach(toPage => toPage());
                 remote.clear();
             };
@@ -133,14 +143,24 @@
         if (!w) return Object.assign(painter(canvas, o, table), { release() {} });
 
         const id = ++nextId;
-        let local = null, lastT = null, released = false;
+        let local = null, lastT = null, released = false, busy = false, queuedT = null;
         canvas.width = o.w;
         canvas.height = o.h;
         const offscreen = canvas.transferControlToOffscreen();
         spent.add(canvas);
         w.postMessage({ id, canvas: offscreen, o, table }, [offscreen]);
+        onDone.set(id, () => {
+            busy = false;
+            if (released || local || queuedT == null || !worker) return;
+            const next = queuedT;
+            queuedT = null;
+            busy = true;
+            worker.postMessage({ id, t: next });
+        });
         remote.set(id, () => {
             if (released) return;
+            busy = false;
+            queuedT = null;
             canvas = usable(asked);
             local = painter(canvas, o, table);
             if (lastT != null) local(lastT);
@@ -148,11 +168,14 @@
 
         return Object.assign(t => {
             lastT = t;
-            if (local) local(t);
-            else w.postMessage({ id, t });
+            if (local) { local(t); return; }
+            if (busy) { queuedT = t; return; }
+            busy = true;
+            w.postMessage({ id, t });
         }, {
             release() {
                 released = true;
+                onDone.delete(id);
                 if (remote.delete(id)) w.postMessage({ id, drop: true });
                 retireSoon();
             }

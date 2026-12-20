@@ -42,8 +42,9 @@
     z-index: 10; /* the open menu of this card stays above the next one */
 }
 
-/* Keep an open menu above neighbouring (even hovered) cards it overlaps. */
-.movie-card-component:has(.mc-menu-dropdown.active) {
+/* Keep an open menu or raters list above neighbouring (even hovered) cards it overlaps. */
+.movie-card-component:has(.mc-menu-dropdown.active),
+.movie-card-component:has(.mc-raters-count[aria-expanded="true"]) {
     z-index: 20;
 }
 
@@ -566,10 +567,20 @@
     opacity: 0;
     visibility: hidden;
     transform: translateY(var(--motion-distance-enter));
-    pointer-events: auto;
+    pointer-events: none;
     transition: opacity var(--motion-duration-menu) var(--motion-ease-out),
         visibility var(--motion-duration-menu) var(--motion-ease-out),
         transform var(--motion-duration-menu) var(--motion-ease-out);
+}
+
+/* Invisible bridge across the gap between the user row and the popup so hover stays continuous. */
+.mc-raters-popup::before {
+    content: '';
+    position: absolute;
+    right: 0;
+    bottom: -10px;
+    left: 0;
+    height: 10px;
 }
 
 /* Inner scrollable container for rater rows */
@@ -578,10 +589,12 @@
     overflow-y: auto;
 }
 
-.mc-raters-count[aria-expanded="true"] + .mc-raters-popup {
+.mc-raters-count[aria-expanded="true"] + .mc-raters-popup,
+.mc-user-info:hover .mc-raters-popup {
     opacity: 1;
     visibility: visible;
     transform: translateY(0);
+    pointer-events: auto;
 }
 
 .mc-rater-row {

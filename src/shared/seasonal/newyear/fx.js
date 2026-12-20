@@ -128,11 +128,11 @@
         const pileEl = document.createElement('canvas');
         pileHost.appendChild(pileEl);
         if (!quiet) document.body.appendChild(pileHost);
-        const pilePad = 240, pileDpr = Math.min(g.devicePixelRatio || 1, 1.5);
+        const pilePad = 240, pileDpr = Math.min(g.devicePixelRatio || 1, 1.25);
         const pileCtx = pileEl.getContext('2d');
-        let pileY = null;
+        let pileY = null, pilesDirty = true, pilesSoftDirty = false, layoutDirty = true, creepT = 0;
 
-        const dpr = Math.min(g.devicePixelRatio || 1, 1.5);
+        const dpr = 1;
         const ctx = fx ? fx.getContext('2d') : null;
 
         /* The forest's width, measured on resize rather than on every frame. */
@@ -150,12 +150,15 @@
             pileEl.width = Math.round(W * pileDpr);
             pileEl.height = Math.round((H + pilePad * 2) * pileDpr);
             pileY = null;
+            pilesDirty = true;
+            layoutDirty = true;
         }
         sizeLayers();
 
         /* The layer spans the page so it scrolls with it; only its body height counts. */
         function fitPileHost() {
             pileHost.style.height = Math.max(document.body.offsetHeight, g.innerHeight) + 'px';
+            layoutDirty = true;
         }
         fitPileHost();
         const bodyObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(fitPileHost) : null;
@@ -171,6 +174,7 @@
         /* ---------- Falling snow in three depths ---------- */
 
         const flakes = [];
+        let farCount = 0;
         /* Set once the machine falls behind (step); seedFlakes reads it. */
         let lite = false;
         function seedFlakes() {
@@ -189,6 +193,7 @@
                 });
             };
             for (let i = 0; i < 150 * area; i++) make(0, 0.06, 0.3, 1, 2, 0.22, 0.55, 20, 40);
+            farCount = flakes.length;
             for (let i = 0; i < 90 * area; i++) make(1, 0.42, 0.72, 2.2, 4, 0.55, 0.9, 46, 82);
             for (let i = 0; i < 26 * area; i++) make(2, 0.5, 0.86, 10, 19, 0.5, 0.92, 50, 84);
             for (let i = 0; i < 14 * area; i++) make(3, 0.95, 1.25, 9, 20, 0.08, 0.2, 120, 190);
@@ -233,6 +238,7 @@
             for (let i = 0; i < n / 22; i++) drips.push({ c: 3 + r() * (n - 6) | 0, len: 2 + r() * 5, w: 3 + r() * 5 });
             return {
                 el, edge, width, inset, n, h, cap, drips, x: 0, y: 0, w: 0, lastY: null, on: false, near: false,
+                docX: null, docY: null, drawnX: null, drawnY: null, drawn: false, clipRect: null, clipKey: '', trackUntil: 0,
                 grip: R() * 0.8, clip: sideClipOf(el)
             };
         }
@@ -252,14 +258,18 @@
                 entries.forEach(entry => {
                     if (entry.isIntersecting) {
                         let s = surfaceOf.get(entry.target);
-                        if (!s || s.width !== entry.target.offsetWidth) {
+                        if (!s || s.width !== s.edge.offsetWidth) {
                             s = buildSurface(entry.target);
                             if (s) surfaceOf.set(entry.target, s);
                         }
-                        if (s) active.add(s);
+                        if (s) {
+                            s.docY = null;
+                            active.add(s);
+                            pilesDirty = true;
+                        }
                     } else {
                         const s = surfaceOf.get(entry.target);
-                        if (s) active.delete(s);
+                        if (s && active.delete(s)) pilesDirty = true;
                     }
                 });
                 /* The still picture of reduced motion has to include cards that appeared later. */
@@ -278,7 +288,7 @@
                 io.unobserve(el);
                 watched.delete(el);
                 const s = surfaceOf.get(el);
-                if (s) active.delete(s);
+                if (s && active.delete(s)) pilesDirty = true;
             });
             const list = document.querySelectorAll(SURFACE_SELECTOR);
             for (let i = 0; i < list.length && watched.size < WATCH_LIMIT; i++) {
@@ -287,7 +297,8 @@
                     io.observe(list[i]);
                 }
             }
-            active.forEach(s => { if (!s.el.isConnected) active.delete(s); });
+            active.forEach(s => { if (!s.el.isConnected && active.delete(s)) pilesDirty = true; });
+            layoutDirty = true;
         }
 
         function scanSurfaces() {
@@ -308,7 +319,11 @@
                 const i = c + k;
                 if (i < 0 || i >= sf.n) continue;
                 const add = amt * (k === 0 ? 1 : Math.abs(k) === 1 ? 0.62 : 0.26);
-                sf.h[i] = Math.min(sf.cap[i], sf.h[i] + add);
+                const next = Math.min(sf.cap[i], sf.h[i] + add);
+                if (next !== sf.h[i]) {
+                    sf.h[i] = next;
+                    pilesSoftDirty = true;
+                }
             }
         }
 
@@ -319,12 +334,14 @@
                 const take = Math.min(sf.h[c] - sf.cap[c] * (keep || 0), (0.5 + R() * 2.4) * (0.4 + power * 2));
                 if (take <= 0.05) continue;
                 sf.h[c] -= take;
+                pilesDirty = true;
                 if (R() < 0.7) emit(sf.x + c * COL, sf.y - sf.h[c] - 1, (R() - 0.5) * 70, A.clamp(vy, -260, 260) * 0.2 - R() * 40, 0.9 + R() * 1.1, 1.3 + R() * 2.2);
             }
         }
 
-        /* ---------- Pointer ---------- */
+        /* ---------- Pointer & surface motion tracking ---------- */
 
+        let motionUntil = 0, railScrollUntil = 0;
         const P = { x: W / 2, y: H / 2, vx: 0, vy: 0, seen: false, t: 0 };
         function onMove(e) {
             const dt = Math.max(0.008, (e.timeStamp - P.t) / 1000);
@@ -334,7 +351,22 @@
             }
             P.x = e.clientX; P.y = e.clientY; P.t = e.timeStamp; P.seen = true;
         }
+        function onSurfaceMotion(e) {
+            const card = e.target?.closest?.(SURFACE_SELECTOR);
+            if (!card) return;
+            const s = surfaceOf.get(card);
+            if (s) s.trackUntil = performance.now() + 450;
+        }
+        function onInnerScroll(e) {
+            if (e.target !== document && e.target !== document.documentElement) {
+                railScrollUntil = performance.now() + 200;
+            }
+        }
         g.addEventListener('pointermove', onMove, { passive: true });
+        document.addEventListener('pointerover', onSurfaceMotion, { passive: true });
+        document.addEventListener('pointerout', onSurfaceMotion, { passive: true });
+        document.addEventListener('transitionrun', onSurfaceMotion, { passive: true });
+        document.addEventListener('scroll', onInnerScroll, { passive: true, capture: true });
 
         /* ---------- Sparkler: the cursor writes with light inside the sign ---------- */
 
@@ -390,7 +422,7 @@
         /* ---------- Aurora ---------- */
 
         const skyAurora = Aurora(auroraEl, {
-            w: W < 900 ? 200 : 460, h: W < 900 ? 130 : 200, seed: 5,
+            w: W < 900 ? 180 : 240, h: W < 900 ? 96 : 104, seed: 5,
             curtains: isLight ? AURORA_LIGHT : AURORA_DARK, alpha: isLight ? 0.55 : 1
         });
         /* Beside a broadcast the sky holds still: one frame, then nothing to draw while the video plays. */
@@ -495,6 +527,9 @@
                 wasPaused = false;
                 last = now;
                 scrollLast = g.scrollY || 0;
+            } else if (now - last < 13.5) {
+                /* High-refresh displays (120–240 Hz) keep ~60–72 fps snow instead of multiplying full-screen repaints. */
+                return;
             }
             const started = performance.now();
             frame(now);
@@ -507,11 +542,13 @@
                     let kept = 0;
                     for (let i = 0; i < flakes.length; i += 2) flakes[kept++] = flakes[i];
                     flakes.length = kept;
+                    farCount = 0;
+                    while (farCount < flakes.length && flakes[farCount].kind === 0) farCount++;
                 }
             }
         }
 
-        const drawFlakeWith = (dt, wind, pSpeed) => f => {
+        function drawFlake(f, dt, wind, pSpeed) {
             f.py = f.y;
             f.x += (wind * (0.22 + f.z) + Math.sin(t * f.fq + f.ph) * f.sw + f.ex) * dt;
             f.y += (f.fall + f.ey - scrollV * (0.02 + 0.15 * f.z)) * dt;
@@ -535,9 +572,9 @@
             /* Mid-depth flakes can land. */
             if (f.z > 0.4 && f.z < 0.9 && f.y > f.py) {
                 for (const s of active) {
-                    if (!s.on) continue;
+                    if (!s.on || f.x < s.x || f.x > s.x + s.w || f.y < s.y - 22 || f.py > s.y + 2) continue;
                     const c = (f.x - s.x) / COL | 0;
-                    if (c < 0 || c >= s.n || f.x < s.x) continue;
+                    if (c < 0 || c >= s.n) continue;
                     const top = s.y - s.h[c];
                     if (f.py <= top && f.y >= top) {
                         if (s.h[c] < s.cap[c]) deposit(s, c, f.kind === 2 ? 1.5 : 0.8);
@@ -560,35 +597,52 @@
                 ctx.globalAlpha = f.a;
                 ctx.drawImage(f.kind === 3 ? SP.bokeh : SP.dot, f.x - f.s / 2, f.y - f.s / 2, f.s, f.s);
             }
-        };
+        }
 
         let snowHiCache = null, snowLoCache = null, pileLine = null;
 
         function drawPiles(dt, scrollTop, pSpeed) {
             const pc = pileCtx;
-            if (scrollTop !== pileY) {
-                pileEl.style.transform = 'translate3d(0,' + (scrollTop - pilePad) + 'px,0)';
+            /* pileHost scrolls with the document on the compositor; only re-anchor when scroll leaves the padded band. */
+            if (pileY === null || Math.abs(scrollTop - pileY) > pilePad * 0.65) {
                 pileY = scrollTop;
-            }
-            pc.setTransform(pileDpr, 0, 0, pileDpr, 0, pileDpr * pilePad);
-            pc.clearRect(0, -pilePad, W, H + pilePad * 2);
-            if (!snowHiCache) {
-                snowHiCache = 'rgb(' + token('--ny-snow-hi') + ')';
-                snowLoCache = 'rgb(' + token('--ny-snow-mid') + ')';
-                pileLine = cs.getPropertyValue('--ny-pile-line').trim() || null;
+                pileEl.style.transform = 'translate3d(0,' + (pileY - pilePad) + 'px,0)';
+                pilesDirty = true;
             }
 
+            creepT += dt;
+            const doCreep = !reduced && creepT >= 0.25;
+            const creepDt = doCreep ? creepT : 0;
+            if (doCreep) {
+                creepT = 0;
+                if (pilesSoftDirty) {
+                    pilesDirty = true;
+                    pilesSoftDirty = false;
+                }
+            }
+
+            const yShift = scrollTop - pileY;
             for (const s of active) {
+                if (s.near !== s.drawn) pilesDirty = true;
                 if (!s.near) continue;
+                const cy = s.y + yShift;
+                if (s.drawnX === null || Math.abs(s.x - s.drawnX) > 0.25 || Math.abs(cy - s.drawnY) > 0.25) pilesDirty = true;
 
                 /* Snow creeps back on its own and slumps toward a natural slope. */
-                for (let c = 0; c < s.n - 1; c++) {
-                    if (s.h[c] < s.cap[c] * 0.92) s.h[c] += 0.0035 * s.cap[c] * dt * 3;
-                    const diff = s.h[c] - s.h[c + 1];
-                    if (Math.abs(diff) > 0.7) {
-                        const m = diff * 0.08;
-                        s.h[c] -= m;
-                        s.h[c + 1] += m;
+                if (doCreep) {
+                    for (let c = 0; c < s.n - 1; c++) {
+                        if (s.h[c] < s.cap[c] * 0.92) {
+                            const add = 0.0035 * s.cap[c] * creepDt * 3;
+                            s.h[c] += add;
+                            if (add > 0.03) pilesDirty = true;
+                        }
+                        const diff = s.h[c] - s.h[c + 1];
+                        if (Math.abs(diff) > 0.7) {
+                            const m = diff * 0.08;
+                            s.h[c] -= m;
+                            s.h[c + 1] += m;
+                            if (Math.abs(m) > 0.03) pilesDirty = true;
+                        }
                     }
                 }
 
@@ -602,23 +656,44 @@
                         const take = Math.min(s.h[c], q * q * (0.5 + pSpeed * 0.012));
                         if (take <= 0.02) continue;
                         s.h[c] -= take;
+                        pilesDirty = true;
                         if (R() < 0.45 + take * 0.2) emit(s.x + c * COL, s.y - s.h[c] - 1, P.vx * (0.14 + R() * 0.26) + (R() - 0.5) * 50, -28 - R() * 90 + P.vy * 0.14, 0.7 + R() * 1, 1.1 + R() * 2);
                     }
                 }
+            }
+
+            if (!pilesDirty) return;
+            pilesDirty = false;
+            pilesSoftDirty = false;
+
+            pc.setTransform(pileDpr, 0, 0, pileDpr, 0, pileDpr * pilePad);
+            pc.clearRect(0, -pilePad, W, H + pilePad * 2);
+            if (!snowHiCache) {
+                snowHiCache = 'rgb(' + token('--ny-snow-hi') + ')';
+                snowLoCache = 'rgb(' + token('--ny-snow-mid') + ')';
+                pileLine = cs.getPropertyValue('--ny-pile-line').trim() || null;
+            }
+
+            for (const s of active) {
+                s.drawn = s.near;
+                if (!s.near) continue;
+                const cy = s.y + yShift;
+                s.drawnX = s.x;
+                s.drawnY = cy;
 
                 /* A row that scrolls sideways hides part of its cards; their snow goes with them. */
                 pc.save();
                 if (s.clipRect) {
                     const cr = s.clipRect;
                     pc.beginPath();
-                    pc.rect(cr.left, s.y - 40, cr.width, 70);
+                    pc.rect(cr.left, cy - 40, cr.width, 70);
                     pc.clip();
                 }
 
                 /* Under a pixel of snow is no snow at all: nothing is drawn there, no outline either. */
                 const lift = c => { const v = s.h[c] - 0.7; return v > 0 ? v : 0; };
-                const yb = s.y + 0.5;
-                const gr = pc.createLinearGradient(0, s.y - 16, 0, s.y + 2);
+                const yb = cy + 0.5;
+                const gr = pc.createLinearGradient(0, cy - 16, 0, cy + 2);
                 gr.addColorStop(0, snowHiCache);
                 gr.addColorStop(0.72, snowHiCache);
                 gr.addColorStop(1, snowLoCache);
@@ -703,7 +778,7 @@
                 for (let i = 0; i < depthEls.length; i++) {
                     const d = depthEls[i];
                     const sx = -px.x * d.d * 2, sy = -px.y * d.d * 0.7 - Math.min(40, scrollEase * d.d * 0.0014);
-                    if (Math.abs(sx - d.lx) > 0.02 || Math.abs(sy - d.ly) > 0.02) {
+                    if (Math.abs(sx - d.lx) > 0.25 || Math.abs(sy - d.ly) > 0.25) {
                         d.el.style.transform = 'translate3d(' + sx.toFixed(2) + 'px,' + sy.toFixed(2) + 'px,0)';
                         d.lx = sx; d.ly = sy;
                     }
@@ -711,7 +786,7 @@
             };
 
             auroraT += dt;
-            if (!frozen && (reduced || auroraT > (lite ? 1 / 12 : 1 / 24))) {
+            if (!frozen && (reduced || auroraT > (lite ? 1 / 8 : 1 / 15))) {
                 if (!quiet) skyAurora(t);
                 extraAuroras.forEach(fn => fn(t));
                 auroraT = 0;
@@ -741,29 +816,55 @@
             } else if (fling > 0) {
                 flingCalm = false;
             }
-            const pilesHeld = performance.now() < pilesHeldUntil;
+            const frameTime = performance.now();
+            const pilesHeld = frameTime < pilesHeldUntil;
+            const globalMotion = layoutDirty || frameTime < motionUntil;
+            const railMoving = frameTime < railScrollUntil;
+            const scrollLeft = g.scrollX || 0;
+            const checkWidths = layoutDirty;
+            layoutDirty = false;
+
             /* A copy: a rebuilt pile joins `active`, and a Set's loop would visit it again. */
             for (const known of [...active]) {
                 let s = known;
-                const r = s.edge.getBoundingClientRect();
-                /* The layout width, not the rect's: a pressed card is scaled by a transform, and
-                   a width that never matches the pile's would rebuild it again and again. */
-                if (Math.abs(s.edge.offsetWidth - s.width) > 1) {
-                    /* The window changed size: the pile is rebuilt for the new width. */
-                    const rebuilt = buildSurface(s.el);
-                    active.delete(s);
-                    if (!rebuilt) continue;
-                    surfaceOf.set(s.el, rebuilt);
-                    active.add(rebuilt);
-                    s = rebuilt;
+                const needsRead = globalMotion || s.docY === null || frameTime < s.trackUntil || (s.clip && railMoving);
+                if (needsRead) {
+                    /* The layout width, not the rect's: a pressed card is scaled by a transform, and
+                       a width that never matches the pile's would rebuild it again and again. */
+                    if (checkWidths && Math.abs(s.edge.offsetWidth - s.width) > 1) {
+                        /* The window changed size: the pile is rebuilt for the new width. */
+                        const rebuilt = buildSurface(s.el);
+                        active.delete(s);
+                        pilesDirty = true;
+                        if (!rebuilt) continue;
+                        surfaceOf.set(s.el, rebuilt);
+                        active.add(rebuilt);
+                        s = rebuilt;
+                    }
+                    const r = s.edge.getBoundingClientRect();
+                    s.x = r.left + s.inset;
+                    s.y = r.top;
+                    s.w = r.width - s.inset * 2;
+                    s.docX = s.x + scrollLeft;
+                    s.docY = s.y + scrollTop;
+                } else {
+                    s.x = s.docX - scrollLeft;
+                    s.y = s.docY - scrollTop;
                 }
-                s.x = r.left + s.inset;
-                s.y = r.top;
-                s.w = r.width - s.inset * 2;
                 s.on = s.y > -30 && s.y < H + 30;
                 s.near = s.y > -pilePad + 30 && s.y < H + pilePad - 30;
                 /* Read here with the other rects: drawPiles writes styles before it would need it. */
-                s.clipRect = s.near && s.clip ? s.clip.getBoundingClientRect() : null;
+                if (s.clip && s.near) {
+                    if (needsRead || !s.clipRect) {
+                        s.clipRect = s.clip.getBoundingClientRect();
+                        const key = (s.clipRect.left | 0) + ',' + (s.clipRect.width | 0);
+                        if (key !== s.clipKey) { s.clipKey = key; pilesDirty = true; }
+                    }
+                } else if (s.clipRect) {
+                    s.clipRect = null;
+                    s.clipKey = '';
+                    pilesDirty = true;
+                }
                 if (s.lastY != null && !reduced && s.on) {
                     const vy = (s.y - s.lastY) / dt;
                     const own = vy + scrollDelta / dt;
@@ -780,13 +881,12 @@
 
             const wind = 12 + 20 * Math.sin(t * 0.13) + 14 * Math.sin(t * 0.37 + 1.7) + 6 * Math.sin(t * 1.1);
             const pSpeed = Math.hypot(P.vx, P.vy);
-            const drawFlake = drawFlakeWith(dt, wind, pSpeed);
 
-            for (let i = 0; i < flakes.length; i++) if (flakes[i].kind === 0) drawFlake(flakes[i]);
+            for (let i = 0; i < farCount; i++) drawFlake(flakes[i], dt, wind, pSpeed);
             ctx.globalAlpha = 1;
             drawPiles(dt, scrollTop, pSpeed);
             if (!reduced) sparklerMove();
-            for (let i = 0; i < flakes.length; i++) if (flakes[i].kind !== 0) drawFlake(flakes[i]);
+            for (let i = farCount; i < flakes.length; i++) drawFlake(flakes[i], dt, wind, pSpeed);
 
             /* Snow banks in the margins glitter. */
             const side = wingW;
@@ -943,6 +1043,8 @@
 
         /* Reduced motion: one still frame, snow already settled, nothing moves afterwards. */
         function stillFrame() {
+            layoutDirty = true;
+            pilesDirty = true;
             last = performance.now() - 16;
             frame(performance.now());
             stillDone = true;
@@ -980,7 +1082,11 @@
             redraw() { if (reduced) stillFrame(); },
             rescanSurfaces: observeSurfaces,
             /* For a change of layout: cards that slide with the page keep their snow. */
-            holdPiles(ms) { pilesHeldUntil = performance.now() + ms; },
+            holdPiles(ms) {
+                pilesHeldUntil = performance.now() + ms;
+                motionUntil = Math.max(motionUntil, pilesHeldUntil + 150);
+                layoutDirty = true;
+            },
             destroy() {
                 dead = true;
                 cancelAnimationFrame(raf);
@@ -988,6 +1094,10 @@
                 timers.forEach(clearTimeout);
                 timers.clear();
                 g.removeEventListener('pointermove', onMove);
+                document.removeEventListener('pointerover', onSurfaceMotion);
+                document.removeEventListener('pointerout', onSurfaceMotion);
+                document.removeEventListener('transitionrun', onSurfaceMotion);
+                document.removeEventListener('scroll', onInnerScroll, true);
                 g.removeEventListener('resize', onResizeSoon);
                 g.removeEventListener('scroll', onReducedScroll);
                 io?.disconnect();

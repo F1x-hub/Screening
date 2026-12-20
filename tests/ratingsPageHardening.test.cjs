@@ -199,6 +199,12 @@ function createFakeDb(collections, { failWhen = () => false } = {}) {
     updateUserInfo(current, fresh(['a', 'b']));
     assert.equal(button().getAttribute('aria-expanded'), 'false', 'A closed list stays closed');
 
+    // 9. The raters popup opens on hover as well as click/keyboard, with a bridge across the gap.
+    const movieCardCss = read('src/shared/styles/movie-card.css');
+    assert.match(movieCardCss, /\.mc-user-info:hover\s+\.mc-raters-popup/, 'Hovering the user row must open the raters popup');
+    assert.match(movieCardCss, /\.mc-raters-popup::before/, 'An invisible bridge must keep hover across the gap to the popup');
+    assert.match(movieCardCss, /\.movie-card-component:has\(\.mc-raters-count\[aria-expanded="true"\]\)/, 'An expanded raters list stays above neighbouring cards');
+
     console.log('Ratings page hardening tests passed');
 })().catch(error => {
     console.error(error);
