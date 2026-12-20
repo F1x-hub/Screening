@@ -252,9 +252,18 @@
     const MAX_SCENES = 4;
     const WEAK_TAIL_MIN = 6;
     const WEAK_TAIL_SHARE = 0.6;
+    // An episode's credits last a minute, not ten: its tail is read closer. The studio cards
+    // after them (two of 5 s each in «Третий лишний», 2026) are no scene, so a scene lasts
+    // longer; and as the next episode opens by itself over the credits, they need three frames
+    // that look like credits, never small type alone (a cartoon's drawing gives that for minutes).
+    // The black the episode ends on is theirs («Во все тяжкие»: the first name comes out of it).
+    const EPISODE_TAIL = Object.freeze({ step: 5, filmRun: 3, tailRun: 3, minCredits: 3, fromBlack: true });
+    const EPISODE_TAIL_MIN_S = 150;
+    const EPISODE_TAIL_MAX_S = 420;
 
     /** The stretches of a tail read at even steps: `{ start, scenes }` or null. */
-    function analyseCreditsTail(samples, { duration, step = TAIL_STEP_S } = {}) {
+    function analyseCreditsTail(samples, { duration, step = TAIL_STEP_S, filmRun = CREDITS_FILM_RUN,
+        tailRun = CREDITS_TAIL_SCENE_RUN, minCredits = 1, fromBlack = false } = {}) {
         const list = (samples || []).filter(sample => Number.isFinite(sample?.time)).sort((a, b) => a.time - b.time);
         if (!list.length || !(duration > 0)) return null;
         // One text-like or black frame between two of film is the film (a fade between shots).
@@ -272,7 +281,7 @@
             while (end + 1 < list.length && film[end + 1]) end += 1;
             const length = end - index + 1;
             const atEnd = end >= last;
-            if (length >= CREDITS_FILM_RUN || (atEnd && length >= CREDITS_TAIL_SCENE_RUN)) runs.push({ from: index, to: end });
+            if (length >= filmRun || (atEnd && length >= tailRun)) runs.push({ from: index, to: end });
             index = end + 1;
         }
         // Stretches between the runs, with how many credits frames each holds.
@@ -287,8 +296,9 @@
             cursor = run.to + 1;
         }
         let at = blocks.length - 1;
-        while (at >= 0 && !blocks[at].credits.length) at -= 1;
+        while (at >= 0 && blocks[at].credits.length < minCredits) at -= 1;
         if (at < 0) {
+            if (minCredits > 1) return null;
             // Small type over the last shot to the very end («Олдбой»: mountains) and its card
             // missed between two points: a long last stretch of text-like frames, no film.
             const last = blocks.at(-1);
@@ -299,27 +309,31 @@
         }
         // Back over scenes inside the credits while the stretch before each is credits too.
         while (at > 0 && blocks[at - 1].credits.length >= CREDITS_BLOCK_MIN) at -= 1;
-        const first = blocks[at].credits[0];
+        let first = blocks[at].credits[0];
+        if (fromBlack && first > blocks[at].from && list[first - 1].kind === 'blank') first -= 1;
         const scenes = runs.filter(run => run.from > first).slice(0, MAX_SCENES).map(run => ({
             from: run.from,
             start: list[run.from].time,
             before: list[run.from - 1]?.time ?? null,
             end: run.to >= last ? duration : Math.min(duration, list[run.to].time + step / 2)
         }));
-        return { first, start: list[first].time, before: list[first - 1]?.time ?? null, inside: 'credits', scenes };
+        return { first, start: list[first].time, before: list[first - 1]?.time ?? null, inside: fromBlack ? 'card' : 'credits', scenes };
     }
 
     /**
      * The background search as a sequence of points: `next()` names the time to read (null when
      * nothing is left), `report(time, kind)` gives what the frame there showed, `result()` is
-     * `{ start, scenes: [{start, end}] }` or null once `done`.
+     * `{ start, scenes: [{start, end}] }` or null once `done`. `episode`: the tail of an
+     * episode of a series (EPISODE_TAIL), not of a film.
      */
     class CreditsTailSearch {
-        constructor({ duration, step = TAIL_STEP_S, share = TAIL_SHARE } = {}) {
+        constructor({ duration, episode = false } = {}) {
             this.duration = Number(duration);
-            this.step = step;
+            this.reading = episode ? EPISODE_TAIL : { step: TAIL_STEP_S };
+            const share = this.duration * TAIL_SHARE;
+            const tail = episode ? Math.min(EPISODE_TAIL_MAX_S, Math.max(EPISODE_TAIL_MIN_S, share)) : share;
             this.points = [];
-            for (let time = Math.round(this.duration * (1 - share)); time < this.duration - 3; time += step) this.points.push(time);
+            for (let time = Math.round(this.duration - tail); time < this.duration - 3; time += this.reading.step) this.points.push(time);
             this.samples = [];
             this.index = 0;
             this.phase = this.points.length ? 'scan' : 'done';
@@ -349,9 +363,9 @@
             if (this.phase !== 'refine') return;
             const edge = this.refining[0];
             if (!edge || time !== Math.round((edge.lo + edge.hi) / 2)) return;
-            // The edge of the credits: a credits frame on its side (any but film for small type
-            // over a picture). Of a scene: a film frame.
-            if (edge.inside === 'any' ? kind !== 'film' : kind === edge.inside) edge.hi = time;
+            // The edge of the credits: a credits frame on its side (a black one too for an episode,
+            // any but film for small type over a picture). Of a scene: a film frame.
+            if (edge.inside === 'any' ? kind !== 'film' : kind === edge.inside || (edge.inside === 'card' && ['credits', 'blank'].includes(kind))) edge.hi = time;
             else edge.lo = time;
             if (edge.hi - edge.lo <= REFINE_S) {
                 edge.apply(edge.hi);
@@ -375,7 +389,7 @@
         }
 
         _analyse() {
-            this.found = analyseCreditsTail(this.samples, { duration: this.duration, step: this.step });
+            this.found = analyseCreditsTail(this.samples, { duration: this.duration, ...this.reading });
             this.phase = this.found ? 'refine' : 'done';
             if (!this.found) return;
             const found = this.found;
@@ -631,12 +645,20 @@
         return {
             /** Segments of the episode now playing (`null`: none known). Only an episode of a series offers anything. */
             setSegments(next, { isAnime = false, isEpisodic = true } = {}) {
+                const before = segments;
                 segments = next || null;
                 anime = Boolean(isAnime);
                 episodic = Boolean(isEpisodic);
-                dismissed = new Set();
-                autoSkipped = new Set();
-                hide();
+                // Told again because another mark was found: a stretch that did not move stays
+                // skipped or dismissed, and a countdown over it goes on.
+                const moved = kind => {
+                    const [from, to] = [before?.[kind], segments?.[kind]];
+                    return Boolean(from) !== Boolean(to)
+                        || Boolean(from && (Math.abs(from.start - to.start) > 1 || Math.abs(from.end - to.end) > 1));
+                };
+                for (const keys of [dismissed, autoSkipped]) {
+                    for (const key of keys) if (moved(key === 'near-end' ? 'credits' : key.split(':')[0])) keys.delete(key);
+                }
                 refresh();
                 onSegments(episodic ? segments : null);
             },

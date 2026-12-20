@@ -127,6 +127,8 @@ browser's name resolver, and `safety.spec.cjs` checks that on every run.
 | `controls.spec.cjs` | Pause, the timeline, keys, volume, settings, full screen, minimise and close, on KinoGo (provider frame) and Rutube (extension page) |
 | `look.spec.cjs` | Layout around a real picture in both themes at three window sizes, and Esc on the source list |
 | `series.spec.cjs` | Next, previous, the episode list, a source change, and «Попробовать другой источник» |
+| `cover.spec.cjs` | How long the provider's own player can be seen: on «Смотреть», on a source change and on the next episode |
+| `marks.spec.cjs` | «Пропустить заставку» and the credits button of a series on its first source, as a viewer meets them: the first episode is played through its opening, the next two must offer to skip theirs within seconds. About 8 minutes; look at the screenshots from both sides of every edge |
 | `ambient.spec.cjs` | Which way the light behind the player gets each playing source's picture (page video, frame pixels, or a tab capture the rig has no access for) |
 | `safety.spec.cjs` | The control group: unreachable production, uBlock really blocking, and each guard shown catching what it should |
 

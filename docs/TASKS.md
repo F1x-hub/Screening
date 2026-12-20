@@ -6,41 +6,6 @@ records what was finished. Sections go from the most urgent to the least.
 
 ## Do first
 
-- **The provider's own player shows until playback starts** (owner, 2026-12-19, planned for
-  2026-12-20; seen on every title). After moving to S1E2 of «Третий лишний» (KP 7918857) on
-  Alloha, the frame showed Alloha's blue play button, bar, season menus under our header and its
-  «Вы остановились на 1-й серии… Продолжить просмотр» prompt, at 00:00 / 00:00. Our player
-  replaced it only after a press on play.
-
-  Probable cause, from the code only: `replacePlayer()` in `content-scripts/player-cleaner.js`
-  returns while the video has no source, and Allplay frames attach the episode only from their
-  own play control. Until then nothing hides the provider's interface, and nothing covers a
-  blocked or failed autoplay. Check first which state the frame is in and why it did not start.
-
-  Done when the provider's controls and prompts are never visible, in any source the cleaner
-  runs in: from the frame's first paint, on first open, on an episode, dub or source change, and
-  with autoplay blocked. Our loader or play button stands there instead, and one press starts
-  the right episode. Frames we cannot take over must stay usable, and a provider's error must
-  still reach the viewer. Add a regression test with a video that has no source until play, then
-  check in the owner's Chrome (`npm run test:live:player`). Veoveo is outside the cleaner's
-  matches, so it needs its own decision.
-- **«Заставка» and «Титры» are in the wrong place on a series** (owner, 2026-12-19, planned for
-  2026-12-20). «Третий лишний» (KP 7918857) S1E1 on Alloha, LE-Production, length 23:39: read off
-  the bar in a screenshot, the opening is marked at about 1:56–2:28 and the credits from about
-  22:00. The right times are not recorded yet: note them from the video first.
-
-  Probable cause, not confirmed: `SkipSegmentsService.fromTheIntroDb` and `fromIntroDb` never
-  compare the episode's length with the video's, unlike AniLiberty and AniSkip, although the
-  file's header and `.agents/rules/player/selection-progress.md` say every source is checked.
-  A release with an inserted advert (this one carries a 1XBET mark) or another cut then gets
-  shifted marks. Also possible: a wrong database entry or a wrong episode or title id. Start by
-  logging which source answered, with what times and for which ids. Credits are looked for in the
-  picture only for films (`skipFilm`), so a series has nothing to correct a wrong entry with.
-
-  Done when this episode's marks match the video, a few other series on different sources are
-  checked the same way, and a mark that cannot be trusted is not shown or skipped automatically.
-  Extend `tests/playerSkipSegments.test.cjs` and correct the reference file. Answers are cached
-  for 7 days (`skipSegments:v1:`), so a fix may need a new cache version.
 - **Find out why `tests/hdrezkaProviderBrowser.cjs` still fails now and then.** `pretest`
   starts with it, so one failure stops the whole of `npm test`. Of the three failures seen
   before 2026-11-18, all in the manual «Повторить поиск HDRezka» step, one is explained and

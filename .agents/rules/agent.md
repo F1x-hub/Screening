@@ -109,6 +109,7 @@ that grows past about 20 KB is split and its parts listed here.
 | `card-ratings.md` | Ratings shown on film cards |
 | `player/selection-progress.md` | `PlaybackController`, explicit selections, `ProgressService`, auto-next |
 | `player/provider-frames.md` | Provider iframes, `player-cleaner.js`, bridges |
+| `player/skip-marks.md` | Openings, credits and the scenes after them: databases, the search in the picture, the skip button, the rating card |
 | `player/sources-lifecycle.md` | Parsers, provider requests, source start, stalls and teardown |
 | `player/hls-native-video.md` | HLS playback and the native `<video>` path |
 | `player/ambient-light.md` | The ambient light effect around the player |

@@ -29,6 +29,15 @@ export default [
         }
     },
     {
+        // They run in providers' frames, where a missing name stops the player half-built and only
+        // for viewers whose settings reach that line (night audio on a paused video did).
+        files: ["content-scripts/**/*.js"],
+        languageOptions: { globals: { Hls: "readonly", GhostPlayer: "readonly", module: "readonly" } },
+        rules: {
+            "no-undef": "error"
+        }
+    },
+    {
         // The mascot is two ES modules that share nothing through window: a name missing from an
         // import only fails at run time, deep in a rarely reached branch (the refill at home did).
         files: ["src/shared/mascot/**/*.js"],

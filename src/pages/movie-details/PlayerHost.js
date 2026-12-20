@@ -336,6 +336,11 @@ class MovieDetailsPlayerHostMethods {
             } else if (event.data.type === 'PLAYER_CREDITS_DETECTED') {
                 // The player saw this film's credits begin: kept for its next opening.
                 await this.rememberDetectedCredits(event.data);
+            } else if (event.data.type === 'PLAYER_EPISODE_MARKS') {
+                // The player found the opening or the credits of this episode in the picture.
+                await this.rememberEpisodeMarks(event);
+            } else if (event.data.type === 'PLAYER_OPENING_PRINTS') {
+                await this.rememberOpeningPrints(event.data);
             } else if (event.data.type === 'PLAYER_RATING_PROMPT') {
                 this.handlePlayerRatingPrompt(event.data, event);
             } else if (event.data.type === 'PLAYER_RATE_SUBMIT') {
@@ -581,6 +586,8 @@ class MovieDetailsPlayerHostMethods {
             'PLAYER_EPISODE_NAVIGATION_REQUEST',
             'PLAYER_SKIP_SEGMENTS_REQUEST',
             'PLAYER_CREDITS_DETECTED',
+            'PLAYER_EPISODE_MARKS',
+            'PLAYER_OPENING_PRINTS',
             'PLAYER_RATING_PROMPT',
             'PLAYER_RATE_SUBMIT',
             'PLAYER_RATE_OPEN_DIALOG',
@@ -725,6 +732,38 @@ class MovieDetailsPlayerHostMethods {
     }
 
     /**
+     * PLAYER_EPISODE_MARKS: what the player found in the episode on screen is kept, and its marks
+     * are told again: the service weighs what the databases say against what was seen.
+     */
+    async rememberEpisodeMarks(event) {
+        const { episodeKey, duration, intro, introFinal, other, credits, creditsSearched } = event.data;
+        if (this.broadcastEpisode || !episodeKey || this.getSkipSegmentsEpisode()?.key !== episodeKey) return;
+        try {
+            const service = await this.getSkipSegmentsServiceInstance();
+            const kept = await service.rememberEpisodeMarks(episodeKey, duration, intro
+                ? { intro, introFinal: introFinal === true }
+                : { credits: credits || null, creditsSearched: creditsSearched === true });
+            if (!kept) return;
+            if (intro && introFinal === true && other) await service.rememberOtherOpening(episodeKey, other);
+        } catch (error) {
+            console.warn('[SkipSegments] Could not keep the marks found:', error?.message || error);
+            return;
+        }
+        await this.answerSkipSegmentsRequest(event, { again: true });
+    }
+
+    /** PLAYER_OPENING_PRINTS: the beginning of this episode, for finding the opening of the next ones. */
+    async rememberOpeningPrints({ episodeKey, duration, prints }) {
+        if (this.broadcastEpisode || !episodeKey || this.getSkipSegmentsEpisode()?.key !== episodeKey) return;
+        try {
+            const service = await this.getSkipSegmentsServiceInstance();
+            await service.rememberOpeningPrints(episodeKey, duration, prints);
+        } catch (error) {
+            console.warn('[SkipSegments] Could not keep the opening prints:', error?.message || error);
+        }
+    }
+
+    /**
      * Another episode was selected: the player drops the previous one's segments and asks
      * again once its new video knows its length (PLAYER_SKIP_SEGMENTS_REQUEST).
      */
@@ -743,9 +782,11 @@ class MovieDetailsPlayerHostMethods {
 
     /**
      * Answers the player's request for the opening, recap and credits of the episode playing.
-     * The first answer comes at once (is this an episode at all), the segments follow when found.
+     * The first answer comes at once (is this an episode at all), the segments follow when found,
+     * with what the player should still look for in the picture (`search`). `again`: the same
+     * request answered once more, after the player found something.
      */
-    async answerSkipSegmentsRequest(event) {
+    async answerSkipSegmentsRequest(event, { again = false } = {}) {
         const requestId = event.data?.requestId;
         const duration = Number(event.data?.duration);
         const reply = payload => {
@@ -774,21 +815,13 @@ class MovieDetailsPlayerHostMethods {
             reply({ episodic: false, film: Boolean(!target && this.getSkipSegmentsFilm()), segments: null });
             return;
         }
-        reply({ episodic: true, anime, automatic, episodeKey: target.key, segments: null, pending: true });
-        if (!this.skipSegmentsService) {
-            try {
-                if (typeof SkipSegmentsService === 'undefined') {
-                    await LazyLoader.loadScript('../../shared/services/player/SkipSegmentsService.js');
-                }
-                this.skipSegmentsService = new SkipSegmentsService();
-            } catch (error) {
-                console.warn('[SkipSegments] Service unavailable:', error?.message || error);
-                return;
-            }
-        }
+        if (!again) reply({ episodic: true, anime, automatic, episodeKey: target.key, segments: null, pending: true });
         let segments = null;
+        let search = null;
         try {
-            segments = await this.skipSegmentsService.getSegments({
+            const service = await this.getSkipSegmentsServiceInstance();
+            const found = await service.getEpisodeSegments({
+                episodeKey: target.key,
                 title: {
                     name: movie?.name || movie?.nameRu || '',
                     alternativeName: movie?.alternativeName || movie?.nameOriginal || '',
@@ -804,12 +837,19 @@ class MovieDetailsPlayerHostMethods {
                 episode: target.episode,
                 duration: Number.isFinite(duration) && duration > 0 ? duration : 0
             });
+            segments = found.segments;
+            if (!this.broadcastEpisode) {
+                search = {
+                    credits: found.search.credits,
+                    opening: found.search.opening ? { references: await service.openingReferences(target.key), expected: found.search.expected || null } : null
+                };
+            }
         } catch (error) {
             console.warn('[SkipSegments] Lookup failed:', error?.message || error);
         }
         // The viewer may have moved on while the databases answered.
         if (this.getSkipSegmentsEpisode()?.key !== target.key) return;
-        reply({ episodic: true, anime, automatic, episodeKey: target.key, segments, pending: false });
+        reply({ episodic: true, anime, automatic, episodeKey: target.key, segments, search, pending: false });
     }
 
     /**

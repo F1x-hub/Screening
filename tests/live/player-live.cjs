@@ -10,7 +10,8 @@
  * Tests work in their own windows, read only
  * this extension's pages and frames, and put back what they change: the title's last source,
  * source preference and watch positions, and the local source-health counters, so each title
- * starts from the default order. Nothing is written to Firestore by playing. A provider
+ * starts from the default order. The page's cloud copy of the watch position is switched off
+ * (`keepPositionOutOfCloud`), so nothing is written to Firestore. A provider
  * frame keeps its own position in that site's storage, out of reach here, so a title played in
  * a frame may later resume on that frame where the test stopped.
  *
@@ -132,6 +133,13 @@ class TitlePage {
 
     /** The page keeps one position per title and, for a series, one per episode. */
     get isPositionKey() { return `key => /^movieExtension_progress_movie_${this.id}(?:_|$)/.test(key)`; }
+
+    /** Positions also go to the owner's account, newer than the one put back locally, which would win. */
+    async keepPositionOutOfCloud() {
+        const off = await this.eval(`typeof ProgressService === 'function' && typeof ProgressService.prototype._pushCloud === 'function'
+            && Boolean(ProgressService.prototype._pushCloud = async () => {})`);
+        if (!off) throw new Error('Cannot switch off the cloud copy of the watch position, so this run would overwrite the owner\'s.');
+    }
 
     /** What the title's previous viewing left, so this run starts clean and can put it back. */
     async setAside() {
@@ -256,6 +264,7 @@ function record(title, step, result) {
 async function runTitle(chrome, id) {
     const page = new TitlePage(chrome, id);
     await page.open();
+    await page.keepPositionOutOfCloud();
     await page.setAside();
     console.log(`\n${page.title} (${id})`);
     let played = false;

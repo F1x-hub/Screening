@@ -68,4 +68,25 @@ const ANIME = {
     seasonsInfo: [{ number: 1, episodesCount: 28 }]
 };
 
-module.exports = { FILM, SERIES, ANIME, ALL_FILMS: [FILM, SERIES, ANIME] };
+// Out since 17 December 2026: the one the owner reported provider controls and shifted marks on.
+const NEW_SERIES = {
+    id: 7918857,
+    name: 'Третий лишний',
+    alternativeName: 'Ted: The Animated Series',
+    enName: 'Ted: The Animated Series',
+    type: 'animated-series',
+    year: 2026,
+    seriesLength: 23,
+    runtimeMinutes: 23,
+    lengthTolerance: 0.3,
+    description: 'Говорящий медвежонок и его друзья.',
+    rating: { kp: 7, imdb: 7 },
+    votes: { kp: 1000, imdb: 1000 },
+    genres: [{ name: 'мультфильм' }, { name: 'комедия' }],
+    countries: [{ name: 'США' }],
+    externalId: { imdb: 'tt36881756' },
+    isSeries: true,
+    seasonsInfo: [{ number: 1, episodesCount: 8 }]
+};
+
+module.exports = { FILM, SERIES, ANIME, NEW_SERIES, ALL_FILMS: [FILM, SERIES, ANIME, NEW_SERIES] };

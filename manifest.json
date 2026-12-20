@@ -210,6 +210,7 @@
         "src/shared/services/player/PlayerMediaControls.js",
         "src/shared/services/player/PlayerSettingsMenu.js",
         "src/shared/services/player/PlayerSkipControls.js",
+        "src/shared/services/player/PlayerOpeningSearch.js",
         "src/shared/lib/hls.min.js",
         "content-scripts/*.js"
       ],
@@ -337,6 +338,7 @@
         "src/shared/services/player/PlayerMediaControls.js",
         "src/shared/services/player/PlayerSettingsMenu.js",
         "src/shared/services/player/PlayerSkipControls.js",
+        "src/shared/services/player/PlayerOpeningSearch.js",
         "content-scripts/player-cleaner.js"
       ],
       "run_at": "document_end",

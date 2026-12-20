@@ -195,6 +195,7 @@
     }
 
     function postToHost(payload) {
+        if (payload.type === 'PLAYER_SOURCE_STATE' && payload.state !== 'ready') releaseProviderCover();
         const host = getHostWindow();
         if (host === window && !isExtensionPageContext()) return;
         try {
@@ -449,6 +450,120 @@
     };
 
     const isProviderFrame = () => window.self !== window.top && /^https?:$/.test(window.location.protocol);
+
+    function isEmbeddedByExtension() {
+        try {
+            const origins = window.location.ancestorOrigins;
+            const topOrigin = origins?.[origins.length - 1];
+            return Boolean(topOrigin?.startsWith('chrome-extension://' + chrome.runtime.id));
+        } catch (error) {
+            console.warn('[PlayerCleaner] Unable to verify iframe ancestry:', error.message);
+            return false;
+        }
+    }
+
+    // ─── The provider's own player stays out of sight ─────────────────────
+    // A balancer's page shows its own buttons, menus and «Продолжить просмотр» until our player
+    // takes its video over, and that can wait for a stream (Allplay). The host drops its loading
+    // cover as soon as the page loads, so from the first paint the frame holds its own: the
+    // loader, then our play button if nothing has started. It goes when our player mounts, when
+    // the host shows an error, while an advert plays in its own element, and for a page our
+    // player cannot take over (a challenge, a notice without a video, a start that mounted nothing).
+    // It sits on <html>: the checks above read what the provider put into <body>.
+    const PLAYER_LOADER_SVG = `
+                <svg width="50" height="50" viewBox="0 0 50 50" xmlns="http://www.w3.org/2000/svg">
+                    <circle cx="25" cy="25" r="20" fill="none" stroke="white" stroke-width="4" stroke-linecap="round" stroke-dasharray="80 200">
+                        <animateTransform attributeName="transform" attributeType="XML" type="rotate" from="0 25 25" to="360 25 25" dur="1s" repeatCount="indefinite"/>
+                    </circle>
+                </svg>
+            `;
+    const PROVIDER_COVER_IDLE_MS = 8000;
+    const PROVIDER_COVER_START_MS = 6000;
+    let providerCover = null;
+    let providerCoverTimers = [];
+    let providerCoverReleased = false;
+
+    function scheduleProviderCover(steps) {
+        providerCoverTimers.forEach(clearTimeout);
+        providerCoverTimers = steps.map(([delay, step]) => setTimeout(() => { if (providerCover) step(); }, delay));
+    }
+
+    function hideProviderCover() {
+        scheduleProviderCover([]);
+        providerCover?.remove();
+        providerCover = null;
+    }
+
+    function releaseProviderCover() {
+        providerCoverReleased = true;
+        hideProviderCover();
+    }
+
+    function setProviderCoverState(state) {
+        if (!providerCover || providerCover.dataset.state === state) return;
+        providerCover.dataset.state = state;
+        if (state === 'loading') {
+            providerCover.innerHTML = PLAYER_LOADER_SVG;
+            return;
+        }
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.setAttribute('aria-label', pt('play_pause', 'Воспроизвести или поставить на паузу'));
+        button.innerHTML = PLAYER_ICONS.play;
+        button.style.cssText = 'all: unset; display: flex; align-items: center; justify-content: center; width: 64px; height: 64px;'
+            + ' border-radius: 16px; background: rgba(255, 255, 255, 0.14); color: #fff; cursor: var(--cursor-pointer, pointer);';
+        const icon = button.querySelector('svg');
+        icon.style.cssText = 'width: 26px; height: 26px; transform: translateX(1px);';
+        providerCover.replaceChildren(button);
+    }
+
+    // What the page turned out to be: a check for a person, or a page whose player is a frame further in.
+    function reviewProviderCover() {
+        if (document.querySelector('video')) return;
+        const text = `${document.title || ''} ${document.body?.innerText || ''}`;
+        const innerPlayer = Array.from(document.querySelectorAll('iframe'))
+            .some(frame => frame.clientWidth >= window.innerWidth / 2 && frame.clientHeight >= window.innerHeight / 2);
+        if (innerPlayer || isChallengePage(text)) releaseProviderCover();
+    }
+
+    function armProviderCover() {
+        scheduleProviderCover([
+            [0, reviewProviderCover], [1500, reviewProviderCover], [4000, reviewProviderCover],
+            [PROVIDER_COVER_IDLE_MS, () => {
+                if (document.querySelector('video')) setProviderCoverState('idle');
+                else releaseProviderCover();
+            }]
+        ]);
+    }
+
+    function showProviderCover() {
+        // Kinopoisk's trailer widget is not a film source: its player is left as it is.
+        if (providerCover || providerCoverReleased || window.location.hostname === 'widgets.kinopoisk.ru'
+            || (activeWrapper && document.contains(activeWrapper))
+            || !isProviderFrame() || window.parent !== window.top || !isEmbeddedByExtension()) return;
+        providerCover = document.createElement('div');
+        providerCover.className = 'mre-provider-cover';
+        providerCover.style.cssText = 'all: initial; position: fixed; inset: 0; z-index: 2147483647; display: flex;'
+            + ' align-items: center; justify-content: center; background: #000;';
+        providerCover.addEventListener('click', () => {
+            if (providerCover?.dataset.state !== 'idle') return;
+            setProviderCoverState('loading');
+            startProviderVideo();
+            scheduleProviderCover([[PROVIDER_COVER_START_MS, releaseProviderCover]]);
+        });
+        setProviderCoverState('loading');
+        document.documentElement.appendChild(providerCover);
+        armProviderCover();
+    }
+
+    // An advert in an element of its own may have a «skip» to press.
+    const setProviderCoverBehindAdvert = event => {
+        const video = event.target;
+        if (!providerCover || video?.tagName !== 'VIDEO' || video.dataset.ghost === 'true' || video === findContentVideo()) return;
+        providerCover.hidden = event.type === 'playing';
+        providerCover.style.display = providerCover.hidden ? 'none' : 'flex';
+    };
+    ['playing', 'pause', 'ended', 'emptied'].forEach(type => document.addEventListener(type, setProviderCoverBehindAdvert, true));
 
     // A provider that does not serve the viewer's country still loads its page and
     // often its own player, then shows a notice instead of the film. The host would
@@ -2135,6 +2250,8 @@
     let skipAutomaticBlocked = false;
     // A film's chapters come with `film: true` ({ key: 'film:<id>', pending }); null for a series.
     let skipFilm = null;
+    // What the host still wants found in an episode of a series: { key, credits }; null for a film.
+    let skipEpisode = null;
     const requestSkipSegments = (videoEl, { force = false } = {}) => {
         if (!videoEl || !skipControls || (permanentVideo && videoEl !== permanentVideo)) return;
         const duration = Number(videoEl.duration);
@@ -2769,18 +2886,7 @@
         }
         
         // 2. Check if embedded in iframe by extension (original logic)
-        try {
-            const selfId = chrome.runtime.id;
-            if (window.location.ancestorOrigins && window.location.ancestorOrigins.length > 0) {
-                // Check the top-most ancestor
-                const topOrigin = window.location.ancestorOrigins[window.location.ancestorOrigins.length - 1];
-                if (topOrigin && topOrigin.startsWith('chrome-extension://' + selfId)) {
-                    isInsideExtension = true;
-                }
-            }
-        } catch (e) {
-            console.warn('[PlayerCleaner] Unable to verify iframe ancestry:', e.message);
-        }
+        if (isEmbeddedByExtension()) isInsideExtension = true;
 
         if (!isInsideExtension && !lifecycleOptions.allowTestContext) {
             return;
@@ -3244,6 +3350,7 @@
             } else {
                 // Standalone mode: fullscreen body injection
                 document.body.appendChild(newContainer);
+                hideProviderCover();
 
                 // Hide everything else in body except our container
                 Array.from(document.body.children).forEach(child => {
@@ -3253,6 +3360,14 @@
                     }
                 });
             }
+
+            // The provider's own player is hidden from here on. If anything below fails, the viewer
+            // keeps the browser's controls instead of a picture that answers nothing.
+            queueMicrotask(() => {
+                if (newContainer.querySelector('.player-control-dock')) return;
+                controlsOverlay.remove();
+                video.controls = true;
+            });
 
             // Force focus
             video.focus();
@@ -4691,13 +4806,7 @@
             
             // Loader
             const loader = document.createElement('div');
-            loader.innerHTML = `
-                <svg width="50" height="50" viewBox="0 0 50 50" xmlns="http://www.w3.org/2000/svg">
-                    <circle cx="25" cy="25" r="20" fill="none" stroke="white" stroke-width="4" stroke-linecap="round" stroke-dasharray="80 200">
-                        <animateTransform attributeName="transform" attributeType="XML" type="rotate" from="0 25 25" to="360 25 25" dur="1s" repeatCount="indefinite"/>
-                    </circle>
-                </svg>
-            `;
+            loader.innerHTML = PLAYER_LOADER_SVG;
             loader.style.position = 'absolute';
             loader.style.top = '50%';
             loader.style.left = '50%';
@@ -6660,7 +6769,7 @@
                 const initVid = permanentVideo || video;
                 if (initVid) {
                     if (!initVid.paused && canUseNightAudio()) void applyNightAudioToVideo(initVid, true);
-                    else addCleanupListener(initVid, 'playing', () => {
+                    else listenerScope.listen(initVid, 'playing', () => {
                         if (isNightAudioEnabled() && canUseNightAudio()) void applyNightAudioToVideo(permanentVideo || video, true);
                     }, { once: true });
                 }
@@ -7530,17 +7639,27 @@
             }) || null;
             skipSegmentsRequest = { id: skipSegmentsRequest.id + 1, video: null, src: '' };
             skipFilm = null;
+            skipEpisode = null;
             listenerScope.addDisposer(() => { skipControls?.dispose(); skipControls = null; });
 
-            // A film's closing credits, seen in the picture when no database knows them (the host
-            // asked with `film: true`). In the last 15% the frame is drawn once a second into a
+            // Closing credits seen in the picture: of a film when no database knows them (the host
+            // asked with `film: true`), of an episode when the host asks for them (skipEpisode). In the last 15% the frame is drawn once a second into a
             // 128×72 canvas; a dark or one-colour frame with almost no colour and thin light text,
             // or white text over a picture, CREDITS_STREAK seconds in a row (one second between two
             // blocks of text may miss) is the credits (a dark last scene breaks the run within
             // seconds; a film's black end card holds it). A canvas the browser marks as foreign
             // (a cross-origin video without CORS) turns the search off quietly. What is found
             // becomes the «титры» chapter now and is sent to the page, which keeps it per title
-            // and video length (PLAYER_CREDITS_DETECTED). Nothing is guessed from the length.
+            // and video length (PLAYER_CREDITS_DETECTED). What is found in an episode only goes to
+            // the page, which weighs it against the databases and answers with the marks
+            // (PLAYER_EPISODE_MARKS). Nothing is guessed from the length.
+            const creditsTarget = () => {
+                if (skipFilm) return skipFilm.pending ? null : { key: skipFilm.key, episode: false };
+                return skipEpisode?.credits ? { key: skipEpisode.key, episode: true } : null;
+            };
+            const postEpisodeMarks = (episodeKey, duration, found) => postToHost({
+                type: 'PLAYER_EPISODE_MARKS', requestId: skipSegmentsRequest.id, episodeKey, duration, ...found
+            });
             const CREDITS_TAIL_SHARE = 0.15;
             const CREDITS_STREAK = 12;
             const CREDITS_SEEK_STREAK = 6;
@@ -7780,16 +7899,17 @@
             };
             const probeCredits = () => {
                 const media = permanentVideo || video;
-                if (!skipFilm || skipFilm.pending || !skipControls || !media || media.paused || media.seeking || media.readyState < 2) return;
+                const target = creditsTarget();
+                if (!target || !skipControls || !media || media.paused || media.seeking || media.readyState < 2) return;
                 if (skipControls.getSegments?.()?.credits) return;
                 const duration = Number(media.duration);
                 const time = Number(media.currentTime);
                 if (!(duration > 600) || time < duration * (1 - CREDITS_TAIL_SHARE) || time > duration - 3) return;
-                if (!creditsProbe || creditsProbe.key !== skipFilm.key) {
+                if (!creditsProbe || creditsProbe.key !== target.key) {
                     const canvas = document.createElement('canvas');
                     canvas.width = CREDITS_FRAME_WIDTH;
                     canvas.height = CREDITS_FRAME_HEIGHT;
-                    creditsProbe = { key: skipFilm.key, canvas, ctx: canvas.getContext('2d', { willReadFrequently: true }),
+                    creditsProbe = { key: target.key, canvas, ctx: canvas.getContext('2d', { willReadFrequently: true }),
                         last: 0, start: null, streak: 0, seekStreak: 0, sawFilm: false, missed: 0, off: false };
                 }
                 const probe = creditsProbe;
@@ -7862,6 +7982,10 @@
                     return;
                 }
                 probe.off = true;
+                if (target.episode) {
+                    postEpisodeMarks(target.key, duration, { credits: { start: Math.round(probe.start) } });
+                    return;
+                }
                 ratingCreditsSeen = true;
                 ratingCreditsFrom = Math.round(probe.start);
                 const start = Math.round(probe.start);
@@ -7872,7 +7996,78 @@
                 postToHost({ type: 'PLAYER_CREDITS_DETECTED', filmKey: skipFilm.key, start, duration });
                 evaluateRatingPrompt({ forceEmit: true });
             };
+            // The opening of an episode, found because other episodes of the season show it too
+            // (PlayerOpeningSearch). The host sends the prints of their beginnings; frames of this
+            // one are read twice a second while it plays and, ahead of it, by GhostPlayer's hidden
+            // video. What is found goes to the host, and so do this episode's own prints, for the
+            // episodes after it.
+            const OPENING_PRINTS_EVERY_MS = 20000;
+            const OPENING_MAX_FAILURES = 6;
+            let openingSearch = null;
+            const setOpeningSearch = (key, opening) => {
+                const duration = Number((permanentVideo || video)?.duration);
+                const Openings = window.PlayerOpeningSearch;
+                if (!opening || !Openings || !(duration > 600)) { openingSearch = null; return; }
+                if (openingSearch?.key === key && Math.abs(openingSearch.duration - duration) < 1) return;
+                const references = (Array.isArray(opening.references) ? opening.references : [])
+                    .map(({ episode, intro, prints }) => ({ episode, intro, samples: Openings.unpackPrints(prints) }));
+                openingSearch = { key, duration, search: new Openings.OpeningSearch({ duration, references, expected: opening.expected }),
+                    canvas: null, failures: 0, sentAt: Date.now() };
+            };
+            const addOpeningFrame = (opening, time, pixels, width) => {
+                if (opening !== openingSearch) return;
+                opening.search.add(time, pixels ? window.PlayerOpeningSearch.framePrint(pixels, width) : null);
+                const found = opening.search.evaluate(Number((permanentVideo || video)?.currentTime) || 0);
+                if (found) {
+                    const { start, end, final, other } = found;
+                    console.info('[MovieExtension] opening found', { start, end, final, like: other?.episode ?? null });
+                    postEpisodeMarks(opening.key, opening.duration, { intro: { start, end }, introFinal: final, other });
+                }
+                if (Date.now() - opening.sentAt < OPENING_PRINTS_EVERY_MS) return;
+                opening.sentAt = Date.now();
+                postToHost({ type: 'PLAYER_OPENING_PRINTS', episodeKey: opening.key, duration: opening.duration,
+                    prints: window.PlayerOpeningSearch.packPrints(opening.search.samples) });
+            };
+            const readOpening = () => {
+                const opening = openingSearch;
+                const media = permanentVideo || video;
+                if (!opening || opening.unreadable || !media || media.paused || media.seeking || media.readyState < 2) return;
+                const time = Number(media.currentTime);
+                if (time > opening.search.window || opening.search.has(time)) return;
+                let pixels;
+                try {
+                    if (!opening.canvas) {
+                        opening.canvas = document.createElement('canvas');
+                        opening.canvas.width = CREDITS_FRAME_WIDTH;
+                        opening.canvas.height = CREDITS_FRAME_HEIGHT;
+                    }
+                    const context = opening.canvas.getContext('2d', { willReadFrequently: true });
+                    context.drawImage(media, 0, 0, CREDITS_FRAME_WIDTH, CREDITS_FRAME_HEIGHT);
+                    pixels = context.getImageData(0, 0, CREDITS_FRAME_WIDTH, CREDITS_FRAME_HEIGHT).data;
+                } catch {
+                    // A cross-origin video without CORS: its pictures cannot be read.
+                    opening.unreadable = true;
+                    return;
+                }
+                addOpeningFrame(opening, time, pixels, CREDITS_FRAME_WIDTH);
+            };
+            const openingReader = () => {
+                const opening = openingSearch;
+                if (!opening || opening.unreadable || opening.failures >= OPENING_MAX_FAILURES) return null;
+                const position = Number((permanentVideo || video)?.currentTime) || 0;
+                return {
+                    // With other episodes to compare with, the opening ahead is wanted before the credits.
+                    urgent: opening.search.references.length > 0 && position < opening.search.window,
+                    next: from => opening.search.next(from),
+                    report: (time, pixels, width) => {
+                        if (pixels) addOpeningFrame(opening, time, pixels, width);
+                        else opening.failures = OPENING_MAX_FAILURES;
+                    },
+                    fail: time => { opening.failures += 1; addOpeningFrame(opening, time, null); }
+                };
+            };
             listenerScope.listen(newContainer, 'timeupdate', () => {
+                readOpening();
                 probeCredits();
                 evaluateRatingPrompt();
             }, true);
@@ -7971,19 +8166,26 @@
                     // A parser may offer a lighter stream of the same film for previews.
                     getPreviewSource: () => permanentVideo?._movieExtensionPreview || null,
                     getChapterLabel: (time) => chapterAtTime(time),
-                    // The tail is read when nothing knows the credits, or only the live
+                    getOpeningReader: openingReader,
+                    // A film's tail is read when nothing knows the credits, or only the live
                     // probe does (`scanned: false`: no scenes looked for yet).
                     shouldProbeCredits: () => {
                         const media = permanentVideo || video;
                         const duration = Number(media?.duration);
-                        if (!skipFilm || skipFilm.pending || !skipControls || !(duration > 600)) return null;
+                        const target = creditsTarget();
+                        if (!target || !skipControls || !(duration > 600)) return null;
                         const known = skipControls.getSegments?.()?.credits;
-                        if (known && known.scanned !== false) return null;
-                        return { key: skipFilm.key, duration };
+                        if (!target.episode && known && known.scanned !== false) return null;
+                        return { ...target, duration };
                     },
                     classifyCreditsFrame: (data, width) => window.PlayerSkipControls?.classifyCreditsFrame?.(data, width) || 'film',
                     CreditsSearch: window.PlayerSkipControls?.CreditsTailSearch || null,
                     onCreditsFound: (found, duration, filmKey) => {
+                        if (skipEpisode && skipEpisode.key === filmKey) {
+                            console.info('[MovieExtension] credits search of the episode', { start: found?.start ?? null, duration: Math.round(duration) });
+                            postEpisodeMarks(filmKey, duration, { credits: found, creditsSearched: true });
+                            return;
+                        }
                         if (!skipFilm || skipFilm.key !== filmKey || !skipControls) return;
                         const known = skipControls.getSegments?.()?.credits;
                         if (known && known.scanned !== false) return;
@@ -8030,6 +8232,11 @@
                     ratingFilmMode = event.data.film === true;
                     skipFilm = event.data.episodic === true && event.data.film === true && typeof event.data.episodeKey === 'string'
                         ? { key: event.data.episodeKey, pending: event.data.pending === true } : null;
+                    if (event.data.pending !== true) {
+                        const search = event.data.episodic === true && event.data.film !== true ? event.data.search : null;
+                        skipEpisode = search ? { key: event.data.episodeKey, credits: search.credits === true } : null;
+                        setOpeningSearch(event.data.episodeKey, search?.opening);
+                    }
                     skipControls.setSegments(event.data.segments || null, {
                         isAnime: event.data.anime === true, isEpisodic: event.data.episodic === true
                     });
@@ -8038,6 +8245,8 @@
                     // Another episode: drop the old segments, ask again for whatever plays now.
                     skipControls?.reset();
                     skipFilm = null;
+                    skipEpisode = null;
+                    openingSearch = null;
                     ratingFilmMode = false;
                     ratingCreditsSeen = false;
                     ratingCreditsFrom = null;
@@ -8373,6 +8582,7 @@
         }
         if (activeWrapper && !document.contains(activeWrapper)) {
             teardownActiveWrapper();
+            showProviderCover();
         }
         if (permanentVideo && !document.contains(permanentVideo)) {
             closeNightAudio(permanentVideo);
@@ -8395,7 +8605,16 @@
     };
     document.addEventListener('extension-player-source-ready', mountReadyVideo);
     document.addEventListener('loadedmetadata', mountReadyVideo, true);
+    // Allplay builds its stream in a new <video> that replaces the one under observation, and
+    // loads no metadata before a start, which only our player asks for. Its first `loadstart`
+    // is the sign; a later element (the next episode) is adopted at its metadata as before.
+    document.addEventListener('loadstart', event => {
+        if (!isProviderFrame() || (permanentVideo && document.contains(permanentVideo))) return;
+        mountReadyVideo(event);
+        if (!observerRoot?.isConnected) observePlayerContainer();
+    }, true);
     
+    showProviderCover();
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', () => {
             scheduleProviderContentErrorCheck();
@@ -8434,6 +8653,7 @@
             }
         } else if (event.data.type === 'PLAYER_START') {
             resetPlaybackStartReport();
+            if (providerCover) armProviderCover();
             startProviderVideo();
         } else if (event.data.type === 'RESTORE_PROGRESS') {
             requestHostResume(event.data);
@@ -8570,8 +8790,13 @@
         if ((!hostResumeRequest && !hostRestartRequest) || event.target?.tagName !== 'VIDEO') return;
         const media = permanentVideo || findContentVideo();
         if (event.target !== media) return;
-        if (hostRestartRequest) applyHostRestart(media);
-        else applyHostResume(media);
+        // After the video's own listeners: the place this frame kept (trackLocalProgress) is put
+        // back by the same event, and the host's has the last word.
+        setTimeout(() => {
+            if (media !== (permanentVideo || findContentVideo())) return;
+            if (hostRestartRequest) applyHostRestart(media);
+            else applyHostResume(media);
+        });
     };
     ['loadedmetadata', 'durationchange', 'playing'].forEach(type => {
         document.addEventListener(type, onHostResumeMedia, true);

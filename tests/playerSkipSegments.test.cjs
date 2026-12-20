@@ -100,6 +100,96 @@ test('a broken database does not stop the chain, and answers are cached', async 
     assert.ok(calls.length - before <= 1, 'only the failed source is asked again');
 });
 
+/** «Третий лишний» (KP 7918857), first episode: the databases timed a cut of 1372 s. */
+const TED = {
+    'https://api.theintrodb.org/v4/media?imdb_id=tt1&season=1&episode=1': {
+        intro: [{ start_ms: 117000, end_ms: 149000 }], recap: [{ start_ms: 30000, end_ms: 60000 }], credits: [{ start_ms: 1320000, end_ms: null }]
+    },
+    'https://api.introdb.app/segments?imdb_id=tt1&season=1&episode=1': {
+        intro: { start_sec: 117, end_sec: 149 }, recap: null, outro: { start_sec: 1320, end_sec: 1372 }
+    }
+};
+const tedRequest = duration => ({ episodeKey: '7918857:1:1', ids: { imdb: 'tt1' }, season: 1, episode: 1, duration });
+const memory = () => { const data = {}; return { get: async key => ({ [key]: data[key] }), set: async values => Object.assign(data, values) }; };
+
+test('an episode of the length the databases timed: their marks stand, nothing is searched', async () => {
+    const service = new SkipSegmentsService({ fetchImpl: fakeFetch(TED).fetchImpl, storage: null });
+    const { segments, search } = await service.getEpisodeSegments(tedRequest(1374));
+    assert.deepEqual([segments.intro, segments.recap, segments.credits],
+        [{ start: 117, end: 149 }, { start: 30, end: 60 }, { start: 1320, end: 1374 }]);
+    assert.deepEqual(search, { credits: false, opening: false });
+});
+
+test('adverts cut into an episode: no opening from the databases, the credits counted from the end', async () => {
+    const service = new SkipSegmentsService({ fetchImpl: fakeFetch(TED).fetchImpl, storage: memory() });
+    const first = await service.getEpisodeSegments(tedRequest(1419));
+    assert.deepEqual([first.segments.intro, first.segments.recap], [null, null]);
+    assert.deepEqual(first.segments.credits, { start: 1367, end: 1419 }, 'they begin at 1365–1369 in that video');
+    assert.deepEqual(first.search, { credits: true, opening: true, expected: { length: 32, from: 112, to: 169 } },
+        'their opening says how long it is, and 47 s of adverts how late it may begin');
+    // The player saw the credits at 1366 s and found the opening: both win, nothing is left to look for.
+    assert.equal(await service.rememberEpisodeMarks('7918857:1:1', 1419, { credits: { start: 1366, scenes: [] }, creditsSearched: true }), true);
+    const seen = await service.getEpisodeSegments(tedRequest(1419));
+    assert.deepEqual([seen.segments.intro, seen.segments.credits, seen.segments.sources.credits],
+        [null, { start: 1366, end: 1419, scenes: [] }, 'player'], 'credits 46 s from theirs: their opening is not shown either');
+    await service.rememberEpisodeMarks('7918857:1:1', 1419, { intro: { start: 134, end: 166 } });
+    assert.equal((await service.getEpisodeSegments(tedRequest(1419))).search.opening, true, 'until nothing can change it');
+    await service.rememberEpisodeMarks('7918857:1:1', 1419, { intro: { start: 134, end: 166 }, introFinal: true });
+    const both = await service.getEpisodeSegments(tedRequest(1419));
+    assert.deepEqual([both.segments.intro, both.segments.credits.start, both.search], [{ start: 134, end: 166 }, 1366, { credits: false, opening: false }]);
+    // Another dub has its adverts elsewhere: its marks are its own.
+    const other = (await service.getEpisodeSegments(tedRequest(1402))).search;
+    assert.deepEqual([other.credits, other.opening], [true, true]);
+});
+
+test('a few seconds longer than the databases have it is another cut already, shorter is not', async () => {
+    const service = new SkipSegmentsService({ fetchImpl: fakeFetch(TED).fetchImpl, storage: null });
+    // A dub studio's logo of 10 s before the episode moves every mark by 10 s.
+    assert.equal((await service.getEpisodeSegments(tedRequest(1382))).segments.intro, null);
+    // IntroDB's end may lie past the end of the file: 13 s in the first episode of KP 404900.
+    const { segments, search } = await service.getEpisodeSegments(tedRequest(1359));
+    assert.deepEqual(segments.intro, { start: 117, end: 149 });
+    assert.deepEqual(search, { credits: true, opening: true }, 'the marks stand until the player has looked itself');
+    assert.equal((await service.getEpisodeSegments(tedRequest(1350))).segments.intro, null);
+});
+
+test('a scene after the credits makes an episode longer too: credits seen where the databases have them bring the opening back', async () => {
+    const service = new SkipSegmentsService({ fetchImpl: fakeFetch(TED).fetchImpl, storage: memory() });
+    assert.equal((await service.getEpisodeSegments(tedRequest(1410))).segments.intro, null);
+    await service.rememberEpisodeMarks('7918857:1:1', 1410, { credits: { start: 1322, scenes: [{ start: 1372, end: 1410 }] }, creditsSearched: true });
+    const { segments, search } = await service.getEpisodeSegments(tedRequest(1410));
+    assert.deepEqual(segments.intro, { start: 117, end: 149 });
+    assert.deepEqual(segments.credits.scenes, [{ start: 1372, end: 1410 }]);
+    assert.deepEqual(search, { credits: false, opening: false });
+});
+
+test('a database without a length: its marks stand until the player sees other credits', async () => {
+    const routes = { 'https://api.theintrodb.org/': TED['https://api.theintrodb.org/v4/media?imdb_id=tt1&season=1&episode=1'] };
+    const service = new SkipSegmentsService({ fetchImpl: fakeFetch(routes).fetchImpl, storage: memory() });
+    const first = await service.getEpisodeSegments(tedRequest(1419));
+    assert.deepEqual([first.segments.intro, first.segments.credits], [{ start: 117, end: 149 }, { start: 1320, end: 1419 }]);
+    assert.deepEqual(first.search, { credits: true, opening: true });
+    await service.rememberEpisodeMarks('7918857:1:1', 1419, { credits: null, creditsSearched: true });
+    const none = await service.getEpisodeSegments(tedRequest(1419));
+    assert.deepEqual([none.segments.credits.start, none.search.credits], [1320, false], 'nothing seen in the tail says nothing against them');
+    await service.rememberEpisodeMarks('7918857:1:1', 1419, { credits: { start: 1366 }, creditsSearched: true });
+    assert.equal((await service.getEpisodeSegments(tedRequest(1419))).segments.intro, null);
+});
+
+test('marks of an episode: only plausible ones are kept', async () => {
+    const service = new SkipSegmentsService({ fetchImpl: fakeFetch({}).fetchImpl, storage: memory() });
+    const keep = (found, key = '7918857:1:1', duration = 1400) => service.rememberEpisodeMarks(key, duration, found);
+    assert.equal(await keep({ intro: { start: 900, end: 930 } }), false, 'an opening in the second half');
+    assert.equal(await keep({ intro: { start: 10, end: 400 } }), false, 'an opening of six minutes');
+    assert.equal(await keep({ credits: { start: 300 } }), false);
+    assert.equal(await keep({ intro: { start: 10, end: 40 } }, 'film:1'), false);
+    assert.equal(await keep({ intro: { start: 10, end: 40 } }, '7918857:1:1', 300), false);
+    assert.deepEqual(await service.getEpisodeSegments({ episodeKey: '7918857:1:1', episode: 1, duration: 1400 }),
+        { segments: null, search: { credits: true, opening: true } });
+    assert.deepEqual((await service.getEpisodeSegments({ episodeKey: '7918857:1:1', episode: 1, duration: 300 })).search,
+        { credits: false, opening: false }, 'short videos are left alone');
+});
+
 test('no episode, no lookup', async () => {
     const { fetchImpl, calls } = fakeFetch({});
     assert.equal(await new SkipSegmentsService({ fetchImpl, storage: null }).getSegments({ ids: { tmdb: 1 } }), null);
@@ -166,6 +256,24 @@ test('the button skips the opening once, and a seek back offers it again', async
     assert.equal(root.querySelector('.player-skip__label').textContent, 'Следующая серия');
     root.querySelector('.player-skip__action').click();
     assert.equal(h.nexts(), 1);
+    h.controls.dispose();
+    h.dom.window.close();
+});
+
+test('marks told again: a skipped opening that did not move is not offered again, a moved one is', async () => {
+    const h = controlsHarness();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const root = h.win.document.querySelector('.player-skip');
+    h.setTime(65);
+    h.controls.setSegments({ intro: { start: 60, end: 150 } });
+    root.querySelector('.player-skip__action').click();
+    h.setTime(100);
+    h.controls.setSegments({ intro: { start: 60.4, end: 150 }, credits: { start: 1340, end: 1430 } });
+    assert.equal(root.hidden, true, 'the credits were found: the opening stays skipped');
+    h.controls.setSegments({ intro: { start: 78, end: 168 }, credits: { start: 1340, end: 1430 } });
+    assert.equal(root.hidden, false, 'the opening is elsewhere: offered at its place');
+    h.controls.setSegments({ credits: { start: 1340, end: 1430 } });
+    assert.equal(root.hidden, true, 'and gone with it');
     h.controls.dispose();
     h.dom.window.close();
 });
@@ -410,6 +518,27 @@ test('credits tail search: scans the tail, then narrows each edge to a few secon
     const stray = new Controls.CreditsTailSearch({ duration: 6000 });
     stray.report(5115, 'credits');
     assert.equal(stray.next(), 5100);
+});
+
+test('credits tail of an episode: read every five seconds, studio cards are no scene', () => {
+    const run = (duration, kindAt) => {
+        const search = new Controls.CreditsTailSearch({ duration, episode: true });
+        const first = search.next();
+        for (let time = first; time !== null; time = search.next()) search.report(time, kindAt(time));
+        return { first, result: search.result() };
+    };
+    // «Третий лишний», first episode: 43 s of credits, a white card, a black one.
+    const { first, result } = run(1402, time => (time < 1350 ? (time % 4 ? 'weak' : 'film') : time < 1393 ? 'credits' : time < 1399 ? 'film' : 'credits'));
+    assert.equal(first, 1402 - 210);
+    assert.ok(result.start >= 1350 && result.start <= 1354, `credits from ${result.start}`);
+    assert.deepEqual(result.scenes, []);
+    // A scene after the credits is one.
+    assert.equal(run(1402, time => (time >= 1300 && time < 1350 ? 'credits' : 'film')).result.scenes.length, 1);
+    // The next episode opens by itself over the credits: small type alone or a single card is not enough.
+    assert.equal(run(1402, time => (time < 1300 ? 'film' : 'weak')).result, null);
+    assert.equal(run(1402, time => (time >= 1330 && time < 1338 ? 'credits' : 'film')).result, null);
+    assert.equal(run(700, () => 'film').first, 550, 'at least two and a half minutes');
+    assert.equal(run(3700, () => 'film').first, 3280, 'and seven at most');
 });
 
 test('credits parts: the credits cut by the scenes inside and after them', () => {

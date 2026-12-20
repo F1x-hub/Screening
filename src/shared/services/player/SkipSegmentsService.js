@@ -5,10 +5,17 @@
  * Other series: TheIntroDB → IntroDB. The MyAnimeList id of the right season comes from ARM
  * (TMDB/IMDb → MAL per season), AniLiberty's own search or Shikimori, never from MAL's HTML.
  *
- * Every answer is checked against the length of the video really playing: a release cut a
- * minute longer moves the opening by that minute, so a source whose episode length differs
- * by more than LENGTH_TOLERANCE seconds is ignored. Segments are seconds:
+ * A release cut a minute longer moves the opening by that minute, and adverts cut into the
+ * picture move the opening and the credits each by its own amount. AniLiberty and AniSkip say
+ * how long their episode is, so an answer for another length (LENGTH_TOLERANCE) is ignored.
+ * TheIntroDB and IntroDB do not: getEpisodeSegments judges their marks by where IntroDB has
+ * the credits end and by what the player itself found in the picture, which always wins.
+ * Segments are seconds:
  * { intro: {start, end} | null, recap, credits, sources: { intro, recap, credits } }.
+ *
+ * What the player finds in an episode (rememberEpisodeMarks: credits by their look, an opening
+ * because another episode shows it too) is kept per episode and video length; the prints of
+ * the first minutes the openings are compared by, per season (rememberOpeningPrints).
  *
  * Films (getFilmSegments): what the player itself found on an earlier viewing (the credits
  * the frame saw start, kept per title and video length: rememberDetectedCredits), then
@@ -36,10 +43,27 @@
     // the credits; v2 took bright film shots for text and started the credits minutes early
     // («Даун Хаус», «Алита», «Фантастическая четвёрка: Первые шаги»), so it is dropped.
     const DETECTED_KEY = 'detected3:';
+    // The same for an episode, and the prints its season's openings are compared by.
+    const EPISODE_KEY = 'episode1:';
+    const PRINTS_KEY = 'openings1:';
+    // Another dub of an episode has its adverts elsewhere: its marks are its own.
+    const SAME_VIDEO_S = 2;
+    // Databases that do not say how long their episode is, and how their marks are judged.
+    const LENGTHLESS = ['theintrodb', 'introdb'];
+    const SAME_CUT_S = 5;
+    const MARKS_AGREE_S = 10;
+    // Episodes whose prints a season keeps: with the opening's place known (its prints alone,
+    // a season may change the opening once) and without (the whole beginning).
+    const MAX_KNOWN_OPENINGS = 2;
+    const MAX_UNKNOWN_OPENINGS = 2;
+    const MAX_PRINTS_LENGTH = 60000;
     // Scenes kept per film length: a mid-credits and a post-credits scene, with room to spare.
     const MAX_CREDITS_SCENES = 4;
     // A film's closing credits run far longer than an episode's.
     const FILM_CREDITS_MAX = 1800;
+
+    // «<kinopoisk id>:<season>:<episode>»: the season (1) and the episode's number (2).
+    const EPISODE_PATTERN = /^(\d{1,12}:\d{1,4}):(\d{1,5})$/;
 
     const toNumber = value => (value === null || value === undefined || value === '' ? NaN : Number(value));
 
@@ -304,14 +328,19 @@
             return { intro: read(data.intro), recap: read(data.recap), credits: read(data.credits, 'credits') };
         }
 
-        async fromIntroDb(imdb, season, episode, duration) {
+        /** IntroDB's raw entry of an episode: `{ intro, recap, outro }`, each `{ start, end }` or null. */
+        async introDbEntry(imdb, season, episode) {
             if (!imdb) return null;
-            const data = await this.cached(`introdb:${imdb}:${season}:${episode}`, HIT_TTL, async () => {
+            return this.cached(`introdb:${imdb}:${season}:${episode}`, HIT_TTL, async () => {
                 const body = await this.getJson(`${INTRODB}/segments?imdb_id=${encodeURIComponent(imdb)}&season=${season}&episode=${episode}`);
                 const pick = entry => (entry ? { start: entry.start_sec, end: entry.end_sec } : null);
                 const result = body ? { intro: pick(body.intro), recap: pick(body.recap), outro: pick(body.outro) } : null;
                 return result && (result.intro || result.recap || result.outro) ? result : null;
             });
+        }
+
+        async fromIntroDb(imdb, season, episode, duration) {
+            const data = await this.introDbEntry(imdb, season, episode);
             if (!data) return null;
             return {
                 intro: data.intro ? segment(data.intro.start, data.intro.end, duration) : null,
@@ -450,6 +479,175 @@
                 delete result.sources.recap;
             }
             return result.intro || result.recap || result.credits ? result : null;
+        }
+
+        /**
+         * The marks of the episode playing and what its player should still look for:
+         * `{ segments, search: { credits, opening } }`. The databases answer first; a mark of one
+         * that does not know its episode's length is kept, dropped or left to the player by
+         * what is known of this video:
+         * - it ends where IntroDB has the credits end: the same cut, the marks stand;
+         * - it is longer (something is cut into it), much shorter, or the player found the credits
+         *   elsewhere: the opening and recap are withheld, and the credits counted from the end
+         *   until the player sees them. `search.expected` then says how long the opening is and
+         *   between which moments it may begin;
+         * - nothing to judge by: the marks stand until the player looked at the credits.
+         * @param {object} request getSegments' request and `episodeKey`, `<kinopoisk id>:<season>:<episode>`
+         */
+        async getEpisodeSegments({ episodeKey = '', ...request } = {}) {
+            const length = Number(request.duration) > 0 ? Number(request.duration) : 0;
+            const segments = await this.getSegments(request) || { intro: null, recap: null, credits: null, sources: {} };
+            const seen = await this.safe(() => this.episodeMarks(episodeKey, length), null);
+            const sources = segments.sources;
+            const lengthless = kind => LENGTHLESS.includes(sources[kind]);
+            let checked = true;
+            let expected = null;
+            if (['intro', 'recap', 'credits'].some(lengthless)) {
+                const imdb = /^tt\d+$/.test(String(request.ids?.imdb || '')) ? String(request.ids.imdb) : null;
+                const outro = (await this.safe(() => this.introDbEntry(imdb, Number(request.season) > 0 ? Number(request.season) : 1,
+                    Number(request.episode)), null))?.outro;
+                // IntroDB's end may lie past the file's (8–13 s in KP 404900), never before it.
+                const longer = length > 0 && toNumber(outro?.end) > 0 ? length - toNumber(outro.end) : null;
+                const places = [toNumber(outro?.start), lengthless('credits') ? segments.credits.start : NaN].filter(Number.isFinite);
+                checked = longer !== null && Math.abs(longer) <= SAME_CUT_S;
+                let another = longer !== null && (longer > SAME_CUT_S || longer < -LENGTH_TOLERANCE);
+                if (!checked && seen?.credits && places.length) {
+                    checked = places.some(place => Math.abs(place - seen.credits.start) <= MARKS_AGREE_S);
+                    another = !checked;
+                }
+                if (another) {
+                    if (longer > 0 && segments.intro && lengthless('intro')) {
+                        const { start, end } = segments.intro;
+                        expected = { length: end - start, from: start - SAME_CUT_S, to: start + longer + SAME_CUT_S };
+                    }
+                    for (const kind of ['intro', 'recap']) if (lengthless(kind)) { segments[kind] = null; delete sources[kind]; }
+                    if (lengthless('credits')) {
+                        segments.credits = outro ? segment(length - (toNumber(outro.end) - toNumber(outro.start)), null, length, { kind: 'credits' }) : null;
+                        if (!segments.credits) delete sources.credits;
+                    }
+                }
+            }
+            const opening = length > 600 && !seen?.introFinal && !(segments.intro && (checked || !lengthless('intro')));
+            const search = {
+                credits: length > 600 && !seen?.creditsSearched && !(segments.credits && (checked || !lengthless('credits'))),
+                opening,
+                ...(opening && expected && { expected })
+            };
+            for (const kind of ['intro', 'credits']) {
+                if (seen?.[kind]) { segments[kind] = seen[kind]; sources[kind] = 'player'; }
+            }
+            if (segments.recap && segments.intro && segments.recap.start < segments.intro.end && segments.intro.start < segments.recap.end) {
+                segments.recap = null;
+                delete sources.recap;
+            }
+            return { segments: segments.intro || segments.recap || segments.credits ? segments : null, search };
+        }
+
+        // --- What the player found in an episode ---------------------------------------------
+
+        /** One change of what is kept at a time: two messages of the player may arrive together. */
+        queued(run) {
+            const turn = (this.queue || Promise.resolve()).then(run);
+            this.queue = turn.catch(() => {});
+            return turn;
+        }
+
+        async episodeMarks(episodeKey, duration) {
+            if (!EPISODE_PATTERN.test(episodeKey) || !(duration > 0)) return null;
+            const list = (await this.readCache(`${EPISODE_KEY}${episodeKey}`))?.value || [];
+            const entry = list.find(item => Math.abs(item.duration - duration) <= SAME_VIDEO_S);
+            if (!entry) return null;
+            const credits = entry.credits ? segment(entry.credits.start, null, duration, { kind: 'credits' }) : null;
+            return {
+                intro: entry.intro ? segment(entry.intro.start, entry.intro.end, duration) : null,
+                introFinal: entry.introFinal === true,
+                credits: credits && { ...credits, scenes: creditsScenes(entry.credits.scenes, credits.start, duration) },
+                creditsSearched: entry.creditsSearched === true
+            };
+        }
+
+        /**
+         * Keeps what the player found in an episode of this length: `intro` {start, end} (with
+         * `introFinal` once nothing can change it) or `credits` {start, scenes} or null (with
+         * `creditsSearched` once the whole tail was read). Resolves to whether it was kept.
+         */
+        rememberEpisodeMarks(episodeKey, duration, found = {}) {
+            return this.queued(async () => {
+                const length = Number(duration);
+                if (!EPISODE_PATTERN.test(String(episodeKey || '')) || !(length > 600)) return false;
+                const marks = {};
+                if (found.intro) {
+                    const intro = segment(found.intro.start, found.intro.end, length);
+                    if (!intro) return false;
+                    Object.assign(marks, { intro, introFinal: found.introFinal === true });
+                }
+                if (found.credits !== undefined) {
+                    const credits = found.credits && segment(found.credits.start, null, length, { kind: 'credits' });
+                    if (found.credits && !credits) return false;
+                    if (credits) marks.credits = { start: credits.start, scenes: creditsScenes(found.credits.scenes, credits.start, length) };
+                    marks.creditsSearched = found.creditsSearched === true;
+                }
+                const key = `${EPISODE_KEY}${episodeKey}`;
+                const list = (await this.readCache(key))?.value || [];
+                const same = item => Math.abs(item.duration - length) <= SAME_VIDEO_S;
+                await this.writeCache(key, [{ ...list.find(same), duration: length, ...marks }, ...list.filter(item => !same(item))].slice(0, 4), DETECTED_TTL);
+                return true;
+            });
+        }
+
+        /** Other episodes of the season to compare the beginning with: `[{ episode, intro, prints }]`. */
+        async openingReferences(episodeKey) {
+            const [, season, episode] = EPISODE_PATTERN.exec(String(episodeKey || '')) || [];
+            if (!season) return [];
+            return ((await this.readCache(`${PRINTS_KEY}${season}`))?.value || [])
+                .filter(item => item.episode !== Number(episode))
+                .map(({ episode: number, intro, prints }) => ({ episode: number, intro, prints }));
+        }
+
+        /** Keeps the prints of an episode's beginning (PlayerOpeningSearch) for the others of its season. */
+        rememberOpeningPrints(episodeKey, duration, prints) {
+            return this._updateOpenings(episodeKey, list => {
+                if (!(Number(duration) > 600) || typeof prints !== 'string' || !prints || prints.length > MAX_PRINTS_LENGTH
+                    || !/^[A-Za-z0-9+/]+=*$/.test(prints)) return null;
+                const episode = Number(EPISODE_PATTERN.exec(episodeKey)[2]);
+                // Once the opening is known here, its prints alone say more than the beginning again.
+                if (list.some(item => item.episode === episode && item.intro)) return null;
+                return [{ episode, duration: Number(duration), intro: null, prints }, ...list.filter(item => item.episode !== episode)];
+            });
+        }
+
+        /**
+         * Another episode showed where the opening of `episode` is: that is its own mark too, and
+         * of its prints only the opening is kept.
+         */
+        async rememberOtherOpening(episodeKey, { episode, start, end } = {}) {
+            let known = null;
+            const kept = await this._updateOpenings(episodeKey, list => {
+                const item = list.find(entry => entry.episode === episode && !entry.intro);
+                const intro = item && segment(start, end, item.duration);
+                const Openings = global.PlayerOpeningSearch;
+                if (!intro || !Openings) return null;
+                const samples = Openings.unpackPrints(item.prints).filter(sample => sample.time >= intro.start && sample.time <= intro.end);
+                if (!samples.length) return null;
+                known = { ...item, intro, prints: Openings.packPrints(samples) };
+                return list.map(entry => (entry === item ? known : entry));
+            });
+            if (!kept || !known) return false;
+            const [, season] = EPISODE_PATTERN.exec(episodeKey);
+            return this.rememberEpisodeMarks(`${season}:${episode}`, known.duration, { intro: known.intro, introFinal: true });
+        }
+
+        _updateOpenings(episodeKey, change) {
+            return this.queued(async () => {
+                const [, season] = EPISODE_PATTERN.exec(String(episodeKey || '')) || [];
+                if (!season) return false;
+                const key = `${PRINTS_KEY}${season}`;
+                const next = change((await this.readCache(key))?.value || []);
+                if (!next) return false;
+                await this.writeCache(key, [...next.filter(item => item.intro).slice(0, MAX_KNOWN_OPENINGS),
+                    ...next.filter(item => !item.intro).slice(0, MAX_UNKNOWN_OPENINGS)], DETECTED_TTL);
+                return true;
+            });
         }
     }
 

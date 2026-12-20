@@ -29,8 +29,13 @@ const TRACKED = ['PLAYER_EPISODE_ENDED', 'PLAYER_EPISODE_RESUMED', 'PLAYER_RESUM
             return route.fulfill({ contentType: 'text/html', body });
         });
 
-        const openFrame = async ({ episodeMenu = false } = {}) => {
+        const openFrame = async ({ episodeMenu = false, address = '' } = {}) => {
             await page.goto('http://localhost:9876/host.html');
+            if (address) await page.evaluate(src => new Promise(resolve => {
+                const node = document.getElementById('frame');
+                node.onload = resolve;
+                node.src = src;
+            }), address);
             await page.evaluate(types => {
                 window.messages = [];
                 window.addEventListener('message', event => {
@@ -86,6 +91,26 @@ const TRACKED = ['PLAYER_EPISODE_ENDED', 'PLAYER_EPISODE_RESUMED', 'PLAYER_RESUM
             testVideo.currentTime = time;
             testVideo.dispatchEvent(new Event(event));
         }, { time, event });
+
+        // 0. A film's frame mounted before its metadata: the place kept by the site comes back with
+        //    the same event as the host's, and the host's (the account's) has the last word.
+        {
+            const address = '/embed/movie-1';
+            const first = await openFrame({ address });
+            await mountVideo(first, { currentTime: 0, duration: 2880 });
+            await at(first, 500, 'pause');
+            const [key] = await first.evaluate(() => Object.keys(localStorage).filter(name => name.startsWith('movieExtension_progress_')));
+            assert.ok(key, 'the frame keeps a place of its own');
+            const again = await openFrame({ address });
+            await again.evaluate(name => localStorage.setItem(name, '500'), key);
+            await mountVideo(again, { currentTime: 0, duration: 2880, readyState: 0 });
+            await toFrame({ type: 'RESTORE_PROGRESS', timestamp: 1548 });
+            await wait(50);
+            await again.evaluate(() => { setReadyState(1); testVideo.dispatchEvent(new Event('loadedmetadata')); });
+            await wait(50);
+            assert.equal(await again.evaluate(() => testVideo.currentTime), 1538, 'the host\'s place, not the site\'s');
+            assert.equal((await messages('PLAYER_RESUMED')).at(-1).timestamp, 1538, 'and the notice names it');
+        }
 
         // 1. The host's episode S2E3, confirmed by the frame's menu: the last 3 s report
         //    its end once; a seek back undoes it; a real `ended` reports it again.

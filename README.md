@@ -41,8 +41,9 @@ lists, provider-aware playback, and Firebase synchronization in one interface.
 - See every downloaded torrent on the **Downloads** page (header icon, shown once MediaPlayer is
   connected): filter, search, pause, resume, delete one or several copies, and open a copy in the
   film's player.
-- Use HLS and direct-video playback, opening and credits skip for series and anime,
-  and the built-in anime radio.
+- Use HLS and direct-video playback, opening and credits skip for series and anime
+  (from public databases, and found in the picture itself when those do not fit the
+  release), and the built-in anime radio.
 - Take a break with the mini-games, among them Battleship on 3D boards: against
   the computer at three levels, with no account, or against other extension users
   in an open game, by a code for a friend or by a challenge by name, with every

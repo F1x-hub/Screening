@@ -22,6 +22,11 @@ const FILL_MIN_AHEAD_S = 12;
 const FILL_STEP_TIMEOUT_MS = 20000;
 // Points of the credits search that do not decode: past this many the search gives up.
 const CREDITS_MAX_FAILURES = 6;
+// Points read in the background: prepared frames, the credits and the opening of an episode.
+const BACKGROUND_KINDS = ['fill', 'credits', 'opening'];
+// A source that answers a second video with «forbidden» this many times serves its own player
+// alone (Alloha signs every request): it is not asked again.
+const MAX_REFUSALS = 3;
 // Frames are read at this size: white text over a picture needs more than 64×36.
 const CREDITS_FRAME_WIDTH = 128;
 const CREDITS_FRAME_HEIGHT = 72;
@@ -204,7 +209,7 @@ class PreviewFrames {
 }
 
 class GhostPlayer {
-    constructor({ progressContainer, getActiveVideo, getCurrentUrl, getCurrentType, getCurrentHls, getPreviewSource, getChapterLabel, shouldProbeCredits, classifyCreditsFrame, CreditsSearch, onCreditsFound, HlsClass, loadHls }) {
+    constructor({ progressContainer, getActiveVideo, getCurrentUrl, getCurrentType, getCurrentHls, getPreviewSource, getChapterLabel, shouldProbeCredits, classifyCreditsFrame, CreditsSearch, onCreditsFound, getOpeningReader, HlsClass, loadHls }) {
         this._progressContainer = progressContainer;
         this._getActiveVideo   = getActiveVideo;   // () => video element
         this._getCurrentUrl    = getCurrentUrl;    // () => string | null
@@ -214,14 +219,19 @@ class GhostPlayer {
         this._getPreviewSource = getPreviewSource || (() => null);
         // (timeSeconds) => string: chapter name («Заставка», «Серия», «Фильм», «Титры») at the pointer.
         this._getChapterLabel  = typeof getChapterLabel === 'function' ? getChapterLabel : null;
-        // Optional background film-credits finder (used when public DBs have no credits for a film):
-        // shouldProbeCredits() => { key, duration } | null, classifyCreditsFrame(pixels, width) and
-        // CreditsSearch from PlayerSkipControls, onCreditsFound({ start, scenes } | null, duration, key).
+        // Optional background credits finder (a film or an episode whose credits are not known):
+        // shouldProbeCredits() => { key, duration, episode } | null, classifyCreditsFrame(pixels, width)
+        // and CreditsSearch from PlayerSkipControls, onCreditsFound({ start, scenes } | null, duration, key).
         this._shouldProbeCredits   = typeof shouldProbeCredits === 'function' ? shouldProbeCredits : null;
         this._classifyCreditsFrame = typeof classifyCreditsFrame === 'function' ? classifyCreditsFrame : null;
         this._CreditsSearch        = typeof CreditsSearch === 'function' ? CreditsSearch : null;
         this._onCreditsFound       = typeof onCreditsFound === 'function' ? onCreditsFound : null;
         this._creditsScan        = null;
+        // () => { urgent, next(position), report(time, pixels, width), fail(time) } | null: moments of an
+        // episode's beginning its opening is looked for by (PlayerOpeningSearch); urgent ones go first.
+        this._getOpeningReader   = typeof getOpeningReader === 'function' ? getOpeningReader : () => null;
+        this._openingReader      = null;
+        this._refused            = { url: '', times: 0 };
         this._Hls              = HlsClass;         // Hls constructor (lazy-loaded)
         // () => Promise<Hls|null>: provider frames load hls.js only when a preview needs it.
         this._loadHlsLibrary   = typeof loadHls === 'function' ? loadHls : null;
@@ -516,7 +526,7 @@ class GhostPlayer {
 
     _handleMainSeeking() {
         this._lastMainSeekAt = Date.now();
-        if (this._request?.kind === 'fill' || this._request?.kind === 'credits') {
+        if (BACKGROUND_KINDS.includes(this._request?.kind)) {
             this._cancelRequest();
             this._ghostHls?.stopLoad();
         }
@@ -533,6 +543,13 @@ class GhostPlayer {
         return this._isRemoteFrame() ? FILL_REMOTE_GAP_MS : FILL_GAP_MS;
     }
 
+    _seekOpening(reader, position, availableEnd) {
+        const time = reader.next(position);
+        if (time === null || time > availableEnd) return false;
+        this._openingReader = reader;
+        return this._seekGhost(time, null, 'opening');
+    }
+
     // The film's tail read point by point (PlayerSkipControls.CreditsTailSearch), one point per
     // fill step, while nothing else needs the preview video.
     _ensureCreditsScan(availableEnd) {
@@ -541,7 +558,7 @@ class GhostPlayer {
         if (!target || !(target.duration > 600) || !target.key) return null;
         if (!this._creditsScan || this._creditsScan.key !== target.key || Math.abs(this._creditsScan.duration - target.duration) > 5) {
             const duration = Number(target.duration);
-            this._creditsScan = { key: target.key, duration, search: new this._CreditsSearch({ duration }), failures: 0, probeTime: null };
+            this._creditsScan = { key: target.key, duration, search: new this._CreditsSearch({ duration, episode: target.episode === true }), failures: 0, probeTime: null };
         }
         const scan = this._creditsScan;
         if (scan.reported) return null;
@@ -565,23 +582,25 @@ class GhostPlayer {
     _inspectCreditsFrame(video) {
         const scan = this._creditsScan;
         if (!scan || scan.reported || scan.search.done) return;
-        let kind;
+        const pixels = this._readPixels(video);
+        // Cross-origin stream without CORS: stop probing quietly.
+        if (!pixels) { scan.reported = true; return; }
+        scan.search.report(scan.probeTime, this._classifyCreditsFrame(pixels, CREDITS_FRAME_WIDTH));
+        if (scan.search.done) this._finishCreditsScan(scan);
+    }
+
+    /** The decoded frame at CREDITS_FRAME_WIDTH × CREDITS_FRAME_HEIGHT, null when it may not be read. */
+    _readPixels(video) {
         try {
             const canvas = this._creditsCanvas || (this._creditsCanvas = document.createElement('canvas'));
             if (canvas.width !== CREDITS_FRAME_WIDTH) canvas.width = CREDITS_FRAME_WIDTH;
             if (canvas.height !== CREDITS_FRAME_HEIGHT) canvas.height = CREDITS_FRAME_HEIGHT;
             const context = canvas.getContext('2d', { willReadFrequently: true });
-            if (!context) { scan.reported = true; return; }
             context.drawImage(video, 0, 0, CREDITS_FRAME_WIDTH, CREDITS_FRAME_HEIGHT);
-            const pixels = context.getImageData(0, 0, CREDITS_FRAME_WIDTH, CREDITS_FRAME_HEIGHT).data;
-            kind = this._classifyCreditsFrame(pixels, CREDITS_FRAME_WIDTH);
+            return context.getImageData(0, 0, CREDITS_FRAME_WIDTH, CREDITS_FRAME_HEIGHT).data;
         } catch {
-            // Cross-origin stream without CORS: stop probing quietly.
-            scan.reported = true;
-            return;
+            return null;
         }
-        scan.search.report(scan.probeTime, kind);
-        if (scan.search.done) this._finishCreditsScan(scan);
     }
 
     // While the film plays, prepares the frames of the points not shown yet, from the
@@ -603,8 +622,17 @@ class GhostPlayer {
             if (!span || span.duration <= 0) return;
             const frames = this._framesFor(video, span);
             if (!frames || !frames.loaded || frames.disabled || !this._isFilmSteady(video)) return;
+            const opening = this._getOpeningReader();
+            if (opening?.urgent && this._seekOpening(opening, video.currentTime, span.availableEnd)) {
+                next = null;
+                return;
+            }
             const creditsScan = this._ensureCreditsScan(span.availableEnd);
             if (creditsScan && this._seekGhost(creditsScan.probeTime, null, 'credits')) {
+                next = null;
+                return;
+            }
+            if (opening && this._seekOpening(opening, video.currentTime, span.availableEnd)) {
                 next = null;
                 return;
             }
@@ -635,8 +663,9 @@ class GhostPlayer {
 
     _failFillRequest() {
         const request = this._request;
-        if (!request || (request.kind !== 'fill' && request.kind !== 'credits')) return;
+        if (!BACKGROUND_KINDS.includes(request?.kind)) return;
         this._cancelRequest();
+        if (request.kind === 'opening') this._openingReader?.fail(request.time);
         if (request.kind === 'credits') {
             // A point that does not decode says nothing: the search reads it as a blank frame,
             // and gives up after a few (the source no longer serves the tail).
@@ -648,7 +677,7 @@ class GhostPlayer {
                 else scan.search.report(request.time, 'blank');
                 if (!scan.reported && scan.search.done) this._finishCreditsScan(scan);
             }
-        } else if (request.frames === this._frames) {
+        } else if (request.kind === 'fill' && request.frames === this._frames) {
             request.frames.fail(request.cell);
         }
         this._ghostHls?.stopLoad();
@@ -665,7 +694,7 @@ class GhostPlayer {
         if (!preview?.url || !preview.config || this._failedPreviews.has(preview)) preview = null;
         const url = preview?.url || this._getCurrentUrl();
 
-        if (!url || url.startsWith('blob:')) {
+        if (!url || url.startsWith('blob:') || (url === this._refused.url && this._refused.times >= MAX_REFUSALS)) {
             return false;
         }
 
@@ -691,7 +720,7 @@ class GhostPlayer {
         } else {
             this._ghostHls?.startLoad(time);
         }
-        if (kind === 'fill' || kind === 'credits') this._requestTimer = setTimeout(() => this._failFillRequest(), FILL_STEP_TIMEOUT_MS);
+        if (BACKGROUND_KINDS.includes(kind)) this._requestTimer = setTimeout(() => this._failFillRequest(), FILL_STEP_TIMEOUT_MS);
 
         this._applyTarget();
         return true;
@@ -712,8 +741,9 @@ class GhostPlayer {
         if (this._destroyed || !request || video.readyState < 2 || video.seeking) return;
         if (Math.abs(video.currentTime - request.time) >= 0.5) return;
         this._cancelRequest();
-        if (request.kind === 'credits') {
-            this._inspectCreditsFrame(video);
+        if (request.kind === 'credits' || request.kind === 'opening') {
+            if (request.kind === 'credits') this._inspectCreditsFrame(video);
+            else this._openingReader?.report(request.time, this._readPixels(video), CREDITS_FRAME_WIDTH);
             this._ghostHls?.stopLoad();
             this._scheduleFill(this._isRemoteFrame() ? 350 : FILL_GAP_MS);
             return;
@@ -798,6 +828,11 @@ class GhostPlayer {
                     dropPreview();
                     instance.destroy();
                     return;
+                }
+                if (data.response?.code === 401 || data.response?.code === 403) {
+                    if (this._refused.url !== url) this._refused = { url, times: 0 };
+                    this._refused.times += 1;
+                    if (this._refused.times === MAX_REFUSALS) instance.stopLoad();
                 }
                 if (data.fatal) {
                     this._ghostVideo.style.visibility = 'hidden';
@@ -915,6 +950,7 @@ class GhostPlayer {
         this._ghostVideo.removeEventListener('loadeddata', this._onSeeked);
         this._request = null;
         this._creditsScan = null;
+        this._openingReader = null;
         this._frames?.destroy();
         this._frames = null;
         this._previewSource = null;
